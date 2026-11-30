@@ -54,53 +54,33 @@
         return;
       }
       var key = st.cnSort || 'total';
-      var cnOnly = st.cnOnly;
       var rows = d.rows.slice().filter(function (r) { return r[key] != null; });
-      if (cnOnly) rows = rows.filter(function (r) { return CN_ORG.test(r.org); });
-      if (st.cnQ) {
-        var q = st.cnQ.toLowerCase();
-        rows = rows.filter(function (r) { return (r.name + ' ' + r.org).toLowerCase().indexOf(q) >= 0; });
-      }
       rows.sort(function (a, b) { return (b[key] || 0) - (a[key] || 0); });
       var maxV = rows.length ? rows[0][key] : 100;
       var minV = rows.length ? Math.min.apply(null, rows.map(function (r) { return r[key] || 0; })) : 0;
 
+      // 精简布局：一排排序 + 一个列表，与其他榜单同构（名次 · 名称 · 机构 · 分数）
       var html = '<div class="chips">' + SORTS.map(function (x) {
         return '<button class="chip' + (x[0] === key ? ' on' : '') + '" data-cn="' + x[0] + '">' + esc(x[1]) + '</button>';
-      }).join('') + '</div>' +
-        '<div class="tools"><div class="sbox"><input class="search" id="cnQ" placeholder="搜索模型或机构（如 Qwen、月之暗面）" value="' + esc(st.cnQ || '') + '">' +
-        (st.cnQ ? '<button class="sclr" data-clr="cnQ" aria-label="清空">×</button>' : '') + '</div>' +
-        '<button class="tog' + (cnOnly ? ' on' : '') + '" id="cnOnly">仅中国模型</button></div>' +
-        '<div class="hint"><span>非线智能 ReLE · ' + rows.length + ' 个模型</span><span>百分制 · 越高越好</span></div>';
+      }).join('') + '</div>';
 
       if (!rows.length) {
-        html += '<div class="empty"><b>没有符合条件的模型</b></div>';
+        html += '<div class="empty"><b>暂无数据</b></div>';
       } else {
         html += '<div class="list">' + rows.map(function (r, i) {
           var v = r[key] == null ? 0 : r[key];
-          var pct = Math.max(5, 100 * (v - Math.min(minV, 40)) / Math.max(1, maxV - Math.min(minV, 40)));
-          return '<button class="row" data-ci="' + i + '">' + '<span class="seal' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>' +
-            '<div class="mid"><div class="nm">' + orgLogo(r.org) + '<span class="nt">' + esc(r.name) + '</span>' +
-            (r.tag ? ' <span class="tag">' + esc(r.tag) + '</span>' : '') + '</div>' +
-            '<div class="sub">' + esc(r.org) + (r.priceYuan != null ? ' · 输出 ' + r.priceYuan + ' 元/百万字' : '') + '</div>' +
-            '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
-            '<div class="val">' + v.toFixed(1) + '<small>' + esc((SORTS.filter(function (x) { return x[0] === key; })[0] || ['', '总分'])[1]) + '</small></div></button>';
+          return '<div class="row">' + '<span class="seal' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>' +
+            '<div class="mid"><div class="nm">' + orgLogo(r.org) + '<span class="nt">' + esc(r.name) + '</span></div>' +
+            '<div class="sub">' + esc(r.org) + '</div></div>' +
+            '<div class="val">' + v.toFixed(1) + '</div></div>';
         }).join('') + '</div>';
       }
-      html += '<p class="foot">数据来自 <a href="#" id="cnSrc">非线智能 ReLE 中文评测</a> · 百分制准确率 · ' + C.ago((C.sources.cn_bench.fetchedAt) || Date.now()) + '更新</p>';
       page.innerHTML = html;
 
       page.querySelector('.chips').addEventListener('click', function (e) {
         var b = e.target.closest('[data-cn]'); if (!b) return;
         st.cnSort = b.getAttribute('data-cn'); render();
       });
-      $('#cnQ').addEventListener('input', debounce(function (e) {
-        st.cnQ = e.target.value; var pos = e.target.selectionStart; render();
-        var q = $('#cnQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
-      }, 250));
-      var clr = page.querySelector('[data-clr="cnQ"]'); if (clr) clr.onclick = function () { st.cnQ = ''; render(); };
-      $('#cnOnly').onclick = function () { st.cnOnly = !st.cnOnly; render(); };
-      $('#cnSrc').onclick = function (e) { e.preventDefault(); w.Native.openUrl('https://github.com/jeinlee1991/chinese-llm-benchmark'); };
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {
         var b = e.target.closest('[data-ci]'); if (!b) return;

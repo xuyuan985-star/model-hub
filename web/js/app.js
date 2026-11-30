@@ -191,6 +191,58 @@
       (val ? '<button class="sclr" data-clr="' + id + '" aria-label="清空">×</button>' : '') + '</div>';
   }
 
+  // ---------- 下拉刷新（页面顶部下拉松手即刷新，不占用标题栏） ----------
+  (function () {
+    var START = 0, dist = 0, active = false, busy = false, bar = null;
+    var THRESH = 64;   // 下拉超过 64px 松手才刷新
+    function ensureBar() {
+      if (bar) return bar;
+      bar = document.createElement('div');
+      bar.id = 'pullBar';
+      bar.style.cssText = 'position:fixed;left:50%;top:0;transform:translate(-50%,-100%);padding:6px 14px;border-radius:0 0 12px 12px;background:var(--surface);border:1px solid var(--line);border-top:0;color:var(--ink2);font-size:12px;z-index:60;transition:transform .2s;pointer-events:none';
+      document.body.appendChild(bar);
+      return bar;
+    }
+    function show(text, y) {
+      var b = ensureBar();
+      b.textContent = text;
+      b.style.transform = 'translate(-50%,' + (y === undefined ? '-100%' : y + 'px') + ')';
+    }
+    page.addEventListener('touchstart', function (e) {
+      if (busy || page.scrollTop > 0) return;
+      START = e.touches[0].clientY; dist = 0; active = true;
+    }, { passive: true });
+    page.addEventListener('touchmove', function (e) {
+      if (!active || busy) return;
+      dist = e.touches[0].clientY - START;
+      if (dist <= 0 || page.scrollTop > 0) { show('', undefined); return; }
+      var y = Math.min(dist * 0.5, 56) - 40;
+      show(dist > THRESH ? '松开刷新' : '下拉刷新', y);
+    }, { passive: true });
+    function end() {
+      if (!active) return;
+      active = false;
+      if (busy || dist <= THRESH) { show('', undefined); return; }
+      busy = true; show('正在刷新…', 8);
+      C.refreshAll(true).then(function () {
+        show('已刷新', 8);
+        setTimeout(function () { show('', undefined); }, 900);
+      }, function () {
+        show('刷新失败', 8);
+        setTimeout(function () { show('', undefined); }, 1500);
+      }).then(function () { busy = false; });
+    }
+    page.addEventListener('touchend', end, { passive: true });
+    page.addEventListener('touchcancel', end, { passive: true });
+  })();
+
+  // ---------- 静默刷新：页面可见时按各源 TTL 后台更新，有变化才重绘，失败保留旧数据 ----------
+  var SILENT_MS = 10 * 60 * 1000;
+  setInterval(function () {
+    if (document.hidden) return;
+    C.refreshAll(false).catch(function () {});
+  }, SILENT_MS);
+
   // ---------- 顶部吸顶边线 & 回到顶部浮钮 ----------
   var topEl = $('#top'), toTopEl = $('#toTop');
   page.addEventListener('scroll', function () {
@@ -243,36 +295,10 @@
     page.onclick = null;
     try { VIEWS[st.tab](); } catch (e) { console.error(e); page.innerHTML = empty('这个页面出错了', String(e && e.message || e)); }
     upgradeSelects(page);
-    updateSrc(); renderCmpBar(); updateUsageBadge(); updateNewsBadge();
+    renderCmpBar(); updateUsageBadge(); updateNewsBadge();
   }
   $('#tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) go(b.getAttribute('data-tab')); });
 
-  function updateSrc() {
-    var rkId = st.rankMode === 'prov' ? 'aa_providers' : st.rankMode === 't2i' ? 'aa_t2i' : st.rankMode === 't2v' ? 'aa_t2v' : st.rankMode === 'cn' ? 'cn_bench' : 'aa';
-    var ids = { rank: [rkId], price: (st.priceMode === 'value' || st.priceMode === 'calc') ? ['aa', 'prices'] : ['prices', 'fx'], usage: [], more: ['aa', 'prices', 'fx'], thanks: [], workshop: [], news: ['news'] }[st.tab];
-    var all = Object.keys(C.sources).map(function (k) { return C.sources[k]; });
-    var rel = ids.length ? ids.map(function (k) { return C.sources[k]; }).filter(Boolean) : all;
-    var busy = all.some(function (s) { return s.refreshing; });
-    var err = rel.some(function (s) { return s.error; });
-    var dead = rel.some(function (s) { return s.error && !s.data; });
-    var b = $('#srcBtn'); b.className = 'src' + (busy ? ' busy' : '') + (err && !busy ? ' err' : '');
-    var s0 = rel[0] || all[0];
-    $('#srcText').textContent = busy ? '更新中…' : dead ? '更新失败' : (s0 ? C.sourceLabel(s0) : '');
-  }
-  $('#srcBtn').addEventListener('click', function () {
-    var rows = Object.keys(C.sources).map(function (k) {
-      var s = C.sources[k];
-      var val = s.error ? '失败' : s.origin === 'seed' ? '内置数据' : C.sourceLabel(s);
-      return '<div class="kv"><span>' + esc(s.def.title) + '</span><span class="' + (s.error ? 'bad' : '') + '">' + esc(val) + '</span></div>' +
-        (s.error ? '<p class="mut" style="margin:0 0 8px">' + esc(s.error.message) + '</p>' : '');
-    }).join('');
-    openSheet('<h2>数据更新</h2>' + rows + '<p class="mut" style="font-size:12px;margin:8px 0 0">榜单数据来自 Artificial Analysis，价格来自 models.dev。</p><div class="btns"><button class="btn main" id="doRefresh">立即刷新</button><button class="btn" id="closeS">关闭</button></div>', function () {
-      $('#doRefresh').onclick = function () { closeSheet(); toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(r.every(Boolean) ? '已刷新' : '部分数据未刷新成功'); }); };
-      $('#closeS').onclick = closeSheet;
-    });
-  });
-
-  C.on('source', updateSrc);
   C.on('data', function () { if (!sheetOpen) render(); });
   C.on('settings', function () { applyTheme(); });
   C.on('update', function (l) {
@@ -491,7 +517,7 @@
     var topSeg = subMod.segHtml([['llm', '大语言'], ['scen', '设计场景'], ['other', isOther ? otherLab[st.rankMode] : '其他 ›']], isOther ? 'other' : st.rankMode, 'data-rm');
     if (st.rankMode === 'other') { page.innerHTML = topSeg + otherSheetHtml(); bindOther(); return; }
     if (st.rankMode === 'cn' && w.CnBench) return VIEWS.cn(topSeg);
-    if (st.rankMode === 'scen' && VIEWS.scen) return VIEWS.scen(topSeg);
+    if (st.rankMode === 'scen' && VIEWS.scen) { VIEWS.scen(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); return; }
     if (st.rankMode === 'value') { st.rankMode = 'llm'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言
     if (st.rankMode === 'prov') return subMod.viewProviders(topSeg);
     if (st.rankMode === 't2i' || st.rankMode === 't2v') return subMod.viewMedia(topSeg, st.rankMode);
@@ -687,7 +713,6 @@
 
   applyTheme();
   go('rank');
-  setInterval(updateSrc, 30000);
   setTimeout(function () { C.refreshAll(false); }, 400);
   if (w.Update && w.Update.autoCheck) setTimeout(function () { w.Update.autoCheck(); }, 1500);
 })(window);

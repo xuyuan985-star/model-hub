@@ -242,16 +242,20 @@
         page.innerHTML = topSeg + '<div class="pad">' + (SCENE_VIEWS.indexOf(st.chart) >= 0 ? sceneChips() : '') +
           chartTabs() + '<div style="margin-top:12px">' + chartHtml(scene) + '</div></div>';
         drawChart();
-        page.onclick = function (e) {
-          var sc = e.target.closest('[data-sc]'); if (sc) { st.scene = sc.getAttribute('data-sc'); render(); page.scrollTop = 0; return; }
-          var ch = e.target.closest('[data-ch]'); if (ch) { st.chart = ch.getAttribute('data-ch'); render(); return; }
-          var pk = e.target.closest('[data-pick]');
-          if (pk) {
-            var name = pk.getAttribute('data-pick'), i = st.sel.indexOf(name);
+        // 只给本页自己的按钮绑定；不接管 page.onclick，顶部分段（大语言 / 设计场景 / 其他）仍由 app.js 处理
+        [].forEach.call(page.querySelectorAll('[data-sc]'), function (b) {
+          b.addEventListener('click', function () { st.scene = b.getAttribute('data-sc'); render(); page.scrollTop = 0; });
+        });
+        [].forEach.call(page.querySelectorAll('[data-ch]'), function (b) {
+          b.addEventListener('click', function () { st.chart = b.getAttribute('data-ch'); render(); });
+        });
+        [].forEach.call(page.querySelectorAll('[data-pick]'), function (b) {
+          b.addEventListener('click', function () {
+            var name = b.getAttribute('data-pick'), i = st.sel.indexOf(name);
             if (i >= 0) st.sel.splice(i, 1); else { st.sel.push(name); if (st.sel.length > 2) st.sel.shift(); }
             render();
-          }
-        };
+          });
+        });
       }
     };
   }
