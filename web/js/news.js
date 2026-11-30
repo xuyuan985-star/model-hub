@@ -207,14 +207,9 @@
       // 进入快讯页即视为看过置顶速报，底部标签的红点随之熄灭
       if (rows.some(function (x) { return !!x.pin; })) NS.markPinsSeen();
 
-      var html = '<div class="chips">' + cats.map(function (c) {
-        var n = c[0] === 'all' ? all.length : c[0] === 'pin' ? all.filter(function (x) { return !!x.pin; }).length : all.filter(function (x) { return x.cat === c[0]; }).length;
-        return '<button class="chip' + (c[0] === cat ? ' on' : '') + '" data-nc="' + c[0] + '">' + esc(c[1]) + (n ? ' ' + n : '') + '</button>';
-      }).join('') + '</div>' +
-        '<div class="tools"><div class="sbox"><input class="search" id="newsQ" placeholder="搜索快讯关键词（如 GPT、调价、DeepSeek）" value="' + esc(st.newsQ || '') + '">' +
-        (st.newsQ ? '<button class="sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div>' +
-        '<button class="tog" id="rssCfg">订阅源</button></div>' +
-        '<div class="hint"><span>' + rows.length + ' 条快讯 · 每日自动轮换</span><span>订阅源可自定义</span></div>';
+      // 顶部只留搜索栏
+      var html = '<div class="tools"><div class="sbox"><input class="search" id="newsQ" placeholder="搜索快讯关键词（如 GPT、调价、DeepSeek）" value="' + esc(st.newsQ || '') + '">' +
+        (st.newsQ ? '<button class="sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div></div>';
 
       if (!shown.length) {
         html += '<div class="empty"><b>' + (cat === 'pin' ? '暂时没有置顶速报' : '没有符合的快讯') + '</b>' +
@@ -236,17 +231,12 @@
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreN">再看 ' + Math.min(30, rows.length - shown.length) + ' 条</button></div>';
 
       page.innerHTML = html;
-      page.querySelector('.chips').addEventListener('click', function (e) {
-        var b = e.target.closest('[data-nc]'); if (!b) return;
-        st.newsCat = b.getAttribute('data-nc'); st.rankLimit = 50; render();
-      });
       $('#newsQ').addEventListener('input', A.debounce(function (e) {
         st.newsQ = e.target.value; st.rankLimit = 50;
         var pos = e.target.selectionStart; render();
         var q = $('#newsQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
       }, 250));
       var clr = page.querySelector('[data-clr="newsQ"]'); if (clr) clr.onclick = function () { st.newsQ = ''; render(); };
-      $('#rssCfg').onclick = customRssSheet;
       if ($('#moreN')) $('#moreN').onclick = function () { st.rankLimit += 30; render(); };
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {
