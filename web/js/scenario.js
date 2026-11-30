@@ -22,9 +22,15 @@
     { k: 'dashboard', n: '看板 / 后台', d: '信息密度与数据层级' },
     { k: 'landing', n: '官网 / 落地页', d: '品牌表达与转化路径' }
   ];
+  // 每个场景一个主色，用于图标、进度条与选中态；与 app.css 的 --dian / --jin / --good 同族
+  var TINT = { web: '#3B82F6', mobile: '#8B5CF6', desktop: '#0EA5E9', dashboard: '#F59E0B', landing: '#EC4899' };
   var DELIVER = 80;   // 可交付线
 
   var st = { scene: 'web' };
+
+  function icon(k, px) {
+    return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none">' + ICON[k] + '</svg>';
+  }
 
   function rows(key) {
     var d = w.SCENARIO_DATA || {};
@@ -36,7 +42,9 @@
 
     function sceneChips() {
       return '<div class="chips">' + SCENES.map(function (s) {
-        return '<button class="chip' + (st.scene === s.k ? ' on' : '') + '" data-sc="' + s.k + '"><svg class="sc-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[s.k] + '</svg>' + esc(s.n) + '</button>';
+        var on = st.scene === s.k;
+        var sty = on ? ' style="background:' + TINT[s.k] + ';border-color:' + TINT[s.k] + ';color:#fff"' : '';
+        return '<button class="chip' + (on ? ' on' : '') + '" data-sc="' + s.k + '"' + sty + '>' + icon(s.k, 14) + esc(s.n) + '</button>';
       }).join('') + '</div>';
     }
 
@@ -52,15 +60,27 @@
       var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
       var list = rows(scene.k);
       var html = '<div class="pad">' + sceneChips() +
-        '<p class="mut" style="font-size:13px;margin:6px 0 10px">' + esc(scene.d) + ' · 满分 100 · 80 分以上可交付</p>';
+        '<div style="display:flex;align-items:center;gap:10px;margin:12px 0 10px;padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid ' + TINT[scene.k] + '66;color:' + TINT[scene.k] + '">' + icon(scene.k, 22) +
+        '<div><b style="font-size:15px">' + esc(scene.n) + '</b><div style="font-size:12px;opacity:.85">' + esc(scene.d) + ' · 满分 100 · 80 分以上可交付</div></div></div>';
       if (!list.length) {
         html += '<div class="empty"><b>暂无这个场景的数据</b></div>';
       } else {
-        html += '<div class="list">' + list.map(function (r, i) {
+        var top = list[0].score;
+        html += '<div class="list" style="background:var(--surface);border-radius:12px;padding:2px 12px;box-shadow:0 1px 2px rgba(0,0,0,.08)">' + list.map(function (r, i) {
           var ok = r.score >= DELIVER;
-          return '<div class="row"><div class="mid"><div class="nm"><span class="nt">' + esc(r.name) + '</span></div>' +
-            '<div class="sub">' + (i === 0 ? '本场景领先' : '第 ' + (i + 1) + ' 名') + (ok ? ' · 可交付' : '') + '</div></div>' +
-            '<div class="val">' + r.score.toFixed(1) + '<small>/100</small></div></div>';
+          var medal = i === 0 ? '#D4A017' : i === 1 ? '#9AA4B2' : i === 2 ? '#C77B3A' : '';
+          var seal = medal
+            ? '<span style="flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 var(--num);color:#fff;background:' + medal + '">' + (i + 1) + '</span>'
+            : '<span class="seal" style="color:' + TINT[scene.k] + ';border-color:' + TINT[scene.k] + '55">' + (i + 1) + '</span>';
+          var pct = Math.max(4, Math.round(r.score / top * 100));
+          var badge = ok
+            ? '<span style="font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:' + TINT[scene.k] + '22;color:' + TINT[scene.k] + '">可交付</span>'
+            : '<span style="font-size:11px;color:var(--ink3)">未达 80</span>';
+          return '<div class="row" style="flex-wrap:wrap;row-gap:6px">' + seal +
+            '<div class="mid" style="min-width:0"><div class="nm"><span class="nt">' + esc(r.name) + '</span></div>' +
+            '<div style="display:flex;align-items:center;gap:8px;margin-top:4px">' + badge + '<span style="font-size:11px;color:var(--ink3)">' + (i === 0 ? '本场景领先' : '第 ' + (i + 1) + ' 名') + '</span></div></div>' +
+            '<div class="val" style="color:' + (i === 0 ? TINT[scene.k] : 'var(--ink)') + '">' + r.score.toFixed(1) + '<small>/100</small></div>' +
+            '<div style="width:100%;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin-top:2px"><div style="height:100%;width:' + pct + '%;background:' + TINT[scene.k] + ';border-radius:2px"></div></div></div>';
         }).join('') + '</div>';
       }
       html += methodology() + '</div>';
