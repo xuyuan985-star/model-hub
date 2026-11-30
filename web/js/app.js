@@ -468,9 +468,10 @@
   }
 
   VIEWS.rank = function () {
-    var topSeg = subMod.segHtml([['llm', '大语言'], ['cn', '中文评测'], ['value', '性价比'], ['t2i', '生图'], ['t2v', '视频']], st.rankMode, 'data-rm');
+    var topSeg = subMod.segHtml([['llm', '大语言'], ['cn', '中文评测'], ['scen', '设计场景'], ['t2i', '生图'], ['t2v', '视频']], st.rankMode, 'data-rm');
     if (st.rankMode === 'cn' && w.CnBench) return VIEWS.cn(topSeg);
-    if (st.rankMode === 'value') return viewValue(topSeg);
+    if (st.rankMode === 'scen' && VIEWS.scen) return VIEWS.scen(topSeg);
+    if (st.rankMode === 'value') { st.rankMode = 'llm'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言
     if (st.rankMode === 'prov') return subMod.viewProviders(topSeg);
     if (st.rankMode === 't2i' || st.rankMode === 't2v') return subMod.viewMedia(topSeg, st.rankMode);
     var aa = C.sources.aa.data;
@@ -649,62 +650,6 @@
   };
 
   // ================= 性价比（并入价格页的「性价比」子页） =================
-  function viewValue(topSeg) {
-    var aa = C.sources.aa.data;
-    if (!aa) { page.innerHTML = topSeg + empty('正在获取榜单', ''); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); return; }
-    var pts = dedupeVariants(aa.models).filter(function (m) { var p = blendPrice(m); return m.intelligenceIndex != null && p > 0; });
-    var fr = N.frontier(pts.map(function (m) { return { x: blendPrice(m), y: m.intelligenceIndex, m: m }; }));
-    var frSet = {}; fr.forEach(function (p) { frSet[p.m.id] = 1; });
-    var rows = pts.map(function (m) { return { m: m, v: m.intelligenceIndex / Math.sqrt(blendPrice(m)), front: !!frSet[m.id] }; });
-    rows.sort(function (a, b) { return b.v - a.v; });
-    if (st.vq) { var q = st.vq.toLowerCase(); rows = rows.filter(function (r) { return (r.m.name + ' ' + r.m.creatorName).toLowerCase().indexOf(q) >= 0; }); }
-    var vShown = rows.slice(0, st.rankLimit || 60);
-
-    var html = topSeg + '<div class="pad"><div class="chartbox">' +
-      '<div class="chart-hd"><b>价格与智能前沿</b><span>点圆点看模型详情</span></div>' +
-      '<canvas id="cv"></canvas>' +
-      '<div class="chartlg"><span><i class="z"></i>同价位最强</span><span><i class="d"></i>其他模型</span><span class="tip">越靠左上越划算</span></div></div></div>' +
-      '<div class="tools">' + searchBox('vq', st.vq, '搜索模型或厂商') + '</div>';
-
-    if (!vShown.length) {
-      html += '<div class="empty"><b>没有符合的模型</b><div class="btns"><button class="btn sm" id="clrFv">清除筛选</button></div></div>';
-    } else {
-      html += '<div class="list">' + vShown.map(function (r, i) {
-        var key = r.m.releaseName || r.m.name;
-        return '<button class="row' + (isFav(key) ? ' fav' : '') + '" data-i="' + i + '">' + (isFav(key) ? '<i class="gdot"></i>' : '') + seal(i + 1) +
-          '<div class="mid"><div class="nm">' + logo(r.m.creatorName) + '<span class="nt">' + esc(r.m.releaseName || r.m.shortName || r.m.name) + '</span></div>' +
-          '<div class="sub">智能 ' + fmtNum(r.m.intelligenceIndex) + ' · ' + C.money(blendPrice(r.m)) + ' / 百万字' + (r.front ? ' · 同价位最强' : '') + '</div></div>' +
-          '<div class="val">' + r.v.toFixed(1) + '<small>性价比</small></div></button>';
-      }).join('') + '</div>';
-    }
-    if (rows.length > vShown.length) html += '<div class="morewrap"><button class="btn sm" id="moreVal">再看 ' + Math.min(40, rows.length - vShown.length) + ' 个</button></div>';
-    html += '<p class="foot">' + rows.length + ' 个官方报价模型 · 长按可加入对比</p>';
-    page.innerHTML = html;
-    subMod.bindSeg('.seg', 'data-rm', 'rankMode');
-
-    $('#vq').addEventListener('input', debounce(function (e) { st.vq = e.target.value; st.rankLimit = 60; var pos = e.target.selectionStart; render(); var q = $('#vq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
-    var clrVq = page.querySelector('[data-clr="vq"]'); if (clrVq) clrVq.onclick = function () { st.vq = ''; st.rankLimit = 60; render(); };
-    if ($('#moreVal')) $('#moreVal').onclick = function () { st.rankLimit += 40; render(); };
-    if ($('#clrFv')) $('#clrFv').onclick = function () { st.vq = ''; st.rankLimit = 60; render(); };
-    var vlist = page.querySelector('.list');
-    if (vlist) {
-      vlist.addEventListener('click', function (e) { var b = e.target.closest('[data-i]'); if (b) modelSheet(vShown[+b.getAttribute('data-i')].m); });
-      bindLongPress(vlist, function (i) { return vShown[i] && vShown[i].m; });
-    }
-    var cvv = $('#cv');
-    if (cvv) {
-      X.drawScatter(cvv, pts, fr);
-      cvv.onclick = function (e) {
-        var r = cvv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, best = null, bd = 26;
-        (cvv.__dots || []).forEach(function (p) {
-          var d = Math.sqrt(Math.pow(p.x - x, 2) + Math.pow(p.y - y, 2)) - (p.z ? 4 : 0);
-          if (d < bd) { bd = d; best = p; }
-        });
-        if (best) modelSheet(best.m);
-      };
-    }
-  }
-
   // ---------- 注册子视图与额度/更多/赞赏页并启动 ----------
   subMod = w.registerSubViews({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, modelSheet: modelSheet });
   moreMod = w.registerMoreViews({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go, openDlg: openDlg, closeDlg: closeDlg, pickDlg: pickDlg });
@@ -713,6 +658,7 @@
   if (w.registerWorkshopView) { var wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
   if (w.CnBench) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce });
+  if (w.Scenario) VIEWS.scen = w.Scenario.registerView({ page: page, toast: toast, render: render }).view;
   if (w.TokenCalc) {
     VIEWS.token = w.TokenCalc.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce, pickDlg: pickDlg, setCalcMode: subMod.setCalcMode });
     subMod.setTokenView(VIEWS.token);
