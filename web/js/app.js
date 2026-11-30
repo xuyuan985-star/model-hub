@@ -467,8 +467,29 @@
     }, 'wide');
   }
 
+  /** 其他榜单：中文评测 / 生图 / 视频 压缩成一行小按钮，点哪个切到哪个 */
+  function otherSheetHtml() {
+    var items = [['cn', '中文评测', '国内模型中文能力'], ['t2i', '生图', '文生图排名'], ['t2v', '视频', '文生视频排名']];
+    return '<div class="pad"><div class="list" style="background:var(--surface);border-radius:12px;padding:2px 12px">' + items.map(function (it) {
+      return '<button class="row" data-oth="' + it[0] + '"><div class="mid"><div class="nm"><span class="nt">' + it[1] + '</span></div><div class="sub">' + it[2] + '</div></div><span class="mut" style="font-size:18px">›</span></button>';
+    }).join('') + '</div></div>';
+  }
+  function bindOther() {
+    page.onclick = function (e) {
+      var b = e.target.closest('[data-oth]');
+      if (b) { st.rankMode = b.getAttribute('data-oth'); render(); page.scrollTop = 0; return; }
+      var seg = e.target.closest('[data-rm]');
+      if (seg) { st.rankMode = seg.getAttribute('data-rm'); render(); }
+    };
+  }
+
   VIEWS.rank = function () {
-    var topSeg = subMod.segHtml([['llm', '大语言'], ['cn', '中文评测'], ['scen', '设计场景'], ['t2i', '生图'], ['t2v', '视频']], st.rankMode, 'data-rm');
+    // 榜单精简：大语言 与 设计场景 常驻；中文评测 / 生图 / 视频 收进「其他」
+    var OTHER = ['cn', 't2i', 't2v'];
+    var otherLab = { cn: '中文评测', t2i: '生图', t2v: '视频' };
+    var isOther = OTHER.indexOf(st.rankMode) >= 0;
+    var topSeg = subMod.segHtml([['llm', '大语言'], ['scen', '设计场景'], ['other', isOther ? otherLab[st.rankMode] : '其他 ›']], isOther ? 'other' : st.rankMode, 'data-rm');
+    if (st.rankMode === 'other') { page.innerHTML = topSeg + otherSheetHtml(); bindOther(); return; }
     if (st.rankMode === 'cn' && w.CnBench) return VIEWS.cn(topSeg);
     if (st.rankMode === 'scen' && VIEWS.scen) return VIEWS.scen(topSeg);
     if (st.rankMode === 'value') { st.rankMode = 'llm'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言
