@@ -217,13 +217,6 @@
       if (st.chart === 'bubble') return chartBox('效率：耗时 × 综合分', '气泡越大输入 Token 越多');
       return '';
     }
-    function methodology() {
-      return '<details class="card" style="margin-top:14px;padding:10px 12px"><summary style="font-size:13px;font-weight:600;cursor:pointer">评测方法</summary>' +
-        '<p class="mut" style="font-size:13px;line-height:1.7">各模型围绕统一的设计任务评测，覆盖五类场景。单份产物满分 100 分：' +
-        '<b>需求完成度 30 分</b>，逐项核对页面、内容、状态与交互；<b>设计质量 70 分</b>，从布局与可读性、信息层级、风格匹配、配色对比、图片适配五方面评分。' +
-        '评分前先检查产物能否正常打开，无法渲染的按零分计。80 分以上为可交付。' +
-        '这是原型质量标准，不等同于可直接上线。耗时与成本按实测均值与官方标价估算，不计入评分。</p></details>';
-    }
     function drawChart() {
       var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
       var c = null;
@@ -245,9 +238,7 @@
       view: function (topSeg) {
         var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
         page.innerHTML = topSeg + '<div class="pad">' + sceneChips() +
-          '<div style="display:flex;align-items:center;gap:10px;margin:12px 0 10px;padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid ' + TINT[scene.k] + '66;color:' + TINT[scene.k] + '">' + icon(scene.k, 22) +
-          '<div><b style="font-size:15px">' + esc(scene.n) + '</b><div style="font-size:12px;opacity:.85">' + esc(scene.d) + ' · 满分 100 · 80 分以上可交付</div></div></div>' +
-          chartTabs() + '<div style="margin-top:12px">' + chartHtml(scene) + '</div>' + methodology() + '</div>';
+          chartTabs() + '<div style="margin-top:12px">' + chartHtml(scene) + '</div></div>';
         drawChart();
         page.onclick = function (e) {
           var sc = e.target.closest('[data-sc]'); if (sc) { st.scene = sc.getAttribute('data-sc'); render(); page.scrollTop = 0; return; }
