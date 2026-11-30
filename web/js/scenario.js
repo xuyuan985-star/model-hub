@@ -89,7 +89,7 @@
   }
 
   function drawRadar(c) {
-    var g = c.g, cx = c.W / 2, cy = c.H / 2 + 4, R = Math.min(c.W, c.H) / 2 - 34;
+    var g = c.g, cx = c.W / 2, cy = c.H / 2 + 4, R = Math.min(c.W / 2 - 58, c.H / 2 - 34);
     var n = SCENES.length;
     var ang = function (i) { return -Math.PI / 2 + i * 2 * Math.PI / n; };
     g.strokeStyle = lineCol(); g.fillStyle = ink(); g.font = '11px sans-serif';
@@ -193,7 +193,7 @@
     function pickChips() {
       var all = modelsList().filter(function (x) { return x.m.overall; }).sort(function (a, b) { return b.m.overall.score - a.m.overall.score; }).slice(0, 8);
       if (!st.sel.length) st.sel = all.slice(0, 2).map(function (x) { return x.name; });
-      return '<div class="chips" style="margin-top:8px">' + all.map(function (x) {
+      return '<div class="chips" style="margin-top:8px;flex-wrap:wrap">' + all.map(function (x) {
         var on = st.sel.indexOf(x.name) >= 0;
         return '<button class="chip' + (on ? ' on' : '') + '" data-pick="' + esc(x.name) + '">' + esc(x.name) + '</button>';
       }).join('') + '</div>';
