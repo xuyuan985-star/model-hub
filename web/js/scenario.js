@@ -57,11 +57,12 @@
   function axes(c, o) {
     var g = c.g, L = 40, R = c.W - 10, T = 26, B = c.H - 30;
     g.strokeStyle = lineCol(); g.lineWidth = 1; g.fillStyle = ink(); g.font = '11px sans-serif';
-    for (var i = 0; i <= 4; i++) {
-      var y = B - (B - T) * i / 4;
+    var ticks = o.yTicks || [o.yMin, o.yMax];
+    ticks.forEach(function (v) {
+      var y = B - (v - o.yMin) / (o.yMax - o.yMin) * (B - T);
       g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke();
-      g.fillText(String(Math.round(o.yMin + (o.yMax - o.yMin) * i / 4)), 2, y + 4);
-    }
+      g.fillText(String(v), 2, y + 4);
+    });
     g.fillText(o.xTitle, R - g.measureText(o.xTitle).width, c.H - 8);
     g.fillText(o.yTitle, 4, 14);
     return { L: L, R: R, T: T, B: B };
@@ -70,7 +71,7 @@
   function drawScatter(c, sc) {
     var pts = [];
     modelsList().forEach(function (x) { var p = scenePt(x.name, sc); if (p && p.cost > 0) pts.push({ name: x.name, s: p.score, c: p.cost }); });
-    var A = axes(c, { yMin: 40, yMax: 100, xTitle: '单份成本（美元，对数）', yTitle: '场景得分' });
+    var A = axes(c, { yMin: 40, yMax: 100, yTicks: [40, 60, 80, 100], xTitle: '单份成本（美元，对数）', yTitle: '场景得分' });
     var lo = Math.log10(0.01), hi = Math.log10(3);
     var X = function (v) { return A.L + (Math.log10(v) - lo) / (hi - lo) * (A.R - A.L); };
     var Y = function (s) { return A.B - (s - 40) / 60 * (A.B - A.T); };
@@ -118,20 +119,27 @@
   function drawBubble(c) {
     var pts = [];
     modelsList().forEach(function (x) { var o = x.m.overall, e = x.m.eff; if (o && e) pts.push({ name: x.name, s: o.score, t: e.min, k: e.inK }); });
-    var A = axes(c, { yMin: 50, yMax: 100, xTitle: '完成耗时（分钟）', yTitle: '综合平均分' });
-    var maxT = 240, maxK = Math.max.apply(null, pts.map(function (p) { return p.k; })) || 1;
-    var X = function (t) { return A.L + Math.min(t, maxT) / maxT * (A.R - A.L); };
-    var Y = function (s) { return A.B - (s - 50) / 50 * (A.B - A.T); };
+    var A = axes(c, { yMin: 60, yMax: 100, yTicks: [60, 70, 80, 90, 100], xTitle: '耗时（分钟，对数）', yTitle: '综合分' });
+    var maxK = Math.max.apply(null, pts.map(function (p) { return p.k; })) || 1;
+    // 对数轴：1 分钟到 240 分钟；耗时越短越靠左
+    var X = function (t) { return A.L + (Math.log10(Math.max(1, t))) / Math.log10(240) * (A.R - A.L); };
+    var Y = function (s) { return A.B - (Math.max(60, s) - 60) / 40 * (A.B - A.T); };
     var g = c.g;
     g.fillStyle = '#137A5918'; g.fillRect(A.L, A.T, X(10) - A.L, Y(85) - A.T);
     g.fillStyle = ink(); g.font = '10px sans-serif'; g.fillText('高分 · 高效率', A.L + 4, A.T + 12);
     pts.forEach(function (p) {
       var good = p.s >= 85 && p.t <= 10;
-      g.beginPath(); g.arc(X(p.t), Y(p.s), 4 + 14 * Math.sqrt(p.k / maxK), 0, Math.PI * 2);
+      g.beginPath(); g.arc(X(p.t), Y(p.s), 4 + 12 * Math.sqrt(p.k / maxK), 0, Math.PI * 2);
       g.fillStyle = good ? '#137A59CC' : '#3B82F666'; g.fill();
     });
-    pts.slice().sort(function (a, b) { return b.s - a.s; }).slice(0, 4).forEach(function (p) {
-      g.fillStyle = ink(); g.font = '10px sans-serif'; g.fillText(p.name, X(p.t) + 10, Y(p.s) + 4);
+    // 只标前 3 名，且与已标过的标签保持距离，避免重叠
+    var placed = [];
+    pts.slice().sort(function (a, b) { return b.s - a.s; }).forEach(function (p) {
+      if (placed.length >= 3) return;
+      var lx = X(p.t) + 9, ly = Y(p.s) + 4;
+      if (placed.some(function (q) { return Math.abs(q.x - lx) < 90 && Math.abs(q.y - ly) < 14; })) return;
+      placed.push({ x: lx, y: ly });
+      g.fillStyle = ink(); g.font = '10px sans-serif'; g.fillText(p.name, lx, ly);
     });
     c.hit = pts.map(function (p) { return { name: p.name, x: X(p.t), y: Y(p.s), label: p.t.toFixed(1) + ' 分钟 · ' + p.s.toFixed(1) + ' 分' }; });
   }
@@ -206,7 +214,7 @@
       if (st.chart === 'heat') return '<div class="card" style="padding:12px;background:var(--surface)"><b style="font-size:14px">模型 × 场景热力</b><p class="mut" style="font-size:11px;margin:2px 0 8px">颜色越深分数越高，按综合平均分排序</p>' + heatHtml() + '</div>';
       if (st.chart === 'scatter') return chartBox(scene.n + '：得分 × 单份成本', '越靠左上越划算');
       if (st.chart === 'radar') return chartBox('五场景能力雷达', st.sel.length ? '点下方模型切换对比' : '选择模型（最多 2 个）', pickChips());
-      if (st.chart === 'bubble') return chartBox('效率气泡：耗时 × 综合分', '气泡越大输入 Token 越多');
+      if (st.chart === 'bubble') return chartBox('效率：耗时 × 综合分', '气泡越大输入 Token 越多');
       return '';
     }
     function methodology() {
