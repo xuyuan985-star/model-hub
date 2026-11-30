@@ -138,14 +138,17 @@
 
   function heatHtml() {
     var list = modelsList().filter(function (x) { return x.m.overall; }).sort(function (a, b) { return b.m.overall.score - a.m.overall.score; });
-    var head = '<div class="heat-row"><span class="heat-nm"></span>' + SCENES.map(function (s) {
-      return '<span class="heat-h" title="' + esc(s.n) + '" style="color:' + TINT[s.k] + '">' + icon(s.k, 14) + '</span>';
+    // 固定列宽：左侧模型名 1fr，五个场景列各 40px，保证每行数字对齐
+    var grid = 'display:grid;grid-template-columns:minmax(0,1fr) repeat(5,40px);align-items:center;gap:3px;';
+    var head = '<div style="' + grid + 'margin-bottom:4px"><span></span>' + SCENES.map(function (s) {
+      return '<span title="' + esc(s.n) + '" style="display:flex;justify-content:center;color:' + TINT[s.k] + '">' + icon(s.k, 14) + '</span>';
     }).join('') + '</div>';
     return head + list.map(function (x) {
-      return '<div class="heat-row"><span class="heat-nm">' + esc(x.name) + '</span>' + SCENES.map(function (s) {
+      return '<div style="' + grid + '"><span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.name) + '</span>' + SCENES.map(function (s) {
         var p = x.m.scenes[s.k], sc = p ? p.score : null;
-        var a = sc == null ? 0 : Math.max(0.1, Math.min(1, (sc - 50) / 50));
-        return '<span class="heat-c" style="background:' + TINT[s.k] + (sc == null ? '00' : Math.round(a * 255).toString(16).padStart(2, '0')) + '">' + (sc == null ? '—' : sc.toFixed(0)) + '</span>';
+        var a = sc == null ? 0 : Math.max(0.12, Math.min(1, (sc - 50) / 50));
+        var bg = sc == null ? 'transparent' : TINT[s.k] + Math.round(a * 255).toString(16).padStart(2, '0');
+        return '<span style="height:26px;line-height:26px;text-align:center;border-radius:5px;font:600 12px/26px var(--num);background:' + bg + ';color:' + (sc != null && a > 0.55 ? '#fff' : 'var(--ink)') + '">' + (sc == null ? '—' : sc.toFixed(0)) + '</span>';
       }).join('') + '</div>';
     }).join('');
   }
