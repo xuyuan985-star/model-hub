@@ -147,12 +147,12 @@
   function heatHtml() {
     var list = modelsList().filter(function (x) { return x.m.overall; }).sort(function (a, b) { return b.m.overall.score - a.m.overall.score; });
     // 固定列宽：左侧模型名 1fr，五个场景列各 40px，保证每行数字对齐
-    var grid = 'display:grid;grid-template-columns:minmax(0,1fr) repeat(5,40px);align-items:center;gap:3px;';
+    var grid = 'display:grid;grid-template-columns:136px repeat(5,minmax(0,1fr));align-items:center;gap:4px;';
     var head = '<div style="' + grid + 'margin-bottom:4px"><span></span>' + SCENES.map(function (s) {
       return '<span title="' + esc(s.n) + '" style="display:flex;justify-content:center;color:' + TINT[s.k] + '">' + icon(s.k, 14) + '</span>';
     }).join('') + '</div>';
     return head + list.map(function (x) {
-      return '<div style="' + grid + '"><span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.name) + '</span>' + SCENES.map(function (s) {
+      return '<div style="' + grid + '"><span style="font-size:12px;line-height:1.25">' + esc(x.name) + '</span>' + SCENES.map(function (s) {
         var p = x.m.scenes[s.k], sc = p ? p.score : null;
         var a = sc == null ? 0 : Math.max(0.12, Math.min(1, (sc - 50) / 50));
         var bg = sc == null ? 'transparent' : TINT[s.k] + Math.round(a * 255).toString(16).padStart(2, '0');
@@ -218,11 +218,11 @@
       return '';
     }
     function methodology() {
-      return '<div class="card" style="margin-top:14px"><h3>评测方法</h3>' +
+      return '<details class="card" style="margin-top:14px;padding:10px 12px"><summary style="font-size:13px;font-weight:600;cursor:pointer">评测方法</summary>' +
         '<p class="mut" style="font-size:13px;line-height:1.7">各模型围绕统一的设计任务评测，覆盖五类场景。单份产物满分 100 分：' +
         '<b>需求完成度 30 分</b>，逐项核对页面、内容、状态与交互；<b>设计质量 70 分</b>，从布局与可读性、信息层级、风格匹配、配色对比、图片适配五方面评分。' +
         '评分前先检查产物能否正常打开，无法渲染的按零分计。80 分以上为可交付。' +
-        '这是原型质量标准，不等同于可直接上线。耗时与成本按实测均值与官方标价估算，不计入评分。</p></div>';
+        '这是原型质量标准，不等同于可直接上线。耗时与成本按实测均值与官方标价估算，不计入评分。</p></details>';
     }
     function drawChart() {
       var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
