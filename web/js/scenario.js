@@ -30,6 +30,8 @@
     { k: 'bubble', n: '效率' },
     { k: 'heat', n: '热力' }
   ];
+  // 只有这两张图随场景变化；雷达 / 效率 / 热力 是跨场景的，不显示场景按钮
+  var SCENE_VIEWS = ['list', 'scatter'];
   var DELIVER = 80;
 
   var st = { scene: 'web', chart: 'list', sel: [] };
@@ -237,7 +239,7 @@
     return {
       view: function (topSeg) {
         var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
-        page.innerHTML = topSeg + '<div class="pad">' + sceneChips() +
+        page.innerHTML = topSeg + '<div class="pad">' + (SCENE_VIEWS.indexOf(st.chart) >= 0 ? sceneChips() : '') +
           chartTabs() + '<div style="margin-top:12px">' + chartHtml(scene) + '</div></div>';
         drawChart();
         page.onclick = function (e) {
