@@ -23,62 +23,97 @@
   var DRAW_MILESTONES = [10, 50, 100, 300];
   var TIER_GIVE = [{ basic: 1 }, { basic: 2 }, { basic: 3 }, { sr: 1 }];
   var VENDORS = ['OpenAI', 'Anthropic', 'Google', 'DeepSeek'];
-  // 历史模型名录：多年前的大参数 / 小参数 / 蒸馏 / 微调版，[key, 名称, 厂家, 智能分, 稀有度, 发布]
+  // 历史模型名录（全档，含开源 / 蒸馏 / 微调 / 社区衍生）：太老，稀有度封顶 SR
+  // [key, 名称, 厂家, 智能分, 稀有度, 发布, 特点词(用/隔开)]
   var LEGACY = [
-    // —— 大参数旗舰（SSR / SR）——
-    ['gpt-4', 'GPT-4', 'OpenAI', 44, 'SSR', '2023-03'],
-    ['gpt-4-turbo', 'GPT-4 Turbo', 'OpenAI', 42, 'SSR', '2023-11'],
-    ['claude-2', 'Claude 2', 'Anthropic', 41, 'SSR', '2023-07'],
-    ['gemini-1.5-pro', 'Gemini 1.5 Pro', 'Google', 46, 'SSR', '2024-02'],
-    ['palm-2', 'PaLM 2', 'Google', 43, 'SSR', '2023-05'],
-    ['llama-2-70b', 'Llama 2 70B', 'Meta', 39, 'SSR', '2023-07'],
-    ['mixtral-8x22b', 'Mixtral 8x22B', 'Mistral AI', 40, 'SSR', '2023-12'],
-    ['command', 'Cohere Command', 'Cohere', 36, 'SSR', '2023-05'],
-    ['llama-3-70b', 'Llama 3 70B', 'Meta', 38, 'SR', '2024-04'],
-    ['gpt-4o', 'GPT-4o', 'OpenAI', 42, 'SR', '2024-05'],
-    ['gpt-3.5', 'GPT-3.5 Turbo', 'OpenAI', 33, 'SR', '2023-03'],
-    ['gemini-1.5-flash', 'Gemini 1.5 Flash', 'Google', 30, 'SR', '2024-02'],
-    ['mixtral-8x7b', 'Mixtral 8x7B', 'Mistral AI', 28, 'SR', '2023-12'],
-    ['mistral-7b', 'Mistral 7B', 'Mistral AI', 25, 'SR', '2023-10'],
-    ['falcon-180b', 'Falcon 180B', 'TII', 31, 'SR', '2023-05'],
-    ['mpt-30b', 'MPT-30B', 'Mosaic', 27, 'SR', '2023-07'],
-    ['vicuna-33b', 'Vicuna 33B', 'LMSYS', 29, 'SR', '2023-03'],
-    ['palm', 'PaLM 540B', 'Google', 34, 'SR', '2022-04'],
-    ['gpt-3', 'GPT-3 175B', 'OpenAI', 22, 'SR', '2020-06'],
-    ['claude-1', 'Claude 1', 'Anthropic', 26, 'SR', '2023-03'],
-    ['code-llama-34b', 'Code Llama 34B', 'Meta', 25, 'SR', '2023-06'],
-    ['starcoder2', 'StarCoder2 15B', 'BigCode', 21, 'SR', '2023-09'],
-    ['orca-2', 'Orca-2 13B', 'Microsoft', 26, 'SR', '2023-12'],
-    ['llama-2-13b', 'Llama 2 13B', 'Meta', 24, 'SR', '2023-07'],
-    // —— 小参数 / 蒸馏版（R）——
-    ['phi-2', 'Phi-2 2.7B', 'Microsoft', 18, 'R', '2023-12'],
-    ['phi-1', 'Phi-1 1.3B', 'Microsoft', 12, 'R', '2023-04'],
-    ['gemma-7b', 'Gemma 7B', 'Google', 17, 'R', '2024-02'],
-    ['gemma-2b', 'Gemma 2B', 'Google', 13, 'R', '2024-02'],
-    ['llama-3-8b', 'Llama 3 8B', 'Meta', 24, 'R', '2024-04'],
-    ['llama-2-7b', 'Llama 2 7B', 'Meta', 15, 'R', '2023-07'],
-    ['llama-1-13b', 'Llama 1 13B', 'Meta', 12, 'R', '2023-02'],
-    ['llama-1-7b', 'Llama 1 7B', 'Meta', 9, 'R', '2023-02'],
-    ['vicuna-7b', 'Vicuna 7B', 'LMSYS', 13, 'R', '2023-03'],
-    ['code-llama-13b', 'Code Llama 13B', 'Meta', 15, 'R', '2023-06'],
-    ['code-llama-7b', 'Code Llama 7B', 'Meta', 12, 'R', '2023-06'],
-    ['falcon-7b', 'Falcon 7B', 'TII', 14, 'R', '2023-05'],
-    ['zephyr-7b', 'Zephyr 7B', 'HuggingFace', 14, 'R', '2023-10'],
-    ['mpt-7b', 'MPT-7B', 'Mosaic', 11, 'R', '2023-07'],
-    ['starcoder', 'StarCoder 3B', 'BigCode', 12, 'R', '2023-05'],
-    ['bloom-56b', 'BLOOM 56B', 'BigScience', 18, 'R', '2022-10'],
-    ['gpt-neox', 'GPT-NeoX 20B', 'EleutherAI', 13, 'R', '2022-02'],
-    ['gpt-j', 'GPT-J 6B', 'EleutherAI', 9, 'R', '2021-11'],
-    ['opt-13b', 'OPT 13B', 'Meta', 11, 'R', '2022-05'],
-    ['codex', 'Codex', 'OpenAI', 16, 'R', '2021-07'],
-    ['dolly-12b', 'Dolly 12B', 'Databricks', 10, 'R', '2023-03'],
-    ['open-llama', 'OpenLLaMA 13B', 'OpenLLaMA', 13, 'R', '2023-07'],
-    ['orca-1', 'Orca 1 13B', 'Microsoft', 16, 'R', '2023-09'],
+    // —— 大参数旗舰（降 SR）——
+    ['gemini-1.5-pro', 'Gemini 1.5 Pro', 'Google', 46, 'SR', '2024-02', '长上下文/多模态'],
+    ['deepseek-v2', 'DeepSeek-V2 67B', 'DeepSeek', 45, 'SR', '2024-05', '开源/MoE/MLA'],
+    ['gpt-4', 'GPT-4', 'OpenAI', 44, 'SR', '2023-03', '闭源/旗舰'],
+    ['palm-2', 'PaLM 2', 'Google', 43, 'SR', '2023-05', '多模态/旗舰'],
+    ['gpt-4o', 'GPT-4o', 'OpenAI', 42, 'SR', '2024-05', '闭源/多模态'],
+    ['gpt-4-turbo', 'GPT-4 Turbo', 'OpenAI', 42, 'SR', '2023-11', '闭源/指令增强'],
+    ['claude-2', 'Claude 2', 'Anthropic', 41, 'SR', '2023-07', '闭源/长文'],
+    ['mistral-large', 'Mistral Large', 'Mistral AI', 41, 'SR', '2024-06', '闭源/MoE'],
+    ['llama-2-70b', 'Llama 2 70B', 'Meta', 39, 'SR', '2023-07', '开源/旗舰'],
+    ['mixtral-8x22b', 'Mixtral 8x22B', 'Mistral AI', 40, 'SR', '2023-12', '开源/MoE'],
+    ['qwen-72b', 'Qwen 72B', 'Qwen', 38, 'SR', '2024-06', '开源/多语言'],
+    ['llama-3-70b', 'Llama 3 70B', 'Meta', 38, 'SR', '2024-04', '开源/对话'],
+    ['command', 'Cohere Command', 'Cohere', 36, 'SR', '2023-05', '企业级/闭源'],
+    ['internlm-20b', 'InternLM 20B', 'Shanghai AI Lab', 35, 'SR', '2023-10', '开源/中英'],
+    ['blue-lm-50b', 'BlueLM 50B', 'Microsoft', 34, 'SR', '2023-08', '开源/多语言'],
+    ['palm', 'PaLM 540B', 'Google', 34, 'SR', '2022-04', '闭源/上古旗舰'],
+    ['yi-34b', 'Yi 34B', '01.AI', 33, 'SR', '2023-11', '开源/中文'],
+    ['gpt-3.5', 'GPT-3.5 Turbo', 'OpenAI', 33, 'SR', '2023-03', '闭源/指令'],
+    ['claude-3-haiku', 'Claude 3 Haiku', 'Anthropic', 32, 'SR', '2024-02', '闭源/极速'],
+    ['gemini-1.5-flash', 'Gemini 1.5 Flash', 'Google', 30, 'SR', '2024-02', '轻量/极速'],
+    ['vicuna-33b', 'Vicuna 33B', 'LMSYS', 29, 'SR', '2023-03', '开源/对话'],
+    ['mixtral-8x7b', 'Mixtral 8x7B', 'Mistral AI', 28, 'SR', '2023-12', '开源/MoE'],
+    ['mpt-30b', 'MPT-30B', 'Mosaic', 27, 'SR', '2023-07', '开源'],
+    ['claude-1', 'Claude 1', 'Anthropic', 26, 'SR', '2023-03', '闭源'],
+    ['orca-2', 'Orca-2 13B', 'Microsoft', 26, 'SR', '2023-12', '蒸馏/指令'],
+    ['code-llama-34b', 'Code Llama 34B', 'Meta', 25, 'SR', '2023-06', '开源/代码'],
+    ['mistral-7b', 'Mistral 7B', 'Mistral AI', 25, 'SR', '2023-10', '开源'],
+    ['llama-2-13b', 'Llama 2 13B', 'Meta', 24, 'SR', '2023-07', '开源/对话'],
+    ['starcoder2', 'StarCoder2 15B', 'BigCode', 21, 'SR', '2023-09', '开源/代码'],
+    ['gpt-3', 'GPT-3 175B', 'OpenAI', 22, 'SR', '2020-06', '闭源/补全'],
+    ['falcon-180b', 'Falcon 180B', 'TII', 31, 'SR', '2023-05', '开源/多语言'],
+    // —— 小参数 / 开源（R）——
+    ['deepseek-67b', 'DeepSeek 67B', 'DeepSeek', 27, 'R', '2023-11', '开源/中文'],
+    ['qwen-14b', 'Qwen 14B', 'Qwen', 19, 'R', '2023-08', '开源/多语言'],
+    ['gemma-7b', 'Gemma 7B', 'Google', 17, 'R', '2024-02', '开源/多语言'],
+    ['qwen-1.5-7b', 'Qwen 1.5 7B', 'Qwen', 17, 'R', '2024-02', '开源/中文'],
+    ['baichuan-13b-chat', 'Baichuan 13B Chat', 'Baichuan', 16, 'R', '2023-06', '开源/中文/对话'],
+    ['qwen-7b', 'Qwen 7B', 'Qwen', 16, 'R', '2023-08', '开源/中文'],
+    ['codex', 'Codex', 'OpenAI', 16, 'R', '2021-07', '闭源/代码'],
+    ['baichuan-7b', 'Baichuan 7B', 'Baichuan', 13, 'R', '2023-03', '开源/中文'],
+    ['chatglm-6b', 'ChatGLM 6B', 'Tsinghua', 15, 'R', '2023-03', '开源/中英'],
+    ['skywork-13b', 'Skywork 13B', 'Skywork', 15, 'R', '2024-01', '开源'],
+    ['dolphin-13b', 'Dolphin 13B', 'Cognitive', 14, 'R', '2024-01', '微调/对齐'],
+    ['wizardlm-13b', 'WizardLM 13B', 'Microsoft', 14, 'R', '2023-08', '微调/指令'],
+    ['falcon-7b', 'Falcon 7B', 'TII', 14, 'R', '2023-05', '开源'],
+    ['zephyr-7b', 'Zephyr 7B', 'HuggingFace', 14, 'R', '2023-10', '开源/对齐'],
+    ['nous-hermes-13b', 'Nous-Hermes 13B', 'Nous', 15, 'R', '2023-11', '微调/角色'],
+    ['open-llama', 'OpenLLaMA 13B', 'OpenLLaMA', 13, 'R', '2023-07', '开源'],
+    ['vicuna-7b', 'Vicuna 7B', 'LMSYS', 13, 'R', '2023-03', '开源/对话'],
+    ['guanaco-13b', 'Guanaco 13B', 'TheBloke', 13, 'R', '2023-03', '微调/对话'],
+    ['code-llama-13b', 'Code Llama 13B', 'Meta', 15, 'R', '2023-06', '开源/代码'],
+    ['code-llama-7b', 'Code Llama 7B', 'Meta', 12, 'R', '2023-06', '开源/代码'],
+    ['mpt-7b', 'MPT-7B', 'Mosaic', 11, 'R', '2023-07', '开源'],
+    ['starcoder', 'StarCoder 3B', 'BigCode', 12, 'R', '2023-05', '开源/代码'],
+    ['redpajama-13b', 'RedPajama 13B', 'Together', 12, 'R', '2023-07', '开源'],
+    ['olmo-7b', 'OLMo 7B', 'AI2', 11, 'R', '2024-01', '全开源'],
+    ['falcon-11b', 'Falcon 11B', 'TII', 14, 'R', '2023-05', '开源'],
+    ['llama-3-8b', 'Llama 3 8B', 'Meta', 24, 'R', '2024-04', '开源/对话'],
+    ['llama-2-7b', 'Llama 2 7B', 'Meta', 15, 'R', '2023-07', '开源'],
+    ['llama-1-13b', 'Llama 1 13B', 'Meta', 12, 'R', '2023-02', '开源'],
+    ['llama-1-7b', 'Llama 1 7B', 'Meta', 9, 'R', '2023-02', '开源'],
+    ['gpt-neox', 'GPT-NeoX 20B', 'EleutherAI', 13, 'R', '2022-02', '开源'],
+    ['gpt-j', 'GPT-J 6B', 'EleutherAI', 9, 'R', '2021-11', '开源'],
+    ['opt-13b', 'OPT 13B', 'Meta', 11, 'R', '2022-05', '开源'],
+    ['opt-1.3b', 'OPT 1.3B', 'Meta', 8, 'R', '2022-05', '开源/小参数'],
+    ['bloom-56b', 'BLOOM 56B', 'BigScience', 18, 'R', '2022-10', '开源/多语言'],
+    ['bloom-7b', 'BLOOM 7B', 'BigScience', 10, 'R', '2022-10', '开源/多语言'],
+    // —— 蒸馏版（R）——
+    ['phi-2', 'Phi-2 2.7B', 'Microsoft', 18, 'R', '2023-12', '蒸馏/小模型'],
+    ['phi-1', 'Phi-1 1.3B', 'Microsoft', 12, 'R', '2023-04', '蒸馏/小模型'],
+    ['orca-1', 'Orca 1 13B', 'Microsoft', 16, 'R', '2023-09', '蒸馏'],
+    ['gemma-2b', 'Gemma 2B', 'Google', 13, 'R', '2024-02', '端侧/蒸馏'],
     // —— 微调版（R）——
-    ['alpaca-13b', 'Alpaca 13B', 'Stanford', 10, 'R', '2023-03'],
-    ['self-instruct', 'Self-Instruct', 'Allen Institute', 8, 'R', '2022-12'],
-    ['dolly-instruct', 'Dolly 12B Instruct', 'Databricks', 12, 'R', '2023-03'],
-    ['guanaco-13b', 'Guanaco 13B', 'TheBloke', 13, 'R', '2023-03']
+    ['alpaca-13b', 'Alpaca 13B', 'Stanford', 10, 'R', '2023-03', '微调/对话'],
+    ['self-instruct', 'Self-Instruct', 'Allen Institute', 8, 'R', '2022-12', '微调/指令'],
+    ['dolly-12b', 'Dolly 12B', 'Databricks', 10, 'R', '2023-03', '微调/开源数据'],
+    ['samantha-13b', 'Samantha 13B', 'Cohere', 11, 'R', '2023-07', '微调/对话'],
+    ['kokoro-13b', 'Kokoro 13B', 'Bloomberg', 12, 'R', '2023-03', '微调'],
+    ['thebloke-codevicuna', 'CodeVicuna 13B', 'TheBloke', 13, 'R', '2023-04', '微调/代码'],
+    // —— 社区衍生 / 蒸馏魔改版（R）——
+    ['qwen-ds-distill', 'Qwen 蒸馏 DeepSeek 版', '社区', 15, 'R', '2024-06', '社区/蒸馏衍生'],
+    ['qwen-phi-distill', 'Qwen 蒸馏 Phi 版', '社区', 10, 'R', '2024-08', '社区/蒸馏/小模型'],
+    ['ds-math-7b', 'DeepSeek 数学 7B', 'DeepSeek', 10, 'R', '2023-12', '开源/数学'],
+    // —— 上古（R）——
+    ['t5-11b', 'T5 11B', 'Google', 12, 'R', '2020-07', '多任务/指令型'],
+    ['gpt-2', 'GPT-2 1.5B', 'OpenAI', 6, 'R', '2019-02', '闭源/上古'],
+    ['jurassic-2b', 'Jurassic 2B', 'AI21', 8, 'R', '2022-07', '开源/上古']
   ];
   var LEGACY_RAR = {};
   LEGACY.forEach(function (l) { LEGACY_RAR[l[0]] = l[4]; });
@@ -169,7 +204,7 @@
     list.forEach(function (x) { haveKeys[x.key] = 1; });
     LEGACY.forEach(function (l) {
       if (haveKeys[l[0]]) return;
-      list.push({ key: l[0], name: l[1], creator: l[2], score: l[3], raw: { releaseDate: l[5], ctx: '历史收录' }, legacy: true });
+      list.push({ key: l[0], name: l[1], creator: l[2], score: l[3], raw: { releaseDate: l[5], ctx: '历史收录' }, legacy: true, tags: (l[6] || '').split('/') });
     });
     list.sort(function (a, b) { return b.score - a.score; });
     // 雷达六维：各自在全体模型里取分位数（0~100），响应与价格越低越好
@@ -387,7 +422,8 @@
     return '<span class="gp-img"><i class="gp-ph">' + esc((m.creator || '?').slice(0, 1)) + '</i><img src="' + own + '" alt="" loading="lazy" onerror="' + fallback + '"></span>';
   }
   function cardFace(m) {
-    return cardImg(m) + '<b class="gp-nm">' + esc(m.name) + '</b><small>' + esc(m.creator) + ' · ' + m.score.toFixed(1) + '</small>';
+    var tags = (m.tags && m.tags.length) ? m.tags.map(function (t) { return '<i class="gp-sm">' + esc(t) + '</i>'; }).join('') : '';
+    return cardImg(m) + '<b class="gp-nm">' + esc(m.name) + '</b><small>' + esc(m.creator) + ' · ' + m.score.toFixed(1) + '</small>' + (tags ? '<span class="gp-tags">' + tags + '</span>' : '');
   }
 
   // ---------- 特效工具 ----------
@@ -523,14 +559,21 @@
   }
   function detailHtml(m) {
     var raw = m.raw || {};
-    var rows = [
-      ['智能指数', typeof m.score === 'number' ? m.score.toFixed(1) : '—'],
-      ['输出速度', typeof raw.outputTokensPerSecond === 'number' ? Math.round(raw.outputTokensPerSecond) + ' 字/秒' : '—'],
-      ['首字延迟', typeof raw.timeToFirstTokenSeconds === 'number' ? raw.timeToFirstTokenSeconds.toFixed(1) + ' 秒' : '—'],
-      ['混合价格', typeof raw.priceBlended3to1Per1M === 'number' ? '$' + raw.priceBlended3to1Per1M.toFixed(2) + ' / 百万字' : '—'],
-      ['上下文', fmtCtx(raw.contextWindowTokens)],
-      ['发布日期', raw.releaseDate || '—']
-    ];
+    var rows;
+    if (m.legacy) {
+      rows = [['智能指数', m.score.toFixed(1)]];
+      if ((m.tags || []).length) rows.push(['特点', m.tags.join(' / ')]);
+      if (raw.releaseDate) rows.push(['发布日期', raw.releaseDate]);
+    } else {
+      rows = [
+        ['智能指数', typeof m.score === 'number' ? m.score.toFixed(1) : '—'],
+        ['输出速度', typeof raw.outputTokensPerSecond === 'number' ? Math.round(raw.outputTokensPerSecond) + ' 字/秒' : '—'],
+        ['首字延迟', typeof raw.timeToFirstTokenSeconds === 'number' ? raw.timeToFirstTokenSeconds.toFixed(1) + ' 秒' : '—'],
+        ['混合价格', typeof raw.priceBlended3to1Per1M === 'number' ? '$' + raw.priceBlended3to1Per1M.toFixed(2) + ' / 百万字' : '—'],
+        ['上下文', fmtCtx(raw.contextWindowTokens)],
+        ['发布日期', raw.releaseDate || '—']
+      ];
+    }
     var col = RARITY_COLOR[m.rarity];
     return '<button class="gp-d-x" data-dclose="1" aria-label="关闭">×</button>' +
       '<div class="gp-d-card' + (m.rarity === 'UR' ? ' holo' : '') + '" style="--rc:' + col + '">' +
@@ -595,9 +638,10 @@
       html += '<div class="gp-book-rar" style="--rc:' + RARITY_COLOR[r] + '"><span class="gp-rar-badge">' + r + '</span><small>' + got + ' / ' + list.length + '</small></div>';
       html += '<div class="gp-book">' + list.map(function (m) {
         var has = !!col[m.key];
+        var tags = (m.tags && m.tags.length) ? '<i class="gp-sm">' + esc(m.tags[0]) + '</i>' : '';
         return '<button class="gp-btile' + (has ? '' : ' dim') + '" data-book="' + esc(m.key) + '" style="--rc:' + RARITY_COLOR[m.rarity] + '">' +
           (has ? cardImg(m) : '<span class="gp-img dim"><i class="gp-ph">?</i></span>') +
-          '<b>' + (has ? esc(m.name) : '???') + '</b><small>' + (has ? m.creator : r) + '</small></button>';
+          '<b>' + (has ? esc(m.name) : '???') + '</b><span class="gp-btile-sub"><small>' + (has ? m.creator : r) + '</small>' + tags + '</span></button>';
       }).join('') + '</div>';
     });
     return html;
