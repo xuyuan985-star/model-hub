@@ -3,7 +3,7 @@
   'use strict';
   var C = w.Core, N = w.Norm, X = w.Extra, esc = C.esc;
   var $ = function (s, r) { return (r || document).querySelector(s); };
-  var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', usage: '额度', more: '更多', thanks: '赞赏', workshop: '插件工坊' };
+  var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', mine: '我的', misc: '设置', setting: '偏好设置', update: '版本更新', aasrc: '数据源', storage: '存储与备份', thanks: '赞赏', workshop: '插件工坊', game: '抽卡' };
   var st = { tab: 'rank', rankMode: 'llm', priceMode: 'prov', metric: 'ii', q: '', favOnly: false, scope: 'all', creator: '', provider: null, sort: 'in', pq: '', vq: '', showFree: false, rankLimit: 60 };
   var sheetOpen = false;
 
@@ -92,7 +92,9 @@
   w.__onBack = function () {
     if (dlgOpen) { closeDlg(); return true; }
     if (sheetOpen) { closeSheet(); return true; }
-    if (st.tab === 'thanks' || st.tab === 'workshop') { go('more'); return true; }
+    if (w.Game && w.Game.handleBack && w.Game.handleBack()) return true;
+    if (st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage') { go('misc'); return true; }
+    if (st.tab === 'thanks' || st.tab === 'workshop' || st.tab === 'misc') { go('mine'); return true; }
     // 榜单页的各个子榜（中文评测/生图/视频）先退回「大语言」，再按一次才离开榜单页
     if (st.tab === 'rank' && st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); return true; }
     // 价格页的子页同理退回「按平台」
@@ -147,7 +149,7 @@
   }
   function renderCmpBar() {
     var bar = $('#cmpBar'); if (!bar) return;
-    if (!cmpKeys.length || st.tab === 'usage' || st.tab === 'more' || st.tab === 'thanks' || st.tab === 'news') { bar.hidden = true; bar.innerHTML = ''; return; }
+    if (!cmpKeys.length || st.tab === 'mine' || st.tab === 'misc' || st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage' || st.tab === 'game' || st.tab === 'thanks' || st.tab === 'news' || st.tab === 'workshop') { bar.hidden = true; bar.innerHTML = ''; return; }
     bar.hidden = false;
     bar.innerHTML = '<button class="cmpdots" id="cmpList" aria-label="已选的模型">' +
       [0, 1, 2, 3].map(function (i) { return '<i' + (i < cmpKeys.length ? '' : ' class="off"') + '></i>'; }).join('') +
@@ -183,7 +185,7 @@
   // ---------- 导航与状态条 ----------
   var VIEWS = {}, moreMod = null, subMod = null;
   function updateUsageBadge() {
-    var b = document.querySelector('#tabs button[data-tab=usage]');
+    var b = document.querySelector('#tabs button[data-tab=mine]');
     if (b && w.Tools) b.classList.toggle('hasupd', w.Tools.alerts().length > 0);
   }
   function searchBox(id, val, ph) {
@@ -282,10 +284,11 @@
     });
   }
 
-  function go(tab) {
+  function go(tab, sub) {
     if (st.tab !== tab) st.rankLimit = 60;
-    st.tab = tab; $('#title').textContent = TABS[tab];
-    var hi = (tab === 'thanks' || tab === 'workshop') ? 'more' : tab;
+    if (tab === 'game' && w.Game) w.Game.enter(sub === 'book' ? 'book' : 'pack', sub === 'book');
+    st.tab = tab; $('#title').textContent = (tab === 'game' && sub === 'book') ? '图鉴' : TABS[tab];
+    var hi = (tab === 'game' && sub === 'book' || tab === 'workshop' || tab === 'setting' || tab === 'update' || tab === 'aasrc' || tab === 'storage' || tab === 'misc' || tab === 'thanks') ? 'mine' : tab;
     [].forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === hi); });
     render(); page.scrollTop = 0;
     if (topEl) topEl.classList.remove('scrolled');
@@ -302,13 +305,15 @@
   C.on('data', function () { if (!sheetOpen) render(); });
   C.on('settings', function () { applyTheme(); });
   C.on('update', function (l) {
-    var b = document.querySelector('#tabs button[data-tab=more]');
+    var b = document.querySelector('#tabs button[data-tab=mine]');
     if (b) b.classList.toggle('hasupd', !!(l && l.newer));
-    if (st.tab === 'more' && moreMod) moreMod.upCard();
+    if (st.tab === 'update' && moreMod) moreMod.upCard();
+    if (st.tab === 'mine') render();
     if (l && l.newer && !w.Update.snoozed()) updateDlg();
   });
   C.on('updl', function (ev) {
-    if (st.tab === 'more' && moreMod) moreMod.upCard();
+    if (st.tab === 'update' && moreMod) moreMod.upCard();
+    if (st.tab === 'mine') render();
     drawUpdProg();
     if (ev && ev.done) { toast(ev.msg); var g = $('#udGo'); if (g) { g.disabled = false; g.textContent = ev.ok ? '重新安装' : '重试'; } }
   });
@@ -701,8 +706,9 @@
   subMod = w.registerSubViews({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, modelSheet: modelSheet });
   moreMod = w.registerMoreViews({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go, openDlg: openDlg, closeDlg: closeDlg, pickDlg: pickDlg });
   moreMod.setUpdateDlg(updateDlg);
-  VIEWS.usage = moreMod.usage; VIEWS.more = moreMod.more; VIEWS.thanks = moreMod.thanks;
+  VIEWS.mine = moreMod.mine; VIEWS.misc = moreMod.misc; VIEWS.setting = moreMod.setting; VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc; VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
   if (w.registerWorkshopView) { var wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
+  if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
   if (w.CnBench) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce });
   if (w.Scenario) VIEWS.scen = w.Scenario.registerView({ page: page, toast: toast, render: render }).view;

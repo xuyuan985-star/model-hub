@@ -108,7 +108,8 @@
 
     var pingState = {}; // acctId -> {ok, ms, grade, error}
 
-    function viewUsage() {
+    // 我的页：额度账号占上半部分，其余设置项收在「其他」条目里
+    function usageHtml() {
       var info = U.accounts, html = '';
       var alerts = w.Tools ? w.Tools.alerts() : [];
       if (alerts.length) {
@@ -159,8 +160,10 @@
         U.unsupported.map(function (u) {
           return '<button class="un-row" data-u="' + esc(u.id) + '"><span>' + esc(u.name) + '</span><span class="ar">控制台 ›</span></button>';
         }).join('') + '</div>';
-      page.innerHTML = html;
-      page.onclick = function (e) {
+      return html;
+    }
+    function bindUsage(el) {
+      el.onclick = function (e) {
         var q = e.target.getAttribute('data-q'), pBtn = e.target.getAttribute('data-p'), d = e.target.getAttribute('data-d'), un = e.target.closest('[data-u]');
         if (q) { e.target.textContent = '查询中…'; U.refreshAccount(q).then(function (r) { render(); toast(r.ok ? '已查询' : '查询失败'); }); }
         if (pBtn && w.Tools) {
@@ -302,33 +305,55 @@
       };
     }
 
-    function viewMore() {
-      var html = '<div class="sec" style="padding-top:6px">偏好设置</div><div class="card">' +
-        prefRows() + '</div>' +
-        '<div class="sec">版本与数据源</div><div class="card" id="upcard"></div><div class="card" id="aacard"></div>';
-      // 有新版时给一个醒目的弹窗入口，免得用户只在「更多」里看到小红点
-      if (w.Update && w.Update.latest && w.Update.latest.newer) {
-        html = html.replace('<div class="sec">版本与数据源</div>',
-          '<div class="fhead"><span>版本与数据源</span><button class="fmore" id="upNow">发现新版本 ' + esc(w.Update.latest.tag) + '，一键更新 ›</button></div>');
-      }
+    /** 设置索引页：全部条目化，点条目进各自子页 */
+    function viewMisc() {
+      page.innerHTML = '<div class="list boxed">' +
+        '<button class="un-row" id="mSt"><span>偏好设置</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="mUp"><span>版本更新</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="mAa"><span>数据源</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="mWs"><span>插件工坊</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="mBg"><span>存储与备份</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="mTh"><span>请作者喝杯茶</span><span class="ar">›</span></button></div>';
+      $('#mSt').onclick = function () { go('setting'); };
+      $('#mUp').onclick = function () { go('update'); };
+      $('#mAa').onclick = function () { go('aasrc'); };
+      $('#mWs').onclick = function () { go('workshop'); };
+      $('#mBg').onclick = function () { go('storage'); };
+      $('#mTh').onclick = function () { go('thanks'); };
+    }
 
-        html += '<div class="sec">插件工坊</div><div class="card" id="wsentry"></div>';
-
-      html += '<div class="sec">存储与备份</div><div class="card">' +
-        '<div class="kv"><span>低余额提醒阈值（美元 / 人民币）</span><span><input id="au" type="number" class="inline-num sm" value="' + (C.settings.alertUsd != null ? C.settings.alertUsd : 2) + '"> / <input id="ac" type="number" class="inline-num sm" value="' + (C.settings.alertCny != null ? C.settings.alertCny : 10) + '"></span></div>' +
-        '<div class="kv"><span>本地缓存占用</span><span>' + (w.Native.dataSize() / 1048576).toFixed(1) + ' MB</span></div>' +
-        '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div>' +
-        '<div class="thankswrap"><button id="thx" class="btn sm ghost">觉得好用？请作者喝杯茶</button></div>';
-
-      page.innerHTML = html;
+    /** 设置子页：偏好 */
+    function viewSetting() {
+      page.innerHTML = '<div class="card">' + prefRows() +
+        '<div class="kv"><span>低余额提醒阈值（美元 / 人民币）</span><span><input id="au" type="number" class="inline-num sm" value="' + (C.settings.alertUsd != null ? C.settings.alertUsd : 2) + '"> / <input id="ac" type="number" class="inline-num sm" value="' + (C.settings.alertCny != null ? C.settings.alertCny : 10) + '"></span></div></div>';
       PREFS.forEach(function (p) {
         var b = $('#pf_' + p.id); if (!b) return;
         b.onclick = function () { pickDlg(p.name, p.opts, p.get(), function (v) { p.set(v); render(); }); };
       });
-      upCard(); aaCard();
-      if ($('#upNow')) $('#upNow').onclick = function () { if (updateDlgFn) updateDlgFn(); };
       $('#au').onchange = function (e) { C.saveSettings({ alertUsd: Math.max(0, +e.target.value || 0) }); toast('已保存提醒阈值'); };
       $('#ac').onchange = function (e) { C.saveSettings({ alertCny: Math.max(0, +e.target.value || 0) }); toast('已保存提醒阈值'); };
+    }
+
+    /** 设置子页：版本更新 */
+    function viewUpdate() {
+      var l = w.Update && w.Update.latest;
+      page.innerHTML = '<div class="card" id="upcard"></div>' +
+        (l && l.newer ? '<div class="fhead" style="border:0"><button class="fmore" id="upNow" style="width:100%;justify-content:center">发现新版本 ' + esc(l.tag) + '，一键更新 ›</button></div>' : '');
+      upCard();
+      if ($('#upNow')) $('#upNow').onclick = function () { if (updateDlgFn) updateDlgFn(); };
+    }
+
+    /** 设置子页：数据源 */
+    function viewAa() {
+      page.innerHTML = '<div class="card" id="aacard"></div>';
+      aaCard();
+    }
+
+    /** 设置子页：存储与备份 */
+    function viewStorage() {
+      page.innerHTML = '<div class="card">' +
+        '<div class="kv"><span>本地缓存占用</span><span>' + (w.Native.dataSize() / 1048576).toFixed(1) + ' MB</span></div>' +
+        '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div>';
       $('#rf').onclick = function () { toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(r.every(Boolean) ? '已刷新' : '部分数据未刷新成功'); render(); }); };
       $('#cfg').onclick = function () {
         if (!w.Tools) return;
@@ -345,18 +370,18 @@
         });
       };
       $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData(); toast('已清空，请重新打开应用'); }); };
-      $('#thx').onclick = function () { go('thanks'); };
-      wsEntry();
     }
 
-    // 更多页只放一张入口卡片，详情与管理在独立的插件工坊页
-    function wsEntry() {
-      var el = $('#wsentry'); if (!el || !w.Workshop || !w.Workshop.summary) return;
-      var sm = w.Workshop.summary();
-      el.innerHTML = '<div class="kv" style="border:0"><span>已安装 ' + sm.installed + ' 个' +
-        (sm.updates ? ' · <b style="color:var(--zhu)">' + sm.updates + ' 个可更新</b>' : '') +
-        '</span><button class="btn sm" id="wsOpen">打开工坊 ›</button></div>';
-      $('#wsOpen').onclick = function () { go('workshop'); };
+    /** 我的页：额度账号占主要篇幅，下面是两个条目：模型图鉴 / 设置（抽卡已上底栏，不重复） */
+    function viewMine() {
+      var l = w.Update && w.Update.latest;
+      page.innerHTML = '<div class="sec" style="padding-top:6px">额度账号</div>' + usageHtml() +
+        '<div class="list boxed">' +
+        '<button class="un-row" id="bookOpen"><span>模型图鉴</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div>';
+      bindUsage(page);
+      $('#bookOpen').onclick = function () { go('game', 'book'); };
+      $('#miscOpen').onclick = function () { go('misc'); };
     }
 
     function viewThanks() {
@@ -367,9 +392,9 @@
         '<p class="thanks-tip">保存后在微信「扫一扫」点右上角相册图标选择即可</p>' +
         '<div class="btns" style="justify-content:center"><button class="btn main" id="sv">保存到相册</button><button class="btn" id="bk">返回</button></div></div>';
       $('#sv').onclick = function () { toast(w.Native.saveImage('web/assets/donate.png', '赞赏码.png') ? '已保存到相册（Pictures/模型行情）' : '保存失败，可以直接截屏'); };
-      $('#bk').onclick = function () { go('more'); };
+      $('#bk').onclick = function () { go('misc'); };
     }
 
-    return { usage: viewUsage, more: viewMore, thanks: viewThanks, upCard: upCard, setUpdateDlg: setUpdateDlg };
+    return { mine: viewMine, misc: viewMisc, setting: viewSetting, update: viewUpdate, aasrc: viewAa, storage: viewStorage, thanks: viewThanks, upCard: upCard, setUpdateDlg: setUpdateDlg };
   };
 })(window);
