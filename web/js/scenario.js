@@ -239,7 +239,7 @@
     return {
       view: function (topSeg) {
         var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
-        page.innerHTML = topSeg + '<div class="pad">' + (SCENE_VIEWS.indexOf(st.chart) >= 0 ? sceneChips() : '') +
+        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + '<div class="pad">' + (SCENE_VIEWS.indexOf(st.chart) >= 0 ? sceneChips() : '') +
           chartTabs() + '<div style="margin-top:12px">' + chartHtml(scene) + '</div></div>';
         drawChart();
         // 只给本页自己的按钮绑定；不接管 page.onclick，顶部分段（大语言 / 设计场景 / 其他）仍由 app.js 处理

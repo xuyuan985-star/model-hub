@@ -536,3 +536,53 @@ body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze 
 
 /* 厂商国旗小图：模型行副标题里，紧跟厂商名 */
 .sub .flag{display:inline-block;width:13px;height:9px;margin-left:3px;vertical-align:-1px;border-radius:1px;box-shadow:0 0 0 .5px rgba(0,0,0,.18);object-fit:cover}
+
+/* ---------- 页面切换动画（只用 transform / opacity；系统「减少动态效果」时由上方全局规则整体关闭） ---------- */
+@keyframes pgFade{from{opacity:0}to{opacity:1}}
+@keyframes pgInL{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}
+@keyframes pgInR{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}
+#page.pg-fade{animation:pgFade .16s ease-out both}
+#page.pg-in-l{animation:pgInL .24s cubic-bezier(.22,.7,.3,1) both}
+#page.pg-in-r{animation:pgInR .24s cubic-bezier(.22,.7,.3,1) both}
+
+/* 底部弹层 / 居中对话框的退场：先播动画再隐藏 */
+@keyframes shDown{to{transform:translateY(100%);opacity:.5}}
+@keyframes maskOut{to{opacity:0}}
+@keyframes dlgOut{to{transform:translate(-50%,-46%) scale(.96);opacity:0}}
+#sheet.out{animation:shDown .18s ease-in both}
+#sheetMask.out{animation:maskOut .18s ease-in both}
+#dlg.out{animation:dlgOut .15s ease-in both}
+#dlgMask.out{animation:maskOut .15s ease-in both}
+
+/* ---------- 榜单页头部：搜索 → 主 tab → 全部/中国/海外 → 筛选胶囊（按参考图排版） ---------- */
+.rk .rk-search{display:flex;align-items:center;gap:8px;padding:2px 16px 10px}
+.rk .rk-search .sbox{flex:1 1 auto}
+.rk .rk-search .search{height:40px;padding:0 36px 0 16px;border:0;border-radius:14px;background:var(--surface-2);font-size:14px}
+.rk .rk-search .search:focus{outline:2px solid var(--dian);outline-offset:1px}
+.rk .rk-search .sclr{right:8px}
+
+.rk .rk-tabs{padding:0 16px 8px}
+.rk .rk-tabs .seg-wrap{padding:0}
+.rk .rk-tabs .seg{display:flex;background:none;border:0;border-radius:0;padding:0;gap:2px}
+.rk .rk-tabs .seg button{flex:0 0 auto;height:34px;padding:0 13px;border-radius:9px;background:none;color:var(--ink2);font-size:14.5px;font-weight:500}
+.rk .rk-tabs .seg button:nth-child(n+5):last-child,
+.rk .rk-tabs .seg-wrap.five .seg button,
+.rk .rk-tabs .seg-wrap.five .seg button.on{font-size:14px;padding:0 13px}
+.rk .rk-tabs .seg button.on{background:var(--jin-soft);color:var(--ink);font-weight:600;box-shadow:none}
+
+.rk .rk-scope{padding:0 16px 8px}
+.rk .rk-scope .mseg{display:flex;height:auto;padding:0;gap:8px;border:0;border-radius:0;background:none}
+.rk .rk-scope .mseg button{flex:0 0 auto;height:30px;padding:0 14px;border-radius:99px;background:var(--surface);color:var(--ink2);font-size:13px;font-weight:500}
+.rk .rk-scope .mseg button.on{background:var(--line);color:var(--ink);font-weight:600;box-shadow:none}
+
+.rk .vchips,.rk .chips{gap:8px;padding:0 16px 8px}
+.rk .vchip,.rk .chip{height:30px;border:0;border-radius:99px;background:var(--surface);color:var(--ink2);font-size:13px}
+.rk .chip{display:inline-flex;align-items:center;padding:0 14px}
+.rk .vchip{padding:0 14px 0 7px}
+.rk .vchip.txt{padding:0 14px}
+.rk .vchip.on,.rk .chip.on{background:var(--line);color:var(--ink);font-weight:600}
+.rk .vchip.txt.star{color:var(--ink2)}
+.rk .vchip.txt.star.on{background:var(--jin-soft);color:var(--ink)}
+.rk .vchip:not(.more)::after,.rk .chip:not(.more)::after{content:"▾";margin-left:5px;font-size:10px;line-height:1;color:var(--ink3)}
+.rk .vchip.more,.rk .chip.more{position:relative;margin-left:9px;color:var(--dian)}
+.rk .vchip.more::before,.rk .chip.more::before{content:"";position:absolute;left:-5px;top:7px;bottom:7px;width:1px;background:var(--line2)}

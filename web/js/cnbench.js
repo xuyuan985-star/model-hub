@@ -51,7 +51,7 @@
       var d = s && s.data;
       if (!d) {
         if (!s.refreshing && !s.error) C.refresh('cn_bench', false);
-        page.innerHTML = (topSeg || '') + '<div class="empty"><b>正在获取中文评测榜</b><p>首次打开会从国内镜像拉取，之后直接读本地快照。</p></div>';
+        page.innerHTML = '<div class="rk-tabs">' + (topSeg || '') + '</div>' + '<div class="empty"><b>正在获取中文评测榜</b><p>首次打开会从国内镜像拉取，之后直接读本地快照。</p></div>';
         return;
       }
       var key = st.cnSort || 'total';
@@ -80,7 +80,7 @@
       }
       html += '<p class="foot">共 ' + rows.length + ' 个模型 · 数据来自非线智能 ReLE 中文评测' +
         (d.meta && d.meta.updatedAt ? ' · 更新于 ' + esc(String(d.meta.updatedAt).slice(0, 10)) : '') + '</p>';
-      page.innerHTML = (topSeg || '') + html;
+      page.innerHTML = '<div class="rk-tabs">' + (topSeg || '') + '</div>' + html;
 
       page.querySelector('.chips').addEventListener('click', function (e) {
         var b = e.target.closest('[data-cn]'); if (!b) return;

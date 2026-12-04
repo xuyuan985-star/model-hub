@@ -225,7 +225,7 @@
   A.view = function (topSeg) {
     var page = D.page, st = D.st, src = C.sources.arena, d = src && src.data;
     if (!d || !d.models || !d.models.length) {
-      page.innerHTML = topSeg + '<div class="empty"><b>正在获取智能体榜</b><p>联网完成后会自动显示</p></div>';
+      page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + '<div class="empty"><b>正在获取智能体榜</b><p>联网完成后会自动显示</p></div>';
       D.bindSeg('.seg', 'data-rm', 'rankMode');
       return;
     }
@@ -261,8 +261,10 @@
     var bchips = inl.map(function (x) { return '<button class="chip' + (x.k === b.k ? ' on' : '') + '" data-m="' + x.k + '">' + esc(x.n) + '</button>'; }).join('') +
       '<button class="chip more" id="moreB">更多榜单 ›</button>';
 
-    var html = topSeg +
-      '<div class="tools">' + searchBox('q', st.q, '搜索模型或厂商') + F.scopeHtml(sc) + '</div>' +
+    var html =
+      '<div class="rk-search">' + searchBox('q', st.q, '搜索模型或厂商') + '</div>' +
+      '<div class="rk-tabs">' + topSeg + '</div>' +
+      '<div class="rk-scope">' + F.scopeHtml(sc) + '</div>' +
       '<div class="vchips">' + vchips + '</div>' +
       '<div class="chips">' + bchips + '</div>';
 
