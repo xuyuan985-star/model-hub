@@ -23,6 +23,65 @@
   var DRAW_MILESTONES = [10, 50, 100, 300];
   var TIER_GIVE = [{ basic: 1 }, { basic: 2 }, { basic: 3 }, { sr: 1 }];
   var VENDORS = ['OpenAI', 'Anthropic', 'Google', 'DeepSeek'];
+  // 历史模型名录：多年前的大参数 / 小参数 / 蒸馏 / 微调版，[key, 名称, 厂家, 智能分, 稀有度, 发布]
+  var LEGACY = [
+    // —— 大参数旗舰（SSR / SR）——
+    ['gpt-4', 'GPT-4', 'OpenAI', 44, 'SSR', '2023-03'],
+    ['gpt-4-turbo', 'GPT-4 Turbo', 'OpenAI', 42, 'SSR', '2023-11'],
+    ['claude-2', 'Claude 2', 'Anthropic', 41, 'SSR', '2023-07'],
+    ['gemini-1.5-pro', 'Gemini 1.5 Pro', 'Google', 46, 'SSR', '2024-02'],
+    ['palm-2', 'PaLM 2', 'Google', 43, 'SSR', '2023-05'],
+    ['llama-2-70b', 'Llama 2 70B', 'Meta', 39, 'SSR', '2023-07'],
+    ['mixtral-8x22b', 'Mixtral 8x22B', 'Mistral AI', 40, 'SSR', '2023-12'],
+    ['command', 'Cohere Command', 'Cohere', 36, 'SSR', '2023-05'],
+    ['llama-3-70b', 'Llama 3 70B', 'Meta', 38, 'SR', '2024-04'],
+    ['gpt-4o', 'GPT-4o', 'OpenAI', 42, 'SR', '2024-05'],
+    ['gpt-3.5', 'GPT-3.5 Turbo', 'OpenAI', 33, 'SR', '2023-03'],
+    ['gemini-1.5-flash', 'Gemini 1.5 Flash', 'Google', 30, 'SR', '2024-02'],
+    ['mixtral-8x7b', 'Mixtral 8x7B', 'Mistral AI', 28, 'SR', '2023-12'],
+    ['mistral-7b', 'Mistral 7B', 'Mistral AI', 25, 'SR', '2023-10'],
+    ['falcon-180b', 'Falcon 180B', 'TII', 31, 'SR', '2023-05'],
+    ['mpt-30b', 'MPT-30B', 'Mosaic', 27, 'SR', '2023-07'],
+    ['vicuna-33b', 'Vicuna 33B', 'LMSYS', 29, 'SR', '2023-03'],
+    ['palm', 'PaLM 540B', 'Google', 34, 'SR', '2022-04'],
+    ['gpt-3', 'GPT-3 175B', 'OpenAI', 22, 'SR', '2020-06'],
+    ['claude-1', 'Claude 1', 'Anthropic', 26, 'SR', '2023-03'],
+    ['code-llama-34b', 'Code Llama 34B', 'Meta', 25, 'SR', '2023-06'],
+    ['starcoder2', 'StarCoder2 15B', 'BigCode', 21, 'SR', '2023-09'],
+    ['orca-2', 'Orca-2 13B', 'Microsoft', 26, 'SR', '2023-12'],
+    ['llama-2-13b', 'Llama 2 13B', 'Meta', 24, 'SR', '2023-07'],
+    // —— 小参数 / 蒸馏版（R）——
+    ['phi-2', 'Phi-2 2.7B', 'Microsoft', 18, 'R', '2023-12'],
+    ['phi-1', 'Phi-1 1.3B', 'Microsoft', 12, 'R', '2023-04'],
+    ['gemma-7b', 'Gemma 7B', 'Google', 17, 'R', '2024-02'],
+    ['gemma-2b', 'Gemma 2B', 'Google', 13, 'R', '2024-02'],
+    ['llama-3-8b', 'Llama 3 8B', 'Meta', 24, 'R', '2024-04'],
+    ['llama-2-7b', 'Llama 2 7B', 'Meta', 15, 'R', '2023-07'],
+    ['llama-1-13b', 'Llama 1 13B', 'Meta', 12, 'R', '2023-02'],
+    ['llama-1-7b', 'Llama 1 7B', 'Meta', 9, 'R', '2023-02'],
+    ['vicuna-7b', 'Vicuna 7B', 'LMSYS', 13, 'R', '2023-03'],
+    ['code-llama-13b', 'Code Llama 13B', 'Meta', 15, 'R', '2023-06'],
+    ['code-llama-7b', 'Code Llama 7B', 'Meta', 12, 'R', '2023-06'],
+    ['falcon-7b', 'Falcon 7B', 'TII', 14, 'R', '2023-05'],
+    ['zephyr-7b', 'Zephyr 7B', 'HuggingFace', 14, 'R', '2023-10'],
+    ['mpt-7b', 'MPT-7B', 'Mosaic', 11, 'R', '2023-07'],
+    ['starcoder', 'StarCoder 3B', 'BigCode', 12, 'R', '2023-05'],
+    ['bloom-56b', 'BLOOM 56B', 'BigScience', 18, 'R', '2022-10'],
+    ['gpt-neox', 'GPT-NeoX 20B', 'EleutherAI', 13, 'R', '2022-02'],
+    ['gpt-j', 'GPT-J 6B', 'EleutherAI', 9, 'R', '2021-11'],
+    ['opt-13b', 'OPT 13B', 'Meta', 11, 'R', '2022-05'],
+    ['codex', 'Codex', 'OpenAI', 16, 'R', '2021-07'],
+    ['dolly-12b', 'Dolly 12B', 'Databricks', 10, 'R', '2023-03'],
+    ['open-llama', 'OpenLLaMA 13B', 'OpenLLaMA', 13, 'R', '2023-07'],
+    ['orca-1', 'Orca 1 13B', 'Microsoft', 16, 'R', '2023-09'],
+    // —— 微调版（R）——
+    ['alpaca-13b', 'Alpaca 13B', 'Stanford', 10, 'R', '2023-03'],
+    ['self-instruct', 'Self-Instruct', 'Allen Institute', 8, 'R', '2022-12'],
+    ['dolly-instruct', 'Dolly 12B Instruct', 'Databricks', 12, 'R', '2023-03'],
+    ['guanaco-13b', 'Guanaco 13B', 'TheBloke', 13, 'R', '2023-03']
+  ];
+  var LEGACY_RAR = {};
+  LEGACY.forEach(function (l) { LEGACY_RAR[l[0]] = l[4]; });
   var LEVEL_REWARDS = [
     { id: 'lv5', lv: 5, give: { basic: 3 } },
     { id: 'lv10', lv: 10, give: { sr: 1 } },
@@ -105,11 +164,19 @@
       }
     });
     var list = Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b.score - a.score; });
+    // 历史模型名录合入图鉴与卡池（大参数旗舰 / 小参数 / 蒸馏 / 微调）
+    var haveKeys = {};
+    list.forEach(function (x) { haveKeys[x.key] = 1; });
+    LEGACY.forEach(function (l) {
+      if (haveKeys[l[0]]) return;
+      list.push({ key: l[0], name: l[1], creator: l[2], score: l[3], raw: { releaseDate: l[5], ctx: '历史收录' }, legacy: true });
+    });
+    list.sort(function (a, b) { return b.score - a.score; });
     // 雷达六维：各自在全体模型里取分位数（0~100），响应与价格越低越好
     AXES.forEach(function (a, ai) {
-      var vals = list.map(function (x) { return x.raw[a.f]; }).filter(function (v) { return typeof v === 'number' && isFinite(v); });
+      var vals = list.map(function (x) { return x.raw && x.raw[a.f]; }).filter(function (v) { return typeof v === 'number' && isFinite(v); });
       list.forEach(function (x) {
-        var v = x.raw[a.f];
+        var v = x.raw && x.raw[a.f];
         x.axes = x.axes || [];
         if (typeof v !== 'number' || !isFinite(v) || vals.length < 2) { x.axes[ai] = 0; return; }
         var less = 0, more = 0;
@@ -119,7 +186,7 @@
     });
     var by = { R: [], SR: [], SSR: [], UR: [] }, vendor = {};
     list.forEach(function (x, i) {
-      x.rarity = i < CUT.UR ? 'UR' : i < CUT.SSR ? 'SSR' : i < CUT.SR ? 'SR' : 'R';
+      x.rarity = x.legacy ? (LEGACY_RAR[x.key] || 'R') : i < CUT.UR ? 'UR' : i < CUT.SSR ? 'SSR' : i < CUT.SR ? 'SR' : 'R';
       by[x.rarity].push(x);
       (vendor[x.creator] = vendor[x.creator] || []).push(x);
     });
