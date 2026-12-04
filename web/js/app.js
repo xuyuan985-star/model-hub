@@ -437,6 +437,7 @@
       '<p class="mut" style="margin:-4px 0 8px;font-size:12.5px">' + esc(m.creatorName || '') + (m.releaseDate ? ' · ' + esc(m.releaseDate) + ' 发布' : '') + (rawVariant(m) ? ' · ' + esc(effortName(m)) + '档' : '') + (m.isOpenWeights ? ' · 开源' : '') + '</p>' +
       (w.Insights ? w.Insights.radarHtml(m, aa) : '') +
       '<div class="kv"><span>综合智能指数</span><span>' + fmtNum(m.intelligenceIndex) + (m.intelligenceRank ? '（第 ' + m.intelligenceRank + ' 名）' : '') + '</span></div>' +
+      (function () { var cn = w.CnBench && w.CnBench.lookup ? w.CnBench.lookup(m.releaseName || m.name) : null; return cn ? '<div class="kv"><span>中文综合（非线 ReLE）</span><span>' + fmtNum(cn.total) + '</span></div>' : ''; })() +
       '<div class="kv"><span>输入 / 输出（每百万字）</span><span>' + C.money(m.priceInputPer1M) + ' / ' + C.money(m.priceOutputPer1M) + '</span></div>' +
       '<div class="kv"><span>混合价（' + C.settings.blend + ':1）</span><span>' + C.money(blendPrice(m)) + '</span></div>' +
       '<div class="kv"><span>输出速度</span><span>' + (m.outputTokensPerSecond != null ? fmtNum(m.outputTokensPerSecond, 0) + ' 字/秒' : '—') + '</span></div>' +
@@ -498,9 +499,9 @@
     }, 'wide');
   }
 
-  /** 其他榜单：中文评测 / 生图 / 视频 压缩成一行小按钮，点哪个切到哪个 */
+  /** 其他榜单：Artificial Analysis 大语言榜 / 生图 / 视频 压缩成一行小按钮，点哪个切到哪个 */
   function otherSheetHtml() {
-    var items = [['cn', '中文评测', '国内模型中文能力'], ['t2i', '生图', '文生图排名'], ['t2v', '视频', '文生视频排名']];
+    var items = [['aa', '大语言榜', 'Artificial Analysis 综合智能指数'], ['t2i', '生图', '文生图排名'], ['t2v', '视频', '文生视频排名']];
     return '<div class="pad"><div class="list" style="background:var(--surface);border-radius:12px;padding:2px 12px">' + items.map(function (it) {
       return '<button class="row" data-oth="' + it[0] + '"><div class="mid"><div class="nm"><span class="nt">' + it[1] + '</span></div><div class="sub">' + it[2] + '</div></div><span class="mut" style="font-size:18px">›</span></button>';
     }).join('') + '</div></div>';
@@ -515,15 +516,16 @@
   }
 
   VIEWS.rank = function () {
-    // 榜单精简：大语言 与 设计场景 常驻；中文评测 / 生图 / 视频 收进「其他」
-    var OTHER = ['cn', 't2i', 't2v'];
-    var otherLab = { cn: '中文评测', t2i: '生图', t2v: '视频' };
+    // 榜单精简：智能体榜 与 设计场景 常驻；Artificial Analysis 大语言榜 / 生图 / 视频 收进「其他」
+    var OTHER = ['aa', 't2i', 't2v'];
+    var otherLab = { aa: '大语言榜', t2i: '生图', t2v: '视频' };
     var isOther = OTHER.indexOf(st.rankMode) >= 0;
-    var topSeg = subMod.segHtml([['llm', '大语言'], ['scen', '设计场景'], ['other', isOther ? otherLab[st.rankMode] : '其他 ›']], isOther ? 'other' : st.rankMode, 'data-rm');
+    var topSeg = subMod.segHtml([['llm', '智能体'], ['scen', '设计场景'], ['other', isOther ? otherLab[st.rankMode] : '其他 ›']], isOther ? 'other' : st.rankMode, 'data-rm');
     if (st.rankMode === 'other') { page.innerHTML = topSeg + otherSheetHtml(); bindOther(); return; }
-    if (st.rankMode === 'cn' && w.CnBench) return VIEWS.cn(topSeg);
+    // 默认：Agent Arena 智能体榜（综合指数 + 分项 + 使用信号 + 每任务成本）
+    if (st.rankMode === 'llm' && w.Arena) { w.Arena.view(topSeg); return; }
     if (st.rankMode === 'scen' && VIEWS.scen) { VIEWS.scen(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); return; }
-    if (st.rankMode === 'value') { st.rankMode = 'llm'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言
+    if (st.rankMode === 'value') { st.rankMode = 'aa'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言榜
     if (st.rankMode === 'prov') return subMod.viewProviders(topSeg);
     if (st.rankMode === 't2i' || st.rankMode === 't2v') return subMod.viewMedia(topSeg, st.rankMode);
     var aa = C.sources.aa.data;
@@ -710,7 +712,7 @@
   if (w.registerWorkshopView) { var wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
   if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
-  if (w.CnBench) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce });
+  if (w.Arena) w.Arena.registerView({ page: page, st: st, render: render, debounce: debounce, bindSeg: subMod.bindSeg, isFav: isFav, toggleFav: toggleFav, findPrice: findPrice, toast: toast, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg });
   if (w.Scenario) VIEWS.scen = w.Scenario.registerView({ page: page, toast: toast, render: render }).view;
   if (w.TokenCalc) {
     VIEWS.token = w.TokenCalc.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce, pickDlg: pickDlg, setCalcMode: subMod.setCalcMode });

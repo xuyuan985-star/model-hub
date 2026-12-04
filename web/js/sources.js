@@ -125,6 +125,25 @@
     }
   });
 
+  // ----- Agent Arena 智能体榜（官方数据集快照，随仓库发布） -----
+  C.defSource({
+    id: 'arena', title: 'Agent Arena', ttlMin: 720, url: 'https://arena.ai/leaderboard/agent',
+    fetch: function () {
+      return C.fetchMirrorSeed('arena').then(function (r) {
+        var d = r && r.data;
+        if (!d || !Array.isArray(d.models) || d.models.length < 20) throw new Error('智能体榜数据异常');
+        return { data: { models: d.models, meta: d.meta || {} }, meta: r.meta || {} };
+      }).catch(function (e) {
+        // 兜底：读内置快照，保证榜单页永远有数据
+        var seed = C.store.asset('web/seed/arena.json');
+        if (seed && seed.data && Array.isArray(seed.data.models) && seed.data.models.length) {
+          return { data: { models: seed.data.models, meta: seed.data.meta || {} }, meta: { via: '内置数据' } };
+        }
+        throw e;
+      });
+    }
+  });
+
   // ----- 汇率 -----
   C.defSource({
     id: 'fx', title: '汇率', ttlMin: 720, url: 'https://open.er-api.com',
