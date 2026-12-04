@@ -179,26 +179,12 @@
     function viewNews() {
       var s = C.sources.news;
       var remote = (s && s.data && s.data.items) || [];
-      var cat = st.newsCat || 'all';
       var locals = localPriceItems();
       var all = remote.concat(locals);
       all.sort(function (a, b) {
         return (Number(!!b.pin) - Number(!!a.pin)) || (Number(!!b.urgent) - Number(!!a.urgent)) || (Number(!!a.local) - Number(!!b.local)) || ((b.at || 0) - (a.at || 0));
       });
-      var cats = [
-        ['all', '全部'],
-        ['pin', '置顶速报'],
-        ['model', '模型与调价'],
-        ['tool', '工具与平台'],
-        ['industry', '行业快讯']
-      ];
-      if (NS.customFeeds.length) cats.push(['custom', '自定义源']);
-
-      var rows = all.filter(function (x) {
-        if (cat === 'all') return true;
-        if (cat === 'pin') return !!x.pin;
-        return x.cat === cat;
-      });
+      var rows = all;
       if (st.newsQ) {
         var q = st.newsQ.toLowerCase();
         rows = rows.filter(function (x) { return (x.title + ' ' + (x.summary || '') + ' ' + (x.src || '')).toLowerCase().indexOf(q) >= 0; });
@@ -212,8 +198,7 @@
         (st.newsQ ? '<button class="sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div></div>';
 
       if (!shown.length) {
-        html += '<div class="empty"><b>' + (cat === 'pin' ? '暂时没有置顶速报' : '没有符合的快讯') + '</b>' +
-          '<p>' + (cat === 'pin' ? '在 GitHub 仓库新建带「快讯」标签的 Issue，1 分钟内会自动推送到这里。' : '点右上角刷新或切换其他分类看看。') + '</p></div>';
+        html += '<div class="empty"><b>没有符合的快讯</b><p>换个关键词试试，或下拉刷新。</p></div>';
       } else {
         html += '<div class="list">' + shown.map(function (x, i) {
           var ct = cleanText(x.title), cs = cleanText(x.summary);

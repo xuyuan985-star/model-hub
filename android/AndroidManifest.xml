@@ -32,6 +32,7 @@
             android:name=".ApkProvider"
             android:authorities="app.modelhub.files"
             android:exported="true"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true"
+            android:readPermission="android.permission.INSTALL_PACKAGES" />
     </application>
 </manifest>
