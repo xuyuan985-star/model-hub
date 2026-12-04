@@ -95,7 +95,7 @@
     if (w.Game && w.Game.handleBack && w.Game.handleBack()) return true;
     if (st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage') { go('misc'); return true; }
     if (st.tab === 'thanks' || st.tab === 'workshop' || st.tab === 'misc') { go('mine'); return true; }
-    // 榜单页的各个子榜（中文评测/生图/视频）先退回「大语言」，再按一次才离开榜单页
+    // 榜单页的各个子榜（中文评测/大语言榜/生图/视频）先退回「智能体」，再按一次才离开榜单页
     if (st.tab === 'rank' && st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); return true; }
     // 价格页的子页同理退回「按平台」
     if (st.tab === 'price' && st.priceMode !== 'prov') { st.priceMode = 'prov'; render(); return true; }
@@ -499,9 +499,9 @@
     }, 'wide');
   }
 
-  /** 其他榜单：Artificial Analysis 大语言榜 / 生图 / 视频 压缩成一行小按钮，点哪个切到哪个 */
+  /** 其他榜单：中文评测 / Artificial Analysis 大语言榜 / 生图 / 视频 压缩成一行小按钮，点哪个切到哪个 */
   function otherSheetHtml() {
-    var items = [['aa', '大语言榜', 'Artificial Analysis 综合智能指数'], ['t2i', '生图', '文生图排名'], ['t2v', '视频', '文生视频排名']];
+    var items = [['cn', '中文评测', '非线智能 ReLE 中文能力'], ['aa', '大语言榜', 'Artificial Analysis 综合智能指数'], ['t2i', '生图', '文生图排名'], ['t2v', '视频', '文生视频排名']];
     return '<div class="pad"><div class="list" style="background:var(--surface);border-radius:12px;padding:2px 12px">' + items.map(function (it) {
       return '<button class="row" data-oth="' + it[0] + '"><div class="mid"><div class="nm"><span class="nt">' + it[1] + '</span></div><div class="sub">' + it[2] + '</div></div><span class="mut" style="font-size:18px">›</span></button>';
     }).join('') + '</div></div>';
@@ -516,15 +516,16 @@
   }
 
   VIEWS.rank = function () {
-    // 榜单精简：智能体榜 与 设计场景 常驻；Artificial Analysis 大语言榜 / 生图 / 视频 收进「其他」
-    var OTHER = ['aa', 't2i', 't2v'];
-    var otherLab = { aa: '大语言榜', t2i: '生图', t2v: '视频' };
+    // 榜单精简：智能体榜 与 设计场景 常驻；中文评测 / Artificial Analysis 大语言榜 / 生图 / 视频 收进「其他」
+    var OTHER = ['cn', 'aa', 't2i', 't2v'];
+    var otherLab = { cn: '中文评测', aa: '大语言榜', t2i: '生图', t2v: '视频' };
     var isOther = OTHER.indexOf(st.rankMode) >= 0;
     var topSeg = subMod.segHtml([['llm', '智能体'], ['scen', '设计场景'], ['other', isOther ? otherLab[st.rankMode] : '其他 ›']], isOther ? 'other' : st.rankMode, 'data-rm');
     if (st.rankMode === 'other') { page.innerHTML = topSeg + otherSheetHtml(); bindOther(); return; }
     // 默认：Agent Arena 智能体榜（综合指数 + 分项 + 使用信号 + 每任务成本）
     if (st.rankMode === 'llm' && w.Arena) { w.Arena.view(topSeg); return; }
     if (st.rankMode === 'scen' && VIEWS.scen) { VIEWS.scen(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); return; }
+    if (st.rankMode === 'cn' && VIEWS.cn) { VIEWS.cn(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); return; }
     if (st.rankMode === 'value') { st.rankMode = 'aa'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言榜
     if (st.rankMode === 'prov') return subMod.viewProviders(topSeg);
     if (st.rankMode === 't2i' || st.rankMode === 't2v') return subMod.viewMedia(topSeg, st.rankMode);
@@ -712,6 +713,7 @@
   if (w.registerWorkshopView) { var wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
   if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
+  if (w.CnBench && w.CnBench.registerView) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, render: render, debounce: debounce, openSheet: openSheet, closeSheet: closeSheet });
   if (w.Arena) w.Arena.registerView({ page: page, st: st, render: render, debounce: debounce, bindSeg: subMod.bindSeg, isFav: isFav, toggleFav: toggleFav, findPrice: findPrice, toast: toast, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg });
   if (w.Scenario) VIEWS.scen = w.Scenario.registerView({ page: page, toast: toast, render: render }).view;
   if (w.TokenCalc) {

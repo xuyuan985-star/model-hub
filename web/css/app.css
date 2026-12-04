@@ -88,6 +88,60 @@ input,select{font:inherit;color:inherit}
 .radar-track i.t-dian{background:var(--dian)}
 .radar-track i.t-good{background:var(--good)}
 .radar-track i.t-bad{background:var(--bad)}
+.radar-track i.t-mute{background:var(--ink3);opacity:.45}
+
+/* 智能体榜详情：综合指数头部 + 五维雷达 + 图标化能力卡（全部走现有变量，深浅主题都能读） */
+.ar-tier{display:inline-block;padding:1px 6px;border-radius:3px;background:var(--zhu-soft);color:var(--zhu);font-size:11px;font-weight:600}
+.ar-ic{flex:none;display:inline-flex;color:var(--ink3)}
+.ar-sec{display:flex;align-items:center;gap:6px}
+.ar-k{display:inline-flex;align-items:center;gap:6px}
+
+.ar-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);margin:0 0 10px}
+.ar-hero-l{display:flex;align-items:baseline;gap:6px;min-width:0}
+.ar-hero-l .ar-ic{align-self:center;color:var(--zhu)}
+.ar-hero-l b{font:700 26px/1 var(--num);color:var(--ink);font-variant-numeric:tabular-nums}
+.ar-hero-l small{font-size:11.5px;color:var(--ink2);white-space:nowrap}
+.ar-hero-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none;font-size:11.5px;line-height:1.35;color:var(--ink2);text-align:right}
+.ar-hero-r span:empty{display:none}
+
+.ar-chart{padding:8px 6px 6px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);margin:0 0 10px}
+.ar-radar{display:block;width:100%;max-width:300px;height:auto;margin:0 auto}
+.ar-rg polygon{fill:none;stroke:var(--line);stroke-width:1}
+.ar-ra line{stroke:var(--line);stroke-width:1}
+.ar-rm{fill:none;stroke:var(--ink3);stroke-width:1;stroke-dasharray:3 3}
+.ar-rv{fill:var(--zhu);fill-opacity:.16;stroke:var(--zhu);stroke-width:1.6;stroke-linejoin:round}
+.ar-rd{fill:var(--zhu)}
+.ar-rl text{font-size:9.5px;fill:var(--ink2)}
+.ar-rl text .v{font-weight:700;fill:var(--ink)}
+.ar-legend{display:flex;align-items:center;justify-content:center;gap:5px;margin:4px 0 0;font-size:11px;color:var(--ink2)}
+.ar-lg{display:inline-block;flex:none;width:12px;height:8px;border-radius:2px}
+.ar-lg-v{background:var(--zhu);opacity:.35;border:1px solid var(--zhu)}
+.ar-lg-m{border:1px dashed var(--ink3);margin-left:10px}
+
+.ar-caps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.ar-cap{min-width:0;padding:9px 10px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line)}
+.ar-cap-hd{display:flex;align-items:center;gap:5px;margin-bottom:6px;font-size:12.5px;color:var(--ink2)}
+.ar-cap-hd span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar-cap-hd b{font:700 15px/1 var(--num);color:var(--ink);font-variant-numeric:tabular-nums}
+.ar-cap .radar-track{display:block}
+.ar-cap-ft{margin-top:5px;font-size:11px;color:var(--ink2)}
+
+.ar-sigs{margin:0 0 12px}
+.ar-sig{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line2)}
+.ar-sig:last-child{border-bottom:0}
+.ar-sig .nm{flex:none;width:104px;display:flex;flex-direction:column;font-size:12.5px;font-weight:500;line-height:1.25;color:var(--ink)}
+.ar-sig .nm small{margin-top:1px;font-size:10.5px;font-weight:400;color:var(--ink2)}
+.ar-sig .radar-track{display:block;flex:1;min-width:40px}
+.ar-sig .val{flex:none;min-width:52px;font-size:14px}
+
+.ar-dims{display:grid;grid-template-columns:1fr 1fr;gap:7px 14px;margin:8px 0 4px}
+.ar-dim{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 8px;font-size:12px;color:var(--ink2)}
+.ar-dim b{font:600 12.5px var(--num);color:var(--ink);font-variant-numeric:tabular-nums}
+.ar-dim .radar-track{display:block;grid-column:1/-1;height:4px}
+
+/* 榜单页脚下的文字按钮（展开全部档位） */
+.ar-foot{padding-top:0}
+.linkbtn{padding:0;border:0;background:none;color:var(--dian);font:inherit;font-size:11.5px;text-decoration:underline;text-underline-offset:2px}
 
 /* 单次任务花费换算器 */
 .sim-box{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:12px 0 6px}
@@ -192,6 +246,8 @@ select.tog{padding-right:8px;max-width:48%}
 .nm .nt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* 智能体榜的模型名带版本与档位后缀（如 …-20261017 (Max)），单行必截断，放开折到两行 */
 .ar-row .nm .nt{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word}
+/* 智能体榜副标题在 320 宽下会超 4px，放开换行兜底 */
+.ar-row .sub{white-space:normal;line-height:1.3}
 .sub{color:var(--ink2);font-size:12px;line-height:1.35;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 行内数据条 */
