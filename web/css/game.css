@@ -1,0 +1,430 @@
+/* game.css — 抽卡小游戏样式与动效。颜色走应用的深浅变量，深色 / 浅色都可读。
+ * 尺寸随屏宽走 vw / clamp / min()：小屏不挤，大屏放大。动效以 transform / opacity 为主，单次开包节点控制在几十个以内。
+ */
+.gp{position:relative;padding:8px 16px 28px;max-width:560px;margin:0 auto}
+/* HUD：等级徽章 / 分段经验条 / 领取奖励胶囊按钮同一排 */
+.gp-hud{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.gp-lv{position:relative;flex:none;width:46px;height:46px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border:0;border-radius:14px;cursor:pointer;color:#3b2a06;font-variant-numeric:tabular-nums;background:radial-gradient(circle at 32% 26%,#fdf3c4,#fde68a 38%,var(--jin) 70%,#b7791f);box-shadow:0 0 0 1px rgba(253,230,138,.7),0 4px 10px rgba(0,0,0,.22),inset 0 -3px 6px rgba(120,72,10,.35),inset 0 2px 4px rgba(255,255,255,.6)}
+.gp-lv i{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.08em;line-height:1;opacity:.8}
+.gp-lv b{font-size:19px;font-weight:800;line-height:1.05}
+.gp-lv::after{content:"▾";position:absolute;right:3px;bottom:0;font-size:8px;line-height:1;opacity:.55;transition:transform .2s}
+.gp-lv[aria-expanded="true"]::after{transform:rotate(180deg)}
+.gp-hud .gp-bar-wrap{flex:1;min-width:0;margin-top:0}
+.gp-odds{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 0}
+.gp-odds[hidden]{display:none}
+.gp-ochip{display:inline-flex;align-items:baseline;gap:5px;border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:4px 11px;font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.gp-ochip b{color:var(--rc,#8a94a6);font-size:13px}
+.gp-bar-wrap{position:relative;display:flex;align-items:center;gap:8px;margin-top:12px}
+.gp-bar{flex:1;display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+.gp-bar i{height:14px;border-radius:4px;background:var(--surface-2);border:1px solid var(--line);box-sizing:border-box}
+.gp-bar i.on{background:linear-gradient(90deg,var(--zhu),var(--jin));border-color:transparent;box-shadow:0 0 8px rgba(245,158,11,.32)}
+.gp-bar.pulse i.on{animation:cellPop .5s ease-out both}
+.gp-float{position:absolute;left:50%;top:-6px;transform:translate(-50%,0);font-weight:700;font-size:15px;color:var(--jin);pointer-events:none;animation:floatUp 1.4s ease-out forwards}
+.gp-gift{position:relative;flex:none;height:40px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink3);cursor:pointer}
+.gp-gift svg{width:20px;height:20px}
+.gp-gift-t{font-size:13px;font-weight:700;color:inherit}
+.gp-gift.has{color:var(--jin);border-color:var(--jin);background:rgba(245,158,11,.08);animation:giftPulse 1.8s ease-in-out infinite}
+.gp-gift-n{position:absolute;right:-5px;top:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:#ef4444;color:#fff;font-style:normal;font-size:10.5px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--paper)}
+.gp-legend{font-size:12px;color:var(--ink3);text-align:center;margin:8px 0 0}
+
+/* 卡包：外层不裁切，撕开后卡牌能越过袋口上沿；袋身 .gp-pack-in 裁切，并盖住卡牌下半截 */
+.gp-stage{display:flex;justify-content:center;margin:clamp(22px,7vw,40px) 0 4px}
+/* 宽度由 JS 按舞台可用高度写 inline style；这里的 width 只是首帧 / 独立页的兜底，inline 一定压过它 */
+/* 补充包（照参考图）：满版插画印花 + 银色热封撕开条 + 左上双徽章 + 黄色描边大标题 + 底部图标条 + 粗黑描边硬投影 */
+.gp-pack{position:relative;--strip-h:46px;width:min(330px,80vw);max-width:min(330px,80vw);aspect-ratio:216/284;border-radius:14px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;box-shadow:0 0 0 3px #151a2c,0 0 calc(var(--charge,0) * 26px) rgba(255,255,255,calc(var(--charge,0) * .9)),0 0 calc(var(--charge,0) * 48px) rgba(0,0,0,calc(var(--charge,0) * .3)),0 8px 0 rgba(0,0,0,.36),0 20px 34px rgba(0,0,0,.4);transition:box-shadow .2s}
+.gp-pack.off{filter:grayscale(.8);opacity:.6;cursor:default}
+.gp-pack.tear{pointer-events:none}
+.gp-pack.tear .gp-pack-in,.gp-pack.tear .gp-strip,.gp-pack.torn .gp-pack-in,.gp-pack.torn .gp-strip{animation:none}
+.gp-pack.torn .gp-strip{opacity:0;transition:opacity .12s}
+/* 撕满后整条撕开条消失，袋身向上顶回原位（不留空档），袋口露出白色锯齿毛边 */
+.gp-pack.torn .gp-pack-in,.gp-pack.torn .gp-tear-edge{transform:translateY(calc(-1 * var(--strip-h)));transition:transform .26s cubic-bezier(.2,.8,.2,1)}
+.gp-pack.nudge{animation:nudge .34s ease-in-out}
+/* 撕开后的袋口毛边：白色锯齿，垫在袋身后面，只有 .torn 时露出来 */
+.gp-tear-edge{position:absolute;left:0;right:0;top:calc(var(--strip-h) - 12px);height:13px;z-index:1;opacity:0;pointer-events:none;background:#fff;
+  clip-path:polygon(0 100%,0 40%,3% 0,6% 55%,9% 10%,12% 70%,15% 0,18% 45%,21% 15%,24% 75%,27% 5%,30% 50%,33% 0,36% 65%,39% 20%,42% 80%,45% 0,48% 55%,51% 10%,54% 70%,57% 0,60% 45%,63% 15%,66% 78%,69% 5%,72% 60%,75% 0,78% 50%,81% 20%,84% 72%,87% 0,90% 55%,93% 12%,96% 68%,100% 0,100% 100%)}
+.gp-pack.torn .gp-tear-edge{opacity:1}
+/* 袋身：底色只是 SVG 还没铺开时的兜底，真正的满版印花在 .gp-art 里 */
+.gp-pack-in{position:absolute;left:0;right:0;top:var(--strip-h);bottom:0;z-index:2;border-radius:0 0 14px 14px;overflow:hidden;background:var(--pk2,#7f8db3);animation:breathe 4.2s ease-in-out infinite}
+/* 左右热封边：细密竖向压纹 + 靠里一道高光 */
+.gp-pack-in::before,.gp-pack-in::after{content:"";position:absolute;top:0;bottom:0;width:7px;z-index:3;pointer-events:none;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.30) 0 1px,rgba(0,0,0,.20) 1px 2px),linear-gradient(90deg,rgba(0,0,0,.26),rgba(255,255,255,.18) 60%,rgba(255,255,255,0))}
+.gp-pack-in::before{left:0}
+.gp-pack-in::after{right:0;transform:scaleX(-1)}
+/* 类型色挂在 .gp-pack 上：撕开条和袋身是两层，同一套 --pk1/--pk2/--pk3 才能拼成同一张印刷袋身；与 packArtSvg 的三色一致 */
+.gp-pack.t-basic{--pk1:#c9d6ea;--pk2:#7f8db3;--pk3:#262e4a}
+.gp-pack.t-sr{--pk1:#93c8ff;--pk2:#3b82f6;--pk3:#16224f}
+.gp-pack.t-ssr{--pk1:#ffe28f;--pk2:#f59e0b;--pk3:#572707}
+.gp-pack.t-ur{--pk1:#ffa6d5;--pk2:#ec4899;--pk3:#480c4c}
+.gp-pack.t-v{--pk1:#86f2e2;--pk2:#14b8a6;--pk3:#063238}
+/* 塑料光泽：整张袋身盖两层竖向反光 + 左上柔和高光 + 底部内阴影；没有箔纹、没有流动珠光 */
+.gp-foil{position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:
+    linear-gradient(90deg,rgba(255,255,255,0) 6%,rgba(255,255,255,.30) 10%,rgba(255,255,255,0) 14%),
+    linear-gradient(90deg,rgba(255,255,255,0) 80%,rgba(255,255,255,.18) 84%,rgba(255,255,255,0) 88%),
+    radial-gradient(80% 38% at 24% 4%,rgba(255,255,255,.42),transparent 62%),
+    linear-gradient(0deg,rgba(0,0,0,.22),rgba(0,0,0,0) 20%)}
+/* 满版印花：SVG 场景铺满袋身（天空渐变 / 放射光 / 光晕 / 网点 / 电路走线 / 碎片 / 星芒 / 徽章环） */
+.gp-art{position:absolute;left:0;right:0;top:0;bottom:0;overflow:hidden;pointer-events:none;z-index:0}
+.gp-art-svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+/* 左上双徽章（参考图：红色圆角徽章 + 黑色斜切横幅） */
+.gp-badge-red{position:absolute;left:9px;top:9px;z-index:4;padding:3px 8px;border-radius:6px;background:#e11d48;color:#fff;font-size:9px;font-weight:900;letter-spacing:.1em;white-space:nowrap;box-shadow:0 2px 0 rgba(0,0,0,.45)}
+.gp-badge-blk{position:absolute;left:7px;top:28px;z-index:4;padding:3px 13px 3px 8px;background:#111827;color:#fff;font-size:10px;font-weight:900;letter-spacing:.1em;white-space:nowrap;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+/* 封面圆章：白色圆 + 粗黑描边 + 白环 + 硬投影，和架子上小卡包同一套 .gp-cv 组件 */
+.gp-seal{position:absolute;left:50%;top:41%;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;display:grid;place-items:center;z-index:3;
+  background:#fff;border:4px solid #151a2c;
+  box-shadow:0 0 0 4px #fff,0 0 0 7px #151a2c,0 10px 0 rgba(0,0,0,.28)}
+.gp-cv{display:grid;place-items:center;overflow:hidden}
+.gp-cv-logo{max-width:78%;max-height:62%;object-fit:contain}
+.gp-cv-txt{font-style:normal;font-weight:900;letter-spacing:.02em;line-height:1;color:var(--rc)}
+.gp-seal .gp-cv-txt{font-size:34px;text-shadow:0 2px 0 rgba(0,0,0,.16)}
+.gp-seal .gp-cv-logo{max-width:62%;max-height:56%}
+.gp-sheen{position:absolute;top:-20%;bottom:-20%;width:46%;left:0;z-index:5;background:linear-gradient(90deg,transparent,rgba(255,255,255,.32),transparent);transform:translateX(-130%) skewX(-18deg);animation:sheen 4.6s ease-in-out infinite;pointer-events:none}
+/* 黄色描边大标题（参考图底部压在插画上的大字）：Chrome 91 的 HTML 文字不支持 paint-order，只能用 8 向 text-shadow 描边 */
+.gp-face-pack{position:absolute;left:0;right:0;bottom:36px;z-index:4;padding:0 8px;text-align:center;transform:rotate(-4deg);pointer-events:none}
+.gp-face-pack b{display:block;font-size:clamp(22px,7vw,29px);font-weight:900;letter-spacing:.04em;line-height:1.12;color:#ffe600;
+  text-shadow:-2px -2px 0 #151a2c,2px -2px 0 #151a2c,-2px 2px 0 #151a2c,2px 2px 0 #151a2c,0 -3px 0 #151a2c,0 3px 0 #151a2c,-3px 0 0 #151a2c,3px 0 0 #151a2c,0 5px 0 rgba(0,0,0,.4)}
+.gp-face-pack span{display:block;margin-top:4px;font-size:11px;font-weight:900;letter-spacing:.14em;color:#fff;
+  text-shadow:-1px -1px 0 #151a2c,1px -1px 0 #151a2c,-1px 1px 0 #151a2c,1px 1px 0 #151a2c}
+/* 底部图标条（参考图底部：两端精灵球图标 + 中间一行小字） */
+.gp-foot{position:absolute;left:0;right:0;bottom:0;height:22px;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 8px;box-sizing:border-box;background:rgba(10,14,28,.94);color:#fff;font-size:9px;font-weight:800;letter-spacing:.06em;white-space:nowrap;overflow:hidden}
+.gp-foot i{flex:none;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #151a2c;box-shadow:inset 0 0 0 2.5px #e11d48}
+.gp-crimp.b{position:absolute;left:0;right:0;bottom:0;height:5px;z-index:5;pointer-events:none;background:repeating-linear-gradient(90deg,rgba(255,255,255,.34) 0 2px,rgba(0,0,0,.30) 2px 4px)}
+/* 撕开条：银色热封带，--pl / --pr 是左右两端已撕掉的百分比，被撕掉的部分用 mask 遮掉。撕掉后整条消失，底下不留任何东西 */
+.gp-strip{position:absolute;left:0;right:0;top:0;height:var(--strip-h);border-radius:14px 14px 0 0;overflow:hidden;z-index:2;
+  background:linear-gradient(180deg,#f8fafc 0%,#d8dee8 38%,#b6c0d0 62%,#eef2f7 100%);animation:breathe 4.2s ease-in-out infinite;
+  -webkit-mask-image:linear-gradient(90deg,transparent calc(var(--pl,0) * 1%),#000 calc(var(--pl,0) * 1%),#000 calc(100% - var(--pr,0) * 1%),transparent calc(100% - var(--pr,0) * 1%));mask-image:linear-gradient(90deg,transparent calc(var(--pl,0) * 1%),#000 calc(var(--pl,0) * 1%),#000 calc(100% - var(--pr,0) * 1%),transparent calc(100% - var(--pr,0) * 1%))}
+/* 顶部热封：横向密压纹 */
+.gp-crimp.t{position:absolute;left:0;right:0;top:0;height:11px;background:repeating-linear-gradient(180deg,rgba(255,255,255,.85) 0 1px,rgba(0,0,0,.20) 1px 3px)}
+/* 两端撕口小缺口：提示「从这头撕」 */
+.gp-notch{position:absolute;top:calc(var(--strip-h) - 9px);width:0;height:0;border-style:solid;border-width:0 7px 9px 0;border-color:transparent #e11d48 transparent transparent}
+.gp-notch.l{left:0}
+.gp-notch.r{right:0;transform:scaleX(-1)}
+.gp-strip-lab{position:absolute;left:50%;top:27px;transform:translate(-50%,-50%);padding:3px 12px 3px 16px;border-radius:4px;background:#151a2c;color:#fff;font-size:11px;font-weight:900;letter-spacing:.3em;white-space:nowrap}
+.gp-strip::after{content:"";position:absolute;left:0;right:0;bottom:0;height:0;border-top:2px dashed rgba(21,26,44,.55)}
+/* 撕口：撕断后露出的白色毛边（锯齿），贴在剩余撕开条的那一侧，齿尖指向已被撕掉的空白 —— 是「撕开」不是「卷起来」 */
+.gp-curl{position:absolute;top:0;width:10px;height:var(--strip-h);z-index:3;opacity:0;pointer-events:none;
+  background:linear-gradient(90deg,rgba(255,255,255,.96),rgba(255,255,255,.55) 58%,rgba(255,255,255,0));
+  clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 95%,45% 89%,0 83%,45% 77%,0 71%,45% 65%,0 59%,45% 53%,0 47%,45% 41%,0 35%,45% 29%,0 23%,45% 17%,0 11%,45% 5%)}
+.gp-curl.on{opacity:1}
+.gp-curl.c-l{left:calc(var(--pl,0) * 1%)}
+.gp-curl.c-r{right:calc(var(--pr,0) * 1%);transform:scaleX(-1)}
+
+/* 卡包架子：拥有的卡包都在这里，点一下切换主卡包，用完即消失；右侧是独立的图鉴入口 */
+/* 架子：单行横向滑动。原来是 wrap + max-height:108px + overflow-y:auto，卡包一多第二排就被裁掉半截 */
+.gp-shelf{display:flex;flex-wrap:nowrap;gap:6px;align-items:stretch;min-height:0;overflow-x:auto;overflow-y:hidden;padding:6px;box-sizing:border-box;border-radius:14px;background:var(--surface);border:1px dashed var(--line);-webkit-overflow-scrolling:touch}
+.gp-sp{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;width:54px;padding:4px 3px 3px;box-sizing:border-box;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:11px;cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s}
+.gp-sp:active{transform:scale(.96)}
+.gp-sp.on{border-color:var(--rc,var(--jin));box-shadow:0 0 0 1px var(--rc,var(--jin)),0 6px 14px rgba(0,0,0,.18)}
+.gp-sp b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:11px;line-height:1.2}
+.gp-sp small{font-size:10px;line-height:1.2;color:var(--ink3)}
+/* 架子上的小卡包：和中心大卡包同一套满版印花 SVG + 银色热封 + 白色圆章（封面完全一致），只是缩小 */
+.gp-sp-pack{position:relative;width:36px;height:47px;border-radius:6px;overflow:hidden;background:var(--pk2,#7f8db3);border:2px solid #151a2c;box-shadow:0 3px 0 rgba(0,0,0,.30);box-sizing:border-box}
+.gp-sp-art{position:absolute;left:0;top:0;right:0;bottom:0;display:block}
+.gp-sp-art .gp-art-svg{position:absolute;left:0;top:0;width:100%;height:100%}
+.gp-sp-pack .gp-crimp.t{height:5px}
+.gp-sp-pack .gp-crimp.b{height:3px}
+.gp-sp-pack .gp-seal{width:20px;height:20px;margin:-10px 0 0 -10px;top:46%;border-width:2px;box-shadow:0 0 0 2px #fff,0 0 0 3px #151a2c}
+.gp-sp-pack .gp-cv-txt{font-size:8.5px}
+.gp-sp-pack .gp-cv-logo{max-width:12px;max-height:10px}
+.gp-sp-pack.r-basic{--pk1:#c9d6ea;--pk2:#7f8db3;--pk3:#262e4a}
+.gp-sp-pack.r-sr{--pk1:#93c8ff;--pk2:#3b82f6;--pk3:#16224f}
+.gp-sp-pack.r-ssr{--pk1:#ffe28f;--pk2:#f59e0b;--pk3:#572707}
+.gp-sp-pack.r-ur{--pk1:#ffa6d5;--pk2:#ec4899;--pk3:#480c4c}
+.gp-sp-pack.r-v{--pk1:#86f2e2;--pk2:#14b8a6;--pk3:#063238}
+.gp-shelf-empty{display:flex;gap:10px}
+.gp-shelf-empty i{flex:none;width:36px;height:47px;border-radius:6px;border:1px dashed var(--line)}
+/* 架子 + 图鉴按钮同一排，架子吃满剩余宽度 */
+.gp-shelf-row{display:flex;align-items:stretch;gap:10px}
+.gp-shelf-row .gp-shelf{flex:1;min-width:0}
+.gp-bookbtn{flex:none;width:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12.5px;font-weight:600;cursor:pointer;padding:0}
+.gp-bookbtn small{font-size:10.5px;color:var(--ink3);font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gp-bookbtn:active{background:var(--surface-2)}
+
+/* 抽卡页锁定不可滑动：整页一屏，舞台吃掉剩余高度，卡包宽度由 JS 按舞台高度算 */
+.gp-packview{height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:8px 16px 12px}
+.gp-packview .gp-stage{flex:1;min-height:0;margin:10px 0 8px;align-items:center}
+.gp-packview .gp-shelf-row{flex:none}
+.gp-packview .gp-shelf{min-height:0;padding:6px;gap:5px}
+.gp-packview .gp-sp{width:clamp(50px,14.4vw,76px)}
+.gp-packview .gp-sp b{font-size:10.5px}
+
+/* 成就 / 奖励 */
+.gp-hint{font-size:12.5px;color:var(--ink3);margin:10px 2px 2px;line-height:1.5}
+.gp-empty{padding:28px 0;text-align:center;color:var(--ink3);font-size:14px}
+.gp-sec{font-size:12px;color:var(--ink3);margin:16px 2px 6px;letter-spacing:.06em}
+.gp-row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);margin-bottom:8px}
+.gp-row-mid{flex:1;min-width:0}
+.gp-row-mid b{display:block;font-size:clamp(14px,3.8vw,16px);color:var(--ink)}
+.gp-row-mid small{display:block;font-size:12px;color:var(--ink3);margin-top:3px;line-height:1.4}
+.gp-bar-s{display:block;height:6px;margin:7px 0 2px;border-radius:3px;background:var(--surface-2);overflow:hidden}
+.gp-bar-s i{display:block;height:6px;border:0;border-radius:3px;background:linear-gradient(90deg,var(--zhu),var(--jin))}
+.gp-done{font-size:12px;color:var(--good);flex:none}
+.gp-lock{font-size:12px;color:var(--ink3);flex:none}
+
+/* 图鉴 */
+.gp-book-hd{display:flex;align-items:baseline;gap:8px;margin:14px 2px 4px}
+.gp-book-hd b{font-size:22px;font-variant-numeric:tabular-nums}
+.gp-book-hd span{font-size:12px;color:var(--ink3)}
+.gp-book-rar{display:flex;align-items:center;gap:8px;margin:16px 2px 8px}
+.gp-rar-badge{font-size:11px;font-weight:700;color:#fff;padding:2px 8px;border-radius:6px;background:var(--rc,#8a94a6)}
+.gp-book-rar small{font-size:12px;color:var(--ink3)}
+.gp-book{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gp-btile{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px 8px;border-radius:12px;background:var(--surface);border:1px solid var(--rc,#8a94a6);font-size:11.5px;color:var(--ink);overflow:hidden}
+.gp-btile b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-btile-sub{display:flex;align-items:center;gap:4px;max-width:100%;overflow:hidden}
+.gp-btile small{font-size:10px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-btile .gp-sm{font-size:8.5px;padding:1px 5px}
+.gp-btile .gp-img{width:34px;height:34px;margin-top:2px}
+.gp-btile .gp-ph{font-size:14px}
+.gp-btile.dim{opacity:.55;border-color:var(--line)}
+
+/* 开包演出：深色遮罩 + 放射光，卡牌直接落在舞台中间 */
+.gp-ov{position:fixed;inset:0;z-index:90;background:rgba(6,8,16,.88);display:flex;align-items:center;justify-content:center;padding:16px;animation:fadeIn .25s ease-out both;overflow:hidden}
+.gp-ov-box{position:relative;width:100%;max-width:none;box-sizing:border-box;background:none;border-radius:18px;padding:0;text-align:center;box-shadow:none;overflow:visible}
+.gp-ov-box.shake{animation:shakeBox .45s linear}
+.gp-ov-box h3{margin:0 0 14px;font-size:clamp(17px,4.8vw,20px);color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.gp-ov-tip{font-size:12.5px;color:rgba(255,255,255,.72);margin:6px 0 0}
+.gp-cards{display:flex;gap:8px;justify-content:center;margin:10px 0 12px;position:relative;z-index:2}
+.gp-card{position:relative;flex:1;max-width:min(124px,28vw);aspect-ratio:3/4;perspective:900px;border:0;background:none;padding:0;cursor:pointer}
+/* 翻面光晕：垫在卡牌背后（perspective 建了层叠上下文，z-index:-1 有效），只在翻面途中亮一下 */
+.gp-card::after{content:"";position:absolute;inset:-18px;border-radius:50%;background:radial-gradient(closest-side,rgba(253,230,138,.55),transparent 70%);opacity:0;pointer-events:none;z-index:-1}
+.gp-card.flip::after{animation:flipGlow .9s ease-out .2s both}
+.gp-card.in{animation:cardIn .55s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 110ms)}
+.gp-card-in{position:absolute;inset:0;transition:transform .5s cubic-bezier(.2,.7,.2,1);transform-style:preserve-3d}
+.gp-card.flip .gp-card-in{transform:rotateY(180deg)}
+.gp-face-b,.gp-face-f{position:absolute;inset:0;border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden}
+/* 卡背：深色卡纸 + 银色内框 + 中间白色圆章（厂家 logo 压在正中） */
+.gp-face-b{background:
+    repeating-linear-gradient(115deg,rgba(255,255,255,.06) 0 1px,transparent 1px 6px),
+    linear-gradient(160deg,#2b3566,#0d1128 72%);border:2px solid #0b0f20;box-shadow:inset 0 0 0 3px rgba(255,255,255,.14),inset 0 0 0 6px rgba(0,0,0,.28)}
+.gp-face-b::before{content:"";position:absolute;left:50%;top:46%;width:58%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:#fff;border:3px solid #0b0f20;box-shadow:0 0 0 3px var(--rc,#8a94a6),0 0 0 6px #0b0f20,0 6px 0 6px rgba(0,0,0,.35)}
+.gp-bk-logo{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:42%;max-height:26%;object-fit:contain;z-index:1}
+.gp-bk-ph{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-style:normal;font-size:clamp(22px,7vw,34px);font-weight:800;color:#2b3566;z-index:1}
+.gp-face-b small{position:absolute;left:0;right:0;bottom:7px;margin:0;text-align:center;font-size:8.5px;font-weight:700;letter-spacing:.24em;color:rgba(255,255,255,.78)}
+/* 卡面：照参考图的宝可梦卡 —— 金属边框 + 浅色卡纸 + 顶栏 + 金色副标 + 满版插画卡图 + 攻击行 + 说明 +
+ * 金色横幅 + 特性行 + 说明 + 底部信息条 + 页脚。卡牌是一件实物，纸色与墨色固定（深浅主题下都成立）；稀有度色走 --rc。 */
+.gp-face-f{--cd-paper:#f7f8fc;--cd-ink:#161a2b;--cd-ink2:#4d556c;--cd-line:#c5ccdb;--cd-gold:#f5c542;
+  transform:rotateY(180deg);border:2px solid #0b0f20;box-sizing:border-box;
+  background:linear-gradient(145deg,#f8fafc 0%,#cbd5e1 42%,#f8fafc 52%,#94a3b8 100%)}
+.gp-card.fx-SR .gp-face-f{background:linear-gradient(145deg,#dbeafe 0%,#3b82f6 42%,#dbeafe 52%,#1d4ed8 100%)}
+.gp-card.fx-SSR .gp-face-f{background:linear-gradient(145deg,#fef3c7 0%,#f59e0b 42%,#fef3c7 52%,#b45309 100%);animation:ssrPulse 1.6s ease-in-out infinite}
+.gp-card.fx-UR .gp-face-f{background:linear-gradient(120deg,#f472b6,#fbbf24,#34d399,#60a5fa,#a78bfa,#f472b6);background-size:300% 300%;animation:holo 3s linear infinite}
+/* 内层卡纸：圆角金属边框靠两层元素实现（Chrome 91 的 mask-composite 只有 -webkit- 前缀版，不可靠） */
+.gp-c-in{position:absolute;left:5px;right:5px;top:5px;bottom:5px;border-radius:8px;overflow:hidden;color:var(--cd-ink);
+  background:linear-gradient(180deg,#ffffff 0%,var(--cd-paper) 40%,#e6eaf2 100%);
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
+.gp-card.big .gp-c-in{left:6px;right:6px;top:6px;bottom:6px;border-radius:10px}
+/* 顶栏：稀有度徽章 + 名字 + 彩色分数 + 星（参考图：名字粗黑 + 右侧特大数值） */
+.gp-c-hd{display:flex;align-items:center;gap:4px;margin:4px 4px 0;padding:3px 4px;border-radius:7px;background:linear-gradient(180deg,#fff,#eaeef6);border:1px solid var(--cd-line)}
+.gp-c-badge{flex:none;font-style:normal;font-size:8.5px;font-weight:900;line-height:1;padding:3px 5px;border-radius:5px;color:#fff;background:var(--rc,#8a94a6);letter-spacing:.04em}
+.gp-nm{flex:1;min-width:0;font-size:11.5px;font-weight:800;line-height:1.2;color:var(--cd-ink);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-card-score{flex:none;display:flex;align-items:baseline;gap:2px;line-height:1}
+.gp-card-score small{font-size:7.5px;font-weight:700;color:var(--cd-ink2)}
+.gp-card-score b{font-size:14px;font-weight:900;color:var(--rc);font-variant-numeric:tabular-nums}
+.gp-card-score i{font-style:normal;font-size:11px;color:var(--cd-gold);margin-left:1px}
+/* 金色副标（参考图顶栏下那条金色丝带） */
+.gp-c-sub{display:block;margin:2px 4px 0;padding:2px 6px;border-radius:5px;font-size:8px;font-weight:700;color:#5b3d00;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:linear-gradient(90deg,#fde68a,#f5c542 30%,#fff6cf 50%,#f5c542 70%,#fde68a);border:1px solid #b7791f}
+/* 满版卡图：SVG 场景铺满，logo 徽章压在正中 */
+.gp-c-art{position:relative;flex:1;min-height:0;margin:3px 4px 0;border-radius:7px;overflow:hidden;border:1px solid #0b0f20;display:grid;place-items:center;background:#0b1020}
+.gp-c-svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.gp-c-art .gp-img{position:relative;z-index:1;width:clamp(40px,13vw,56px);height:clamp(40px,13vw,56px);border-radius:50%;background:#fff;border:3px solid #0b0f20;box-shadow:0 0 0 3px var(--rc,#8a94a6),0 0 0 6px #0b0f20,0 6px 0 6px rgba(0,0,0,.4)}
+.gp-c-art .gp-img img{padding:22%;box-sizing:border-box;object-fit:contain}
+.gp-c-art .gp-ph{color:#0b0f20}
+.gp-c-holo{position:absolute;left:0;top:0;right:0;bottom:0;z-index:2;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,0) 26%,rgba(255,255,255,.34) 42%,rgba(255,255,255,0) 54%,rgba(255,255,255,.16) 70%,rgba(255,255,255,0) 82%)}
+/* 左上角厂商框（参考图左上角的进化框） */
+.gp-c-vendor{position:absolute;left:4px;top:4px;z-index:3;display:flex;align-items:center;gap:3px;max-width:64%;padding:2px 5px 2px 3px;border-radius:6px;background:rgba(255,255,255,.94);border:1px solid #0b0f20}
+.gp-c-vlogo{flex:none;width:13px;height:13px;object-fit:contain}
+.gp-c-vendor small{font-size:8px;font-weight:700;color:var(--cd-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 攻击行：两枚能量圆点 + 招式名 + 右侧数值（参考图的攻击行） */
+.gp-c-atk{display:flex;align-items:center;gap:4px;margin:4px 5px 0}
+.gp-c-orb{flex:none;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid #0b0f20;box-shadow:inset 0 0 0 2.5px var(--rc,#8a94a6)}
+.gp-c-atk b{flex:1;min-width:0;font-size:9.5px;font-weight:800;color:var(--cd-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-c-atk em{font-style:normal;font-size:11px;font-weight:900;color:var(--cd-ink);font-variant-numeric:tabular-nums}
+.gp-c-ribbon{display:block;flex:none;margin:4px 0 0;height:14px;line-height:14px;text-align:center;font-size:8.5px;font-weight:800;letter-spacing:.26em;color:#4a3200;white-space:nowrap;overflow:hidden;
+  background:linear-gradient(90deg,#fde68a,#f5c542 28%,#fff6cf 50%,#f5c542 72%,#fde68a);border-top:1px solid #b7791f;border-bottom:1px solid #b7791f}
+/* 特性行：红色椭圆标签 + 红色粗体名 + 分位数值（参考图的「特性」） */
+.gp-c-abil{display:flex;align-items:center;gap:4px;margin:3px 5px 0}
+.gp-c-abil i{flex:none;font-style:normal;font-size:7.5px;font-weight:800;line-height:1;padding:2px 6px;border-radius:99px;color:#fff;background:#e11d48}
+.gp-c-abil b{flex:1;min-width:0;font-size:9.5px;font-weight:900;color:#e11d48;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-c-abil em{font-style:normal;font-size:11px;font-weight:900;color:#e11d48;font-variant-numeric:tabular-nums}
+.gp-c-info{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:3px 4px 0;padding:2px 4px;border-radius:6px;background:rgba(255,255,255,.8);border:1px solid var(--cd-line)}
+.gp-c-info span{display:flex;align-items:baseline;gap:2px;min-width:0}
+.gp-c-info i{font-style:normal;font-size:7px;color:var(--cd-ink2)}
+.gp-c-info b{font-size:8px;font-weight:800;color:var(--cd-ink);white-space:nowrap}
+.gp-c-ft{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:3px 5px 4px;font-size:7.5px;line-height:1.2;color:var(--cd-ink2);white-space:nowrap}
+.gp-c-ft b{font-weight:800;color:var(--cd-ink);letter-spacing:.06em}
+.gp-rar{position:absolute;top:4px;right:4px;z-index:2;font-size:9px;font-weight:800;color:#fff;background:var(--rc,#8a94a6);padding:1px 5px;border-radius:5px}
+.gp-img{position:relative;width:44px;height:44px;display:grid;place-items:center;margin-top:0}
+.gp-img img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain}
+.gp-ph{font-style:normal;font-size:20px;font-weight:700;color:var(--ink2)}
+.gp-tags{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;margin:3px 4px 0;max-width:100%}
+.gp-sm{font-style:normal;font-size:9px;line-height:1;padding:2px 5px;border-radius:99px;background:rgba(127,127,127,.14);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.gp-face-f .gp-sm{background:rgba(22,26,43,.08);border-color:var(--cd-line);color:var(--cd-ink)}
+/* 小卡放不下攻击行 / 说明 / 横幅 / 特性 / 信息条：只留顶栏 + 副标 + 卡图 + 页脚 */
+.gp-card:not(.big) .gp-c-atk,.gp-card:not(.big) .gp-c-ribbon,.gp-card:not(.big) .gp-c-abil,.gp-card:not(.big) .gp-c-info{display:none}
+/* 单抽（CARDS_PER_PACK = 1）时卡牌是唯一主角：.big 的尺寸上限与正面元素放大统一放这里（放在基础规则之后，避免被同名规则按源码顺序盖回去） */
+.gp-card.big{max-width:min(250px,66vw)}
+.gp-card.big .gp-c-hd{margin:6px 6px 0;padding:3px 6px;gap:6px}
+.gp-card.big .gp-c-badge{font-size:11px;padding:4px 7px;border-radius:6px}
+/* 长模型名允许折两行（单行 15px 时「Gemini 3.5 Flash-Lite」这类名字会被截断） */
+.gp-card.big .gp-nm{font-size:11.5px;line-height:1.14;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.gp-card.big .gp-card-score b{font-size:18px}
+.gp-card.big .gp-card-score small{font-size:9px}
+.gp-card.big .gp-card-score i{font-size:14px}
+.gp-card.big .gp-c-sub{margin:3px 6px 0;padding:3px 8px;font-size:10px}
+.gp-card.big .gp-c-art{margin:4px 6px 0}
+.gp-card.big .gp-c-art .gp-img{width:clamp(84px,26vw,112px);height:clamp(84px,26vw,112px);border-width:4px;box-shadow:0 0 0 4px var(--rc,#8a94a6),0 0 0 8px #0b0f20,0 8px 0 8px rgba(0,0,0,.4)}
+.gp-card.big .gp-c-vlogo{width:16px;height:16px}
+.gp-card.big .gp-c-vendor small{font-size:10px}
+/* 像素人物：不做白底圆章，直接压在卡图中央。素材 64×64，只按整数倍放大（2×=128px）才不糊 */
+.gp-img-px img{image-rendering:pixelated}
+.gp-c-art .gp-img-px{display:block;width:64px;height:64px;border-radius:0;background:none;border:0;box-shadow:none}
+.gp-c-art .gp-img-px img{position:relative;display:block;width:100%;height:100%;padding:0;object-fit:contain;filter:drop-shadow(0 3px 0 rgba(0,0,0,.5))}
+.gp-card.big .gp-c-art .gp-img-px{width:128px;height:128px;max-width:100%;max-height:100%;border:0;box-shadow:none}
+.gp-img.big.gp-img-px{width:128px;height:128px}
+.gp-btile .gp-img-px img{image-rendering:auto}
+.gp-c-chname{position:absolute;left:4px;bottom:4px;z-index:3;max-width:74%;padding:2px 6px;border-radius:6px;background:rgba(11,15,32,.84);color:#fff;font-size:8px;font-weight:700;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-card.big .gp-c-chname{left:6px;bottom:6px;font-size:10px;padding:3px 8px}
+.gp-card.big .gp-c-atk{margin:5px 7px 0;gap:6px}
+.gp-card.big .gp-c-orb{width:12px;height:12px}
+.gp-card.big .gp-c-atk b{font-size:12.5px}
+.gp-card.big .gp-c-atk em{font-size:15px}
+.gp-card.big .gp-c-ribbon{height:16px;line-height:16px;font-size:10px;margin-top:4px}
+.gp-card.big .gp-c-abil{margin:4px 7px 0;gap:6px}
+.gp-card.big .gp-c-abil i{font-size:9px;padding:3px 8px}
+.gp-card.big .gp-c-abil b{font-size:12px}
+.gp-card.big .gp-c-abil em{font-size:15px}
+.gp-card.big .gp-c-info{margin:3px 6px 0;padding:2px 6px}
+.gp-card.big .gp-c-info i{font-size:9px}
+.gp-card.big .gp-c-info b{font-size:10.5px}
+.gp-card.big .gp-c-ft{margin:4px 7px 6px;font-size:9px}
+.gp-card.big .gp-tags{margin:4px 6px 0;gap:4px}
+.gp-card.big .gp-tags .gp-sm{font-size:11px;padding:3px 8px}
+.gp-card.fx-UR .gp-c-badge{background:linear-gradient(90deg,#f472b6,#fbbf24,#34d399,#60a5fa)}
+.gp-next{width:100%;margin-top:4px;position:relative;z-index:2}
+.gp-flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(236,72,153,.55),transparent 62%);pointer-events:none;z-index:1;animation:flashOut .75s ease-out forwards}
+.gp-confetti{position:absolute;top:-14px;width:8px;height:12px;border-radius:2px;pointer-events:none;z-index:1;animation:confettiFall 2s ease-in forwards}
+
+/* 升级横幅 */
+.gp-lvup{position:fixed;left:50%;top:42%;z-index:95;text-align:center;padding:12px 20px;border-radius:16px;background:var(--surface);border:1px solid var(--jin);box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:none;animation:lvUp 2.2s ease-out forwards;color:var(--ink);transform:translate(-50%,-50%)}
+.gp-lvup b{display:block;font-size:12px;letter-spacing:.3em;color:var(--jin)}
+.gp-lvup span{display:block;font-size:26px;font-weight:700}
+.gp-lvup small{display:block;font-size:12px;color:var(--ink3);margin-top:2px;font-variant-numeric:tabular-nums}
+
+/* 关键帧 */
+@keyframes breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes sheen{0%{transform:translateX(-130%) skewX(-18deg)}55%,100%{transform:translateX(330%) skewX(-18deg)}}
+@keyframes sparkBurst{0%{opacity:1;transform:translate(-50%,-50%) scale(.3)}100%{opacity:0;transform:translate(calc(-50% + var(--dx,0px)),calc(-50% + var(--dy,0px))) scale(1)}}
+@keyframes sparkUp{0%{opacity:0;transform:translateY(6px) scale(.4)}40%{opacity:1}100%{opacity:0;transform:translateY(-26px) scale(1)}}
+@keyframes nudge{0%,100%{transform:none}30%{transform:rotate(-2.2deg)}65%{transform:rotate(1.6deg)}}
+@keyframes giftPulse{0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,0)}50%{box-shadow:0 0 0 5px rgba(251,191,36,.18)}}
+@keyframes cardIn{from{opacity:0;transform:translateY(150px) scale(.5) rotate(-10deg)}to{opacity:1;transform:none}}
+@keyframes flashOut{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+@keyframes confettiFall{0%{transform:translate3d(0,0,0) rotate(0)}100%{transform:translate3d(var(--x,0px),560px,0) rotate(var(--r,0deg));opacity:0}}
+@keyframes shakeBox{0%,100%{transform:none}20%{transform:translate(-4px,2px)}40%{transform:translate(4px,-2px)}60%{transform:translate(-3px,1px)}80%{transform:translate(3px,-1px)}}
+@keyframes urShift{0%{box-shadow:0 0 0 2px #f472b6,0 0 22px rgba(244,114,182,.8)}33%{box-shadow:0 0 0 2px #a78bfa,0 0 22px rgba(167,139,250,.8)}66%{box-shadow:0 0 0 2px #34d399,0 0 22px rgba(52,211,153,.8)}100%{box-shadow:0 0 0 2px #f472b6,0 0 22px rgba(244,114,182,.8)}}
+@keyframes ssrPulse{0%,100%{box-shadow:0 0 0 2px #fbbf24,0 0 12px rgba(251,191,36,.45)}50%{box-shadow:0 0 0 2px #fde68a,0 0 26px rgba(251,191,36,.9)}}
+@keyframes lvUp{0%{opacity:0;transform:translate(-50%,-40%) scale(.6)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.08)}22%{transform:translate(-50%,-50%) scale(1)}85%{opacity:1}100%{opacity:0;transform:translate(-50%,-64%)}}
+@keyframes cellPop{0%{transform:scale(1)}45%{transform:scale(1.35);filter:brightness(1.5)}100%{transform:scale(1)}}
+@keyframes floatUp{0%{opacity:0;transform:translate(-50%,8px)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes holo{0%{background-position:0 0,0% 50%}100%{background-position:0 0,100% 50%}}
+@keyframes flipGlow{0%{opacity:0;transform:scale(.6)}40%{opacity:1}100%{opacity:0;transform:scale(1.5)}}
+
+/* UR 演出：彩虹放射光背景 */
+.gp-ov.ur-burst{background:radial-gradient(circle at 50% 42%,rgba(236,72,153,.34),rgba(15,12,30,.72) 62%)}
+/* 遮罩层的光轮：详情页那条必须用 fixed，否则 220vmax 的层会把 .gp-detail 的可滚动区域撑出一截幽灵滚动条 */
+.gp-ov.ur-burst::before{content:"";position:absolute;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax 0 0 -110vmax;background:repeating-conic-gradient(from 0deg,rgba(244,114,182,.30) 0 6deg,transparent 6deg 16deg,rgba(96,165,250,.28) 16deg 22deg,transparent 22deg 34deg,rgba(52,211,153,.26) 34deg 40deg,transparent 40deg 52deg,rgba(251,191,36,.28) 52deg 58deg,transparent 58deg 70deg);animation:spin 28s linear infinite;pointer-events:none;z-index:0}
+.gp-detail.ur-burst::before{content:"";position:fixed;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax 0 0 -110vmax;background:repeating-conic-gradient(from 0deg,rgba(244,114,182,.30) 0 6deg,transparent 6deg 16deg,rgba(96,165,250,.28) 16deg 22deg,transparent 22deg 34deg,rgba(52,211,153,.26) 34deg 40deg,transparent 40deg 52deg,rgba(251,191,36,.28) 52deg 58deg,transparent 58deg 70deg);animation:spin 28s linear infinite;pointer-events:none;z-index:0}
+.gp-ov.ur-burst .gp-ov-box{z-index:1}
+
+/* 胶囊按钮（深色胶囊 + 金色圆形箭头） */
+.gp-next{border-radius:999px;padding:13px 18px;background:linear-gradient(180deg,#221c38,#0c0a16);color:#fff;border:1px solid rgba(253,230,138,.45);letter-spacing:.25em;font-weight:700;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+.gp-next::after{content:"→";display:inline-grid;place-items:center;width:30px;height:30px;margin-left:12px;border-radius:50%;background:linear-gradient(180deg,#fde68a,#f59e0b);color:#3b2a06;font-size:16px;vertical-align:middle;letter-spacing:0}
+
+/* 卡牌详情：整屏可滚，卡片与按钮靠 auto margin 居中，矮屏下不再顶出屏幕 */
+/* 顶部留 56px 给关闭按钮；justify-content 必须用 flex-start，内容超高时才能从顶部开始并正常滚动（center 会让顶部溢出且滚不回来），居中交给下面两张卡的 auto 外边距 */
+.gp-detail{position:fixed;inset:0;z-index:92;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;padding:56px 18px 18px;background:rgba(10,8,20,.94);animation:fadeIn .2s ease-out both}
+.gp-detail.ur-burst{background:radial-gradient(circle at 50% 40%,rgba(236,72,153,.3),rgba(10,8,20,.9) 64%)}
+.gp-detail>*{position:relative;z-index:1}
+.gp-d-x{position:fixed;left:14px;top:14px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.4);color:#fff;font-size:20px;line-height:36px;z-index:2}
+.gp-d-card{width:100%;max-width:340px;box-sizing:border-box;margin-top:auto;border-radius:20px;background:var(--paper);border:2px solid var(--rc,#8a94a6);padding:12px 12px 10px;box-shadow:0 18px 44px rgba(0,0,0,.45);animation:cardIn .5s cubic-bezier(.2,.8,.2,1) both}
+.gp-d-card.holo{border:2px solid transparent;background:linear-gradient(var(--paper),var(--paper)) padding-box,linear-gradient(120deg,#f472b6,#fbbf24,#34d399,#60a5fa,#a78bfa,#f472b6) border-box;background-size:auto,300% 300%;animation:holo 3s linear infinite,cardIn .5s cubic-bezier(.2,.8,.2,1) both}
+.gp-d-top{position:relative;height:150px;border-radius:14px;overflow:hidden;display:grid;place-items:center;background:linear-gradient(160deg,#27345a,#0b1020 70%)}
+.gp-d-top .gp-rar{top:8px;left:8px;right:auto}
+.gp-img.big{width:124px;height:124px;margin-top:0}
+.gp-img.big .gp-ph{font-size:44px;color:#e5e7eb}
+.gp-d-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:10px}
+.gp-d-nm{font-size:18px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-d-score{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;background:linear-gradient(90deg,#f472b6,#fbbf24,#34d399,#60a5fa);-webkit-background-clip:text;background-clip:text;color:transparent;flex:none}
+.gp-d-meta{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
+.gp-radar{display:block;width:100%;max-width:280px;height:auto;margin:6px auto 0}
+.gp-radar-grid polygon,.gp-radar-grid line{fill:none;stroke:var(--line);stroke-width:1}
+.gp-radar-data{fill:var(--rc,#ec4899);fill-opacity:.22;stroke:var(--rc,#ec4899);stroke-width:2.2;stroke-linejoin:round}
+.gp-radar-dot{fill:var(--rc,#ec4899)}
+.gp-radar text{font-size:12px;fill:var(--ink2)}
+.gp-d-kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:8px 0 0}
+.gp-d-kv>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.gp-d-kv dt{font-size:11px;color:var(--ink3)}
+.gp-d-kv dd{margin:2px 0 0;font-size:13px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.gp-d-next{width:100%;max-width:340px;margin-bottom:auto}
+
+/* 撕开时的袋口闪光（仅一次性粒子） */
+.gp-spark{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 8px rgba(253,230,138,.9);pointer-events:none;z-index:3;animation:sparkBurst .8s ease-out forwards}
+.gp-spark.gold{background:#fde68a}
+.gp-spark.amb{background:rgba(255,255,255,.9);animation:sparkUp 1.6s ease-in-out forwards}
+
+/* ---------- 拆包演出（宝可梦式）：撕开条整条飞走 → 光涌 → 卡牌从袋口弹出 → 翻面 ---------- */
+
+/* 演出舞台：放射光 + 卡牌本身 */
+.gp-ov-rays{position:absolute;left:50%;top:62%;width:200vmax;height:200vmax;margin:-100vmax 0 0 -100vmax;z-index:0;pointer-events:none;opacity:0;
+  background:repeating-conic-gradient(from 0deg,rgba(253,230,138,.15) 0 5deg,transparent 5deg 15deg);animation:raysIn .9s ease-out .08s both}
+.gp-ov-box{position:relative;z-index:1}
+/* 卡牌从袋口弹出来，落进上面的卡位 */
+.gp-card.out{animation:cardOut .62s cubic-bezier(.2,.85,.25,1) both;animation-delay:calc(.34s + var(--i) * 120ms)}
+/* 翻面时只抬一下（不放大，撕开后的卡面和翻开后同样大小），落定后回正 */
+.gp-card.flip .gp-card-in{transform:rotateY(180deg) translateY(-6px)}
+.gp-card.settled .gp-card-in{transform:rotateY(180deg)}
+.gp-flash.gold{background:radial-gradient(circle at 50% 40%,rgba(245,158,11,.55),transparent 62%)}
+
+@keyframes stripGone{to{opacity:0}}
+@keyframes raysIn{0%{opacity:0;transform:scale(.25) rotate(0)}35%{opacity:1}100%{opacity:.2;transform:scale(1) rotate(26deg)}}
+@keyframes cardOut{0%{opacity:0;transform:translateY(104%) scale(.4) rotate(-12deg)}35%{opacity:1}72%{transform:translateY(-7%) scale(1.05) rotate(2deg)}100%{opacity:1;transform:none}}
+
+/* ---------- 图鉴分池 / 皮肤选择 / 媒体卡 / 卡面背景（追加，不动上面任何既有规则） ---------- */
+
+/* 图鉴池子小标题：左右细线夹一行字 + 收集进度 */
+.gp-book-pool{display:flex;align-items:center;gap:10px;margin:18px 0 2px;font-size:13px;font-weight:700;color:var(--ink2)}
+.gp-book-pool::before,.gp-book-pool::after{content:"";flex:1;height:1px;background:var(--line)}
+.gp-book-pool::before{flex:none;width:14px}
+.gp-book-pool span{flex:none}
+.gp-book-pool small{flex:none;font-size:11px;font-weight:600;color:var(--ink3);font-variant-numeric:tabular-nums}
+
+/* 图鉴「展开其余 / 收起」按钮：虚线边框，避免和格子抢视觉 */
+.gp-book-more{display:block;width:100%;margin:8px 0 2px;padding:8px 0;border:1px dashed var(--line);border-radius:10px;background:none;color:var(--ink3);font-size:12px}
+.gp-book-more b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* 详情页皮肤选择条：一个模型分到的多个人物造型，横滑选 */
+.gp-d-skins{margin:10px 0 0}
+.gp-d-skins-hd{display:flex;align-items:baseline;justify-content:space-between;font-size:11px;color:var(--ink3)}
+.gp-d-skins-hd small{font-variant-numeric:tabular-nums}
+.gp-d-skins-row{display:flex;gap:8px;margin-top:6px;padding:2px 0 6px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.gp-d-skin{flex:none;width:62px;padding:4px 4px 3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink2)}
+.gp-d-skin img{display:block;width:46px;height:46px;margin:0 auto;image-rendering:pixelated;object-fit:contain}
+.gp-d-skin.on{border-color:var(--rc,#8a94a6);box-shadow:inset 0 0 0 1px var(--rc,#8a94a6)}
+.gp-d-skin-nm{display:block;margin-top:2px;font-size:9.5px;font-style:normal;line-height:1.2;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 卡面背景图（由 px-bg.js 登记，没登记就不输出 <img>，不产生 404） */
+.gp-c-bg{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none}
+
+/* 生图 / 生视频卡：右上角类型角标 + 分数改显示 Elo */
+.gp-c-media{position:absolute;right:4px;top:4px;z-index:2;padding:1px 5px;border-radius:999px;background:rgba(11,16,32,.72);color:#fff;font-size:8.5px;font-weight:700;line-height:1.5;letter-spacing:.04em}
+.gp-card.big .gp-c-media{right:6px;top:6px;padding:2px 6px;font-size:10px}
+.gp-card.media .gp-card-score b{font-size:12px}
+.gp-card.media .gp-card-score small{font-size:7px}
+.gp-card.big.media .gp-card-score b{font-size:15px}
+.gp-card.big.media .gp-card-score small{font-size:8px}
+.gp-card.media .gp-nm{-webkit-line-clamp:2}
+.gp-btile.media .gp-btile-sub small{color:var(--rc)}

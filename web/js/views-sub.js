@@ -58,7 +58,7 @@
       var s = C.sources.aa_providers;
       if (!s.data && !s.refreshing && !s.error) C.refresh('aa_providers', false);
       if (!s.data) {
-        page.innerHTML = topSeg + (s.error
+        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + (s.error
           ? '<div class="empty"><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryP">重试</button></div></div>'
           : '<div class="empty"><b>正在获取供应商速度榜…</b><p>拉取各家 API 托管商的实测吐字速度、首字延迟与报价。</p></div>');
         if ($('#retryP')) $('#retryP').onclick = function () { C.refresh('aa_providers', true); render(); };
@@ -79,12 +79,14 @@
       var maxV = shown.length ? Math.max.apply(null, shown.map(function (r) { return pSort === 'speed' ? r.speed : pSort === 'ttft' ? r.ttft : r.pBlend; })) : 1;
       var minV = shown.length ? Math.min.apply(null, shown.map(function (r) { return pSort === 'speed' ? r.speed : pSort === 'ttft' ? r.ttft : r.pBlend; })) : 1;
 
-      var html = topSeg +
+      var html =
+        '<div class="rk-search">' + searchBox('provQ', st.provQ, '搜模型或托管商（如 DeepSeek、Groq）') + '</div>' +
+        '<div class="rk-tabs">' + topSeg + '</div>' +
+        '<div class="rk-scope">' + w.Filters.scopeHtml(sc) + '</div>' +
         '<div class="chips">' +
         [['speed', '最快吐字'], ['ttft', '最低首字延迟'], ['price', '最省钱']].map(function (x) {
           return '<button class="chip' + (pSort === x[0] ? ' on' : '') + '" data-ps="' + x[0] + '">' + x[1] + '</button>';
         }).join('') + '</div>' +
-        '<div class="tools">' + searchBox('provQ', st.provQ, '搜模型或托管商（如 DeepSeek、Groq）') + w.Filters.scopeHtml(sc) + '</div>' +
         '<div class="hint"><span>' + rows.length + ' 个托管节点</span><span>按模型搜可比各家速度</span></div>';
       html += shown.length ? '<div class="list">' + shown.map(function (r, i) {
         var val = pSort === 'speed' ? fmtNum(r.speed, 0) : pSort === 'ttft' ? fmtNum(r.ttft, 2) : C.money(r.pBlend);
@@ -129,7 +131,7 @@
       var sid = 'aa_' + kind, s = C.sources[sid];
       if (!s.data && !s.refreshing && !s.error) C.refresh(sid, false);
       if (!s.data) {
-        page.innerHTML = topSeg + (s.error
+        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + (s.error
           ? '<div class="empty"><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryM">重试</button></div></div>'
           : '<div class="empty"><b>正在获取' + (kind === 't2i' ? '生图' : '视频') + '榜…</b></div>');
         if ($('#retryM')) $('#retryM').onclick = function () { C.refresh(sid, true); render(); };
@@ -144,8 +146,10 @@
       }
       var shown = rows.slice(0, st.rankLimit || 60);
       var maxE = rows.length ? rows[0].elo : 1300, minE = rows.length ? Math.max(800, rows[rows.length - 1].elo - 40) : 900;
-      var html = topSeg +
-        '<div class="tools">' + searchBox('mediaQ', st.mediaQ, '搜索' + (kind === 't2i' ? '生图' : '视频') + '模型或厂商') + w.Filters.scopeHtml(mediaSc) + '</div>' +
+      var html =
+        '<div class="rk-search">' + searchBox('mediaQ', st.mediaQ, '搜索' + (kind === 't2i' ? '生图' : '视频') + '模型或厂商') + '</div>' +
+        '<div class="rk-tabs">' + topSeg + '</div>' +
+        '<div class="rk-scope">' + w.Filters.scopeHtml(mediaSc) + '</div>' +
         '<div class="hint"><span>Artificial Analysis ' + (kind === 't2i' ? '文生图 Elo' : '文生视频 Elo') + ' · ' + rows.length + ' 款</span><span>' + (s.data.source === 'api' ? '官方接口' : '公开榜') + '</span></div>';
       html += shown.length ? '<div class="list">' + shown.map(function (r, i) {
         var pct = Math.max(6, 100 * (r.elo - minE) / Math.max(1, maxE - minE));

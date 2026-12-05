@@ -9,7 +9,7 @@
   var CN_ORG = /阿里|腾讯|百度|字节|智谱|月之暗面|商汤|小米|阶跃|MiniMax|DeepSeek|讯飞|零一|华为|昆仑|面壁|百川|书生|上海AI|OpenBMB|InternLM/i;
 
   C.defSource({
-    id: 'cn_bench', title: '中文评测', ttlMin: 720, lazy: true,
+    id: 'cn_bench', title: '中文评测', ttlMin: 720,
     fetch: function () {
       return C.fetchMirrorSeed('cn_bench').then(function (r) {
         if (!r || !r.data || !Array.isArray(r.data.rows) || r.data.rows.length < 20) throw new Error('中文评测数据异常');
@@ -34,6 +34,7 @@
     return '<i class="lg"><img src="assets/logos/' + f + '" alt="" loading="lazy"></i>';
   }
 
+  // 排序维度：总分 + 八个分项（分项名取数据里的 dims，这里只定顺序）
   var SORTS = [['total', '总分'], ['reason', '推理'], ['coding', '编程'], ['edu', '教育'], ['medical', '医疗'], ['finance', '金融'], ['legal', '法律'], ['instruct', '指令'], ['agent', 'Agent']];
   // 分数档位色：越高越红
   function grade(v) {
@@ -45,69 +46,56 @@
     var page = A.page, st = A.st, toast = A.toast, openSheet = A.openSheet, closeSheet = A.closeSheet;
     var render = A.render, debounce = A.debounce;
 
-    function view() {
+    function view(topSeg) {
       var s = C.sources.cn_bench;
       var d = s && s.data;
       if (!d) {
         if (!s.refreshing && !s.error) C.refresh('cn_bench', false);
-        page.innerHTML = '<div class="empty"><b>正在获取中文评测榜</b><p>首次打开会从国内镜像拉取，之后直接读本地快照。</p></div>';
+        page.innerHTML = '<div class="rk-tabs">' + (topSeg || '') + '</div>' + '<div class="empty"><b>正在获取中文评测榜</b><p>首次打开会从国内镜像拉取，之后直接读本地快照。</p></div>';
         return;
       }
       var key = st.cnSort || 'total';
-      var cnOnly = st.cnOnly;
       var rows = d.rows.slice().filter(function (r) { return r[key] != null; });
-      if (cnOnly) rows = rows.filter(function (r) { return CN_ORG.test(r.org); });
-      if (st.cnQ) {
-        var q = st.cnQ.toLowerCase();
-        rows = rows.filter(function (r) { return (r.name + ' ' + r.org).toLowerCase().indexOf(q) >= 0; });
-      }
       rows.sort(function (a, b) { return (b[key] || 0) - (a[key] || 0); });
       var maxV = rows.length ? rows[0][key] : 100;
       var minV = rows.length ? Math.min.apply(null, rows.map(function (r) { return r[key] || 0; })) : 0;
 
+      // 精简布局：一排排序 + 一个列表，与其他榜单同构（名次 · 名称 · 机构 · 分数）
       var html = '<div class="chips">' + SORTS.map(function (x) {
         return '<button class="chip' + (x[0] === key ? ' on' : '') + '" data-cn="' + x[0] + '">' + esc(x[1]) + '</button>';
-      }).join('') + '</div>' +
-        '<div class="tools"><div class="sbox"><input class="search" id="cnQ" placeholder="搜索模型或机构（如 Qwen、月之暗面）" value="' + esc(st.cnQ || '') + '">' +
-        (st.cnQ ? '<button class="sclr" data-clr="cnQ" aria-label="清空">×</button>' : '') + '</div>' +
-        '<button class="tog' + (cnOnly ? ' on' : '') + '" id="cnOnly">仅中国模型</button></div>' +
-        '<div class="hint"><span>非线智能 ReLE · ' + rows.length + ' 个模型</span><span>百分制 · 越高越好</span></div>';
+      }).join('') + '</div>';
 
       if (!rows.length) {
-        html += '<div class="empty"><b>没有符合条件的模型</b></div>';
+        html += '<div class="empty"><b>暂无数据</b></div>';
       } else {
         html += '<div class="list">' + rows.map(function (r, i) {
           var v = r[key] == null ? 0 : r[key];
-          var pct = Math.max(5, 100 * (v - Math.min(minV, 40)) / Math.max(1, maxV - Math.min(minV, 40)));
+          var w = maxV > minV ? 10 + 90 * (v - minV) / (maxV - minV) : 100;
           return '<button class="row" data-ci="' + i + '">' + '<span class="seal' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>' +
-            '<div class="mid"><div class="nm">' + orgLogo(r.org) + '<span class="nt">' + esc(r.name) + '</span>' +
-            (r.tag ? ' <span class="tag">' + esc(r.tag) + '</span>' : '') + '</div>' +
-            '<div class="sub">' + esc(r.org) + (r.priceYuan != null ? ' · 输出 ' + r.priceYuan + ' 元/百万字' : '') + '</div>' +
-            '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
-            '<div class="val">' + v.toFixed(1) + '<small>' + esc((SORTS.filter(function (x) { return x[0] === key; })[0] || ['', '总分'])[1]) + '</small></div></button>';
+            '<div class="mid"><div class="nm">' + orgLogo(r.org) + '<span class="nt">' + esc(r.name) + '</span></div>' +
+            '<div class="sub">' + esc(r.org) + (CN_ORG.test(r.org || '') ? ' · 国产' : '') + '</div>' +
+            '<div class="bar-track"><div class="bar" style="width:' + w.toFixed(1) + '%"></div></div></div>' +
+            '<div class="val">' + v.toFixed(1) + '</div></button>';
         }).join('') + '</div>';
       }
-      html += '<p class="foot">数据来自 <a href="#" id="cnSrc">非线智能 ReLE 中文评测</a> · 百分制准确率 · ' + C.ago((C.sources.cn_bench.fetchedAt) || Date.now()) + '更新</p>';
-      page.innerHTML = html;
+      html += '<p class="foot">共 ' + rows.length + ' 个模型 · 数据来自非线智能 ReLE 中文评测' +
+        (d.meta && d.meta.updatedAt ? ' · 更新于 ' + esc(String(d.meta.updatedAt).slice(0, 10)) : '') + '</p>';
+      page.innerHTML = '<div class="rk-tabs">' + (topSeg || '') + '</div>' + html;
 
       page.querySelector('.chips').addEventListener('click', function (e) {
         var b = e.target.closest('[data-cn]'); if (!b) return;
         st.cnSort = b.getAttribute('data-cn'); render();
       });
-      $('#cnQ').addEventListener('input', debounce(function (e) {
-        st.cnQ = e.target.value; var pos = e.target.selectionStart; render();
-        var q = $('#cnQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
-      }, 250));
-      var clr = page.querySelector('[data-clr="cnQ"]'); if (clr) clr.onclick = function () { st.cnQ = ''; render(); };
-      $('#cnOnly').onclick = function () { st.cnOnly = !st.cnOnly; render(); };
-      $('#cnSrc').onclick = function (e) { e.preventDefault(); w.Native.openUrl('https://github.com/jeinlee1991/chinese-llm-benchmark'); };
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {
         var b = e.target.closest('[data-ci]'); if (!b) return;
         var r = rows[+b.getAttribute('data-ci')];
-        var dimRows = d.dims.map(function (dm) {
+        var dims = (d.dims || []).slice().sort(function (x, y) { return (r[y.key] || 0) - (r[x.key] || 0); });
+        var dimRows = dims.map(function (dm) {
           var v = r[dm.key];
-          return '<div class="kv"><span>' + esc(dm.name) + '</span><span class="' + grade(v) + '">' + (v == null ? '—' : v.toFixed(1)) + '</span></div>';
+          var tone = v == null ? 'mute' : v >= 85 ? 'zhu' : v >= 70 ? 'dian' : 'mute';
+          return '<div class="kv"><span>' + esc(dm.name) + '</span><span class="' + grade(v) + '">' + (v == null ? '—' : v.toFixed(1)) + '</span></div>' +
+            '<div class="radar-track" style="margin:-4px 0 8px"><i class="t-' + tone + '" style="width:' + (v == null ? 0 : Math.max(0, Math.min(100, v)).toFixed(0)) + '%"></i></div>';
         }).join('');
         openSheet('<h2 class="h2lg">' + orgLogo(r.org) + '<span>' + esc(r.name) + '</span></h2>' +
           '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(r.org) + (r.priceYuan != null ? ' · 输出价 ' + r.priceYuan + ' 元/百万字' : '') + '</p>' +
@@ -117,6 +105,19 @@
       });
     }
     return view;
+  };
+
+  // 按模型名找中文评测行（Norm.modelKey 会去掉档位括号、日期、大小写与分隔符）
+  var index = { src: null, map: {} };
+  NB.lookup = function (name) {
+    var s = C.sources.cn_bench, d = s && s.data;
+    if (!d || !Array.isArray(d.rows) || !w.Norm) return null;
+    if (index.src !== d) {
+      index.src = d; index.map = {};
+      d.rows.forEach(function (r) { var k = w.Norm.modelKey(r.name); if (k && !index.map[k]) index.map[k] = r; });
+    }
+    var r = index.map[w.Norm.modelKey(name)];
+    return r && r.total != null ? r : null;
   };
 
   w.CnBench = NB;

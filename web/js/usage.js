@@ -68,6 +68,7 @@
   U.fromForm = function (f) {
     var base = String(f.baseUrl || '').trim().replace(/\/+$/, '');
     if (!/^https?:\/\//.test(base)) throw new Error('网址要以 http:// 或 https:// 开头');
+    if (base.indexOf('{{secret:') >= 0) throw new Error('网址里不能放密钥占位符');
     var id = 'c_' + C.uid();
     if (f.kind === 'newapi') {
       var t = U.get('newapi');

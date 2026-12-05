@@ -179,26 +179,12 @@
     function viewNews() {
       var s = C.sources.news;
       var remote = (s && s.data && s.data.items) || [];
-      var cat = st.newsCat || 'all';
       var locals = localPriceItems();
       var all = remote.concat(locals);
       all.sort(function (a, b) {
         return (Number(!!b.pin) - Number(!!a.pin)) || (Number(!!b.urgent) - Number(!!a.urgent)) || (Number(!!a.local) - Number(!!b.local)) || ((b.at || 0) - (a.at || 0));
       });
-      var cats = [
-        ['all', '全部'],
-        ['pin', '置顶速报'],
-        ['model', '模型与调价'],
-        ['tool', '工具与平台'],
-        ['industry', '行业快讯']
-      ];
-      if (NS.customFeeds.length) cats.push(['custom', '自定义源']);
-
-      var rows = all.filter(function (x) {
-        if (cat === 'all') return true;
-        if (cat === 'pin') return !!x.pin;
-        return x.cat === cat;
-      });
+      var rows = all;
       if (st.newsQ) {
         var q = st.newsQ.toLowerCase();
         rows = rows.filter(function (x) { return (x.title + ' ' + (x.summary || '') + ' ' + (x.src || '')).toLowerCase().indexOf(q) >= 0; });
@@ -207,18 +193,12 @@
       // 进入快讯页即视为看过置顶速报，底部标签的红点随之熄灭
       if (rows.some(function (x) { return !!x.pin; })) NS.markPinsSeen();
 
-      var html = '<div class="chips">' + cats.map(function (c) {
-        var n = c[0] === 'all' ? all.length : c[0] === 'pin' ? all.filter(function (x) { return !!x.pin; }).length : all.filter(function (x) { return x.cat === c[0]; }).length;
-        return '<button class="chip' + (c[0] === cat ? ' on' : '') + '" data-nc="' + c[0] + '">' + esc(c[1]) + (n ? ' ' + n : '') + '</button>';
-      }).join('') + '</div>' +
-        '<div class="tools"><div class="sbox"><input class="search" id="newsQ" placeholder="搜索快讯关键词（如 GPT、调价、DeepSeek）" value="' + esc(st.newsQ || '') + '">' +
-        (st.newsQ ? '<button class="sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div>' +
-        '<button class="tog" id="rssCfg">订阅源</button></div>' +
-        '<div class="hint"><span>' + rows.length + ' 条快讯 · 每日自动轮换</span><span>订阅源可自定义</span></div>';
+      // 顶部只留搜索栏
+      var html = '<div class="tools"><div class="sbox"><input class="search" id="newsQ" placeholder="搜索快讯关键词（如 GPT、调价、DeepSeek）" value="' + esc(st.newsQ || '') + '">' +
+        (st.newsQ ? '<button class="sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div></div>';
 
       if (!shown.length) {
-        html += '<div class="empty"><b>' + (cat === 'pin' ? '暂时没有置顶速报' : '没有符合的快讯') + '</b>' +
-          '<p>' + (cat === 'pin' ? '在 GitHub 仓库新建带「快讯」标签的 Issue，1 分钟内会自动推送到这里。' : '点右上角刷新或切换其他分类看看。') + '</p></div>';
+        html += '<div class="empty"><b>没有符合的快讯</b><p>换个关键词试试，或下拉刷新。</p></div>';
       } else {
         html += '<div class="list">' + shown.map(function (x, i) {
           var ct = cleanText(x.title), cs = cleanText(x.summary);
@@ -236,17 +216,12 @@
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreN">再看 ' + Math.min(30, rows.length - shown.length) + ' 条</button></div>';
 
       page.innerHTML = html;
-      page.querySelector('.chips').addEventListener('click', function (e) {
-        var b = e.target.closest('[data-nc]'); if (!b) return;
-        st.newsCat = b.getAttribute('data-nc'); st.rankLimit = 50; render();
-      });
       $('#newsQ').addEventListener('input', A.debounce(function (e) {
         st.newsQ = e.target.value; st.rankLimit = 50;
         var pos = e.target.selectionStart; render();
         var q = $('#newsQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
       }, 250));
       var clr = page.querySelector('[data-clr="newsQ"]'); if (clr) clr.onclick = function () { st.newsQ = ''; render(); };
-      $('#rssCfg').onclick = customRssSheet;
       if ($('#moreN')) $('#moreN').onclick = function () { st.rankLimit += 30; render(); };
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {

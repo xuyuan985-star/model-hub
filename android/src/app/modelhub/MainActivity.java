@@ -2,6 +2,10 @@ package app.modelhub;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -16,6 +20,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
+import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -162,8 +167,81 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    /** 系统通知（抽卡冷却到点提醒）。已授权才发，没授权时安静忽略，网页那边会退回应用内提示。 */
+    private void postNotification(String title, String body) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            String chId = "game_reward";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = nm.getNotificationChannel(chId);
+                if (ch == null) {
+                    ch = new NotificationChannel(chId, "抽卡奖励", NotificationManager.IMPORTANCE_DEFAULT);
+                    ch.setDescription("卡包冷却结束、奖励到账时提醒");
+                    nm.createNotificationChannel(ch);
+                }
+            }
+            Intent open = new Intent(MainActivity.this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n = new Notification.Builder(MainActivity.this, chId)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(new Notification.BigTextStyle().bigText(body))
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+            nm.notify(1001, n);
+        } catch (Exception e) {
+            Log.d("ModelHub", "notify failed: " + e);
+        }
+    }
+
     /** 网页能调用的原生能力。只有本应用自带的页面能加载，外部链接一律交给系统浏览器。 */
     private class Bridge {
+        @JavascriptInterface
+        public void notify(final String title, final String body) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    postNotification(title, body);
+                }
+            });
+        }
+
+        /** Android 13+ 通知需要运行时授权；返回是否已授权，网页据此决定要不要提示用户去开。 */
+        @JavascriptInterface
+        public boolean canNotify() {
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm == null) return false;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    return checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                }
+                return nm.areNotificationsEnabled();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /** 申请通知权限（仅 Android 13+ 有效）；结果由系统弹窗决定，网页不阻塞等待。 */
+        @JavascriptInterface
+        public void askNotify() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 1002);
+                        }
+                    } catch (Exception e) {
+                        Log.d("ModelHub", "askNotify failed: " + e);
+                    }
+                }
+            });
+        }
+
         @JavascriptInterface
         public String info() {
             try {

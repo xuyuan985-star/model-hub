@@ -1,4 +1,6 @@
 /* 张榜：纸底、墨字、朱印、靛条、鎏金自选。面向 Android WebView (Chrome 91+)。 */
+@font-face{font-family:"Inter Tight";src:url(../assets/fonts/InterTight-Variable.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Newsreader";src:url(../assets/fonts/Newsreader-Variable.woff2) format("woff2");font-weight:200 800;font-style:normal;font-display:swap}
 :root{
   --paper:#F4F5F7;
   --surface:#FFFFFF;
@@ -17,9 +19,9 @@
   --good:#137A59;
   --bad:#C5282F;
   --mask:rgba(15,20,30,.46);
-  --serif:"Noto Serif SC","Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif;
-  --sans:"Noto Sans SC","Noto Sans CJK SC","PingFang SC",sans-serif;
-  --num:"Barlow Semi Condensed","Bahnschrift","Roboto Condensed",sans-serif;
+  --serif:"Newsreader","Noto Serif SC","Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif;
+  --sans:"Inter Tight","Noto Sans SC","Noto Sans CJK SC","PingFang SC",sans-serif;
+  --num:"Inter Tight","Barlow Semi Condensed","Bahnschrift","Roboto Condensed",sans-serif;
 }
 :root[data-theme=dark]{
   --paper:#13161D;
@@ -86,6 +88,60 @@ input,select{font:inherit;color:inherit}
 .radar-track i.t-dian{background:var(--dian)}
 .radar-track i.t-good{background:var(--good)}
 .radar-track i.t-bad{background:var(--bad)}
+.radar-track i.t-mute{background:var(--ink3);opacity:.45}
+
+/* 智能体榜详情：综合指数头部 + 五维雷达 + 图标化能力卡（全部走现有变量，深浅主题都能读） */
+.ar-tier{display:inline-block;padding:1px 6px;border-radius:3px;background:var(--zhu-soft);color:var(--zhu);font-size:11px;font-weight:600}
+.ar-ic{flex:none;display:inline-flex;color:var(--ink3)}
+.ar-sec{display:flex;align-items:center;gap:6px}
+.ar-k{display:inline-flex;align-items:center;gap:6px}
+
+.ar-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);margin:0 0 10px}
+.ar-hero-l{display:flex;align-items:baseline;gap:6px;min-width:0}
+.ar-hero-l .ar-ic{align-self:center;color:var(--zhu)}
+.ar-hero-l b{font:700 26px/1 var(--num);color:var(--ink);font-variant-numeric:tabular-nums}
+.ar-hero-l small{font-size:11.5px;color:var(--ink2);white-space:nowrap}
+.ar-hero-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none;font-size:11.5px;line-height:1.35;color:var(--ink2);text-align:right}
+.ar-hero-r span:empty{display:none}
+
+.ar-chart{padding:8px 6px 6px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);margin:0 0 10px}
+.ar-radar{display:block;width:100%;max-width:300px;height:auto;margin:0 auto}
+.ar-rg polygon{fill:none;stroke:var(--line);stroke-width:1}
+.ar-ra line{stroke:var(--line);stroke-width:1}
+.ar-rm{fill:none;stroke:var(--ink3);stroke-width:1;stroke-dasharray:3 3}
+.ar-rv{fill:var(--zhu);fill-opacity:.16;stroke:var(--zhu);stroke-width:1.6;stroke-linejoin:round}
+.ar-rd{fill:var(--zhu)}
+.ar-rl text{font-size:9.5px;fill:var(--ink2)}
+.ar-rl text .v{font-weight:700;fill:var(--ink)}
+.ar-legend{display:flex;align-items:center;justify-content:center;gap:5px;margin:4px 0 0;font-size:11px;color:var(--ink2)}
+.ar-lg{display:inline-block;flex:none;width:12px;height:8px;border-radius:2px}
+.ar-lg-v{background:var(--zhu);opacity:.35;border:1px solid var(--zhu)}
+.ar-lg-m{border:1px dashed var(--ink3);margin-left:10px}
+
+.ar-caps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.ar-cap{min-width:0;padding:9px 10px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line)}
+.ar-cap-hd{display:flex;align-items:center;gap:5px;margin-bottom:6px;font-size:12.5px;color:var(--ink2)}
+.ar-cap-hd span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar-cap-hd b{font:700 15px/1 var(--num);color:var(--ink);font-variant-numeric:tabular-nums}
+.ar-cap .radar-track{display:block}
+.ar-cap-ft{margin-top:5px;font-size:11px;color:var(--ink2)}
+
+.ar-sigs{margin:0 0 12px}
+.ar-sig{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line2)}
+.ar-sig:last-child{border-bottom:0}
+.ar-sig .nm{flex:none;width:104px;display:flex;flex-direction:column;font-size:12.5px;font-weight:500;line-height:1.25;color:var(--ink)}
+.ar-sig .nm small{margin-top:1px;font-size:10.5px;font-weight:400;color:var(--ink2)}
+.ar-sig .radar-track{display:block;flex:1;min-width:40px}
+.ar-sig .val{flex:none;min-width:52px;font-size:14px}
+
+.ar-dims{display:grid;grid-template-columns:1fr 1fr;gap:7px 14px;margin:8px 0 4px}
+.ar-dim{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 8px;font-size:12px;color:var(--ink2)}
+.ar-dim b{font:600 12.5px var(--num);color:var(--ink);font-variant-numeric:tabular-nums}
+.ar-dim .radar-track{display:block;grid-column:1/-1;height:4px}
+
+/* 榜单页脚下的文字按钮（展开全部档位） */
+.ar-foot{padding-top:0}
+.linkbtn{padding:0;border:0;background:none;color:var(--dian);font:inherit;font-size:11.5px;text-decoration:underline;text-underline-offset:2px}
 
 /* 单次任务花费换算器 */
 .sim-box{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:12px 0 6px}
@@ -188,6 +244,10 @@ select.tog{padding-right:8px;max-width:48%}
 .mid{flex:1;min-width:0}
 .nm{display:flex;align-items:center;font-weight:500;font-size:14.5px;line-height:1.3;color:var(--ink)}
 .nm .nt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* 智能体榜的模型名带版本与档位后缀（如 …-20261017 (Max)），单行必截断，放开折到两行 */
+.ar-row .nm .nt{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word}
+/* 智能体榜副标题在 320 宽下会超 4px，放开换行兜底 */
+.ar-row .sub{white-space:normal;line-height:1.3}
 .sub{color:var(--ink2);font-size:12px;line-height:1.35;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 行内数据条 */
@@ -476,3 +536,110 @@ body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze 
 
 /* 厂商国旗小图：模型行副标题里，紧跟厂商名 */
 .sub .flag{display:inline-block;width:13px;height:9px;margin-left:3px;vertical-align:-1px;border-radius:1px;box-shadow:0 0 0 .5px rgba(0,0,0,.18);object-fit:cover}
+
+/* ---------- 页面切换动画（只用 transform / opacity；系统「减少动态效果」时由上方全局规则整体关闭） ---------- */
+@keyframes pgFade{from{opacity:0}to{opacity:1}}
+@keyframes pgInL{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}
+@keyframes pgInR{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}
+#page.pg-fade{animation:pgFade .16s ease-out both}
+#page.pg-in-l{animation:pgInL .24s cubic-bezier(.22,.7,.3,1) both}
+#page.pg-in-r{animation:pgInR .24s cubic-bezier(.22,.7,.3,1) both}
+
+/* 底部弹层 / 居中对话框的退场：先播动画再隐藏 */
+@keyframes shDown{to{transform:translateY(100%);opacity:.5}}
+@keyframes maskOut{to{opacity:0}}
+@keyframes dlgOut{to{transform:translate(-50%,-46%) scale(.96);opacity:0}}
+#sheet.out{animation:shDown .18s ease-in both}
+#sheetMask.out{animation:maskOut .18s ease-in both}
+#dlg.out{animation:dlgOut .15s ease-in both}
+#dlgMask.out{animation:maskOut .15s ease-in both}
+
+/* ---------- 榜单页头部：搜索 → 主 tab → 全部/中国/海外 → 筛选胶囊（按参考图排版） ---------- */
+.rk .rk-search{display:flex;align-items:center;gap:8px;padding:2px 16px 10px}
+.rk .rk-search .sbox{flex:1 1 auto}
+.rk .rk-search .search{height:40px;padding:0 36px 0 16px;border:0;border-radius:14px;background:var(--surface-2);font-size:14px}
+.rk .rk-search .search:focus{outline:2px solid var(--dian);outline-offset:1px}
+.rk .rk-search .sclr{right:8px}
+
+.rk .rk-tabs{padding:0 16px 8px}
+.rk .rk-tabs .seg-wrap{padding:0}
+.rk .rk-tabs .seg{display:flex;background:none;border:0;border-radius:0;padding:0;gap:2px}
+.rk .rk-tabs .seg button{flex:0 0 auto;height:34px;padding:0 13px;border-radius:9px;background:none;color:var(--ink2);font-size:14.5px;font-weight:500}
+.rk .rk-tabs .seg button:nth-child(n+5):last-child,
+.rk .rk-tabs .seg-wrap.five .seg button,
+.rk .rk-tabs .seg-wrap.five .seg button.on{font-size:14px;padding:0 13px}
+.rk .rk-tabs .seg button.on{background:var(--jin-soft);color:var(--ink);font-weight:600;box-shadow:none}
+
+.rk .rk-scope{padding:0 16px 8px}
+.rk .rk-scope .mseg{display:flex;height:auto;padding:0;gap:8px;border:0;border-radius:0;background:none}
+.rk .rk-scope .mseg button{flex:0 0 auto;height:30px;padding:0 14px;border-radius:99px;background:var(--surface);color:var(--ink2);font-size:13px;font-weight:500}
+.rk .rk-scope .mseg button.on{background:var(--line);color:var(--ink);font-weight:600;box-shadow:none}
+
+/* 筛选入口：地区 / 厂商 / 榜单三排都收进「筛选」面板；按钮贴在搜索框右侧 */
+.rk .rk-search .rk-fbtn{flex:none;display:inline-flex;align-items:center;gap:5px;height:40px;padding:0 14px 0 11px;
+  border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink2);font-size:13.5px;font-weight:500;
+  transition:background .12s,color .12s,border-color .12s}
+.rk .rk-search .rk-fbtn:active{background:var(--surface-2)}
+.rk .rk-search .rk-fbtn.on{border-color:var(--line);background:var(--line);color:var(--ink);font-weight:600}
+.rk .rk-fdot{width:6px;height:6px;border-radius:50%;background:var(--zhu);flex:none}
+/* 面板里的地区 / 榜单用小胶囊，厂商用带 logo 的两列格子 */
+#dlg .dgrid .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:500}
+#dlg .dgrid .chip{padding:7px 13px;border-radius:99px}
+#dlg .vcell.on{border-color:var(--zhu);background:var(--zhu-soft)}
+#dlg .vcell.on b{color:var(--ink);font-weight:600}
+
+.rk .vchips,.rk .chips{gap:8px;padding:0 16px 8px}
+.rk .vchip,.rk .chip{height:30px;border:0;border-radius:99px;background:var(--surface);color:var(--ink2);font-size:13px}
+.rk .chip{display:inline-flex;align-items:center;padding:0 14px}
+.rk .vchip{padding:0 14px 0 7px}
+.rk .vchip.txt{padding:0 14px}
+.rk .vchip.on,.rk .chip.on{background:var(--line);color:var(--ink);font-weight:600}
+.rk .vchip.txt.star{color:var(--ink2)}
+.rk .vchip.txt.star.on{background:var(--jin-soft);color:var(--ink)}
+.rk .vchip:not(.more)::after,.rk .chip:not(.more)::after{content:"▾";margin-left:5px;font-size:10px;line-height:1;color:var(--ink3)}
+.rk .vchip.more,.rk .chip.more{position:relative;margin-left:9px;color:var(--dian)}
+.rk .vchip.more::before,.rk .chip.more::before{content:"";position:absolute;left:-5px;top:7px;bottom:7px;width:1px;background:var(--line2)}
+
+/* ---------- 详情页：思考档位切换（横向胶囊，点一下原地换档） ---------- */
+.tiers{display:flex;gap:8px;overflow-x:auto;padding:0 0 10px;scrollbar-width:none}
+.tiers::-webkit-scrollbar{display:none}
+.tier{flex:1 0 auto;min-width:104px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;
+  padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-align:left;
+  transition:background .14s,border-color .14s,transform .12s}
+.tier:active{transform:scale(.97)}
+.tier-n{font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.2}
+.tier-s{font-size:11px;color:var(--ink2);line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tier.on{border-color:var(--jin);background:var(--jin-soft)}
+.tier.on .tier-n{color:var(--ink)}
+.tier.on .tier-s{color:var(--ink2)}
+#sheet.tv-swap .kv,#sheet.tv-swap .radar-box,#sheet.tv-swap .tier,#sheet.tv-swap .prc{animation:tvSwap .26s ease-out both}
+#sheet.tv-swap .kv:nth-child(n+2){animation-delay:20ms}
+@keyframes tvSwap{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+/* ---------- 详情页：各平台报价（只留最划算的几家，最低价标出来） ---------- */
+.prcs{margin:0 0 4px}
+.prc{align-items:flex-start}
+.prc-n{display:flex;flex-direction:column;gap:2px;min-width:0}
+.prc-n>small{font-size:11px;font-weight:400;color:var(--ink2);font-variant-numeric:tabular-nums}
+.prc-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:4px;background:var(--good);color:var(--paper);font-size:10.5px;font-style:normal;font-weight:600;line-height:1.5;vertical-align:1px}
+/* 最低价那行用底色标出来，但不能用负 margin 撑宽（窄屏会把弹层顶出横向滚动条） */
+.prc-best{background:var(--surface-2);margin:0;padding-left:8px;padding-right:8px;border-radius:6px}
+
+/* 超长指标名（如 evalArtificialAnalysis…）在窄屏要能折行，数值不跟着被挤出弹层 */
+.kv>span:first-child{min-width:0;overflow-wrap:anywhere}
+.kv>span:last-child{flex:none}
+
+/* ---------- 我的页：额度账号紧凑行（点开才看明细） ---------- */
+.acct-row{align-items:center;gap:10px;padding-top:8px;padding-bottom:8px}
+.acct-l{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}
+.acct-l b{font-size:14px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-l small{font-size:11.5px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.acct-r b{font:600 15px/1.1 var(--num);font-variant-numeric:tabular-nums;color:var(--ink)}
+.acct-r b.good{color:var(--good)}
+.acct-r b.bad{color:var(--bad)}
+.acct-r b.mut{color:var(--ink3)}
+.acct-r small{font-size:11px;color:var(--ink3)}
+
+/* ---------- 抽卡页：锁住上下滑动（game.js 的 Game.noScroll() 为 true 时生效） ---------- */
+#page.noscroll{overflow:hidden;padding-bottom:0}

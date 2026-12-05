@@ -41,6 +41,11 @@ public class Http {
 
     public String run(String reqJson) throws Exception {
         JSONObject req = new JSONObject(reqJson);
+        // 网址里不允许放密钥：密钥只能出现在请求头或请求体（见 F-3）
+        if (req.getString("url").contains("{{secret:")) throw new IllegalArgumentException("密钥不能放在网址里，只能放在请求头");
+        // 带密钥的请求一律不跟随重定向：HttpURLConnection 跨域跳转时会把 Authorization 头原样带过去，
+        // 中转站或被劫持的跳转就能拿到密钥（见 D-1）。公开数据请求仍按原样跟随跳转。
+        boolean keyed = reqJson.contains("{{secret:");
         String url = fill(req.getString("url"));
         if (!url.startsWith("https://") && !url.startsWith("http://")) throw new IllegalArgumentException("只支持 http/https 网址");
         String method = req.optString("method", "GET");
@@ -51,7 +56,7 @@ public class Http {
         c.setRequestMethod(method);
         c.setConnectTimeout(Math.min(timeout, 15000));
         c.setReadTimeout(timeout);
-        c.setInstanceFollowRedirects(true);
+        c.setInstanceFollowRedirects(!keyed);
         c.setRequestProperty("Accept-Encoding", "gzip");
         JSONObject hs = req.optJSONObject("headers");
         if (hs != null) {
@@ -74,6 +79,10 @@ public class Http {
         }
 
         int status = c.getResponseCode();
+        if (keyed && status >= 300 && status < 400) {
+            c.disconnect();
+            throw new java.io.IOException("接口返回了重定向（" + status + "），为保护密钥已中止");
+        }
         JSONObject out = new JSONObject();
         out.put("status", status);
         JSONObject rh = new JSONObject();

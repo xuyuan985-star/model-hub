@@ -23,6 +23,13 @@ VER="${VERSION:-1.0.0}"
 IFS=. read -r V1 V2 V3 <<< "$VER"
 VCODE=$(( ${V1:-1} * 10000 + ${V2:-0} * 100 + ${V3:-0} ))
 echo "[版本] $VER (code $VCODE)"
+# 版本一致性提示：未发版时 latest.json 落后是正常的，只做提醒，不阻止构建
+if [ -f latest.json ]; then
+  LATEST_VER="$(python -c "import json;print(json.load(open('latest.json',encoding='utf-8'))['version'])" 2>/dev/null || true)"
+  if [ -n "$LATEST_VER" ] && [ "$LATEST_VER" != "$VER" ]; then
+    echo "[提醒] VERSION=$VER，latest.json 仍是 $LATEST_VER（未发版则忽略；发版请用 RELEASE=1）"
+  fi
+fi
 
 rm -rf "$B"; mkdir -p "$B/classes" "$B/assets" "$ROOT/dist"
 
@@ -31,7 +38,7 @@ echo "[1/6] 编译资源"
 
 echo "[2/6] 复制网页文件"
 mkdir -p "$B/assets/web"
-cp -r web/index.html web/css web/js web/seed web/assets "$B/assets/web/"
+cp -r web/index.html web/css web/js web/seed web/assets web/vendor "$B/assets/web/"
 
 echo "[3/6] 打包清单和资源"
 "$BT/aapt2.exe" link -o "$B/base.apk" -I "$AJAR" --manifest android/AndroidManifest.xml \
@@ -56,3 +63,8 @@ fi
 
 echo "[6/6] 完成"
 ls -la "$ROOT/dist/$APK_NAME"
+# 发版：RELEASE=1 时同步写 latest.json（版本、大小、sha256 都来自刚构建的正式包）
+if [ "${RELEASE:-0}" = "1" ]; then
+  if [ "$APK_NAME" != "modelhub.apk" ]; then echo "[错误] RELEASE=1 只能用于正式包（不要同时设 DEBUG=1）"; exit 1; fi
+  python tools/sync-latest.py "$ROOT/dist/$APK_NAME" "$VER" "$ROOT"
+fi

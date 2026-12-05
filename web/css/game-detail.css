@@ -1,0 +1,193 @@
+/* game-detail.css — 抽卡详情页：整体缩小到一屏内 + 宝可梦卡牌化美术
+ *
+ * 只覆盖 game.css 的详情页规则（不改 game.css / game.js / index.html）。
+ * 选择器统一挂在 #gpDetail 上（JS 建的是 <div id="gpDetail" class="gp-detail">），
+ * 特异性高于 game.css 的 .gp-detail / .gp-d-*，所以两个文件的加载顺序无所谓。
+ *
+ * 硬约束：动效只用 transform / opacity；颜色只用 CSS 变量 + rgba() + 四个稀有度 hex
+ * （#8a94a6 / #3b82f6 / #f59e0b / #ec4899）；Chrome 91 WebView 不用 @property / :has() /
+ * 嵌套 / oklch() / color-mix() / clip-path:path() / @layer / container query。
+ */
+
+/* ---------- 1. 整体缩小：360×767 一屏放完（原来 856/767 超一屏） ---------- */
+
+/* 顶部留 10px；居中交给 .gp-d-card 的 auto 外边距（align-items:center 在内容超高时会把顶部裁掉） */
+#gpDetail{
+  padding:10px;
+  gap:0;
+  align-items:flex-start;
+  justify-content:flex-start;
+  overflow-x:hidden;
+  overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
+}
+
+/* 卡面外框：1.5px 描边 + 内侧 0.5px 亮边；四角 2px 斜切（clip-path 同时负责裁掉流光 / 箔膜） */
+#gpDetail .gp-d-card{
+  position:relative;
+  width:min(292px,78vw);
+  max-width:none;
+  box-sizing:border-box;
+  margin:auto;
+  padding:10px 10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:10px;
+  background:var(--paper);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18);
+  clip-path:polygon(2px 0,calc(100% - 2px) 0,100% 2px,100% calc(100% - 2px),calc(100% - 2px) 100%,2px 100%,0 calc(100% - 2px),0 2px);
+  animation:cardIn .5s cubic-bezier(.2,.8,.2,1) both;
+}
+
+/* 顶部卡图区：132px 高，稀有度色从底部往上淡出（顶部保持深色，稀有度徽章才读得清） */
+#gpDetail .gp-d-top{
+  height:132px;
+  border-radius:8px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.20), rgba(255,255,255,0) 60%),
+    linear-gradient(0deg, var(--rc,#8a94a6) 0%, rgba(11,16,32,.92) 66%);
+}
+/* 顶部稀有度光带：var(--rc) → 透明 */
+#gpDetail .gp-d-top::before{
+  content:"";
+  position:absolute;left:0;right:0;top:0;height:3px;z-index:2;
+  pointer-events:none;
+  background:linear-gradient(90deg,var(--rc,#8a94a6),rgba(255,255,255,0) 72%);
+}
+#gpDetail .gp-d-top .gp-img.big{width:96px;height:96px}
+/* 像素小人素材是 64×64：保持 2× 整数倍放大（128px）才不糊 */
+#gpDetail .gp-d-top .gp-img.big.gp-img-px{width:128px;height:128px}
+#gpDetail .gp-d-top .gp-ph{font-size:34px;color:rgba(255,255,255,.86)}
+
+/* 稀有度徽章：宝可梦式斜切标签 —— 底板 skewX(-10deg)，文字不 skew */
+#gpDetail .gp-d-top .gp-rar{
+  top:9px;left:9px;right:auto;
+  z-index:3;
+  padding:2px 8px 2px 7px;
+  border-radius:0;
+  background:none;
+  font-size:10px;font-weight:900;letter-spacing:.08em;
+  color:rgba(255,255,255,.96);
+  text-shadow:0 1px 0 rgba(0,0,0,.35);
+}
+#gpDetail .gp-d-top .gp-rar::before{
+  content:"";
+  position:absolute;inset:0;z-index:-1;
+  background:var(--rc,#8a94a6);
+  transform:skewX(-10deg);
+  box-shadow:0 0 0 1px rgba(11,16,32,.55), inset 0 1px 0 rgba(255,255,255,.35);
+}
+
+/* 标题行 / 副信息 */
+#gpDetail .gp-d-hd{margin-top:8px}
+#gpDetail .gp-d-nm{font-size:16px}
+#gpDetail .gp-d-score{font-size:22px}
+#gpDetail .gp-d-meta{font-size:12px;margin-top:1px}
+
+/* 雷达图：缩到 168px，字号在 viewBox 里反向放大保持可读 */
+#gpDetail .gp-radar{max-width:168px;margin:2px auto 0}
+#gpDetail .gp-radar text{font-size:14px}
+
+/* 指标格：两列更紧凑 + 左上角能量圆点（颜色走 --rc） */
+#gpDetail .gp-d-kv{gap:5px;margin:6px 0 0}
+#gpDetail .gp-d-kv>div{position:relative;padding:5px 8px;border-radius:8px}
+#gpDetail .gp-d-kv>div::before{
+  content:"";
+  position:absolute;left:8px;top:9px;width:5px;height:5px;border-radius:50%;
+  background:var(--rc,#8a94a6);
+  box-shadow:0 0 0 1px rgba(255,255,255,.35);
+}
+#gpDetail .gp-d-kv dt{font-size:10px;line-height:1.25;padding-left:10px}
+#gpDetail .gp-d-kv dd{font-size:12.5px;line-height:1.25;margin-top:1px}
+
+/* 皮肤条 */
+#gpDetail .gp-d-skins{margin-top:8px}
+#gpDetail .gp-d-skins-row{margin-top:4px;padding:2px 0 4px}
+
+/* 「继续」按钮：用户要求直接取消。JS 删掉后这条规则空转；万一 JS 没删，也保证不占位、不顶出屏幕 */
+#gpDetail .gp-d-next{display:none}
+
+/* ---------- 2. 全息箔膜扫光（只动 transform） ---------- */
+/* 伪元素本身比卡面宽，平移过去再平移回来；被卡面的 clip-path 裁在框内 */
+#gpDetail .gp-d-card::before{
+  content:"";
+  position:absolute;left:0;right:0;top:0;bottom:0;z-index:2;
+  pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.10) 46%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.10) 54%,rgba(255,255,255,0) 70%);
+  background-size:100% 100%;
+  background-repeat:no-repeat;
+  transform:translateX(-140%);
+  animation:dFoil 3.6s linear infinite;
+}
+@keyframes dFoil{
+  from{transform:translateX(-140%)}
+  to{transform:translateX(140%)}
+}
+
+/* ---------- 3. 稀有度分级光效 ---------- */
+/* UR / 闪光：纸色交给 .gp-d-hd::before（z-index:-1）铺，::after（z-index:-2）转彩虹环，
+ * 环被卡面 clip-path 裁在边框盒内，又被纸色盖住中间 —— 只从 2px 边缝里透出来。
+ * 注意：.gp-d-hd 必须保持 position:static，它的 ::before 才是相对卡面定位的。 */
+#gpDetail.rar-UR .gp-d-card,
+#gpDetail .gp-d-card.holo{
+  background:none;
+  border-color:transparent;
+  /* 去掉 game.css 里 .holo 的 background-position 动画，只保留入场（动效只走 transform / opacity） */
+  animation:cardIn .5s cubic-bezier(.2,.8,.2,1) both;
+}
+#gpDetail.rar-UR .gp-d-card .gp-d-hd::before,
+#gpDetail .gp-d-card.holo .gp-d-hd::before{
+  content:"";
+  position:absolute;inset:.5px;z-index:-1;
+  pointer-events:none;
+  background:var(--paper);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18);
+}
+#gpDetail.rar-UR .gp-d-card::after,
+#gpDetail .gp-d-card.holo::after{
+  content:"";
+  /* inset:0 而不是 -60%：Chrome 91 里 clip-path 不裁滚动溢出区，-60% 会把 #gpDetail 的
+     scrollHeight 撑到 916（实测），详情页就出现了没必要的竖向滚动。改成铺满卡面盒子，
+     环照样被纸色盖住中间、只从 2px 边缝透出，旋转效果不变。 */
+  position:absolute;inset:0;z-index:-2;
+  pointer-events:none;
+  background:conic-gradient(from 0deg,
+    #ec4899 0deg,#f59e0b 60deg,rgba(255,255,255,.95) 90deg,#3b82f6 150deg,
+    #8a94a6 210deg,#ec4899 300deg,rgba(255,255,255,.95) 330deg,#ec4899 360deg);
+  animation:dSpin 3.2s linear infinite;
+}
+@keyframes dSpin{
+  from{transform:rotate(0)}
+  to{transform:rotate(360deg)}
+}
+
+/* SSR：--rc 单色柔光呼吸（只动 opacity；inset 光晕不受 clip-path 影响） */
+#gpDetail.rar-SSR .gp-d-card::after{
+  content:"";
+  position:absolute;inset:0;z-index:3;
+  pointer-events:none;
+  border-radius:inherit;
+  box-shadow:inset 0 0 0 1px rgba(245,158,11,.55), inset 0 0 22px rgba(245,158,11,.38);
+  animation:dBreath 2.4s ease-in-out infinite;
+}
+@keyframes dBreath{
+  0%,100%{opacity:.3}
+  50%{opacity:1}
+}
+
+/* SR：只加 1px 描边 */
+#gpDetail.rar-SR .gp-d-card{
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18), inset 0 0 0 1px var(--rc,#3b82f6);
+}
+/* R：无特效 */
+
+/* ---------- 4. 关闭按钮 ---------- */
+#gpDetail .gp-d-x{
+  position:fixed;left:10px;top:10px;z-index:3;
+  width:30px;height:30px;
+  padding:0;
+  border:0;border-radius:50%;
+  background:rgba(0,0,0,.42);
+  color:rgba(255,255,255,.9);
+  font-size:18px;line-height:30px;text-align:center;
+  box-shadow:0 0 0 1px rgba(255,255,255,.16);
+}
