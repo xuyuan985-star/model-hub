@@ -575,6 +575,19 @@ body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze 
 .rk .rk-scope .mseg button{flex:0 0 auto;height:30px;padding:0 14px;border-radius:99px;background:var(--surface);color:var(--ink2);font-size:13px;font-weight:500}
 .rk .rk-scope .mseg button.on{background:var(--line);color:var(--ink);font-weight:600;box-shadow:none}
 
+/* 筛选入口：地区 / 厂商 / 榜单三排都收进「筛选」面板；按钮贴在搜索框右侧 */
+.rk .rk-search .rk-fbtn{flex:none;display:inline-flex;align-items:center;gap:5px;height:40px;padding:0 14px 0 11px;
+  border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink2);font-size:13.5px;font-weight:500;
+  transition:background .12s,color .12s,border-color .12s}
+.rk .rk-search .rk-fbtn:active{background:var(--surface-2)}
+.rk .rk-search .rk-fbtn.on{border-color:var(--line);background:var(--line);color:var(--ink);font-weight:600}
+.rk .rk-fdot{width:6px;height:6px;border-radius:50%;background:var(--zhu);flex:none}
+/* 面板里的地区 / 榜单用小胶囊，厂商用带 logo 的两列格子 */
+#dlg .dgrid .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:500}
+#dlg .dgrid .chip{padding:7px 13px;border-radius:99px}
+#dlg .vcell.on{border-color:var(--zhu);background:var(--zhu-soft)}
+#dlg .vcell.on b{color:var(--ink);font-weight:600}
+
 .rk .vchips,.rk .chips{gap:8px;padding:0 16px 8px}
 .rk .vchip,.rk .chip{height:30px;border:0;border-radius:99px;background:var(--surface);color:var(--ink2);font-size:13px}
 .rk .chip{display:inline-flex;align-items:center;padding:0 14px}
@@ -586,3 +599,47 @@ body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze 
 .rk .vchip:not(.more)::after,.rk .chip:not(.more)::after{content:"▾";margin-left:5px;font-size:10px;line-height:1;color:var(--ink3)}
 .rk .vchip.more,.rk .chip.more{position:relative;margin-left:9px;color:var(--dian)}
 .rk .vchip.more::before,.rk .chip.more::before{content:"";position:absolute;left:-5px;top:7px;bottom:7px;width:1px;background:var(--line2)}
+
+/* ---------- 详情页：思考档位切换（横向胶囊，点一下原地换档） ---------- */
+.tiers{display:flex;gap:8px;overflow-x:auto;padding:0 0 10px;scrollbar-width:none}
+.tiers::-webkit-scrollbar{display:none}
+.tier{flex:1 0 auto;min-width:104px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;
+  padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-align:left;
+  transition:background .14s,border-color .14s,transform .12s}
+.tier:active{transform:scale(.97)}
+.tier-n{font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.2}
+.tier-s{font-size:11px;color:var(--ink2);line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tier.on{border-color:var(--jin);background:var(--jin-soft)}
+.tier.on .tier-n{color:var(--ink)}
+.tier.on .tier-s{color:var(--ink2)}
+#sheet.tv-swap .kv,#sheet.tv-swap .radar-box,#sheet.tv-swap .tier,#sheet.tv-swap .prc{animation:tvSwap .26s ease-out both}
+#sheet.tv-swap .kv:nth-child(n+2){animation-delay:20ms}
+@keyframes tvSwap{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+/* ---------- 详情页：各平台报价（只留最划算的几家，最低价标出来） ---------- */
+.prcs{margin:0 0 4px}
+.prc{align-items:flex-start}
+.prc-n{display:flex;flex-direction:column;gap:2px;min-width:0}
+.prc-n>small{font-size:11px;font-weight:400;color:var(--ink2);font-variant-numeric:tabular-nums}
+.prc-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:4px;background:var(--good);color:var(--paper);font-size:10.5px;font-style:normal;font-weight:600;line-height:1.5;vertical-align:1px}
+/* 最低价那行用底色标出来，但不能用负 margin 撑宽（窄屏会把弹层顶出横向滚动条） */
+.prc-best{background:var(--surface-2);margin:0;padding-left:8px;padding-right:8px;border-radius:6px}
+
+/* 超长指标名（如 evalArtificialAnalysis…）在窄屏要能折行，数值不跟着被挤出弹层 */
+.kv>span:first-child{min-width:0;overflow-wrap:anywhere}
+.kv>span:last-child{flex:none}
+
+/* ---------- 我的页：额度账号紧凑行（点开才看明细） ---------- */
+.acct-row{align-items:center;gap:10px;padding-top:8px;padding-bottom:8px}
+.acct-l{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}
+.acct-l b{font-size:14px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-l small{font-size:11.5px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.acct-r b{font:600 15px/1.1 var(--num);font-variant-numeric:tabular-nums;color:var(--ink)}
+.acct-r b.good{color:var(--good)}
+.acct-r b.bad{color:var(--bad)}
+.acct-r b.mut{color:var(--ink3)}
+.acct-r small{font-size:11px;color:var(--ink3)}
+
+/* ---------- 抽卡页：锁住上下滑动（game.js 的 Game.noScroll() 为 true 时生效） ---------- */
+#page.noscroll{overflow:hidden;padding-bottom:0}

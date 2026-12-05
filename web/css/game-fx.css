@@ -1,0 +1,196 @@
+/* game-fx.css — 卡面背景填充 + FLASH 特殊款特效
+ *
+ * 只增强 / 覆盖 game.css 的卡面规则（不改 game.css / game.js）。
+ * 动效只用 transform / opacity；颜色只用 CSS 变量 + rgba() + 四个稀有度 hex
+ * （#8a94a6 / #3b82f6 / #f59e0b / #ec4899）；Chrome 91 WebView 不用 @property / :has() /
+ * 嵌套 / oklch() / color-mix() / clip-path:path() / @layer / container query。
+ */
+
+/* ---------- 1. 卡图区背景填充 ---------- */
+
+/* 兜底渐变：没有 .gp-c-bg 背景图、SVG 卡图也没渲染出来时，卡图区仍然有稀有度色 */
+.gp-card .gp-c-art{
+  background:
+    radial-gradient(120% 90% at 50% 15%, rgba(255,255,255,.16), rgba(255,255,255,0) 62%),
+    linear-gradient(160deg, var(--rc,#8a94a6), rgba(11,16,32,.55));
+}
+
+/* 层叠顺序：SVG 卡图(0) < 背景图(1) < 稀有度填充层(2) < logo 徽章(3) < 角标(3)
+ * game.css 里 .gp-c-bg 的 z-index:0 会被后出现的 .gp-c-svg 盖住，这里把背景图抬到 SVG 之上 */
+.gp-card .gp-c-art .gp-c-svg{z-index:0}
+.gp-card .gp-c-art .gp-c-bg{z-index:1}
+.gp-card .gp-c-art .gp-img{z-index:3}
+
+/* 填充层：盖在 SVG 卡图 / 背景图之上，logo 徽章之下（每张卡都有，R 卡也有高光） */
+.gp-card .gp-c-art::before{
+  content:"";
+  position:absolute;inset:0;z-index:2;
+  pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 15%, rgba(255,255,255,.16), rgba(255,255,255,0) 62%);
+}
+/* SR：蓝色聚光 + 斜向细纹 */
+.gp-card.fx-SR .gp-c-art::before{
+  background:
+    radial-gradient(100% 80% at 50% 18%, rgba(59,130,246,.34), rgba(59,130,246,0) 66%),
+    repeating-linear-gradient(115deg, rgba(255,255,255,.07) 0 2px, rgba(255,255,255,0) 2px 8px);
+}
+/* SSR：金色聚光 + 斜向细纹，呼吸 */
+.gp-card.fx-SSR .gp-c-art::before{
+  background:
+    radial-gradient(100% 80% at 50% 18%, rgba(245,158,11,.42), rgba(245,158,11,0) 66%),
+    repeating-linear-gradient(115deg, rgba(255,255,255,.10) 0 2px, rgba(255,255,255,0) 2px 8px);
+  animation:fxBreath 2.6s ease-in-out infinite;
+}
+/* UR：彩虹锥形光缓慢旋转（被 .gp-c-art 的 overflow:hidden 裁住，旋转不会溢出） */
+.gp-card.fx-UR .gp-c-art::before{
+  inset:-60%;
+  background:
+    radial-gradient(closest-side, rgba(255,255,255,.24), rgba(255,255,255,0) 72%),
+    conic-gradient(from 0deg, rgba(236,72,153,.30), rgba(245,158,11,.30), rgba(59,130,246,.30), rgba(236,72,153,.30));
+  animation:fxSpin 7s linear infinite;
+}
+
+/* 暗角：把视线压向卡图中央 */
+.gp-card .gp-c-art::after{
+  content:"";
+  position:absolute;inset:0;z-index:2;
+  pointer-events:none;
+  background:radial-gradient(closest-side, rgba(0,0,0,0) 55%, rgba(0,0,0,.34));
+}
+
+/* ---------- 2. FLASH 特殊款 ---------- */
+
+/* 卡牌外圈：金 → 粉 的静态光环，叠一层呼吸（只动 opacity） */
+.gp-card.flash::before{
+  content:"";
+  position:absolute;inset:-4px;z-index:-2;
+  border-radius:16px;
+  pointer-events:none;
+  background:linear-gradient(135deg,#f59e0b,#ec4899);
+  animation:fxBreath 1.8s ease-in-out infinite;
+}
+
+/* 卡面金属边框流光：旋转的锥形光铺满卡面，.gp-c-in（不透明）盖住中间，
+ * 只在 5px 金属边框那一圈露出来；.gp-face-f 自带 overflow:hidden + 圆角负责裁切 */
+.gp-card.flash .gp-face-f::before{
+  content:"";
+  position:absolute;inset:-60%;z-index:0;
+  pointer-events:none;
+  background:conic-gradient(from 0deg,
+    rgba(255,255,255,0) 0deg,rgba(255,255,255,.85) 40deg,rgba(255,255,255,0) 80deg,
+    rgba(245,158,11,0) 180deg,rgba(245,158,11,.75) 220deg,rgba(255,255,255,0) 280deg,
+    rgba(255,255,255,0) 360deg);
+  animation:fxSpin 2.4s linear infinite;
+}
+
+/* 斜向闪光扫过：40% 宽的白带，-140% → 240%，opacity 0 → .55 → 0 */
+.gp-card.flash .gp-face-f::after{
+  content:"";
+  position:absolute;top:-20%;bottom:-20%;left:0;width:40%;z-index:4;
+  pointer-events:none;
+  background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.92), rgba(255,255,255,0));
+  transform:translateX(-140%) skewX(-18deg);
+  animation:fxSweep 1.8s ease-in-out infinite;
+}
+/* 翻面时播一次更强的扫光 */
+.gp-card.flip.flash .gp-face-f::after{animation:fxSweepOnce 1.1s ease-out .22s both}
+/* 翻面光晕换成金色（沿用 game.css 的 flipGlow 动画，只换底色） */
+.gp-card.flip.flash::after{
+  background:radial-gradient(closest-side, rgba(245,158,11,.75), rgba(255,255,255,0) 70%);
+}
+
+/* 全息箔膜提亮 + 更快呼吸 */
+.gp-card.flash .gp-c-holo{
+  opacity:1;
+  background:linear-gradient(118deg, rgba(255,255,255,0) 22%, rgba(255,255,255,.46) 40%, rgba(255,255,255,0) 54%, rgba(245,158,11,.30) 70%, rgba(255,255,255,0) 84%);
+  animation:fxHolo 1.6s ease-in-out infinite;
+}
+/* 金色横幅换成闪光配色 */
+.gp-card.flash .gp-c-ribbon{
+  background:linear-gradient(90deg,#f59e0b,#ec4899);
+  border-color:rgba(255,255,255,.45);
+  color:rgba(255,255,255,.96);
+  text-shadow:0 1px 0 rgba(0,0,0,.25);
+}
+/* 稀有度徽章加金环 */
+.gp-card.flash .gp-c-badge{
+  box-shadow:0 0 0 1.5px #f59e0b, 0 0 8px rgba(245,158,11,.55);
+}
+
+/* 详情页同款流光边框（Captain 给详情根加 flash class 时生效） */
+#gpDetail.flash .gp-d-card{
+  background:none;
+  border-color:transparent;
+}
+#gpDetail.flash .gp-d-card::after{
+  content:"";
+  /* 同 game-detail.css：inset:0，避免把 #gpDetail 的 scrollHeight 撑出屏幕 */
+  position:absolute;inset:0;z-index:-2;
+  pointer-events:none;
+  background:conic-gradient(from 0deg,
+    rgba(255,255,255,0) 0deg,#f59e0b 40deg,rgba(255,255,255,.95) 80deg,#ec4899 120deg,
+    rgba(255,255,255,0) 200deg,rgba(255,255,255,0) 360deg);
+  animation:fxSpin 2.6s linear infinite;
+}
+#gpDetail.flash .gp-d-card .gp-d-hd::before{
+  content:"";
+  position:absolute;inset:.5px;z-index:-1;
+  pointer-events:none;
+  background:var(--paper);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18);
+}
+
+/* ---------- 4. 详情页 FLASH 角标 + 图鉴格 FLASH 描边 ---------- */
+
+/* 详情页卡图右上角的 FLASH 标记（game.js 在 .gp-d-top 里输出 <span class="gp-d-flash">） */
+#gpDetail .gp-d-top{position:relative}
+#gpDetail .gp-d-flash{
+  position:absolute;right:8px;top:8px;z-index:4;
+  padding:2px 7px;border-radius:999px;
+  font:800 9px/1.2 var(--num,system-ui);letter-spacing:.08em;
+  color:rgba(255,255,255,.96);
+  background:linear-gradient(90deg,#f59e0b,#ec4899);
+  box-shadow:0 0 0 1px rgba(255,255,255,.45), 0 2px 8px rgba(236,72,153,.45);
+  animation:fxBreath 1.8s ease-in-out infinite;
+}
+
+/* 图鉴格 FLASH 款：金 → 粉 描边 + 角标（只动 opacity） */
+.gp-btile.flash{
+  position:relative;
+  border-color:transparent;
+  box-shadow:inset 0 0 0 1.5px #f59e0b;
+}
+.gp-btile.flash::after{
+  content:"FLASH";
+  position:absolute;right:3px;top:3px;z-index:3;
+  padding:1px 4px;border-radius:6px;
+  font:800 7px/1.3 var(--num,system-ui);letter-spacing:.06em;
+  color:rgba(255,255,255,.96);
+  background:linear-gradient(90deg,#f59e0b,#ec4899);
+  animation:fxBreath 1.8s ease-in-out infinite;
+}
+
+/* ---------- 3. 关键帧（只动 transform / opacity） ---------- */
+@keyframes fxSpin{
+  from{transform:rotate(0)}
+  to{transform:rotate(360deg)}
+}
+@keyframes fxBreath{
+  0%,100%{opacity:.35}
+  50%{opacity:1}
+}
+@keyframes fxHolo{
+  0%,100%{opacity:.35}
+  50%{opacity:1}
+}
+@keyframes fxSweep{
+  0%{transform:translateX(-140%) skewX(-18deg);opacity:0}
+  30%{opacity:.55}
+  70%{opacity:.55}
+  100%{transform:translateX(240%) skewX(-18deg);opacity:0}
+}
+@keyframes fxSweepOnce{
+  0%{transform:translateX(-140%) skewX(-18deg);opacity:0}
+  25%{opacity:.85}
+  100%{transform:translateX(240%) skewX(-18deg);opacity:0}
+}

@@ -332,7 +332,8 @@
     var cls = navAnim === 'l' ? 'pg-in-l' : navAnim === 'r' ? 'pg-in-r' : navAnim === 'fade' ? 'pg-fade' : '';
     navAnim = '';
     // 榜单页带 rk 基类：头部（搜索 → 主 tab → 范围 → 筛选胶囊）按参考图排版
-    var base = st.tab === 'rank' ? 'rk' : '';
+    // 抽卡页要锁住上下滑动（#page.noscroll），重写 className 时必须把它留着
+    var base = (st.tab === 'rank' ? 'rk' : '') + (page.classList.contains('noscroll') ? ' noscroll' : '');
     // 同视图的刷新（后台数据回来、打字）不该掐掉正在播的入场动画
     if (!cls && Date.now() < (page._animUntil || 0) && page.className.indexOf('pg-') >= 0) return;
     page.className = base;
@@ -341,7 +342,7 @@
     page.className = base ? base + ' ' + cls : cls;
     clearTimeout(page._animT);
     page._animUntil = Date.now() + 320;
-    page._animT = setTimeout(function () { page._animUntil = 0; page.className = base; }, 320);
+    page._animT = setTimeout(function () { page._animUntil = 0; page.className = base; syncScrollLock(); }, 320);
   }
 
   function go(tab, sub) {
@@ -357,12 +358,18 @@
     if (toTopEl) toTopEl.hidden = true;
   }
   var lastSig = '';
+  /** 抽卡页锁上下滑动：game.js 的 w.Game.noScroll() 返回 true 时给 #page 加 .noscroll */
+  function syncScrollLock() {
+    var lockScroll = st.tab === 'game' && w.Game && typeof w.Game.noScroll === 'function' && w.Game.noScroll();
+    page.classList.toggle('noscroll', !!lockScroll);
+  }
   function render() {
     page.onclick = null;
     var sig = viewSig();
     if (!navAnim && sig !== lastSig) navAnim = 'fade';
     lastSig = sig;
     try { VIEWS[st.tab](); } catch (e) { console.error(e); page.innerHTML = empty('这个页面出错了', String(e && e.message || e)); }
+    syncScrollLock();
     upgradeSelects(page);
     renderCmpBar(); updateUsageBadge(); updateNewsBadge();
     playPageAnim();
@@ -481,21 +488,63 @@
     var aa = C.sources.aa.data; if (!aa) return null;
     return aa.models.filter(function (m) { return m.id === id; })[0] || null;
   }
+  /**
+   * 各平台报价：只留「最新 + 最有性价比」的前 5 条。
+   * - 每个平台只取一条（同一平台内取该模型最新的一个版本）
+   * - 排序：置顶平台优先 → 混合价从低到高 → 同价取发布日期新的
+   * - 过滤：发布日期早于 cutoff（近 18 个月）的旧条目剔除
+   * - cheapest：混合价 b 真正最小的那一条打 cheapest: true。b === 0 的是订阅套餐 / 免费额度
+   *   （Token Plan、Coding Plan 之类，不按 token 计费），不参与评选；b 为空也不参与；
+   *   这 5 条里一条按量价都没有时，才退而标第一条免费的。置顶平台仍排第一，下标 0 不等于最低价
+   * 返回 [{ pid, pn, i, o, b, rd, cheapest? }]
+   */
+  var PRICE_KEEP = 5, PRICE_MAX_AGE_DAYS = 540;
   function findPrice(m) {
-    var d = C.sources.prices.data; if (!d) return [];
-    var ks = N.aaKeys(m), out = [];
+    var d = C.sources.prices && C.sources.prices.data; if (!d || !d.providers) return [];
+    var ks = N.aaKeys(m), out = [], pinned = C.settings.pinned || [], blend = C.settings.blend || 3;
+    if (!ks.length) return out;
+    var now = Date.now(), cutoff = now - PRICE_MAX_AGE_DAYS * 86400000;
     Object.keys(d.providers).forEach(function (pid) {
-      var p = d.providers[pid];
-      for (var i = 0; i < p.models.length; i++) {
-        var pm = p.models[i];
-        if (ks.indexOf(N.modelKey(pm.id)) >= 0 || ks.indexOf(N.modelKey(pm.n)) >= 0) { out.push({ pid: pid, pn: p.name, i: pm.i, o: pm.o }); break; }
-      }
+      var p = d.providers[pid], best = null;
+      (p.models || []).forEach(function (pm) {
+        if (ks.indexOf(N.modelKey(pm.id)) < 0 && ks.indexOf(N.modelKey(pm.n)) < 0) return;
+        // 同一平台多个匹配时，取发布最新的那条
+        if (!best || String(pm.rd || '') > String(best.rd || '')) best = pm;
+      });
+      if (!best) return;
+      var b = N.blended(best.i, best.o, blend);
+      var ts = best.rd ? Date.parse(best.rd) : NaN;
+      if (!isNaN(ts) && ts < cutoff) return;
+      out.push({ pid: pid, pn: p.name, i: best.i, o: best.o, b: b, rd: best.rd || '' });
     });
-    out.sort(function (a, b) { return ((C.settings.pinned.indexOf(b.pid) >= 0) - (C.settings.pinned.indexOf(a.pid) >= 0)) || (a.i - b.i); });
-    return out.slice(0, 12);
+    out.sort(function (a, c) {
+      var pa = pinned.indexOf(a.pid) >= 0, pc = pinned.indexOf(c.pid) >= 0;
+      if (pa !== pc) return pc ? 1 : -1;
+      var ba = a.b == null ? Infinity : a.b, bc = c.b == null ? Infinity : c.b;
+      if (ba !== bc) return ba - bc;
+      return String(c.rd).localeCompare(String(a.rd));
+    });
+    var kept = out.slice(0, PRICE_KEEP);
+    // 这 5 条里一条按量价都没有、但外面有的话，把最便宜的那条按量价换进来，
+    // 不然某些模型（OpenCode、Kilo Gateway 之类免费套餐多的）会整屏都是「免费」，看不到真实报价
+    if (!kept.some(function (x) { return x.b > 0; })) {
+      for (var q = 0; q < out.length; q++) {
+        if (out[q].b > 0) { kept[kept.length - 1] = out[q]; break; }
+      }
+    }
+    // 「最低」标记：按混合价 b 真正最小的那一条算，不看下标（置顶平台会排到最前）。
+    // b === 0 的是订阅套餐 / 免费额度（Token Plan、Coding Plan 之类），不按 token 计费，
+    // 拿它当「最划算」会把真正按量最便宜的那家盖掉，所以不参与评选；
+    // 只有当这 5 条里一条按量价都没有时，才退而标第一条免费的。
+    var minB = null;
+    kept.forEach(function (x) { if (x.b > 0 && (minB === null || x.b < minB)) minB = x.b; });
+    for (var k = 0; k < kept.length; k++) {
+      if (minB !== null ? (kept[k].b > 0 && kept[k].b === minB) : kept[k].b === 0) { kept[k].cheapest = true; break; }
+    }
+    return kept;
   }
 
-  function modelSheet(m) {
+  function modelSheet(m, inPlace) {
     var key = m.releaseName || m.name, aa = C.sources.aa.data, ev = [];
     (aa.evals || []).forEach(function (e) { if (m[e.key] != null) ev.push({ n: e.name || e.key, v: m[e.key], elo: e.scale === 'elo' }); });
     ev.sort(function (a, b) { return a.n < b.n ? -1 : 1; });
@@ -514,32 +563,55 @@
       '<div class="kv"><span>上下文窗口</span><span>' + fmtCtx(m.contextWindowTokens) + '</span></div>' +
       (w.Insights ? w.Insights.costSimHtml(m.priceInputPer1M, m.priceOutputPer1M, 'code') : '');
     if (vs.length > 1) {
-      html += '<div class="sec" style="padding-left:0">思考档位</div><div class="list boxed" id="tv" style="margin:0">' + vs.map(function (x) {
+      // 思考档位：点一下原地换档，上面的数值跟着变，不整页重开
+      html += '<div class="sec" style="padding-left:0">思考档位</div><div class="tiers" id="tv">' + vs.map(function (x) {
         var cur = x.id === m.id;
-        return '<button class="row' + (cur ? ' fav' : '') + '" data-v="' + esc(x.id) + '">' + (cur ? '<i class="gdot"></i>' : '') +
-          '<div class="mid"><div class="nm"><span class="nt">' + esc(effortName(x)) + (cur ? ' · 当前' : '') + '</span></div>' +
-          '<div class="sub">' + (x.intelligenceRank ? '第 ' + x.intelligenceRank + ' 名' : '未排名') + (x.priceInputPer1M != null ? ' · ' + C.money(blendPrice(x)) + ' 混合价' : '') + '</div></div>' +
-          '<div class="val">' + fmtNum(x.intelligenceIndex) + '<small>智能</small></div></button>';
+        return '<button class="tier' + (cur ? ' on' : '') + '" data-v="' + esc(x.id) + '">' +
+          '<span class="tier-n">' + esc(effortName(x)) + '</span>' +
+          '<span class="tier-s">' + (x.intelligenceIndex != null ? fmtNum(x.intelligenceIndex) + ' 智能' : '暂无评分') +
+          (x.priceInputPer1M != null ? ' · ' + C.money(blendPrice(x)) : '') + '</span></button>';
       }).join('') + '</div>';
     }
-    if (p.length) html += '<div class="sec" style="padding-left:0">各平台报价</div>' + p.map(function (x) { return '<div class="kv"><span>' + esc(x.pn) + '</span><span>' + C.money(x.i) + ' / ' + C.money(x.o) + '</span></div>'; }).join('');
+    if (p.length) {
+      html += '<div class="sec" style="padding-left:0">各平台报价 · 最划算的 ' + p.length + ' 家</div><div class="prcs">' + p.map(function (x) {
+        return '<div class="kv prc' + (x.cheapest ? ' prc-best' : '') + '"><span class="prc-n">' + (x.cheapest ? '<i class="prc-tag">最低</i>' : '') +
+          esc(x.pn) + '<small>' + (x.rd ? esc(String(x.rd).slice(0, 7)) : '未标注日期') + ' · 混合 ' + C.money(x.b) + '</small></span>' +
+          '<span>' + C.money(x.i) + ' / ' + C.money(x.o) + '</span></div>';
+      }).join('') + '</div>';
+    }
     if (ev.length) html += '<div class="sec" style="padding-left:0">单项成绩</div>' + ev.map(function (e) { return '<div class="kv"><span>' + esc(e.n.replace(/ Benchmark.*$/, '')) + '</span><span>' + (e.elo ? Math.round(e.v) : (e.v * 100).toFixed(1) + '%') + '</span></div>'; }).join('');
     html += '<div class="btns"><button class="btn main" id="fv">' + (isFav(key) ? '移出自选' : '加入自选') + '</button>' +
       '<button class="btn" id="cmp">' + (cmpHas(key) ? '移出对比' : '加入对比') + '</button>' +
       '<button class="btn" id="op">官网</button><button class="btn" id="cl">关闭</button></div>';
-    openSheet(html, function (sheetEl) {
+    function mount(sheetEl) {
       if (w.Insights) w.Insights.bindCostSim(sheetEl, m.priceInputPer1M, m.priceOutputPer1M);
-      $('#fv').onclick = function () { toggleFav(key); closeSheet(); render(); toast(isFav(key) ? '已加入自选' : '已移出自选'); };
-      $('#cmp').onclick = function () {
+      sheetEl.querySelector('#fv').onclick = function () { toggleFav(key); closeSheet(); render(); toast(isFav(key) ? '已加入自选' : '已移出自选'); };
+      sheetEl.querySelector('#cmp').onclick = function () {
         if (cmpHas(key)) { cmpToggle(key); closeSheet(); toast('已移出对比'); return; }
         if (cmpToggle(key) === 'full') return;
         closeSheet(); toast('已加入对比'); render();
       };
-      $('#op').onclick = function () { w.Native.openUrl(m.url); };
-      $('#cl').onclick = closeSheet;
-      var tv = $('#tv');
-      if (tv) tv.onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; var x = byId(b.getAttribute('data-v')); if (x) modelSheet(x); };
-    });
+      sheetEl.querySelector('#op').onclick = function () { w.Native.openUrl(m.url); };
+      sheetEl.querySelector('#cl').onclick = closeSheet;
+      var tv = sheetEl.querySelector('#tv');
+      if (tv) tv.onclick = function (e) {
+        var b = e.target.closest('[data-v]'); if (!b) return;
+        var x = byId(b.getAttribute('data-v'));
+        if (!x || x.id === m.id) return;
+        modelSheet(x, true);
+      };
+    }
+    if (inPlace) {
+      // 原地换档：保留滚动位置，只换内容并让数值过渡一下
+      var s = $('#sheet'), top = s.scrollTop;
+      s.innerHTML = html;
+      upgradeSelects(s);
+      mount(s);
+      s.scrollTop = top;
+      s.classList.remove('tv-swap'); void s.offsetWidth; s.classList.add('tv-swap');
+      return;
+    }
+    openSheet(html, mount);
   }
 
   /** 更多榜单：按实用程度分好组的全部榜单，外加「全部思考档位」开关 */

@@ -27,7 +27,7 @@
     { k: 'tok', n: '每任务输出 token', f: 'tok', grp: '成本', tok: true, low: true, u: '每任务' }
   ];
   var GROUPS = ['综合', '分项', '信号', '成本'];
-  var INLINE = ['idx', 'work', 'code', 'chat', 'task'];   // 榜单行直接露出；其余收进「更多榜单」
+  var INLINE = ['idx', 'work', 'code', 'chat', 'task'];   // 榜单页默认露出的几个；全部榜单在「筛选」面板里
 
   function boardOf(k) { return BOARDS.filter(function (b) { return b.k === k; })[0] || BOARDS[0]; }
   /** 智能体榜用独立的榜单键（st.metric 归 Artificial Analysis 大语言榜用），互不串台 */
@@ -90,6 +90,13 @@
     if (!mm) return '';
     var raw = mm[1].split(',')[0].trim();
     return TIER_ZH[raw.toLowerCase()] || raw;
+  }
+  /** 同名多档的全部模型（按综合指数从高到低），用于详情页切档 */
+  function tiersOf(m) {
+    var d = C.sources.arena && C.sources.arena.data; if (!d || !d.models) return [];
+    var b = baseName(m.name);
+    return d.models.filter(function (x) { return baseName(x.name) === b; })
+      .sort(function (x, y) { return (y.idx == null ? -Infinity : y.idx) - (x.idx == null ? -Infinity : x.idx); });
   }
 
   // ---------- 线条图标（24 栅格、1.8 线宽、currentColor，与设计场景页同一套画法） ----------
@@ -221,6 +228,18 @@
     return html;
   }
 
+  /** 厂商统计（与榜单同口径：只留最高档）：cnt 计数、tops 主流厂商、rest 其余按模型数排 */
+  function vendorStats() {
+    var d = C.sources.arena && C.sources.arena.data;
+    var base = d && d.models ? (allTiersOn() ? d.models : dedupeTiers(d.models)) : [];
+    var F = w.Filters, cnt = {};
+    base.forEach(function (m) { var o = orgName(m.org); cnt[o] = (cnt[o] || 0) + 1; });
+    var tops = F.TIER1.filter(function (n) { return cnt[n]; });
+    var rest = Object.keys(cnt).filter(function (n) { return tops.indexOf(n) < 0; })
+      .sort(function (x, y) { return (cnt[y] - cnt[x]) || (x < y ? -1 : 1); });
+    return { cnt: cnt, tops: tops, rest: rest, all: tops.concat(rest) };
+  }
+
   // ---------- 榜单页 ----------
   A.view = function (topSeg) {
     var page = D.page, st = D.st, src = C.sources.arena, d = src && src.data;
@@ -233,11 +252,8 @@
     // 「只留最高档」：同名多档（Max / xHigh / High / Medium / Low）折叠成综合指数最高的一档
     var base = allTiersOn() ? d.models : dedupeTiers(d.models);
     var hidden = d.models.length - base.length;
-    var cnt = {};
-    base.forEach(function (m) { var o = orgName(m.org); cnt[o] = (cnt[o] || 0) + 1; });
-    var tops = F.TIER1.filter(function (n) { return cnt[n]; });
-    var rest = Object.keys(cnt).filter(function (n) { return tops.indexOf(n) < 0; })
-      .sort(function (x, y) { return (cnt[y] - cnt[x]) || (x < y ? -1 : 1); });
+    var VS = vendorStats();
+    var cnt = VS.cnt;
     if (st.creator && !cnt[st.creator]) st.creator = '';
 
     var rows = base.filter(function (m) { return val(m, b) != null && scopeOk(m, sc); });
@@ -249,24 +265,18 @@
     rows.forEach(function (m) { var v = val(m, b); if (v < lo) lo = v; if (v > hi) hi = v; });
     var shown = rows.slice(0, st.rankLimit || 60);
 
-    // 厂商行：自选 + 全部 + 主流厂商（带 logo）+ 更多；当前选中的冷门厂商临时排到最前
-    var vchips = '<button class="vchip txt star' + (st.favOnly ? ' on' : '') + '" id="fav">★ 自选</button>' +
-      '<button class="vchip txt' + (!st.creator ? ' on' : '') + '" data-cr="">全部厂商</button>' +
-      (st.creator && tops.indexOf(st.creator) < 0 ? '<button class="vchip on" data-cr="' + esc(st.creator) + '">' + logo(st.creator) + esc(st.creator) + '</button>' : '') +
-      tops.map(function (c) { return '<button class="vchip' + (c === st.creator ? ' on' : '') + '" data-cr="' + esc(c) + '">' + logo(c) + esc(c) + '</button>'; }).join('') +
-      (rest.length ? '<button class="vchip more" id="moreV">更多 ' + rest.length + ' 家 ›</button>' : '');
-    // 榜单行：常用榜直接露出，其余收进「更多榜单」；当前选中的冷门榜临时排到最前
-    var inl = INLINE.map(boardOf);
-    if (inl.indexOf(b) < 0) inl.push(b);
-    var bchips = inl.map(function (x) { return '<button class="chip' + (x.k === b.k ? ' on' : '') + '" data-m="' + x.k + '">' + esc(x.n) + '</button>'; }).join('') +
-      '<button class="chip more" id="moreB">更多榜单 ›</button>';
+    // 筛选按钮：有生效条件时高亮并带小红点
+    var sum = [];
+    if (sc !== 'all') sum.push(1);
+    if (st.creator) sum.push(1);
+    if (st.favOnly) sum.push(1);
+    if (b.k !== 'idx') sum.push(1);
 
     var html =
-      '<div class="rk-search">' + searchBox('q', st.q, '搜索模型或厂商') + '</div>' +
-      '<div class="rk-tabs">' + topSeg + '</div>' +
-      '<div class="rk-scope">' + F.scopeHtml(sc) + '</div>' +
-      '<div class="vchips">' + vchips + '</div>' +
-      '<div class="chips">' + bchips + '</div>';
+      '<div class="rk-search">' + searchBox('q', st.q, '搜索模型或厂商') +
+      '<button class="rk-fbtn' + (sum.length ? ' on' : '') + '" id="fBtn">' + ico('steer', 15) +
+      '筛选' + (sum.length ? '<i class="rk-fdot"></i>' : '') + '</button></div>' +
+      '<div class="rk-tabs">' + topSeg + '</div>';
 
     if (!shown.length) {
       html += '<div class="empty"><b>' + (st.favOnly ? '这里还没有自选模型' : '没有符合的模型') + '</b>' +
@@ -277,7 +287,7 @@
         var v = val(m, b), fav = D.isFav(m.name), org = orgName(m.org);
         return '<button class="row ar-row' + (i < 3 ? ' pod pod-' + (i + 1) : '') + (fav ? ' fav' : '') + '" data-i="' + i + '">' +
           (fav ? '<i class="gdot"></i>' : '') + seal(i + 1) +
-          '<div class="mid"><div class="nm">' + logo(org) + '<span class="nt">' + esc(m.name) + '</span></div>' +
+          '<div class="mid"><div class="nm">' + logo(org) + '<span class="nt">' + esc(baseName(m.name)) + '</span></div>' +
           '<div class="sub">' + esc(org) + flag(org) + (isOpen(m) ? ' · 开源' : '') + (m.sess != null ? ' · ' + fmtInt(m.sess) + ' 次会话' : '') + '</div>' +
           '<div class="bar-track"><div class="bar" style="width:' + barPct(v, lo, hi, b.low).toFixed(1) + '%"></div></div></div>' +
           '<div class="val">' + fmtVal(v, b) + (b.u ? '<small>' + b.u + '</small>' : '') + '</div></button>';
@@ -286,31 +296,17 @@
     if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreRank">再看 ' + Math.min(40, rows.length - shown.length) + ' 个</button></div>';
     html += '<p class="foot">共 ' + rows.length + ' 个模型 · 数据来自 Arena 智能体榜' + (d.meta && d.meta.updated ? ' · 更新于 ' + esc(d.meta.updated) : '') + '</p>';
     if (hidden > 0) html += '<p class="foot ar-foot">已折叠 ' + hidden + ' 个较低思考档位，<button class="linkbtn" id="tierOn">展开全部档位</button></p>';
-
     page.innerHTML = html;
     D.bindSeg('.seg', 'data-rm', 'rankMode');
-    page.querySelector('.chips').addEventListener('click', function (e) {
-      var x = e.target.closest('[data-m]'); if (!x) return;
-      pickBoard(x.getAttribute('data-m')); D.render();
-    });
-    page.querySelector('#moreB').onclick = function () { boardDlg(); };
-    var mv = page.querySelector('#moreV');
-    if (mv) mv.onclick = function () { vendorDlg(tops, rest, cnt); };
+    page.querySelector('#fBtn').onclick = function () { filterDlg(); };
     page.querySelector('#q').addEventListener('input', D.debounce(function (e) {
       st.q = e.target.value; var pos = e.target.selectionStart; D.render();
       var q2 = page.querySelector('#q'); if (q2) { q2.focus(); q2.setSelectionRange(pos, pos); }
     }, 250));
     var clr = page.querySelector('[data-clr="q"]');
     if (clr) clr.onclick = function () { st.q = ''; D.render(); };
-    page.querySelector('.mseg').addEventListener('click', function (e) {
-      var x = e.target.closest('[data-scp]'); if (x) { st.scope = x.getAttribute('data-scp'); st.rankLimit = 60; D.render(); }
-    });
-    page.querySelector('#fav').onclick = function () { st.favOnly = !st.favOnly; st.rankLimit = 60; D.render(); };
-    page.querySelector('.vchips').addEventListener('click', function (e) {
-      var x = e.target.closest('[data-cr]'); if (x) { st.creator = x.getAttribute('data-cr'); st.rankLimit = 60; D.render(); }
-    });
     var cf = page.querySelector('#clrFil');
-    if (cf) cf.onclick = function () { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.rankLimit = 60; D.render(); };
+    if (cf) cf.onclick = function () { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.arenaMetric = 'idx'; st.rankLimit = 60; D.render(); };
     var mr = page.querySelector('#moreRank');
     if (mr) mr.onclick = function () { st.rankLimit += 40; D.render(); };
     var ton = page.querySelector('#tierOn');
@@ -321,53 +317,60 @@
     });
   };
 
-  /** 更多榜单：按用途分组，点哪个切到哪个 */
-  function boardDlg() {
-    var cur = (D.st.arenaMetric || 'idx');
-    var html = '<h3>全部榜单</h3><p class="dsub">按用途分组，点哪个切到哪个</p>';
-    GROUPS.forEach(function (g) {
-      var list = BOARDS.filter(function (x) { return x.grp === g; });
-      html += '<p class="dgrp">' + esc(g) + '</p><div class="dgrid">' + list.map(function (x) {
-        return '<button class="chip' + (x.k === cur ? ' on' : '') + '" data-m="' + x.k + '">' + esc(x.n) + '</button>';
-      }).join('') + '</div>';
-    });
-    html += '<div class="dbtns"><button class="btn" id="bdTier">' + (allTiersOn() ? '只看最高档位' : '展开全部思考档位') + '</button>' +
-      '<button class="btn" id="bdCl">关闭</button></div>';
+  /** 筛选面板：地区 / 厂商 / 榜单三排都收在这里；点一下立即生效并重渲染，面板不关，方便连选 */
+  function filterDlg() {
+    var st = D.st, F = w.Filters, VS = vendorStats();
+    var b = curBoard(), sc = st.scope || 'all';
+    function cell(c) {
+      return '<button class="vcell' + (c === st.creator ? ' on' : '') + '" data-cr="' + esc(c) + '">' +
+        logo(c) + '<b>' + esc(c) + '</b><em>' + VS.cnt[c] + '</em></button>';
+    }
+    var html = '<h3>筛选</h3>' +
+      // 地区
+      '<p class="dgrp">地区</p><div class="dgrid">' + F.SCOPES.map(function (s) {
+        return '<button class="chip' + (s[0] === sc ? ' on' : '') + '" data-scp="' + s[0] + '">' + s[1] + '</button>';
+      }).join('') + '</div>' +
+      // 榜单（按用途分组）
+      GROUPS.map(function (g) {
+        return '<p class="dgrp">榜单 · ' + esc(g) + '</p><div class="dgrid">' + BOARDS.filter(function (x) { return x.grp === g; }).map(function (x) {
+          return '<button class="chip' + (x.k === b.k ? ' on' : '') + '" data-m="' + x.k + '">' + esc(x.n) + '</button>';
+        }).join('') + '</div>';
+      }).join('') +
+      // 厂商
+      '<p class="dgrp">厂商</p><div class="dgrid">' +
+      '<button class="chip' + (st.favOnly ? ' on' : '') + '" data-fav="1">★ 只看自选</button>' +
+      '<button class="chip' + (!st.creator ? ' on' : '') + '" data-cr="">全部厂商</button></div>' +
+      (VS.tops.length ? '<p class="dgrp">主流厂商</p><div class="vgrid">' + VS.tops.map(cell).join('') + '</div>' : '') +
+      (VS.rest.length ? '<p class="dgrp">其他厂商（按模型数量）</p><div class="vgrid">' + VS.rest.map(cell).join('') + '</div>' : '') +
+      // 档位：同名多档只留最高的一档
+      '<p class="dgrp">思考档位</p><div class="dgrid">' +
+      '<button class="chip' + (!allTiersOn() ? ' on' : '') + '" data-tier="top">只留最高档</button>' +
+      '<button class="chip' + (allTiersOn() ? ' on' : '') + '" data-tier="all">展开全部档位</button></div>' +
+      '<div class="dbtns"><button class="btn" id="fClr">清除筛选</button><button class="btn main" id="fCl">完成</button></div>';
     D.openDlg(html, function (dl) {
+      // 每次点选后整块重画，勾选状态跟着变
+      function repaint() { D.closeDlg(); filterDlg(); }
       dl.onclick = function (e) {
-        var x = e.target.closest('[data-m]');
-        if (x) { pickBoard(x.getAttribute('data-m')); D.closeDlg(); D.render(); D.page.scrollTop = 0; return; }
-        if (e.target.id === 'bdTier') {
-          var all = !allTiersOn();
-          C.saveSettings({ aaDedupe: !all });
-          D.st.rankLimit = 60; D.closeDlg(); D.render();
-          D.toast(all ? '已展开全部思考档位' : '只显示每个模型的最高档');
+        var x;
+        if ((x = e.target.closest('[data-scp]'))) { st.scope = x.getAttribute('data-scp'); st.rankLimit = 60; D.render(); repaint(); return; }
+        if ((x = e.target.closest('[data-m]'))) { pickBoard(x.getAttribute('data-m')); D.render(); repaint(); return; }
+        if ((x = e.target.closest('[data-cr]'))) { st.creator = x.getAttribute('data-cr'); st.rankLimit = 60; D.render(); repaint(); return; }
+        if (e.target.closest('[data-fav]')) { st.favOnly = !st.favOnly; st.rankLimit = 60; D.render(); repaint(); return; }
+        if ((x = e.target.closest('[data-tier]'))) {
+          var top = x.getAttribute('data-tier') === 'top';
+          if (!!C.settings.aaDedupe === top) return;
+          C.saveSettings({ aaDedupe: top }); st.rankLimit = 60; D.render(); repaint();
+          D.toast(top ? '只显示每个模型的最高档' : '已展开全部思考档位');
           return;
         }
-        if (e.target.id === 'bdCl') D.closeDlg();
+        if (e.target.id === 'fClr') { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.arenaMetric = 'idx'; st.rankLimit = 60; D.render(); repaint(); return; }
+        if (e.target.id === 'fCl') D.closeDlg();
       };
     }, 'wide');
   }
 
-  /** 选择厂商：主流厂商在上，其余按模型数量排在下 */
-  function vendorDlg(tops, rest, cnt) {
-    var cur = D.st.creator;
-    function cell(c) { return '<button class="vcell' + (c === cur ? ' on' : '') + '" data-cr="' + esc(c) + '">' + logo(c) + '<b>' + esc(c) + '</b><em>' + cnt[c] + '</em></button>'; }
-    D.openDlg('<h3>选择厂商</h3>' +
-      (tops.length ? '<p class="dsub">主流厂商</p><div class="vgrid">' + tops.map(cell).join('') + '</div>' : '') +
-      (rest.length ? '<p class="dsub" style="margin-top:12px">其他厂商（按模型数量）</p><div class="vgrid">' + rest.map(cell).join('') + '</div>' : '') +
-      '<div class="dbtns"><button class="btn" id="vClr">不限厂商</button><button class="btn" id="vCl">关闭</button></div>', function (dl) {
-      dl.onclick = function (e) {
-        var x = e.target.closest('[data-cr]');
-        if (x) { D.st.creator = x.getAttribute('data-cr'); D.st.rankLimit = 60; D.closeDlg(); D.render(); return; }
-        if (e.target.id === 'vClr') { D.st.creator = ''; D.st.rankLimit = 60; D.closeDlg(); D.render(); }
-        if (e.target.id === 'vCl') D.closeDlg();
-      };
-    });
-  }
-
   // ---------- 模型详情（智能体榜的一条） ----------
-  A.sheet = function (m) {
+  A.sheet = function (m, inPlace) {
     if (!m) return;
     var aa = aaMatch(m), cn = w.CnBench && w.CnBench.lookup ? w.CnBench.lookup(m.name) : null;
     var half = (m.idxHi != null && m.idxLo != null) ? Math.round((m.idxHi - m.idxLo) / 2) : null;
@@ -401,15 +404,50 @@
         kv('首字延迟', aa.timeToFirstTokenSeconds != null ? fmtNum(aa.timeToFirstTokenSeconds) + ' 秒' : '—') +
         kv('上下文窗口', fmtCtx(aa.contextWindowTokens));
     }
+    // 思考档位：点一下原地换档，整张数值跟着变
+    var ts = tiersOf(m);
+    if (ts.length > 1) {
+      html += sec('思考档位', 'steer') + '<div class="tiers" id="atv">' + ts.map(function (x) {
+        return '<button class="tier' + (x.name === m.name ? ' on' : '') + '" data-n="' + esc(x.name) + '">' +
+          '<span class="tier-n">' + esc(tierOf(x) || '标准') + '</span>' +
+          '<span class="tier-s">' + fmtVal(x.idx, BOARDS[0]) + ' 综合' +
+          (x.rank != null ? ' · 第 ' + x.rank + ' 名' : '') + '</span></button>';
+      }).join('') + '</div>';
+    }
     var p = D.findPrice(aa || { releaseName: m.name, shortName: m.name });
-    if (p.length) html += sec('各平台报价（每百万字）', 'cost') + p.map(function (x) { return kv(x.pn, C.money(x.i) + ' / ' + C.money(x.o)); }).join('');
+    if (p.length) {
+      html += sec('各平台报价 · 最划算的 ' + p.length + ' 家', 'cost') + '<div class="prcs">' + p.map(function (x) {
+        return '<div class="kv prc' + (x.cheapest ? ' prc-best' : '') + '"><span class="prc-n ar-k">' + ico('cost', 15) +
+          (x.cheapest ? '<i class="prc-tag">最低</i>' : '') + esc(x.pn) +
+          '<small>' + (x.rd ? esc(String(x.rd).slice(0, 7)) : '未标注日期') + ' · 混合 ' + C.money(x.b) + '</small></span>' +
+          '<span>' + C.money(x.i) + ' / ' + C.money(x.o) + '</span></div>';
+      }).join('') + '</div>';
+    }
     html += '<div class="btns"><button class="btn main" id="fv">' + (D.isFav(m.name) ? '移出自选' : '加入自选') + '</button>' +
       '<button class="btn" id="op">官网榜单</button><button class="btn" id="cl">关闭</button></div>';
-    D.openSheet(html, function (el) {
+    function mount(el) {
       el.querySelector('#fv').onclick = function () { D.toggleFav(m.name); D.closeSheet(); D.render(); D.toast(D.isFav(m.name) ? '已加入自选' : '已移出自选'); };
       el.querySelector('#op').onclick = function () { w.Native.openUrl('https://arena.ai/leaderboard/agent'); };
       el.querySelector('#cl').onclick = function () { D.closeSheet(); };
-    });
+      var tv = el.querySelector('#atv');
+      if (tv) tv.onclick = function (e) {
+        var b = e.target.closest('[data-n]'); if (!b) return;
+        var nm = b.getAttribute('data-n');
+        if (nm === m.name) return;
+        var all = C.sources.arena.data.models, nx = null;
+        for (var i = 0; i < all.length; i++) if (all[i].name === nm) { nx = all[i]; break; }
+        if (nx) A.sheet(nx, true);
+      };
+    }
+    if (inPlace) {
+      var s = document.getElementById('sheet'), top = s.scrollTop;
+      s.innerHTML = html;
+      mount(s);
+      s.scrollTop = top;
+      s.classList.remove('tv-swap'); void s.offsetWidth; s.classList.add('tv-swap');
+      return;
+    }
+    D.openSheet(html, mount);
   };
 
   A.registerView = function (opt) { D = opt; return A; };

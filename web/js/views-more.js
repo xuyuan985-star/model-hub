@@ -44,14 +44,6 @@
     }
 
     // ================= 额度 =================
-    function noUsageSheet(u) {
-      openSheet('<h2>' + esc(u.name) + '</h2><p class="mut">' + esc(u.why) + '</p>' +
-        '<div class="btns"><button class="btn main" id="go">打开控制台</button><button class="btn" id="cl">关闭</button></div>', function () {
-        $('#go').onclick = function () { w.Native.openUrl(u.link); };
-        $('#cl').onclick = closeSheet;
-      });
-    }
-
     function customSheet() {
       openSheet('<h2>添加其他平台</h2>' +
         '<label class="fld"><span>类型</span><select id="ck"><option value="newapi">中转站（One API / New API 一类）</option><option value="json">自定义 JSON 接口</option></select></label>' +
@@ -108,7 +100,55 @@
 
     var pingState = {}; // acctId -> {ok, ms, grade, error}
 
-    // 我的页：额度账号占上半部分，其余设置项收在「其他」条目里
+    function acctUnit(a) {
+      var p = U.get(a.providerId), r = U.results[a.id];
+      return (r && r.unit) || (p && p.unit) || 'USD';
+    }
+    function acctMoney(a, v) {
+      var sym = acctUnit(a) === 'CNY' ? '¥' : '$';
+      return v == null ? '—' : sym + (+v).toFixed(v >= 100 ? 0 : 2);
+    }
+
+    /** 账号详情（点开紧凑行后弹出）：完整指标 + 查询 / 测速 / 删除 */
+    function acctSheet(a, keepTop) {
+      var p = U.get(a.providerId), r = U.results[a.id], f = r && r.ok ? r.fields : null;
+      var pg = pingState[a.id];
+      var html = '<h2>' + esc(a.label || (p ? p.name : '未知')) + '</h2>' +
+        '<p class="mut" style="margin:-6px 0 8px">' + esc(p ? p.name : a.providerId) + ' · ' + esc(acctUnit(a)) + '</p>';
+      if (f) {
+        html += (f.remaining != null ? '<div class="big ' + (f.limit && f.remaining / f.limit < 0.1 ? 'bad' : 'good') + '">' + acctMoney(a, f.remaining) + '<small class="mut" style="font:400 12px var(--sans)"> 剩余</small></div>' : '') +
+          (f.limit != null ? '<div class="kv"><span>总额度</span><span>' + acctMoney(a, f.limit) + '</span></div>' : '') +
+          (f.used != null ? '<div class="kv"><span>已使用</span><span>' + acctMoney(a, f.used) + '</span></div>' : '') +
+          (f.granted != null ? '<div class="kv"><span>赠送余额</span><span>' + acctMoney(a, f.granted) + '</span></div>' : '') +
+          (f.topped != null ? '<div class="kv"><span>充值余额</span><span>' + acctMoney(a, f.topped) + '</span></div>' : '') +
+          (f.free != null ? '<div class="kv"><span>免费额度</span><span>' + acctMoney(a, f.free) + '</span></div>' : '') +
+          winRow('5 小时窗口', f.w5) + winRow('每周窗口', f.w7) +
+          (f.periodEnd ? '<div class="kv"><span>本期结束</span><span>' + esc(daysLeft(f.periodEnd)) + '</span></div>' : '') +
+          (f.plan != null ? '<div class="kv"><span>套餐</span><span>' + esc(f.plan) + (f.status ? '（' + esc(f.status) + '）' : '') + '</span></div>' : '') +
+          '<div class="acct-meta">' + C.ago(r.at) + '查询' + (f.limit != null && f.limit > 1e6 ? ' · 额度极大，通常为不限额' : '') + '</div>';
+      } else if (r) {
+        html += '<p class="bad" style="margin-top:8px">' + esc(r.error) + '</p>';
+      } else {
+        html += '<p class="mut" style="margin-top:6px">尚未查询</p>';
+      }
+      if (pg) {
+        html += '<div class="ping-tag">' + (pg.ok
+          ? '<span class="tag good">延迟 ' + pg.ms + 'ms · ' + esc(pg.grade) + '</span>'
+          : '<span class="tag zhu">' + esc(pg.error || '测速失败') + (pg.ms ? ' (' + pg.ms + 'ms)' : '') + '</span>') + '</div>';
+      }
+      html += '<div class="btns"><button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
+        '<button class="btn sm" data-p="' + a.id + '">测速</button>' +
+        '<button class="btn sm" data-d="' + a.id + '">删除</button></div>';
+      openSheet(html, function (el) {
+        bindUsage(el, function () {
+          var nx = U.accounts.filter(function (x) { return x.id === a.id; })[0];
+          if (nx) acctSheet(nx);
+        });
+        if (keepTop) el.scrollTop = keepTop;
+      });
+    }
+
+    /** 我的页：额度账号压成紧凑行（剩余额度当主信息），点开才看明细 */
     function usageHtml() {
       var info = U.accounts, html = '';
       var alerts = w.Tools ? w.Tools.alerts() : [];
@@ -116,61 +156,44 @@
         html += '<div class="alert-bar"><b>额度提醒：</b>' + alerts.map(function (x) { return esc(x.name) + ' ' + esc(x.msg); }).join('；') + '</div>';
       }
       if (!info.length) {
-        html += '<div class="card"><div class="empty" style="padding:26px 12px 18px">' +
+        html += '<div class="card"><div class="empty" style="padding:18px 12px 12px">' +
           '<b>还没有添加密钥</b>' +
-          '<p>密钥仅存在本机硬件加密存储中，不上传、不备份。支持 OpenRouter、DeepSeek、硅基流动、Kimi、Command Code 及中转站。</p>' +
+          '<p>密钥仅存在本机硬件加密存储中，不上传、不备份。</p>' +
           '<div class="btns"><button class="btn main" id="add">添加密钥</button></div></div></div>';
-      } else {
-        info.forEach(function (a) {
-          var p = U.get(a.providerId), r = U.results[a.id], f = r && r.ok ? r.fields : null;
-          var unit = (r && r.unit) || (p && p.unit) || 'USD', sym = unit === 'CNY' ? '¥' : '$';
-          var pg = pingState[a.id];
-          function m(v) { return v == null ? '—' : sym + (+v).toFixed(v >= 100 ? 0 : 2); }
-          html += '<div class="card"><div class="acct-hd"><div><h3>' + esc(a.label || (p ? p.name : '未知')) + '</h3><p>' + esc(p ? p.name : a.providerId) + '</p></div>' +
-            '<span class="tag">' + esc(unit) + '</span></div>';
-          if (f) {
-            html += (f.remaining != null ? '<div class="big ' + (f.limit && f.remaining / f.limit < 0.1 ? 'bad' : 'good') + '">' + m(f.remaining) + '<small class="mut" style="font:400 12px var(--sans)"> 剩余</small></div>' : '') +
-              (f.limit != null ? '<div class="kv"><span>总额度</span><span>' + m(f.limit) + '</span></div>' : '') +
-              (f.used != null ? '<div class="kv"><span>已使用</span><span>' + m(f.used) + '</span></div>' : '') +
-              (f.granted != null ? '<div class="kv"><span>赠送余额</span><span>' + m(f.granted) + '</span></div>' : '') +
-              (f.topped != null ? '<div class="kv"><span>充值余额</span><span>' + m(f.topped) + '</span></div>' : '') +
-              (f.free != null ? '<div class="kv"><span>免费额度</span><span>' + m(f.free) + '</span></div>' : '') +
-              winRow('5 小时窗口', f.w5) + winRow('每周窗口', f.w7) +
-              (f.periodEnd ? '<div class="kv"><span>本期结束</span><span>' + esc(daysLeft(f.periodEnd)) + '</span></div>' : '') +
-              (f.plan != null ? '<div class="kv"><span>套餐</span><span>' + esc(f.plan) + (f.status ? '（' + esc(f.status) + '）' : '') + '</span></div>' : '') +
-              '<div class="acct-meta">' + C.ago(r.at) + '查询' + (f.limit != null && f.limit > 1e6 ? ' · 额度极大，通常为不限额' : '') + '</div>';
-          } else if (r) {
-            html += '<p class="bad" style="margin-top:8px">' + esc(r.error) + '</p>';
-          } else {
-            html += '<p class="mut" style="margin-top:6px">尚未查询</p>';
-          }
-          if (pg) {
-            html += '<div class="ping-tag">' + (pg.ok
-              ? '<span class="tag good">延迟 ' + pg.ms + 'ms · ' + esc(pg.grade) + '</span>'
-              : '<span class="tag zhu">' + esc(pg.error || '测速失败') + (pg.ms ? ' (' + pg.ms + 'ms)' : '') + '</span>') + '</div>';
-          }
-          html += '<div class="btns"><button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
-            '<button class="btn sm" data-p="' + a.id + '">测速</button>' +
-            '<button class="btn sm" data-d="' + a.id + '">删除</button></div></div>';
-        });
-        html += '<div class="pad"><div class="btns" style="margin-top:2px"><button class="btn main" id="add">添加密钥</button>' +
-          (info.length > 1 ? '<button class="btn" id="all">全部查询</button>' : '') + '</div></div>';
+        return html;
       }
-      html += '<div class="sec">以下平台需在官网控制台查看</div><div class="list boxed">' +
-        U.unsupported.map(function (u) {
-          return '<button class="un-row" data-u="' + esc(u.id) + '"><span>' + esc(u.name) + '</span><span class="ar">控制台 ›</span></button>';
-        }).join('') + '</div>';
+      html += '<div class="list boxed">' + info.map(function (a) {
+        var p = U.get(a.providerId), r = U.results[a.id], f = r && r.ok ? r.fields : null;
+        var pg = pingState[a.id];
+        var left = f && f.limit > 0 ? Math.max(0, Math.round(100 * f.remaining / f.limit)) : null;
+        var amt = f && f.remaining != null ? acctMoney(a, f.remaining) : (r ? '查询失败' : '未查询');
+        var cls = !f ? (r ? 'bad' : 'mut') : (left != null && left < 10 ? 'bad' : 'good');
+        var sub = f ? (left != null ? '剩余 ' + left + '%' : '可用余额')
+          : (r ? esc(r.error) : '点开可查询');
+        var meta = (p ? p.name : a.providerId) + (pg && pg.ok ? ' · ' + pg.ms + 'ms' : '');
+        return '<button class="un-row acct-row" data-acct="' + a.id + '">' +
+          '<span class="acct-l"><b>' + esc(a.label || (p ? p.name : '未知')) + '</b><small>' + esc(meta) + '</small></span>' +
+          '<span class="acct-r"><b class="' + cls + '">' + esc(amt) + '</b><small>' + sub + '</small></span></button>';
+      }).join('') + '</div>';
+      html += '<div class="pad"><div class="btns" style="margin-top:10px"><button class="btn sm main" id="add">添加密钥</button>' +
+        (info.length > 1 ? '<button class="btn sm" id="all">全部查询</button>' : '') + '</div></div>';
       return html;
     }
-    function bindUsage(el) {
+    function bindUsage(el, onDone) {
       el.onclick = function (e) {
-        var q = e.target.getAttribute('data-q'), pBtn = e.target.getAttribute('data-p'), d = e.target.getAttribute('data-d'), un = e.target.closest('[data-u]');
-        if (q) { e.target.textContent = '查询中…'; U.refreshAccount(q).then(function (r) { render(); toast(r.ok ? '已查询' : '查询失败'); }); }
+        var q = e.target.getAttribute('data-q'), pBtn = e.target.getAttribute('data-p'), d = e.target.getAttribute('data-d');
+        var ac = e.target.closest('[data-acct]');
+        if (ac) {
+          var hit = U.accounts.filter(function (x) { return x.id === ac.getAttribute('data-acct'); })[0];
+          if (hit) acctSheet(hit);
+          return;
+        }
+        if (q) { e.target.textContent = '查询中…'; U.refreshAccount(q).then(function (r) { render(); toast(r.ok ? '已查询' : '查询失败'); if (onDone) onDone(); }); }
         if (pBtn && w.Tools) {
           var acct = U.accounts.filter(function (x) { return x.id === pBtn; })[0];
           if (acct) {
             e.target.textContent = '测速中…';
-            w.Tools.testLatency(acct).then(function (res) { pingState[pBtn] = res; render(); toast(res.ok ? '延迟 ' + res.ms + 'ms' : (res.error || '测速失败')); });
+            w.Tools.testLatency(acct).then(function (res) { pingState[pBtn] = res; render(); toast(res.ok ? '延迟 ' + res.ms + 'ms' : (res.error || '测速失败')); if (onDone) onDone(); });
           }
         }
         if (d) confirmSheet('删除这个密钥？', '删除', function () { U.removeAccount(d); delete pingState[d]; render(); toast('已删除'); });
@@ -179,7 +202,6 @@
           U.accounts.reduce(function (p, a) { return p.then(function () { return U.refreshAccount(a.id); }); }, Promise.resolve())
             .then(function () { render(); toast('已全部查询'); });
         }
-        if (un) { var u = U.unsupported.filter(function (x) { return x.id === un.getAttribute('data-u'); })[0]; if (u) noUsageSheet(u); }
       };
     }
 
@@ -311,13 +333,11 @@
         '<button class="un-row" id="mSt"><span>偏好设置</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mUp"><span>版本更新</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mAa"><span>数据源</span><span class="ar">›</span></button>' +
-        '<button class="un-row" id="mWs"><span>插件工坊</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mBg"><span>存储与备份</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mTh"><span>请作者喝杯茶</span><span class="ar">›</span></button></div>';
       $('#mSt').onclick = function () { go('setting'); };
       $('#mUp').onclick = function () { go('update'); };
       $('#mAa').onclick = function () { go('aasrc'); };
-      $('#mWs').onclick = function () { go('workshop'); };
       $('#mBg').onclick = function () { go('storage'); };
       $('#mTh').onclick = function () { go('thanks'); };
     }
@@ -376,11 +396,14 @@
     function viewMine() {
       var l = w.Update && w.Update.latest;
       page.innerHTML = '<div class="sec" style="padding-top:6px">额度账号</div>' + usageHtml() +
+        '<div class="sec">更多</div>' +
         '<div class="list boxed">' +
         '<button class="un-row" id="bookOpen"><span>模型图鉴</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="wsOpen"><span>插件工坊</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div>';
       bindUsage(page);
       $('#bookOpen').onclick = function () { go('game', 'book'); };
+      $('#wsOpen').onclick = function () { go('workshop'); };
       $('#miscOpen').onclick = function () { go('misc'); };
     }
 

@@ -20,7 +20,7 @@
   var CARDS_PER_PACK = 1;
   var PERIOD = 5 * 60 * 1000, TICK = 1000, PEND_CAP = 6;
   var HOLD_MS = 1100, TAP_MS = 260;
-  // 封条分 10 节：左右两端各自撕，每节约占封条宽度的 1/10
+  // 封条分 10 节：从左或从右单向撕一整条，每节约占封条宽度的 1/10
   var TEAR_STEPS = 10;
   var LV_MAX = 9999, LV_GIFT_BASIC = 2;
   // 重复性里程碑：页面上每类只显示下一个未领的，领完自动换下一档
@@ -162,6 +162,7 @@
       counts: { R: 0, SR: 0, SSR: 0, UR: 0 },
       drawn: 0, opens: 0,
       collected: {},   // 模型 key -> 厂家名
+      skin: {},        // 模型 key -> 当前选中的像素皮肤下标
       ach: {}, got: {},
       timeAcc: 0, timePending: 0,
       notified: 0,       // 已经推过通知的是攒到第几个（领取后清零，重新开始提醒）
@@ -205,7 +206,7 @@
     return 'R ' + pct(r.R) + ' · SR ' + pct(r.SR) + ' · SSR ' + pct(r.SSR) + ' · UR ' + pct(r.UR);
   }
 
-  // ---------- 模型卡池（只收有综合智能指数的模型，按同名取最高档） ----------
+  // ---------- 模型卡池（四个池子：官方榜 / 无指数模型 / 生图榜 / 视频榜 + 两份历史名录） ----------
   var AXES = [
     { f: 'intelligenceIndex', n: '智能' },
     { f: 'outputTokensPerSecond', n: '速度' },
@@ -214,33 +215,120 @@
     { f: 'omniscienceIndex', n: '知识' },
     { f: 'contextWindowTokens', n: '上下文' }
   ];
-  var cat = { ver: null, list: [], by: {}, vendor: {} };
+  // 生图 / 生视频榜用 Elo：把 Elo 映射到 0~100 的「综合分」，让卡面、雷达、页脚都能复用同一套版式
+  // 媒体池内部按 Elo 定档（不占官方榜的 UR / SSR / SR 名额）。比例对齐官方榜的 4.5% / 18% / 60% / 18%，
+  // 让生图 118 张里 UR 3 / SSR 21 / SR 70 / R 24，生视频 39 张里 UR 3 / SSR 7 / SR 23 / R 6 —— 不把好东西全丢进 R。
+  var MEDIA = {
+    t2i: { label: '生图', src: 'aa_t2i', cut: { UR: 3, SSR: 24, SR: 94 } },
+    t2v: { label: '生视频', src: 'aa_t2v', cut: { UR: 3, SSR: 10, SR: 33 } }
+  };
+  // 媒体模型的六维：Elo / 热度 / 省钱 / 新近 / 开源 / 稳定（由 rows 里现成的字段派生，不引入外部数据）
+  var MEDIA_AXES = ['Elo', '热度', '省钱', '新近', '开源', '稳定'];
+  var MEDIA_POOL_MIN = 40;   // 媒体 Elo 的下限（Elo 低于它就当 40 分算）
+  var MEDIA_POOL_MAX = 1400; // 媒体 Elo 的上限（只用于进度条 / 雷达的满格）
+  function mediaScore(elo) {
+    if (typeof elo !== 'number' || !isFinite(elo)) return 50;
+    var v = (elo - MEDIA_POOL_MIN) / (MEDIA_POOL_MAX - MEDIA_POOL_MIN) * 100;
+    return Math.max(1, Math.min(100, v));
+  }
+  // 无智能指数的模型：优先用 game-unrated.js 的推算指数（app 内其他榜单折算 / 同门类相对位置估算），
+  // 没有就按参数量级 + 是否推理 + 是否开源给一个兜底分。池内按分数定档，不占官方榜名额。
+  var SIZE_SCORE = { tiny: 8, small: 12, medium: 17, large: 22 };
+  var UNRATED_CUT = { UR: 3, SSR: 15, SR: 72 };
+  var UNRATED_INDEX = w.GAME_UNRATED_INDEX || {};
+  var UNRATED_SRC = w.GAME_UNRATED_SRC || {};
+  function unratedScore(m, key) {
+    var v = UNRATED_INDEX[key];
+    if (typeof v === 'number' && isFinite(v)) return v;
+    var s = SIZE_SCORE[m.sizeClass];
+    if (typeof s !== 'number') s = 14;
+    if (m.isReasoning) s += 4;
+    if (m.isOpenWeights) s += 2;
+    return s;
+  }
+  function unratedTags(m, key) {
+    var t = [];
+    var size = { tiny: '端侧', small: '小参数', medium: '中参数', large: '大参数' }[m.sizeClass];
+    if (size) t.push(size);
+    if (m.isReasoning) t.push('推理');
+    if (m.isOpenWeights) t.push('开源');
+    if (!t.length) t.push('在榜');
+    var src = UNRATED_SRC[key];
+    t.push(src === 'x' ? '榜单折算' : (typeof UNRATED_INDEX[key] === 'number' ? '能力估算' : '参数推算'));
+    return t;
+  }
+  var cat = { ver: null, list: [], by: {}, vendor: {}, pools: [] };
+  var ROSTER_RAR = {};   // game-roster.js 名录自带的稀有度（封顶 SR）
   function catalog() {
-    var src = C.sources.aa;
-    var ver = src ? src.version : null;
+    var sAA = C.sources.aa, sT2I = C.sources.aa_t2i, sT2V = C.sources.aa_t2v;
+    var roster = w.GAME_ROSTER || [];
+    // 缓存键要覆盖所有来源：任何一份数据变了都重新建池，否则拉完不刷新
+    var ver = [sAA ? sAA.version : -1, sT2I ? sT2I.version : -1, sT2V ? sT2V.version : -1, roster.length, Object.keys(UNRATED_INDEX).length].join('|');
     if (cat.list.length && cat.ver === ver) return cat;
-    var ms = (src && src.data && src.data.models) || [];
-    var best = {};
+    var ms = (sAA && sAA.data && sAA.data.models) || [];
+    // —— 池 1：官方榜里有智能指数的模型，按同名取最高档 ——
+    var best = {}, haveKeys = {};
     ms.forEach(function (m) {
       if (m.intelligenceIndex == null) return;
       var key = m.releaseName || m.name;
       if (!best[key] || m.intelligenceIndex > best[key].score) {
-        best[key] = { key: key, name: key, creator: m.creatorName || '未知厂家', score: m.intelligenceIndex, raw: m };
+        best[key] = { key: key, name: key, creator: m.creatorName || '未知厂家', score: m.intelligenceIndex, raw: m, pool: 'main' };
       }
     });
     var list = Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b.score - a.score; });
-    // 历史模型名录合入图鉴与卡池（大参数旗舰 / 小参数 / 蒸馏 / 微调）
-    var haveKeys = {};
     list.forEach(function (x) { haveKeys[x.key] = 1; });
+    // —— 池 2：官方榜里没有智能指数的模型（用 game-unrated.js 的推算指数在池内定档）——
+    var unrated = {};
+    ms.forEach(function (m) {
+      if (m.intelligenceIndex != null) return;
+      var key = m.releaseName || m.name;
+      if (haveKeys[key] || unrated[key]) return;
+      unrated[key] = { key: key, name: key, creator: m.creatorName || '未知厂家', score: unratedScore(m, key), raw: m, pool: 'unrated', tags: unratedTags(m, key) };
+    });
+    var unratedList = Object.keys(unrated).map(function (k) { return unrated[k]; }).sort(function (a, b) { return b.score - a.score; });
+    unratedList.forEach(function (x, i) {
+      x.rarity = i < UNRATED_CUT.UR ? 'UR' : i < UNRATED_CUT.SSR ? 'SSR' : i < UNRATED_CUT.SR ? 'SR' : 'R';
+      haveKeys[x.key] = 1;
+    });
+    // —— 池 3 / 4：生图榜 / 生视频榜，按 Elo 在各自池内定档 ——
+    var mediaList = [];
+    Object.keys(MEDIA).forEach(function (kind) {
+      var def = MEDIA[kind], src = C.sources[def.src];
+      var rows = (src && src.data && src.data.rows) || [];
+      var arr = rows.filter(function (r) { return r && r.name; }).map(function (r) {
+        return {
+          key: kind + ':' + r.id, name: r.name, creator: r.creator || '未知厂家',
+          score: mediaScore(r.elo), elo: r.elo, media: kind, pool: kind,
+          raw: { releaseDate: r.rd, elo: r.elo, appearances: r.appearances, price: r.price, priceUnit: r.priceUnit, ow: r.ow }
+        };
+      }).sort(function (a, b) { return (b.elo || 0) - (a.elo || 0); });
+      arr.forEach(function (x, i) {
+        x.rarity = i < def.cut.UR ? 'UR' : i < def.cut.SSR ? 'SSR' : i < def.cut.SR ? 'SR' : 'R';
+        mediaList.push(x);
+      });
+    });
+    // —— 名录：game.js 内置 LEGACY + game-roster.js 的古今中外 / HuggingFace 名录 ——
+    var legacyList = [];
+    ROSTER_RAR = {};
     LEGACY.forEach(function (l) {
       if (haveKeys[l[0]]) return;
-      list.push({ key: l[0], name: l[1], creator: l[2], score: l[3], raw: { releaseDate: l[5], ctx: '历史收录' }, legacy: true, tags: (l[6] || '').split('/') });
+      haveKeys[l[0]] = 1;
+      legacyList.push({ key: l[0], name: l[1], creator: l[2], score: l[3], raw: { releaseDate: l[5], ctx: '历史收录' }, legacy: true, pool: 'legacy', tags: (l[6] || '').split('/') });
     });
-    list.sort(function (a, b) { return b.score - a.score; });
-    // 雷达六维：各自在全体模型里取分位数（0~100），响应与价格越低越好
+    roster.forEach(function (l) {
+      if (!l || !l[0] || haveKeys[l[0]]) return;
+      haveKeys[l[0]] = 1;
+      // 名录自带稀有度（第 5 个字段），封顶 SR
+      ROSTER_RAR[l[0]] = (l[4] === 'SSR' || l[4] === 'UR') ? 'SR' : (l[4] === 'SR' ? 'SR' : 'R');
+      legacyList.push({ key: l[0], name: l[1], creator: l[2], score: l[3], raw: { releaseDate: l[5], ctx: '名录收录' }, legacy: true, pool: 'roster', tags: (l[6] || '').split('/') });
+    });
+    // —— 汇总：官方榜按分数排（保持 UR 前 3 / SSR 前 15 / SR 前 55 的既有语义），其余池子接在后面 ——
+    var all = list.concat(mediaList, unratedList, legacyList);
+    // 雷达六维：各自在全体模型里取分位数（0~100），响应与价格越低越好；媒体模型走自己的六维
     AXES.forEach(function (a, ai) {
       var vals = list.map(function (x) { return x.raw && x.raw[a.f]; }).filter(function (v) { return typeof v === 'number' && isFinite(v); });
-      list.forEach(function (x) {
+      all.forEach(function (x) {
+        if (x.media) return;
         var v = x.raw && x.raw[a.f];
         x.axes = x.axes || [];
         if (typeof v !== 'number' || !isFinite(v) || vals.length < 2) { x.axes[ai] = 0; return; }
@@ -249,14 +337,72 @@
         x.axes[ai] = Math.round((a.low ? more : less) / (vals.length - 1) * 100);
       });
     });
+    // 无指数模型：官方榜只给了上下文 / 尺寸档 / 价位档 / 是否推理 / 是否开源，
+    // 速度、响应、价格、知识这四维没有原始数据。这里用可得字段做代理，实在没有的取中位 50，
+    // 免得雷达图塌成一个点。
+    (function () {
+      var scores = list.map(function (x) { return x.score; }).filter(function (v) { return typeof v === 'number'; });
+      var ctxs = all.map(function (x) { return x.raw && x.raw.contextWindowTokens; }).filter(function (v) { return typeof v === 'number' && isFinite(v); });
+      var PRICE_AXIS = { low: 80, medium: 50, high: 25 };
+      unratedList.forEach(function (x) {
+        var raw = x.raw || {};
+        x.axes = [
+          pctOf(scores, x.score),                                    // 智能：推算分在官方榜里的分位
+          50,                                                         // 速度：榜上没给，取中位
+          50,                                                         // 响应：榜上没给，取中位
+          raw.priceClass ? (PRICE_AXIS[raw.priceClass] || 50) : 50,   // 省钱：按价位档
+          raw.isReasoning ? 75 : 40,                                  // 知识：推理模型知识面更广
+          pctOf(ctxs, raw.contextWindowTokens)                       // 上下文
+        ];
+      });
+    })();
+    // 媒体模型六维：Elo / 热度 / 省钱 / 新近 / 开源 / 稳定，各自池内取分位
+    Object.keys(MEDIA).forEach(function (kind) {
+      var arr = mediaList.filter(function (x) { return x.media === kind; });
+      if (!arr.length) return;
+      var elo = arr.map(function (x) { return x.elo; }).filter(function (v) { return typeof v === 'number'; });
+      var hot = arr.map(function (x) { return x.raw.appearances; }).filter(function (v) { return typeof v === 'number'; });
+      var prc = arr.map(function (x) { return x.raw.price; }).filter(function (v) { return typeof v === 'number'; });
+      var day = function (d) { return d ? Math.round(Date.parse(d) / 86400000) : 0; };
+      var days = arr.map(function (x) { return day(x.raw.releaseDate); }).filter(function (v) { return v > 0; });
+      arr.forEach(function (x) {
+        var d = day(x.raw.releaseDate);
+        x.axes = [
+          pctOf(elo, x.elo, false),
+          pctOf(hot, x.raw.appearances, false),
+          pctOf(prc, x.raw.price, true),
+          pctOf(days, d, false),
+          x.raw.ow ? 100 : 20,
+          50   // 榜上没给稳定性，固定中位
+        ];
+      });
+    });
     var by = { R: [], SR: [], SSR: [], UR: [] }, vendor = {};
-    list.forEach(function (x, i) {
-      x.rarity = x.legacy ? (LEGACY_RAR[x.key] || 'R') : i < CUT.UR ? 'UR' : i < CUT.SSR ? 'SSR' : i < CUT.SR ? 'SR' : 'R';
+    all.forEach(function (x, i) {
+      if (x.media) { /* 池内已定档 */ }
+      else if (x.legacy) x.rarity = (x.pool === 'roster' ? ROSTER_RAR[x.key] : LEGACY_RAR[x.key]) || 'R';
+      else if (x.pool === 'unrated') { /* 池内已定档 */ }
+      else x.rarity = i < CUT.UR ? 'UR' : i < CUT.SSR ? 'SSR' : i < CUT.SR ? 'SR' : 'R';
       by[x.rarity].push(x);
       (vendor[x.creator] = vendor[x.creator] || []).push(x);
     });
-    cat.ver = ver; cat.list = list; cat.by = by; cat.vendor = vendor;
+    cat.ver = ver; cat.list = all; cat.by = by; cat.vendor = vendor;
+    cat.pools = [
+      { id: 'main', name: '综合智能榜' },
+      { id: 't2i', name: '生图榜' },
+      { id: 't2v', name: '生视频榜' },
+      { id: 'unrated', name: '在榜无指数' },
+      { id: 'legacy', name: '历史名录' },
+      { id: 'roster', name: '古今中外 · Hugging Face' }
+    ];
     return cat;
+  }
+  // 在 vals 里取 v 的分位（0~100）；low 为真时越小越好
+  function pctOf(vals, v, low) {
+    if (typeof v !== 'number' || !isFinite(v) || vals.length < 2) return 0;
+    var less = 0, more = 0;
+    vals.forEach(function (u) { if (u < v) less++; else if (u > v) more++; });
+    return Math.round((low ? more : less) / (vals.length - 1) * 100);
   }
 
   // ---------- 抽取 ----------
@@ -506,17 +652,256 @@
     var h = 5381; for (var i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) | 0;
     return 'k' + (h >>> 0).toString(16);
   }
-  function cardImg(m) {
-    var f = w.LOGOS && w.LOGOS[m.creator];
-    var own = 'assets/cards/' + slugOf(m.key) + '.webp';
-    var fallback = f ? "this.onerror=null;this.src='assets/logos/" + f + "'" : "this.onerror=null;this.style.visibility='hidden'";
-    return '<span class="gp-img"><i class="gp-ph">' + esc((m.creator || '?').slice(0, 1)) + '</i><img src="' + own + '" alt="" loading="lazy" onerror="' + fallback + '"></span>';
+  // 像素人物卡池：按模型名/厂家归到 7 个家族（ChatGPT / GPT / Claude / DeepSeek / Gemini / Qwen / Doubao）。
+  // 同一个模型可以有多个人物造型（皮肤）：同一家族同一稀有度的模型按 key 排序后轮流领用，保证素材平均分掉、不重样。
+  var PX_BY_CREATOR = {
+    'OpenAI': 'GPT', 'Anthropic': 'Claude', 'DeepSeek': 'DeepSeek',
+    'Google': 'Gemini', 'Alibaba': 'Qwen', 'ByteDance Seed': 'Doubao',
+    'Alibaba-ATH': 'Qwen', 'Microsoft': 'GPT', 'Microsoft AI': 'GPT', 'Meta': 'GPT',
+    'Baidu': 'Qwen', 'Tencent': 'Qwen', 'Bytedance': 'Doubao', 'Meituan': 'Doubao',
+    'NVIDIA': 'Gemini', 'Apple': 'Gemini', 'Amazon': 'GPT'
+  };
+  function pxFamily(m) {
+    var n = String(m.name || ''), c = String(m.creator || '');
+    if (/chatgpt/i.test(n)) return 'ChatGPT';
+    if (/gpt/i.test(n)) return 'GPT';
+    if (/claude/i.test(n)) return 'Claude';
+    if (/gemini/i.test(n)) return 'Gemini';
+    if (/qwen/i.test(n)) return 'Qwen';
+    if (/deepseek/i.test(n)) return 'DeepSeek';
+    if (/doubao/i.test(n)) return 'Doubao';
+    return PX_BY_CREATOR[c] || '';
   }
+  // 皮肤卡：把 632 张像素人物平均分给模型，一个模型可以有多个人物造型。
+  // 分配规则：
+  //   1) 家族内把四个稀有度的素材合成一个池（ChatGPT 家族没有任何模型命中，并进 GPT），保证 632 张全部用上；
+  //   2) 第一轮：每个模型先领一张「同稀有度」的造型（按顺序取，不重复），保证每个模型至少有一张；
+  //   3) 第二轮：剩下的造型按模型顺序轮流发，发完为止 —— 模型少的家族每个模型能拿到多张。
+  var PX_FAM_ALIAS = { ChatGPT: 'GPT' };
+  var pxMap = null, pxMapVer = null;
+  function pxSkins(m) {
+    var fam = pxFamily(m), all = w.PX_POOL;
+    if (!fam || !all || !all[fam]) return [];
+    var c = catalog();
+    if (!pxMap || pxMapVer !== c.ver) {
+      pxMap = {}; pxMapVer = c.ver;
+      // 归并后的家族 -> 全部造型（带稀有度）
+      var famPool = {};
+      Object.keys(all).forEach(function (f) {
+        var dst = famPool[PX_FAM_ALIAS[f] || f] = famPool[PX_FAM_ALIAS[f] || f] || [];
+        Object.keys(all[f]).forEach(function (r) {
+          (all[f][r] || []).forEach(function (s) { dst.push({ s: s, r: r }); });
+        });
+      });
+      var byKey = {};
+      c.list.forEach(function (x) { byKey[x.key] = x; });
+      Object.keys(famPool).forEach(function (f) {
+        var arr = famPool[f];
+        var keys = c.list.filter(function (x) { return (PX_FAM_ALIAS[pxFamily(x)] || pxFamily(x)) === f; })
+          .map(function (x) { return x.key; }).sort();
+        if (!keys.length || !arr.length) return;
+        keys.forEach(function (k) { pxMap[k] = []; });
+        // 第一轮：同稀有度优先，每个模型一张
+        var used = {};
+        keys.forEach(function (k) {
+          var want = byKey[k].rarity, pick = -1, i;
+          for (i = 0; i < arr.length; i++) if (arr[i].r === want && !used[i]) { pick = i; break; }
+          if (pick < 0) for (i = 0; i < arr.length; i++) if (!used[i]) { pick = i; break; }
+          if (pick < 0) return;
+          used[pick] = 1;
+          pxMap[k].push(arr[pick].s);
+        });
+        // 第二轮：剩下的轮流发
+        var rest = [];
+        for (var j = 0; j < arr.length; j++) if (!used[j]) rest.push(arr[j].s);
+        var idx = 0;
+        while (idx < rest.length) {
+          keys.forEach(function (k) {
+            if (idx < rest.length) { pxMap[k].push(rest[idx]); idx++; }
+          });
+        }
+      });
+    }
+    return pxMap[m.key] || [];
+  }
+  function pxCard(m) {
+    var skins = pxSkins(m);
+    if (!skins.length) return null;
+    var i = (S.skin && typeof S.skin[m.key] === 'number') ? S.skin[m.key] : 0;
+    return skins[((i % skins.length) + skins.length) % skins.length];
+  }
+  // Seedream 生成的卡面背景：只有 px-bg.js 里登记过的 <家族>-<稀有度> 才去请求，避免 404 刷屏
+  function bgImg(m) {
+    var fam = pxFamily(m);
+    if (!fam) return '';
+    var key = fam.toLowerCase() + '-' + m.rarity, bg = w.PX_BG && w.PX_BG[key];
+    if (!bg) return '';
+    return '<img class="gp-c-bg" src="assets/bg/' + esc(key) + '.' + esc(bg) + '" alt="" loading="lazy">';
+  }
+  function cardImg(m) {
+    var px = pxCard(m);
+    if (px) return '<span class="gp-img gp-img-px"><img src="assets/px/' + esc(px.f) + '.png" alt="" loading="lazy"></span>';
+    // 没有像素人物时直接用厂家 logo（web/assets/cards/ 这个目录并不存在，别去请求它，否则每个模型都刷一条 404）
+    var f = w.LOGOS && w.LOGOS[m.creator];
+    var head = esc((m.creator || '?').slice(0, 1));
+    if (f) return '<span class="gp-img"><i class="gp-ph">' + head + '</i><img src="assets/logos/' + esc(f) + '" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility=\'hidden\'"></span>';
+    return '<span class="gp-img"><i class="gp-ph">' + head + '</i></span>';
+  }
+  // 卡包封面：中心大卡包与架子共用同一个组件，保证两边完全一致
+  function coverHtml(key, vendor) {
+    if (key === 'v' && vendor) {
+      var f = w.LOGOS && w.LOGOS[vendor];
+      if (f) return '<img class="gp-cv-logo" src="assets/logos/' + esc(f) + '" alt="">';
+      return '<i class="gp-cv-txt" style="--rc:' + PACK_COLOR.v + '">' + esc(vendor.slice(0, 1)) + '</i>';
+    }
+    var word = { basic: 'R', sr: 'SR', ssr: 'SSR', ur: 'UR' }[key] || 'R';
+    return '<i class="gp-cv-txt" style="--rc:' + PACK_COLOR[key] + '">' + word + '</i>';
+  }
+  // 卡背：中间是该卡面模型的厂家 logo
+  function cardBack(m) {
+    var f = w.LOGOS && w.LOGOS[m.creator];
+    return '<span class="gp-face-b">' +
+      (f ? '<img class="gp-bk-logo" src="assets/logos/' + esc(f) + '" alt="">'
+         : '<i class="gp-bk-ph">' + esc((m.creator || '?').slice(0, 1)) + '</i>') +
+      '<small>模型典藏</small></span>';
+  }
+  function pad3(n) { return (n < 10 ? '00' : n < 100 ? '0' : '') + n; }
+  function f1(n) { return (Math.round(n * 10) / 10).toString(); }
+  // 放射光：从 (cx,cy) 向外的 n 条扇形
+  function raysSvg(cx, cy, r, n, w, fill) {
+    var s = '', i, a0, a1;
+    for (i = 0; i < n; i++) {
+      a0 = (i / n) * Math.PI * 2;
+      a1 = a0 + (w / 360) * Math.PI * 2;
+      s += '<path d="M' + cx + ' ' + cy + 'L' + f1(cx + Math.cos(a0) * r) + ' ' + f1(cy + Math.sin(a0) * r) +
+        'L' + f1(cx + Math.cos(a1) * r) + ' ' + f1(cy + Math.sin(a1) * r) + 'Z"/>';
+    }
+    return '<g fill="' + fill + '">' + s + '</g>';
+  }
+  var svgSeq = 0;
+  // 卡包满版印花：天空渐变 + 放射光 + 光晕 + 网点 + 电路走线 + 碎片 + 星芒 + 徽章环（纯 SVG，不吃外部资源）
+  var PACK_ART = {
+    basic: { a: '#c9d6ea', b: '#7f8db3', c: '#262e4a' },
+    sr: { a: '#93c8ff', b: '#3b82f6', c: '#16224f' },
+    ssr: { a: '#ffe28f', b: '#f59e0b', c: '#572707' },
+    ur: { a: '#ffa6d5', b: '#ec4899', c: '#480c4c' },
+    v: { a: '#86f2e2', b: '#14b8a6', c: '#063238' }
+  };
+  function packArtSvg(key) {
+    var p = PACK_ART[key] || PACK_ART.basic, id = 'pa' + (++svgSeq);
+    return '<svg class="gp-art-svg" viewBox="0 0 216 284" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="' + id + 's" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + p.a + '"/><stop offset=".5" stop-color="' + p.b + '"/><stop offset="1" stop-color="' + p.c + '"/></linearGradient>' +
+        '<radialGradient id="' + id + 'g" cx=".5" cy=".4" r=".62"><stop offset="0" stop-color="#fff" stop-opacity=".92"/><stop offset=".48" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+        '<pattern id="' + id + 'd" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="2.4" cy="2.4" r="1.5" fill="#fff" fill-opacity=".22"/></pattern>' +
+      '</defs>' +
+      '<rect width="216" height="284" fill="url(#' + id + 's)"/>' +
+      raysSvg(108, 112, 260, 14, 9, 'rgba(255,255,255,.24)') +
+      '<circle cx="108" cy="112" r="118" fill="url(#' + id + 'g)"/>' +
+      '<rect width="216" height="284" fill="url(#' + id + 'd)"/>' +
+      '<g fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2.4">' +
+        '<path d="M-4 214H34L52 232H96"/><path d="M220 196H176L158 214H118"/><path d="M-4 176H22L36 162H66"/><path d="M220 152H186L172 138H150"/>' +
+      '</g>' +
+      '<g fill="#fff" fill-opacity=".9"><circle cx="34" cy="214" r="3.6"/><circle cx="96" cy="232" r="3.6"/><circle cx="176" cy="196" r="3.6"/><circle cx="118" cy="214" r="3.6"/><circle cx="66" cy="162" r="3.6"/><circle cx="150" cy="138" r="3.6"/></g>' +
+      '<g fill="#fff" fill-opacity=".28"><path d="M12 62L58 40L46 86Z"/><path d="M198 84L154 62L168 108Z"/><path d="M182 250L140 232L152 270Z"/><path d="M26 252L66 236L52 272Z"/></g>' +
+      '<circle cx="108" cy="112" r="80" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="3"/>' +
+      '<circle cx="108" cy="112" r="95" fill="none" stroke="#fff" stroke-opacity=".36" stroke-width="9" stroke-dasharray="7 11"/>' +
+      '<g fill="#fff"><path d="M38 30l4 11 11 4-11 4-4 11-4-11-11-4 11-4z"/><path d="M178 42l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M186 150l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/></g>' +
+      '</svg>';
+  }
+  // 卡面满版卡图：稀有度色天空 + 六边形网格 + 节点连线网络 + 光核 + 底部压暗（logo 徽章压在正中）
+  function cardArtSvg(m) {
+    var rc = RARITY_COLOR[m.rarity] || '#8a94a6', id = 'ca' + (++svgSeq);
+    var seed = 7, i, j;
+    for (i = 0; i < m.name.length; i++) seed = (seed * 31 + m.name.charCodeAt(i)) % 9973;
+    var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed / 2147483648) * n; };
+    var pts = [], links = '', nodes = '';
+    for (i = 0; i < 18; i++) pts.push([10 + rnd(180), 10 + rnd(140)]);
+    for (i = 0; i < pts.length; i++) {
+      for (j = i + 1; j < pts.length; j++) {
+        var dx = pts[i][0] - pts[j][0], dy = pts[i][1] - pts[j][1];
+        if (dx * dx + dy * dy < 5200) links += '<path d="M' + f1(pts[i][0]) + ' ' + f1(pts[i][1]) + 'L' + f1(pts[j][0]) + ' ' + f1(pts[j][1]) + '"/>';
+      }
+    }
+    for (i = 0; i < pts.length; i++) nodes += '<circle cx="' + f1(pts[i][0]) + '" cy="' + f1(pts[i][1]) + '" r="' + f1(2 + rnd(2.6)) + '"/>';
+    return '<svg class="gp-c-svg" viewBox="0 0 200 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="' + id + 's" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + rc + '"/><stop offset="1" stop-color="#0b1020"/></linearGradient>' +
+        '<radialGradient id="' + id + 'g" cx=".5" cy=".5" r=".6"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#fff" stop-opacity=".24"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+        '<linearGradient id="' + id + 'f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1020" stop-opacity="0"/><stop offset="1" stop-color="#0b1020" stop-opacity=".62"/></linearGradient>' +
+        '<pattern id="' + id + 'h" width="20" height="17.32" patternUnits="userSpaceOnUse"><path d="M10 0L20 5.77V11.55L10 17.32L0 11.55V5.77Z" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="1"/></pattern>' +
+      '</defs>' +
+      '<rect width="200" height="160" fill="url(#' + id + 's)"/>' +
+      '<rect width="200" height="160" fill="url(#' + id + 'h)"/>' +
+      raysSvg(100, 78, 230, 16, 7, 'rgba(255,255,255,.18)') +
+      '<circle cx="100" cy="78" r="92" fill="url(#' + id + 'g)"/>' +
+      '<g fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.4">' + links + '</g>' +
+      '<g fill="#fff" fill-opacity=".92">' + nodes + '</g>' +
+      '<circle cx="100" cy="78" r="50" fill="none" stroke="#fff" stroke-opacity=".62" stroke-width="2.4"/>' +
+      '<circle cx="100" cy="78" r="62" fill="none" stroke="#fff" stroke-opacity=".36" stroke-width="6" stroke-dasharray="5 9"/>' +
+      '<rect y="96" width="200" height="64" fill="url(#' + id + 'f)"/>' +
+      '</svg>';
+  }
+  // 卡面：宝可梦卡式版式 —— 顶栏（稀有度徽章 + 名字 + 彩色分数 + 星）/ 金色副标 / 满版卡图 /
+  // 攻击行 / 金色横幅 / 特性行 / 底部信息条 / 页脚
   function cardFace(m) {
-    var tags = (m.tags && m.tags.length) ? m.tags.map(function (t) { return '<i class="gp-sm">' + esc(t) + '</i>'; }).join('') : '';
-    return '<span class="gp-card-score"><b>' + m.score.toFixed(1) + '</b><small>智能</small></span>' + cardImg(m) +
-      '<span class="gp-card-info"><b class="gp-nm">' + esc(m.name) + '</b><small class="gp-vendor">' + esc(m.creator) + '</small></span>' +
-      (tags ? '<span class="gp-tags">' + tags + '</span>' : '<span class="gp-tags gp-tags-empty">模型收藏</span>');
+    var raw = m.raw || {};
+    var tags = (m.tags || []).filter(function (t) { return !!t; });
+    var list = catalog().list, no = list.indexOf(m) + 1;
+    if (no < 1) no = 1;
+    var isMedia = !!m.media, axisNames = isMedia ? MEDIA_AXES : null;
+    // 攻击 / 特性：六维里除「智能」外分位最高的两项（历史模型没有六维，只有特点词条）
+    var axes = [];
+    if (!m.legacy && m.axes) {
+      for (var i = 1; i < AXES.length; i++) if (m.axes[i] > 0) axes.push(i);
+      axes.sort(function (a, b) { return m.axes[b] - m.axes[a]; });
+    }
+    var atk = axes.length ? axes[0] : -1, abil = axes.length > 1 ? axes[1] : -1;
+    var axisName = function (i) { return axisNames ? axisNames[i] : AXES[i].n; };
+    var cells;
+    if (isMedia) {
+      cells = [['Elo', typeof raw.elo === 'number' ? String(Math.round(raw.elo)) : '—'],
+        ['对战', typeof raw.appearances === 'number' ? (raw.appearances >= 10000 ? (raw.appearances / 10000).toFixed(1) + '万' : String(raw.appearances)) : '—'],
+        ['价格', typeof raw.price === 'number' ? '$' + raw.price + (raw.priceUnit || '') : '—']];
+    } else if (m.legacy) {
+      cells = [['收录', raw.releaseDate || '—'],
+        ['上下文', fmtCtx(raw.contextWindowTokens)]];
+    } else if (m.pool === 'unrated') {
+      cells = [['推算', m.score.toFixed(1)],
+        ['收录', raw.releaseDate || '—'],
+        ['上下文', fmtCtx(raw.contextWindowTokens)]];
+    } else {
+      cells = [['上下文', fmtCtx(raw.contextWindowTokens)],
+        ['价格', typeof raw.priceBlended3to1Per1M === 'number' ? '$' + raw.priceBlended3to1Per1M.toFixed(2) : '—'],
+        ['速度', typeof raw.outputTokensPerSecond === 'number' ? Math.round(raw.outputTokensPerSecond) + '/秒' : '—']];
+    }
+    var f = w.LOGOS && w.LOGOS[m.creator];
+    var px = pxCard(m), pxChar = px ? ((w.PX_CHAR && w.PX_CHAR[pxFamily(m)]) || '') : '';
+    var scoreTxt = isMedia ? (typeof raw.elo === 'number' ? String(Math.round(raw.elo)) : '—') : m.score.toFixed(1);
+    var scoreLab = isMedia ? 'Elo' : (m.pool === 'unrated' ? '推算' : '智能');
+    return '<span class="gp-c-in">' +
+      '<span class="gp-c-hd"><i class="gp-c-badge">' + m.rarity + '</i><b class="gp-nm">' + esc(m.name) + '</b>' +
+        '<span class="gp-card-score"><small>' + scoreLab + '</small><b>' + scoreTxt + '</b><i>★</i></span></span>' +
+      '<span class="gp-c-sub">' + esc(m.creator) + (raw.releaseDate ? ' · ' + esc(raw.releaseDate) : '') + '</span>' +
+      '<span class="gp-c-art">' + bgImg(m) + cardArtSvg(m) + cardImg(m) + '<i class="gp-c-holo"></i>' +
+        (isMedia ? '<span class="gp-c-media">' + MEDIA[m.media].label + '</span>' : '') +
+        (px ? '<span class="gp-c-chname">' + esc(pxChar ? pxChar + ' · ' + px.n : px.n) + '</span>' : '') +
+        '<span class="gp-c-vendor">' + (f ? '<img class="gp-c-vlogo" src="assets/logos/' + esc(f) + '" alt="">' : '') + '<small>' + esc(m.creator) + '</small></span></span>' +
+      (atk >= 0 ? '<span class="gp-c-atk"><i class="gp-c-orb"></i><i class="gp-c-orb"></i><b>' + axisName(atk) + '</b><em>' + m.axes[atk] + '</em></span>' : '') +
+      (tags.length ? '<span class="gp-tags">' + tags.map(function (t) { return '<i class="gp-sm">' + esc(t) + '</i>'; }).join('') + '</span>' : '') +
+      '<span class="gp-c-ribbon">' + (isMedia ? MEDIA[m.media].label + '典藏' : '模型典藏') + '</span>' +
+      (abil >= 0 ? '<span class="gp-c-abil"><i>特性</i><b>' + axisName(abil) + '</b><em>' + m.axes[abil] + '</em></span>' : '') +
+      '<span class="gp-c-info">' + cells.map(function (c) { return '<span><i>' + c[0] + '</i><b>' + esc(c[1]) + '</b></span>'; }).join('') + '</span>' +
+      '<span class="gp-c-ft"><b>MODEL HUB</b><span>No.' + pad3(no) + ' · ' + m.rarity + '</span></span>' +
+      '</span>';
+  }
+  // FLASH 特殊款：按 key 定死（同一个模型永远是同一款，不会这次闪下次不闪），约 8% 的卡是特殊款
+  var FLASH_RATE = 8;
+  function isFlash(m) {
+    if (!m || !m.key) return false;
+    var h = 5381, s = String(m.key);
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return ((h >>> 0) % 100) < FLASH_RATE;
   }
 
   // ---------- 特效工具 ----------
@@ -563,29 +948,32 @@
 
   function reveal(name, res) {
     closeOverlay(); closeDetail();
-    var cards = res.cards, solo = cards.length === 1;
+    var cards = res.cards;
     var ov = document.createElement('div');
     ov.id = 'gpOv'; ov.className = 'gp-ov';
     ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', name + '开包结果');
-    ov.innerHTML = '<div class="gp-ov-box' + (solo ? ' solo' : '') + '"><span class="gp-reveal-kicker">卡包已开启</span><h3>' + esc(name) + '</h3><p class="gp-ov-tip" id="gpTip" aria-live="polite">' + (solo ? '轻点卡背，揭晓模型' : '点击卡牌翻开（' + cards.length + ' 张）') + '</p>' +
+    // 演出舞台：放射光 + 卡牌本身。撕开后直接出卡，没有半拉卡包，也没有按钮
+    ov.innerHTML = '<div class="gp-ov-rays"></div>' +
+      '<div class="gp-ov-box"><h3>' + esc(name) + '</h3>' +
       '<div class="gp-cards">' + cards.map(function (m, i) {
-        return '<button class="gp-card in' + (solo ? ' big' : '') + '" style="--i:' + i + ';--rc:' + RARITY_COLOR[m.rarity] + '" data-i="' + i + '" aria-label="翻开第 ' + (i + 1) + ' 张卡牌"><span class="gp-card-in"><span class="gp-face-b"><small>模型典藏</small></span>' +
-          '<span class="gp-face-f"><span class="gp-rar">' + m.rarity + '</span>' + cardFace(m) + '</span></span></button>';
-      }).join('') + '</div><button class="btn main gp-next" id="gpNext">翻开卡牌</button></div>';
+        return '<button class="gp-card out big' + (isFlash(m) ? ' flash' : '') + '" style="--i:' + i + ';--rc:' + RARITY_COLOR[m.rarity] + '" data-i="' + i + '" aria-label="翻开第 ' + (i + 1) + ' 张卡牌"><span class="gp-card-in">' + cardBack(m) +
+          '<span class="gp-face-f">' + cardFace(m) + '</span></span></button>';
+      }).join('') + '</div>' +
+      '<p class="gp-ov-tip" id="gpTip" aria-live="polite">轻点卡背揭晓</p></div>';
     document.body.appendChild(ov);
     var box = ov.querySelector('.gp-ov-box');
-    var flipped = 0, settled = 0;
-    function showSoloDetail() {
-      if (!solo || !document.body.contains(ov) || document.getElementById('gpDetail')) return;
-      openDetail(cards[0], finish);
+    var settled = 0, done = false;
+    // 卡牌落位后才允许翻开
+    ov._landT = setTimeout(function () { ov.classList.add('landed'); }, 420 + cards.length * 120 + 620);
+    function finish() {
+      if (done) return;
+      done = true;
+      closeDetail(); closeOverlay(); afterOpen(res);
     }
-    function finish() { closeOverlay(); afterOpen(res); }
     function flipOne(btn) {
       if (!btn || btn.classList.contains('flip')) return;
-      clearTimeout(ov._detailTimer);
-      btn.classList.add('flip'); flipped += 1;
+      btn.classList.add('flip');
       var m = cards[+btn.getAttribute('data-i')], rar = m.rarity;
-      $('#gpNext').textContent = '揭晓中';
       $('#gpTip').textContent = '正在揭晓…';
       // 特效等卡背转过去再出现，避免在翻面前半程泄露稀有度。
       setTimeout(function () {
@@ -600,38 +988,28 @@
           burstAround(btn, 12, true);
           vib(45);
         }
-      }, 210);
+      }, 260);
       setTimeout(function () {
         if (!document.body.contains(ov)) return;
         btn.classList.add('settled'); settled += 1;
         btn.setAttribute('aria-label', m.rarity + ' ' + m.name + '，查看详情');
-        if (settled >= cards.length) {
-          $('#gpNext').textContent = solo ? '查看详情' : '收下卡牌';
-          $('#gpTip').textContent = m.rarity + ' · ' + m.name + (solo ? '，点击查看完整档案' : '');
-          if (solo) ov._detailTimer = setTimeout(showSoloDetail, 900);
-        }
-      }, 560);
+        $('#gpTip').textContent = '点卡面看详情 · 点空白处收下';
+      }, 620);
     }
     ov.onclick = function (e) {
       var b = e.target.closest('.gp-card');
       if (b) {
-        if (b.classList.contains('settled')) { clearTimeout(ov._detailTimer); openDetail(cards[+b.getAttribute('data-i')], solo ? finish : null); }
-        else flipOne(b);
+        // 没翻 → 翻开；翻完 → 才允许看详情（不自动弹）
+        if (b.classList.contains('settled')) openDetail(cards[+b.getAttribute('data-i')]);
+        else if (ov.classList.contains('landed')) flipOne(b);
         return;
       }
-      if (e.target.closest('#gpNext')) {
-        clearTimeout(ov._detailTimer);
-        if (flipped < cards.length) {
-          [].forEach.call(ov.querySelectorAll('.gp-card'), flipOne);
-        } else if (settled < cards.length) {
-          [].forEach.call(ov.querySelectorAll('.gp-card:not(.flip)'), flipOne);
-        } else if (solo) showSoloDetail();
-        else finish();
-      }
+      // 揭晓后点卡牌以外的空白处直接收下
+      if (settled >= cards.length) finish();
     };
   }
   function confetti(box, n) {
-    var colors = ['#f472b6', '#a78bfa', '#60a5fa', '#34d399', '#fbbf24'];
+    var colors = [RARITY_COLOR.UR, RARITY_COLOR.SSR, RARITY_COLOR.SR, RARITY_COLOR.R, RARITY_COLOR.UR];
     spawn(box, 'gp-confetti', n, function (el, i) {
       el.style.left = (8 + Math.random() * 84).toFixed(0) + '%';
       el.style.background = colors[i % colors.length];
@@ -641,12 +1019,12 @@
       el.style.animationDelay = (Math.random() * 0.25).toFixed(2) + 's';
     });
   }
-  function closeOverlay() { var ov = document.getElementById('gpOv'); if (ov) ov.remove(); }
+  function closeOverlay() { var ov = document.getElementById('gpOv'); if (ov) { clearTimeout(ov._landT); ov.remove(); } }
 
   // ---------- 卡牌详情（大图、雷达、关键数据） ----------
   var AX_LABEL = ['智能', '速度', '响应', '省钱', '知识', '上下文'];
-  function radarSvg(axes, color) {
-    var n = 6, cx = 120, cy = 120, R = 86;
+  function radarSvg(axes, color, labels) {
+    var n = 6, cx = 120, cy = 120, R = 86, lab = labels || AX_LABEL;
     function P(i, r) { var a = -Math.PI / 2 + i * Math.PI * 2 / n; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; }
     var grid = '';
     [0.25, 0.5, 0.75, 1].forEach(function (f) {
@@ -655,31 +1033,63 @@
     });
     var spokes = '';
     for (var k = 0; k < n; k++) { var e = P(k, R); spokes += '<line x1="' + cx + '" y1="' + cy + '" x2="' + e[0].toFixed(1) + '" y2="' + e[1].toFixed(1) + '"/>'; }
-    var data = [], dots = '', labels = '';
+    var data = [], dots = '', texts = '';
     for (var j = 0; j < n; j++) {
       var q = P(j, R * Math.max(0.06, (axes[j] || 0) / 100));
       data.push(q[0].toFixed(1) + ',' + q[1].toFixed(1));
       dots += '<circle class="gp-radar-dot" cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="3.2" style="--rc:' + color + '"/>';
       var l = P(j, R + 22);
-      labels += '<text x="' + l[0].toFixed(1) + '" y="' + (l[1] + 4).toFixed(1) + '" text-anchor="middle">' + AX_LABEL[j] + '</text>';
+      texts += '<text x="' + l[0].toFixed(1) + '" y="' + (l[1] + 4).toFixed(1) + '" text-anchor="middle">' + lab[j] + '</text>';
     }
     return '<svg class="gp-radar" viewBox="0 0 240 240" aria-hidden="true"><g class="gp-radar-grid">' + grid + spokes + '</g>' +
-      '<polygon class="gp-radar-data" points="' + data.join(' ') + '" style="--rc:' + color + '"/>' + dots + labels + '</svg>';
+      '<polygon class="gp-radar-data" points="' + data.join(' ') + '" style="--rc:' + color + '"/>' + dots + texts + '</svg>';
   }
   function fmtCtx(n) {
     if (typeof n !== 'number' || !(n > 0)) return '—';
     return n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'K';
   }
+  function fmtCount(n) {
+    if (typeof n !== 'number' || !isFinite(n)) return '—';
+    return n >= 10000 ? (n / 10000).toFixed(1) + ' 万' : String(n);
+  }
+  // 详情里的皮肤选择条：同一个模型分到的人物造型都列出来，点一下就换
+  function skinsHtml(m) {
+    var skins = pxSkins(m);
+    if (skins.length < 2) return '';
+    var cur = (S.skin && typeof S.skin[m.key] === 'number') ? S.skin[m.key] : 0;
+    cur = ((cur % skins.length) + skins.length) % skins.length;
+    return '<div class="gp-d-skins"><div class="gp-d-skins-hd"><span>皮肤</span><small>' + (cur + 1) + ' / ' + skins.length + '</small></div>' +
+      '<div class="gp-d-skins-row">' + skins.map(function (s, i) {
+        return '<button class="gp-d-skin' + (i === cur ? ' on' : '') + '" data-skin="' + i + '" data-key="' + esc(m.key) + '">' +
+          '<img src="assets/px/' + esc(s.f) + '.png" alt="" loading="lazy"><i class="gp-d-skin-nm">' + esc(s.n) + '</i></button>';
+      }).join('') + '</div></div>';
+  }
   function detailHtml(m) {
     var raw = m.raw || {};
-    var rows;
-    if (m.legacy) {
-      rows = [['智能指数', m.score.toFixed(1)]];
+    var rows, scoreTxt = typeof m.score === 'number' ? m.score.toFixed(1) : '—';
+    if (m.media) {
+      rows = [
+        ['Elo', typeof raw.elo === 'number' ? String(Math.round(raw.elo)) : '—'],
+        ['对战次数', fmtCount(raw.appearances)],
+        ['价格', typeof raw.price === 'number' ? '$' + raw.price + (raw.priceUnit || '') : '—'],
+        ['开源权重', raw.ow ? '开放权重' : '闭源'],
+        ['类型', MEDIA[m.media].label + '模型'],
+        ['发布日期', raw.releaseDate || '—']
+      ];
+      if (typeof raw.elo === 'number') scoreTxt = String(Math.round(raw.elo));
+    } else if (m.pool === 'unrated') {
+      rows = [['推算指数', scoreTxt]];
+      if ((m.tags || []).length) rows.push(['推算依据', m.tags.join(' / ')]);
+      if (raw.contextWindowTokens) rows.push(['上下文', fmtCtx(raw.contextWindowTokens)]);
+      if (raw.releaseDate) rows.push(['发布日期', raw.releaseDate]);
+    } else if (m.legacy) {
+      rows = [['智能指数', scoreTxt]];
       if ((m.tags || []).length) rows.push(['特点', m.tags.join(' / ')]);
+      if (raw.contextWindowTokens) rows.push(['上下文', fmtCtx(raw.contextWindowTokens)]);
       if (raw.releaseDate) rows.push(['发布日期', raw.releaseDate]);
     } else {
       rows = [
-        ['智能指数', typeof m.score === 'number' ? m.score.toFixed(1) : '—'],
+        ['智能指数', scoreTxt],
         ['输出速度', typeof raw.outputTokensPerSecond === 'number' ? Math.round(raw.outputTokensPerSecond) + ' 字/秒' : '—'],
         ['首字延迟', typeof raw.timeToFirstTokenSeconds === 'number' ? raw.timeToFirstTokenSeconds.toFixed(1) + ' 秒' : '—'],
         ['混合价格', typeof raw.priceBlended3to1Per1M === 'number' ? '$' + raw.priceBlended3to1Per1M.toFixed(2) + ' / 百万字' : '—'],
@@ -688,27 +1098,51 @@
       ];
     }
     var col = RARITY_COLOR[m.rarity];
+    var flash = isFlash(m);
     return '<button class="gp-d-x" data-dclose="1" aria-label="关闭">×</button>' +
-      '<div class="gp-d-card' + (m.rarity === 'UR' ? ' holo' : '') + '" style="--rc:' + col + '">' +
-        '<div class="gp-d-top">' + cardImg(m).replace('class="gp-img"', 'class="gp-img big"') + '<span class="gp-rar">' + m.rarity + '</span></div>' +
-        '<div class="gp-d-hd"><b class="gp-d-nm">' + esc(m.name) + '</b><span class="gp-d-score">' + m.score.toFixed(1) + '</span></div>' +
+      '<div class="gp-d-card' + (m.rarity === 'UR' ? ' holo' : '') + (flash ? ' flash' : '') + '" style="--rc:' + col + '">' +
+        '<div class="gp-d-top">' + cardImg(m).replace('gp-img', 'gp-img big') + '<span class="gp-rar">' + m.rarity + '</span>' +
+          (flash ? '<span class="gp-d-flash">FLASH</span>' : '') + '</div>' +
+        '<div class="gp-d-hd"><b class="gp-d-nm">' + esc(m.name) + '</b><span class="gp-d-score">' + scoreTxt + '</span></div>' +
         '<small class="gp-d-meta">' + esc(m.creator) + (raw.releaseDate ? ' · ' + esc(raw.releaseDate) + ' 发布' : '') + '</small>' +
-        radarSvg(m.axes || [], col) +
+        radarSvg(m.axes || [], col, m.media ? MEDIA_AXES : null) +
         '<dl class="gp-d-kv">' + rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl>' +
-      '</div>' +
-      '<button class="btn main gp-next gp-d-next" data-dclose="1">继续</button>';
+        skinsHtml(m) +
+      '</div>';
   }
-  function openDetail(m) {
+  function openDetail(m, onClose) {
     if (!m) return;
     closeDetail();
     var d = document.createElement('div');
     d.id = 'gpDetail';
-    d.className = 'gp-detail' + (m.rarity === 'UR' ? ' ur-burst' : '');
+    // rar-* 给 game-detail.css 做分级光效；flash 给特殊款流光边框
+    d.className = 'gp-detail rar-' + m.rarity + (m.rarity === 'UR' ? ' ur-burst' : '') + (isFlash(m) ? ' flash' : '');
     d.innerHTML = detailHtml(m);
-    d.onclick = function (e) { if (e.target.closest('[data-dclose]')) closeDetail(); };
+    // 点卡面以外的空白处（或 ×）关闭详情；点皮肤切换造型
+    d.onclick = function (e) {
+      var sk = e.target.closest('[data-skin]');
+      if (sk) {
+        var key = sk.getAttribute('data-key'), idx = +sk.getAttribute('data-skin');
+        S.skin = S.skin || {};
+        S.skin[key] = idx;
+        save();
+        d.innerHTML = detailHtml(m);
+        return;
+      }
+      if (e.target.closest('[data-dclose]')) { closeDetail(); return; }
+      if (!e.target.closest('.gp-d-card')) closeDetail();
+    };
+    d._onClose = onClose || null;
     document.body.appendChild(d);
   }
-  function closeDetail() { var d = document.getElementById('gpDetail'); if (d) d.remove(); }
+  function closeDetail() {
+    var d = document.getElementById('gpDetail');
+    if (!d) return;
+    var cb = d._onClose;
+    d._onClose = null;
+    d.remove();
+    if (cb) cb();
+  }
 
   // 开包结束：重绘页面，进度条跳动，升级横幅
   var pendingFx = null;
@@ -741,26 +1175,44 @@
     if (pack) { pack.style.transform = ''; pack.classList.remove('holding'); pack.classList.add('tear'); burstAround(pack, 14, true); }
     vib(15);
     var name = vendor ? vendor + ' 卡包' : PACK_NAME[type];
-    setTimeout(function () { reveal(name, res); }, pack ? 640 : 60);
+    setTimeout(function () { reveal(name, res); }, pack ? 760 : 60);
   }
 
   // ---------- 图鉴 ----------
+  // 图鉴：只展示已经抽到的卡（未抽到的不占位、不显示 ???），按池子分组、池内按稀有度排。
+  // 数字只说「集齐了多少张」，不告诉用户还差多少；大池子默认只露前 18 张，点「展开」看全。
+  var POOL_FOLD = { unrated: 18, legacy: 18, roster: 18, t2i: 18, t2v: 18 };
+  var poolOpen = {};
+  function tileHtml(m) {
+    var tags = (m.tags && m.tags.length) ? '<i class="gp-sm">' + esc(m.tags[0]) + '</i>' : '';
+    return '<button class="gp-btile' + (m.media ? ' media' : '') + (isFlash(m) ? ' flash' : '') + '" data-book="' + esc(m.key) + '" style="--rc:' + RARITY_COLOR[m.rarity] + '">' +
+      cardImg(m) + '<b>' + esc(m.name) + '</b><span class="gp-btile-sub"><small>' + esc(m.creator) + '</small>' + tags + '</span></button>';
+  }
   function bookPage() {
     var c = catalog(), col = S.collected;
-    var n = Object.keys(col).length;
     if (!c.list.length) return '<p class="gp-legend" style="padding:24px 0">模型数据还没加载完，打开一次榜单后再来</p>';
-    var html = '<div class="gp-book-hd"><b>' + n + ' / ' + c.list.length + '</b><span>已收录模型</span></div>';
-    RARITY.slice().reverse().forEach(function (r) {
-      var list = c.by[r]; if (!list.length) return;
-      var got = list.filter(function (m) { return col[m.key]; }).length;
-      html += '<div class="gp-book-rar" style="--rc:' + RARITY_COLOR[r] + '"><span class="gp-rar-badge">' + r + '</span><small>' + got + ' / ' + list.length + '</small></div>';
-      html += '<div class="gp-book">' + list.map(function (m) {
-        var has = !!col[m.key];
-        var tags = (m.tags && m.tags.length) ? '<i class="gp-sm">' + esc(m.tags[0]) + '</i>' : '';
-        return '<button class="gp-btile' + (has ? '' : ' dim') + '" data-book="' + esc(m.key) + '" style="--rc:' + RARITY_COLOR[m.rarity] + '">' +
-          (has ? cardImg(m) : '<span class="gp-img dim"><i class="gp-ph">?</i></span>') +
-          '<b>' + (has ? esc(m.name) : '???') + '</b><span class="gp-btile-sub"><small>' + (has ? m.creator : r) + '</small>' + tags + '</span></button>';
-      }).join('') + '</div>';
+    var n = c.list.filter(function (m) { return col[m.key]; }).length;
+    var html = '<div class="gp-book-hd"><b>' + n + '</b><span>已集齐</span></div>';
+    if (!n) return html + '<p class="gp-legend" style="padding:24px 0">还没有抽到卡，去撕一个卡包吧</p>';
+    c.pools.forEach(function (p) {
+      var all = c.list.filter(function (m) { return m.pool === p.id && col[m.key]; });
+      if (!all.length) return;
+      html += '<div class="gp-book-pool"><span>' + esc(p.name) + '</span><small>' + all.length + ' 张</small></div>';
+      var limit = POOL_FOLD[p.id] || 0, shown = 0, hidden = 0;
+      RARITY.slice().reverse().forEach(function (r) {
+        var list = all.filter(function (m) { return m.rarity === r; });
+        if (!list.length) return;
+        var tiles = '';
+        list.forEach(function (m) {
+          if (limit && !poolOpen[p.id] && shown >= limit) { hidden++; return; }
+          shown++; tiles += tileHtml(m);
+        });
+        if (!tiles) return;
+        html += '<div class="gp-book-rar" style="--rc:' + RARITY_COLOR[r] + '"><span class="gp-rar-badge">' + r + '</span><small>' + list.length + ' 张</small></div>';
+        html += '<div class="gp-book">' + tiles + '</div>';
+      });
+      if (hidden) html += '<button class="gp-book-more" data-poolmore="' + p.id + '">展开其余 <b>' + hidden + '</b> 张</button>';
+      else if (limit && poolOpen[p.id] && all.length > limit) html += '<button class="gp-book-more" data-poolmore="' + p.id + '">收起</button>';
     });
     return html;
   }
@@ -770,7 +1222,7 @@
   var standalone = false; // 从「我的」直达图鉴页：无 seg 栏，返回回「我的」
   var page = null;
   function segHtml() {
-    var items = [['pack', '卡包'], ['book', '图鉴'], ['ach', '成就'], ['reward', '奖励']];
+    var items = [['pack', '卡包'], ['ach', '成就'], ['reward', '奖励']];
     return '<div class="seg-wrap"><div class="seg">' + items.map(function (it) {
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '">' + it[1] + '</button>';
     }).join('') + '</div></div>';
@@ -778,8 +1230,8 @@
 
   // 当前选中的卡包（切特殊卡包只换主卡包，不直接开）
   var cur = { type: 'basic', vendor: null };
-  // 封条撕开进度：左右两侧各自累计，松手不复原
-  var tear = { l: 0, r: 0, pl: 0, pr: 0 };
+  // 封条撕开进度：起撕的那一侧撕完整条，松手不复原；中途不能换头
+  var tear = { side: '', n: 0, pl: 0 };
 
   function packPage() {
     var c = catalog(), ready = c.list.length > 0;
@@ -791,45 +1243,49 @@
     var gift = S.lvGift || 0;
     var pt = cur.vendor ? 'v' : cur.type;
     var mainName = cur.vendor ? cur.vendor + ' 卡包' : PACK_NAME[cur.type];
-    var tip = !ready ? '模型数据还没加载完，打开一次榜单后再来'
-      : cnt <= 0 ? '这个卡包用完了，切换其它卡包或去「奖励」领取'
-      : (tear.l + tear.r > 0) ? '继续撕，左右两端都能起撕，撕满自动开袋'
-      : '滑动封条逐节撕开，或按住袋身蓄力开袋';
-    return '<div class="gp-top"><button class="gp-lv" data-odds="1" aria-expanded="false">Lv.' + S.level + '<i>▾</i></button>' +
-        '<span class="gp-lv-hint">' + (S.level >= LV_MAX ? '已达最高等级' : '满 10 格升一级') + '</span></div>' +
+    return '<div class="gp-hud">' +
+        '<button class="gp-lv" data-odds="1" aria-expanded="false"><i>Lv</i><b>' + S.level + '</b></button>' +
+        '<div class="gp-bar-wrap"><div class="gp-bar' + (pendingFx ? ' pulse' : '') + '" id="gpBar">' + cells + '</div>' +
+          (pendingFx && pendingFx.gained ? '<span class="gp-float">+' + pendingFx.gained + '</span>' : '') + '</div>' +
+        '<button class="gp-gift' + (gift ? ' has' : '') + '" data-lvgift="1" aria-label="升级礼包，待领 ' + gift + ' 份">' + GIFT_SVG +
+          '<span class="gp-gift-t">' + (gift ? '领取' : '礼包') + '</span>' +
+          (gift ? '<i class="gp-gift-n">' + (gift > 9 ? '9+' : gift) + '</i>' : '') + '</button>' +
+      '</div>' +
       '<div class="gp-odds" id="gpOdds" hidden>' + ['R', 'SR', 'SSR', 'UR'].map(function (r) {
         return '<span class="gp-ochip" style="--rc:' + RARITY_COLOR[r] + '"><b>' + r + '</b>' + pct(rates(S.level)[r]) + '</span>';
       }).join('') + '</div>' +
-      '<div class="gp-bar-wrap"><div class="gp-bar' + (pendingFx ? ' pulse' : '') + '" id="gpBar">' + cells + '</div>' +
-        (pendingFx && pendingFx.gained ? '<span class="gp-float">+' + pendingFx.gained + '</span>' : '') +
-        '<span class="gp-bar-sub">' + S.cells + '/10</span>' +
-        '<button class="gp-gift' + (gift ? ' has' : '') + '" data-lvgift="1" aria-label="升级礼包，待领 ' + gift + ' 份">' + GIFT_SVG +
-          (gift ? '<i class="gp-gift-n">' + (gift > 9 ? '9+' : gift) + '</i>' : '') + '</button></div>' +
       '<div class="gp-stage"><div class="gp-pack t-' + pt + (cnt > 0 && ready ? '' : ' off') + '" id="gpPack">' +
-        '<div class="gp-mouth"></div>' +
-        '<div class="gp-draw"><span class="gp-draw-card"></span></div>' +
-        '<div class="gp-pack-in" id="gpPackIn"><i class="gp-seal">?</i><div class="gp-sheen"></div>' +
-          '<div class="gp-strip" id="gpStrip"><span>撕 开</span></div>' +
-          '<i class="gp-curl c-l"></i><i class="gp-curl c-r"></i>' +
+        '<i class="gp-curl c-l"></i><i class="gp-curl c-r"></i>' +
+        '<div class="gp-strip" id="gpStrip"><i class="gp-crimp t"></i><i class="gp-notch l"></i><i class="gp-notch r"></i><span class="gp-strip-lab">撕 开</span></div>' +
+        '<i class="gp-tear-edge"></i>' +
+        '<div class="gp-pack-in" id="gpPackIn">' +
+          '<div class="gp-art">' + packArtSvg(pt) + '</div><i class="gp-foil"></i>' +
+          '<span class="gp-badge-red">MODEL HUB</span><span class="gp-badge-blk">补充包</span>' +
+          '<span class="gp-seal gp-cv">' + coverHtml(pt, cur.vendor) + '</span><div class="gp-sheen"></div>' +
           '<div class="gp-face-pack"><b>' + esc(mainName) + '</b><span>× ' + cnt + '</span></div>' +
+          '<div class="gp-foot"><i></i><span>基础 · SR · SSR · UR 全收集</span><i></i></div>' +
+          '<i class="gp-crimp b"></i>' +
         '</div></div></div>' +
-      '<p class="gp-tip">' + tip + '</p>' + shelfHtml();
+      shelfHtml();
   }
 
-  // 卡包架子：拥有的卡包都在这里（基础包也在，方便切回），点一下切换主卡包，用完即从架子上消失
+  // 卡包架子：拥有的卡包都在这里（基础包也在，方便切回），点一下切换主卡包，用完即从架子上消失；右侧是图鉴入口
   function shelfHtml() {
     var items = [];
     if (S.packs.basic > 0) items.push({ key: 'basic', vendor: null, n: S.packs.basic });
     ['sr', 'ssr', 'ur'].forEach(function (t) { if (S.packs[t] > 0) items.push({ key: t, vendor: null, n: S.packs[t] }); });
     Object.keys(S.packs.v).forEach(function (v) { if (S.packs.v[v] > 0) items.push({ key: 'v', vendor: v, n: S.packs.v[v] }); });
-    var head = '<div class="gp-shelf-hd"><span>卡包架子</span><small>' + (items.length > 1 ? '点一下切换主卡包' : '获得更多卡包后可切换') + '</small></div>';
-    if (!items.length) return head + '<div class="gp-shelf"><div class="gp-shelf-empty"><i></i><i></i><i></i></div></div>';
-    return head + '<div class="gp-shelf">' + items.map(function (it) {
-      var on = it.vendor ? cur.vendor === it.vendor : (!cur.vendor && cur.type === it.key);
-      return '<button class="gp-sp' + (on ? ' on' : '') + '" data-shelf="' + it.key + '"' + (it.vendor ? ' data-vendor="' + esc(it.vendor) + '"' : '') +
-        ' style="--rc:' + PACK_COLOR[it.key] + '"><span class="gp-sp-pack r-' + it.key + '"><i>?</i></span><b>' +
-        esc(it.vendor || PACK_NAME[it.key]) + '</b><small>×' + it.n + '</small></button>';
-    }).join('') + '</div>';
+    var inner = !items.length ? '<div class="gp-shelf-empty"><i></i><i></i><i></i></div>'
+      : items.map(function (it) {
+        var on = it.vendor ? cur.vendor === it.vendor : (!cur.vendor && cur.type === it.key);
+        return '<button class="gp-sp' + (on ? ' on' : '') + '" data-shelf="' + it.key + '"' + (it.vendor ? ' data-vendor="' + esc(it.vendor) + '"' : '') +
+          ' style="--rc:' + PACK_COLOR[it.key] + '"><span class="gp-sp-pack r-' + it.key + '"><i class="gp-sp-art">' + packArtSvg(it.key) + '</i>' +
+          '<i class="gp-crimp t"></i><span class="gp-seal gp-cv">' + coverHtml(it.key, it.vendor) + '</span><i class="gp-crimp b"></i></span><b>' +
+          esc(it.vendor || PACK_NAME[it.key]) + '</b><small>×' + it.n + '</small></button>';
+      }).join('');
+    var have = Object.keys(S.collected).length;
+    return '<div class="gp-shelf-row"><div class="gp-shelf">' + inner + '</div>' +
+      '<button class="gp-bookbtn" data-seg="book"><span>图鉴</span><small>' + have + ' 张</small></button></div>';
   }
 
   function achPage() {
@@ -863,27 +1319,26 @@
     return html;
   }
 
-  // 封条逐节撕开：朝一侧拖就撕掉那一端，进度按节累加，松手不复原（撕到哪停到哪，下次接着撕）
+  // 封条逐节撕开：起撕的一侧撕完整条，进度按节累加，松手不复原（撕到哪停到哪，下次接着撕）
   function applyTear(pack) {
     if (!pack) return;
-    var inner = pack.querySelector('.gp-pack-in');
-    if (!inner) return;
-    inner.style.setProperty('--pl', (tear.l / TEAR_STEPS * 100).toFixed(2));
-    inner.style.setProperty('--pr', (tear.r / TEAR_STEPS * 100).toFixed(2));
+    var pct = (tear.n / TEAR_STEPS * 100).toFixed(2);
+    // 撕开条与卷角是 .gp-pack 的直接子元素，进度变量必须挂在 .gp-pack 上才能被继承
+    pack.style.setProperty('--pl', tear.side === 'l' ? pct : '0');
+    pack.style.setProperty('--pr', tear.side === 'r' ? pct : '0');
     var cl = pack.querySelector('.gp-curl.c-l'), cr = pack.querySelector('.gp-curl.c-r');
-    if (cl) cl.classList.toggle('on', tear.l > 0 && tear.l < TEAR_STEPS);
-    if (cr) cr.classList.toggle('on', tear.r > 0 && tear.r < TEAR_STEPS);
+    if (cl) cl.classList.toggle('on', tear.side === 'l' && tear.n > 0 && tear.n < TEAR_STEPS);
+    if (cr) cr.classList.toggle('on', tear.side === 'r' && tear.n > 0 && tear.n < TEAR_STEPS);
   }
-  function resetTear() { tear = { l: 0, r: 0, pl: 0, pr: 0 }; }
-  // 拖过 px 像素：攒够一节（step）才真正撕掉一节，余数留到下次拖动
+  function resetTear() { tear = { side: '', n: 0, pl: 0 }; }
+  function tearFull() { return tear.n >= TEAR_STEPS; }
+  // 拖过 px 像素：攒够一节（step）才真正撕掉一节，余数留到下次拖动；起撕后只能朝同一头撕
   function advanceTear(side, px, step) {
-    var key = side === 'l' ? 'pl' : 'pr';
-    tear[key] += px;
-    while (tear[key] >= step && tear.l + tear.r < TEAR_STEPS) {
-      tear[side] += 1;
-      tear[key] -= step;
-    }
-    if (tear.l + tear.r >= TEAR_STEPS) { tear.pl = 0; tear.pr = 0; }
+    if (!tear.side) tear.side = side;
+    if (side !== tear.side) return;
+    tear.pl += px;
+    while (tear.pl >= step && tear.n < TEAR_STEPS) { tear.n += 1; tear.pl -= step; }
+    if (tear.n >= TEAR_STEPS) tear.pl = 0;
   }
   function tearDone(pack) {
     if (!pack || pack.getAttribute('data-done')) return;
@@ -940,7 +1395,7 @@
       if (!dx) return;
       advanceTear(dx > 0 ? 'l' : 'r', Math.abs(dx), step);
       applyTear(pack);
-      if (tear.l + tear.r >= TEAR_STEPS) { down = false; tearDone(pack); }
+      if (tearFull()) { down = false; tearDone(pack); }
     });
     function release() {
       if (!down) return;
@@ -954,7 +1409,7 @@
           var rect = pack.getBoundingClientRect();
           advanceTear(sx < rect.left + rect.width / 2 ? 'l' : 'r', step, step);
           applyTear(pack);
-          if (tear.l + tear.r >= TEAR_STEPS) tearDone(pack);
+          if (tearFull()) tearDone(pack);
         }
         return;
       }
@@ -965,12 +1420,25 @@
     pack.addEventListener('pointercancel', release);
   }
 
+  // 卡包按可用高度自适应宽度（卡包比例 216:284），且不超过视口宽度的 8 成
+  var fitBound = false;
+  function fitPack() {
+    var stage = page.querySelector('.gp-stage'), pack = page.querySelector('.gp-pack');
+    if (!stage || !pack) return;
+    var w = Math.min(330, window.innerWidth * 0.8, stage.clientHeight * 216 / 284);
+    if (w < 120) w = 120;
+    pack.style.width = w.toFixed(1) + 'px';
+  }
+
   function viewGame() {
     var body = seg === 'pack' ? packPage() : seg === 'book' ? bookPage() : seg === 'ach' ? achPage() : rewardPage();
-    page.innerHTML = '<div class="pad gp">' + (standalone ? '' : segHtml()) + body + '</div>';
+    var packView = seg === 'pack' && !standalone;
+    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + '">' + (standalone ? '' : segHtml()) + body + '</div>';
     page.onclick = onClick;
     if (seg === 'pack') {
       bindPack();
+      fitPack();
+      if (!fitBound) { fitBound = true; window.addEventListener('resize', fitPack); }
       if (pendingFx) {
         var fx = pendingFx; pendingFx = null;
         setTimeout(function () {
@@ -985,6 +1453,15 @@
   function onClick(e) {
     var t = e.target;
     var sg = t.closest('[data-seg]'); if (sg) { setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
+    var pm = t.closest('[data-poolmore]');
+    if (pm) {
+      var pid = pm.getAttribute('data-poolmore');
+      poolOpen[pid] = !poolOpen[pid];
+      var keep = page.scrollTop;
+      rerender();
+      page.scrollTop = keep;
+      return;
+    }
     var bk = t.closest('[data-book]');
     if (bk) {
       var m = catalog().list.filter(function (x) { return x.key === bk.getAttribute('data-book'); })[0];
@@ -997,6 +1474,7 @@
     if (od) {
       var ob = document.getElementById('gpOdds');
       if (ob) { ob.hidden = !ob.hidden; od.setAttribute('aria-expanded', String(!ob.hidden)); }
+      fitPack();   // 概率条展开/收起会改变舞台高度，卡包要跟着重算
       return;
     }
     if (t.closest('[data-lvgift]')) { claimLvGift(); return; }
@@ -1021,10 +1499,28 @@
     try { if (!nat.canNotify() && typeof nat.askNotify === 'function') nat.askNotify(); } catch (e) { /* 没这个桥接就算了 */ }
   }
 
+  // 生图 / 生视频榜是 lazy 源：进抽卡页时各拉一次，数据到了就重绘
+  var mediaAsked = false, mediaBound = false;
+  function ensureMedia() {
+    if (mediaBound) return;
+    mediaBound = true;
+    C.on('data', function (id) {
+      if (id !== 'aa_t2i' && id !== 'aa_t2v') return;
+      if (seg === 'book') rerender();
+      else tickUi();
+    });
+    if (mediaAsked) return;
+    mediaAsked = true;
+    ['aa_t2i', 'aa_t2v'].forEach(function (id) {
+      try { var p = C.refresh(id); if (p && p.catch) p.catch(function () {}); } catch (e) { /* 没这个源就算了 */ }
+    });
+  }
+
   function enter(s, stand) {
     if (['pack', 'book', 'ach', 'reward'].indexOf(s) >= 0) seg = s;
     standalone = !!stand;
     ensureNotifyPerm();
+    ensureMedia();
     noteCatchUp();   // 进抽卡页时补一次：已经攒好却还没提醒过
   }
   function setSeg(s) { if (['pack', 'book', 'ach', 'reward'].indexOf(s) >= 0) seg = s; }
@@ -1035,5 +1531,7 @@
     return { view: viewGame };
   }
 
-  w.Game = { registerView: registerView, handleBack: handleBack, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates };
+  w.Game = { registerView: registerView, handleBack: handleBack, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
+    catalog: catalog, pxFamily: pxFamily, pxCard: pxCard, pxSkins: pxSkins,
+    noScroll: function () { return seg === 'pack' && !standalone; } };
 })(window);
