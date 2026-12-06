@@ -6,6 +6,8 @@
   var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', mine: '我的', misc: '设置', setting: '偏好设置', update: '版本更新', aasrc: '数据源', storage: '存储与备份', thanks: '赞赏', workshop: '插件工坊', game: '抽卡' };
   var st = { tab: 'rank', rankMode: 'llm', priceMode: 'prov', metric: 'ii', q: '', favOnly: false, scope: 'all', creator: '', provider: null, sort: 'in', pq: '', vq: '', showFree: false, rankLimit: 60 };
   var sheetOpen = false;
+  /** 收在「其他 ›」里的 5 个子榜：返回键要逐级回退（子榜 → 其他榜单列表 → 智能体榜） */
+  var RANK_OTHER_MODES = ['scen', 'cn', 'aa', 't2i', 't2v'];
 
   // ---------- 主题 ----------
   function applyTheme() {
@@ -99,6 +101,19 @@
     hideAfter(m, function () { m.hidden = true; });
   }
   $('#dlgMask').addEventListener('click', closeDlg);
+  /** 切 tab 时同步关掉弹层：不能等退场动画（220ms），否则遮罩会挡住新页面和底栏，底栏点不到 */
+  function forceCloseLayers() {
+    sheetOpen = false; dlgOpen = false;
+    [[$('#sheet'), $('#sheetMask')], [$('#dlg'), $('#dlgMask')]].forEach(function (pair) {
+      pair.forEach(function (el) {
+        if (!el) return;
+        cancelHide(el);
+        el.hidden = true;
+        el.onclick = null;
+      });
+      if (pair[0]) pair[0].innerHTML = '';   // 连内容一起清掉，别让上一个页面的选中态留在里面
+    });
+  }
   /** 小型居中选择器：items 为 [[value, label, sub?]]，用来替换原生下拉的大抽屉 */
   function pickDlg(title, items, cur, onPick) {
     openDlg('<h3>' + esc(title) + '</h3>' + items.map(function (it) {
@@ -128,14 +143,22 @@
   w.__onBack = function () {
     if (dlgOpen) { closeDlg(); return true; }
     if (sheetOpen) { closeSheet(); return true; }
-    if (w.Game && w.Game.handleBack && w.Game.handleBack()) return true;
+    // 抽卡页的遮罩 / 详情 / 图鉴独立入口只在抽卡页里有效，别的 tab 不让它们拦截返回键
+    if (st.tab === 'game' && w.Game && w.Game.handleBack && w.Game.handleBack()) return true;
+    // 工坊详情页：先退回工坊列表，而不是直接跳回「我的」
+    if (st.tab === 'workshop' && page.querySelector('#back')) { page.querySelector('#back').click(); return true; }
     if (st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage') { go('misc'); return true; }
     if (st.tab === 'thanks' || st.tab === 'workshop' || st.tab === 'misc') { go('mine'); return true; }
-    // 榜单页的各个子榜（中文评测/大语言榜/生图/视频）先退回「智能体」，再按一次才离开榜单页
-    if (st.tab === 'rank' && st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); return true; }
+    // 榜单页逐级回退：子榜（中文评测 / 大语言榜 / 生图 / 视频 / 设计场景）→「其他榜单」列表 → 智能体榜
+    if (st.tab === 'rank') {
+      if (st.rankMode === 'other') { st.rankMode = 'llm'; render(); page.scrollTop = 0; return true; }
+      if (RANK_OTHER_MODES.indexOf(st.rankMode) >= 0) { st.rankMode = 'other'; render(); page.scrollTop = 0; return true; }
+      if (st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); page.scrollTop = 0; return true; }
+    }
     // 价格页的子页同理退回「按平台」
     if (st.tab === 'price' && st.priceMode !== 'prov') { st.priceMode = 'prov'; render(); return true; }
-    if (st.tab !== 'rank') { go('rank'); return true; }
+    // 从别的 tab 退回来一律落到榜单根页（智能体榜），不要停在上次留下的子榜 / 「其他榜单」列表
+    if (st.tab !== 'rank') { st.rankMode = 'llm'; go('rank'); return true; }
     return false;
   };
 
@@ -219,7 +242,7 @@
   }
 
   // ---------- 导航与状态条 ----------
-  var VIEWS = {}, moreMod = null, subMod = null;
+  var VIEWS = {}, moreMod = null, subMod = null, wsMod = null;
   function updateUsageBadge() {
     var b = document.querySelector('#tabs button[data-tab=mine]');
     if (b && w.Tools) b.classList.toggle('hasupd', w.Tools.alerts().length > 0);
@@ -346,10 +369,18 @@
   }
 
   function go(tab, sub) {
+    // 切 tab 前先同步关掉弹层：遮罩 z-index 高于底栏，等退场动画会挡住新页面
+    if (sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden) forceCloseLayers();
+    // 离开工坊后重置工坊内部状态：再点「插件工坊」必须回到列表，而不是卡在上次的详情页
+    if (st.tab === 'workshop' && tab !== 'workshop' && wsMod && wsMod.reset) wsMod.reset();
+    // 抽卡页的图鉴独立入口只在抽卡页有效，离开就复位，免得残留状态去劫持别的 tab 的返回键
+    if (st.tab === 'game' && tab !== 'game' && w.Game && w.Game.leave) w.Game.leave();
     if (st.tab !== tab) st.rankLimit = 60;
     if (tab === 'game' && w.Game) w.Game.enter(sub === 'book' ? 'book' : 'pack', sub === 'book');
     var a = TAB_ORDER.indexOf(st.tab), b = TAB_ORDER.indexOf(tab);
     navAnim = (a >= 0 && b >= 0 && a !== b) ? (b > a ? 'l' : 'r') : (a !== b ? 'fade' : '');
+    // 从底栏点「榜单」回到榜单页时，子榜层级一并归位到智能体榜；返回键退回来的路径在 __onBack 里已先置 llm
+    if (tab === 'rank' && sub !== 'other') st.rankMode = 'llm';
     st.tab = tab; $('#title').textContent = (tab === 'game' && sub === 'book') ? '图鉴' : TABS[tab];
     var hi = (tab === 'game' && sub === 'book' || tab === 'workshop' || tab === 'setting' || tab === 'update' || tab === 'aasrc' || tab === 'storage' || tab === 'misc' || tab === 'thanks') ? 'mine' : tab;
     [].forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === hi); });
@@ -851,7 +882,7 @@
   moreMod = w.registerMoreViews({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go, openDlg: openDlg, closeDlg: closeDlg, pickDlg: pickDlg });
   moreMod.setUpdateDlg(updateDlg);
   VIEWS.mine = moreMod.mine; VIEWS.misc = moreMod.misc; VIEWS.setting = moreMod.setting; VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc; VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
-  if (w.registerWorkshopView) { var wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
+  if (w.registerWorkshopView) { wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
   if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
   if (w.CnBench && w.CnBench.registerView) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, render: render, debounce: debounce, openSheet: openSheet, closeSheet: closeSheet });

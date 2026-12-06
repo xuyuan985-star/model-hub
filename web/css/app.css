@@ -204,7 +204,7 @@ input,select{font:inherit;color:inherit}
 .alert-bar{margin:0 16px 10px;padding:10px 12px;border-radius:6px;background:var(--zhu-soft);border:1px solid rgba(197,40,47,.2);color:var(--zhu);font-size:12.5px;line-height:1.5}
 .alert-bar b{font-weight:600}
 .ping-tag{display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:12px;color:var(--ink2)}
-textarea.cfg-box{width:100%;min-height:130px;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);font:12px/1.45 monospace;color:var(--ink);outline:0;resize:vertical}
+textarea.cfg-box{width:100%;min-height:130px;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);font:12px/1.45 var(--mono);color:var(--ink);outline:0;resize:vertical}
 
 /* 顶部指标芯片条 */
 .chips{display:flex;gap:7px;overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none}
@@ -463,6 +463,24 @@ html[data-theme=light] body.has-bg #tabs,html[data-theme=light] body.has-bg #top
 body.has-bg .ink,body.has-bg .nt,body.has-bg .nm{text-shadow:0 1px 2px rgba(0,0,0,.35)}
 /* 宫殿背景下，数字与正文保持可读：不透明度不低于原本 */
 body.has-bg .row .val,body.has-bg .row .nt{color:var(--ink)}
+/* 副标题 / 次要数字（--ink3 灰）在背景图上会融掉：浅色主题下尤其明显。
+ * 背景图只当氛围，文字一律要读得清 —— 次要文字改成 ink2 并叠一层细阴影托底。 */
+body.has-bg .row small,body.has-bg .row .sm,body.has-bg .list small,body.has-bg .card small,
+body.has-bg .row .g1,body.has-bg .list .g1,body.has-bg .chartbox .g1{color:var(--ink2)}
+html[data-theme=light] body.has-bg .row small,html[data-theme=light] body.has-bg .row .sm,
+html[data-theme=light] body.has-bg .list small,html[data-theme=light] body.has-bg .card small,
+html[data-theme=light] body.has-bg .row .g1,html[data-theme=light] body.has-bg .list .g1,
+html[data-theme=light] body.has-bg .chartbox .g1{
+  color:var(--ink);
+  text-shadow:0 0 6px rgba(246,247,250,.9),0 0 2px rgba(246,247,250,.9);
+}
+html[data-theme=dark] body.has-bg .row small,html[data-theme=dark] body.has-bg .row .sm,
+html[data-theme=dark] body.has-bg .list small,html[data-theme=dark] body.has-bg .card small,
+html[data-theme=dark] body.has-bg .row .g1,html[data-theme=dark] body.has-bg .list .g1,
+html[data-theme=dark] body.has-bg .chartbox .g1{
+  color:var(--ink2);
+  text-shadow:0 0 6px rgba(11,15,24,.9),0 0 2px rgba(11,15,24,.9);
+}
 
 /* ===== 殿堂感效果（效果插件）：仅在 body 带 pod-gold/pod-silver/pod-bronze 时生效 ===== */
 /* 行不加左右 margin（.row 已是 width:100%，外加 margin 会把右边顶出列表）。
@@ -643,3 +661,153 @@ body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze 
 
 /* ---------- 抽卡页：锁住上下滑动（game.js 的 Game.noScroll() 为 true 时生效） ---------- */
 #page.noscroll{overflow:hidden;padding-bottom:0}
+
+/* =====================================================================
+   v1.1.5 · 字体层级统一（除抽卡 .gp 作用域外）
+   只做「选择器层面」的收口：把散落的系统默认 sans / 混用字体统一到
+   --serif（标题）/ --num（数字）/ --sans（正文）三档。
+   思源宋体只有 Regular / Bold 两档字重，中文标题一律 700，不用 600/800。
+   ===================================================================== */
+:root{
+  /* 等宽字体：配置框 / 代码块用；正文其余一律走 --sans */
+  --mono:ui-monospace,"SFMono-Regular","Roboto Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;
+}
+
+/* 1) 标题：--serif + 700 + .02em */
+#title,
+.sec,
+.fhead,
+.card h3,
+#sheet h2,
+#dlg h3,
+.sim-hd b,
+.thanks-page h2,
+.empty b,
+table.cmp thead th{
+  font-family:var(--serif);
+  font-weight:700;
+  letter-spacing:.02em;
+}
+/* 榜单页（.rk-*）里没有独立的标题元素：.rk-search / .rk-tabs / .rk-scope / .rk-fbtn 都是控件，
+   页面标题走 #title、分区标题走 .sec / .fhead，已被上面两条规则覆盖，这里不再动既有规则的字重。 */
+
+/* 2) 数字：--num + 等宽数字 */
+.val,
+.pn,
+.big,
+.inline-num,
+.sim-val,
+.m-row .ms,
+.ar-hero-l b,
+.ar-dim b,
+.ar-cap-hd b,
+.radar-top span:last-child,
+.seal,
+.kv>span:last-child,
+.acct-r b{
+  font-family:var(--num);
+  font-variant-numeric:tabular-nums;
+}
+
+/* 3) 正文：--sans（body 已声明，这里把常见的正文容器显式收口，防止被别处的字体带偏） */
+body,
+.sub,
+.mid,
+.row,
+.card p,
+.kv,
+.kv>span:first-child,
+.opt,
+.un-row,
+.m-row,
+.news-row,
+.news-sum,
+.news-title,
+.hint,
+.foot,
+.relnotes,
+.rn-p,
+.list,
+.dbtns,
+.fld,
+.tc-box{
+  font-family:var(--sans);
+}
+/* 4) 全文唯一写死的 font-family（原 monospace）换成变量 */
+textarea.cfg-box{font-family:var(--mono)}
+.rn-p code,.relnotes code{font-family:var(--num)}
+
+/* =====================================================================
+   v1.1.5 · 非抽卡页面：列表逐条入场（只在页面切换时播一次）
+   app.js 的 playPageAnim() 只在切换视图时给 #page 加 .pg-fade / .pg-in-l / .pg-in-r，
+   320ms 后移除；搜索框打字、后台刷新重写 innerHTML 时这些 class 不在，
+   所以入场动画不会重播 —— 纯 CSS 就能做到「只在切换时触发一次」。
+   弹层（#sheet / #dlg）不在 #page 内，天然不加 stagger。
+   ===================================================================== */
+@keyframes staggerIn{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:none}
+}
+/* --i 默认 0；下面用 :nth-child 给前 8 条编号，第 9 条起封顶在 7，避免长列表等太久 */
+#page .row,
+#page .m-row,
+#page .un-row,
+#page .stagger-in{--i:0}
+#page .row:nth-child(2),#page .m-row:nth-child(2),#page .un-row:nth-child(2),#page .stagger-in:nth-child(2){--i:1}
+#page .row:nth-child(3),#page .m-row:nth-child(3),#page .un-row:nth-child(3),#page .stagger-in:nth-child(3){--i:2}
+#page .row:nth-child(4),#page .m-row:nth-child(4),#page .un-row:nth-child(4),#page .stagger-in:nth-child(4){--i:3}
+#page .row:nth-child(5),#page .m-row:nth-child(5),#page .un-row:nth-child(5),#page .stagger-in:nth-child(5){--i:4}
+#page .row:nth-child(6),#page .m-row:nth-child(6),#page .un-row:nth-child(6),#page .stagger-in:nth-child(6){--i:5}
+#page .row:nth-child(7),#page .m-row:nth-child(7),#page .un-row:nth-child(7),#page .stagger-in:nth-child(7){--i:6}
+#page .row:nth-child(8),#page .m-row:nth-child(8),#page .un-row:nth-child(8),#page .stagger-in:nth-child(8){--i:7}
+#page .row:nth-child(n+9),#page .m-row:nth-child(n+9),#page .un-row:nth-child(n+9),#page .stagger-in:nth-child(n+9){--i:7}
+
+/* fill 用 backwards：播完就把 transform 还给元素，:active 的 scale 才不会被动画层压住。
+   延迟用 min() 夹在 56ms：app.js 的 playPageAnim() 只保留 .pg-* 320ms（app.js:344-345），
+   不夹的话第 4~8 条（196ms + 260ms = 456ms）会在动画中途被摘掉 class 而跳变。
+   夹住后最后一条 56 + 260 = 316ms < 320ms，全部在窗口内播完。 */
+#page.pg-fade .row,#page.pg-in-l .row,#page.pg-in-r .row,
+#page.pg-fade .m-row,#page.pg-in-l .m-row,#page.pg-in-r .m-row,
+#page.pg-fade .un-row,#page.pg-in-l .un-row,#page.pg-in-r .un-row,
+#page.pg-fade .stagger-in,#page.pg-in-l .stagger-in,#page.pg-in-r .stagger-in{
+  animation:staggerIn 260ms cubic-bezier(.2,.8,.2,1) backwards;
+  animation-delay:min(var(--i,0) * 28ms,56ms);
+}
+
+/* =====================================================================
+   v1.1.5 · 可点元素按压反馈统一
+   只给「自身没有 transform」的元素加，Chrome 91 不支持独立 scale 属性，
+   已有 transform 的（#dlg / #toast / .bar / #sheet 等）一律不碰。
+   ===================================================================== */
+.btn,
+.un-row,
+.opt,
+.vcell,
+.seg button,
+.mseg button,
+#tabs button,
+.row,
+.ar-row{
+  transition:transform 120ms cubic-bezier(.2,.8,.2,1),background .12s,color .12s,border-color .12s,opacity .12s;
+}
+/* .tier 已有 transform .12s 过渡与 :active scale(.97)（见上方详情页规则），不重复覆盖 */
+.btn:active,
+.un-row:active,
+.opt:active,
+.vcell:active,
+.seg button:active,
+.mseg button:active,
+#tabs button:active,
+.row:active,
+.ar-row:active{transform:scale(.97)}
+
+/* 系统「减少动态效果」：关掉本次新增的入场与按压动效（上方已有全局 * 兜底，这里显式列出） */
+@media (prefers-reduced-motion:reduce){
+  #page.pg-fade .row,#page.pg-in-l .row,#page.pg-in-r .row,
+  #page.pg-fade .m-row,#page.pg-in-l .m-row,#page.pg-in-r .m-row,
+  #page.pg-fade .un-row,#page.pg-in-l .un-row,#page.pg-in-r .un-row,
+  #page.pg-fade .stagger-in,#page.pg-in-l .stagger-in,#page.pg-in-r .stagger-in{animation:none!important;animation-delay:0s!important}
+  .btn,.un-row,.opt,.vcell,.seg button,.mseg button,#tabs button,.row,.ar-row{transition:none!important}
+  .btn:active,.un-row:active,.opt:active,.vcell:active,.seg button:active,
+  .mseg button:active,#tabs button:active,.row:active,.ar-row:active{transform:none!important}
+}

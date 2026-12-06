@@ -34,8 +34,12 @@
     // 深浅随应用主题：深色主题用夜宫图，浅色用白昼图
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     var file = dark ? 'bg-dark' : 'bg-light';
-    // 遮罩很轻：大部分区域透出宫殿背景；文字区域的底色由 CSS 单独处理
-    var veil = dark ? 'linear-gradient(rgba(11,15,24,.28),rgba(11,15,24,.36))' : 'linear-gradient(rgba(246,247,250,.22),rgba(246,247,250,.30))';
+    // 遮罩：深色主题压到 .46~.56，浅色压到 .58~.68。
+    // 原来 .22~.36 太轻：宫殿背景的亮窗和烛光会直接吃掉灰色副标题（榜单行「9,136 次会话」那种），
+    // 实测浅色主题下 --ink3 对背景的对比度掉到 2:1 以下。现在背景只当氛围，内容一律可读。
+    var veil = dark
+      ? 'linear-gradient(rgba(11,15,24,.46),rgba(11,15,24,.56))'
+      : 'linear-gradient(rgba(246,247,250,.58),rgba(246,247,250,.68))';
     el.style.backgroundImage = veil + ', url(assets/backgrounds/' + file + '.webp)';
   }
 

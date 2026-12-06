@@ -134,10 +134,11 @@
 }
 #gpDetail.flash .gp-d-card .gp-d-hd::before{
   content:"";
-  position:absolute;inset:.5px;z-index:-1;
+  /* 整数 inset:1px + 1px 内阴影：.5px 在非整数 DPR 上会被抗锯齿成粗细不均的毛边 */
+  position:absolute;inset:1px;z-index:-1;
   pointer-events:none;
   background:var(--paper);
-  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);
 }
 
 /* ---------- 4. 详情页 FLASH 角标 + 图鉴格 FLASH 描边 ---------- */
