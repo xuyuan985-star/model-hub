@@ -199,6 +199,11 @@
 .gp-pack.reeling .gp-curl::before,.gp-pack.reeling .gp-curl::after{animation:none;opacity:0}
 .gp-pack.reeling .gp-curl{opacity:.7}
 
+/* ---------- 撕到 90% 自动撕完（game.js 的 finishTear，130ms）：只给被撕下那一条一点「绷不住」的加速 ----------
+ * 严禁复用 .reeling：那条规则会 transition:none + 关掉卷角纸屑动画，收尾正是要这些特效一路响到最后。 */
+.gp-pack.finishing::before,.gp-pack.finishing::after{transition:transform .05s linear}
+.gp-pack.finishing .gp-curl::before,.gp-pack.finishing .gp-curl::after{animation-duration:.3s}
+
 /* ---------- 全面屏侧滑返回手势：撕纸检测区左右各内缩 28px，边缘留给系统手势 ----------
  * 封条视觉不变，只在 JS 的 pointerdown 里按 clientX 判定（见 game.js 的 EDGE_GUARD）。 */
 

@@ -423,11 +423,21 @@
           '<span>' + C.money(x.i) + ' / ' + C.money(x.o) + '</span></div>';
       }).join('') + '</div>';
     }
+    // 主操作是「实测效果」（应用内查看器）；Arena 榜单页只是通用入口，降为次级 ghost。
+    // Viewer 没加载出来、或者这个模型在 Artificial Analysis 里匹配不到详情页时，退回只有一个「官网榜单」
+    var hasViewer = !!(w.Viewer && w.Viewer.openDemo) && !!(aa && aa.url);
     html += '<div class="btns"><button class="btn main" id="fv">' + (D.isFav(m.name) ? '移出自选' : '加入自选') + '</button>' +
-      '<button class="btn" id="op">官网榜单</button><button class="btn" id="cl">关闭</button></div>';
+      (hasViewer ? '<button class="btn main" id="op">实测效果</button><button class="btn ghost" id="opExt">官网榜单</button>'
+        : '<button class="btn" id="op">官网榜单</button>') +
+      '<button class="btn" id="cl">关闭</button></div>';
     function mount(el) {
       el.querySelector('#fv').onclick = function () { D.toggleFav(m.name); D.closeSheet(); D.render(); D.toast(D.isFav(m.name) ? '已加入自选' : '已移出自选'); };
-      el.querySelector('#op').onclick = function () { w.Native.openUrl('https://arena.ai/leaderboard/agent'); };
+      el.querySelector('#op').onclick = function () {
+        if (w.Viewer && w.Viewer.openDemo && aa && aa.url) { w.Viewer.openDemo(aa); return; }
+        w.Native.openUrl('https://arena.ai/leaderboard/agent');
+      };
+      var opExt = el.querySelector('#opExt');
+      if (opExt) opExt.onclick = function () { w.Native.openUrl('https://arena.ai/leaderboard/agent'); };
       el.querySelector('#cl').onclick = function () { D.closeSheet(); };
       var tv = el.querySelector('#atv');
       if (tv) tv.onclick = function (e) {

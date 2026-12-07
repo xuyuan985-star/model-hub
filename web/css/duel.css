@@ -1,0 +1,235 @@
+/* duel.css — 第 12 条「模型对决」对战图层
+ * z-index 39：高于 sheet(11) / dlg(31) / chat(38)，低于 viewer(40/41)。
+ * 颜色只用 app.css 变量 + 四个稀有度 hex + 卡包印刷色 + rgba()；动效只用 transform / opacity。
+ * 所有可点元素是 <button>，统一 min 44×44。
+ */
+.duel {
+  position: fixed; left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 39;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  background: var(--paper); color: var(--ink);
+  font-family: var(--sans);
+  -webkit-tap-highlight-color: transparent;
+  transform: translateY(18px); opacity: 0;
+  transition: transform 200ms ease, opacity 200ms ease;
+}
+.duel[hidden] { display: none; }
+.duel:not([hidden]) { transform: translateY(0); opacity: 1; }
+.duel.out { transform: translateY(18px); opacity: 0; }
+body.duel-open { overflow: hidden; }
+
+.duel button { min-width: 44px; min-height: 44px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.duel button:disabled { cursor: default; }
+.duel h3 { margin: 12px 0 4px; font: 700 12.5px/1.4 var(--sans); color: var(--ink); }
+.duel p { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--ink2); }
+
+/* ───────── 顶栏 ───────── */
+.dl-top {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 6px; padding: 2px 6px; min-height: 48px;
+  border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.dl-title { flex: 1; min-width: 0; text-align: center; font: 700 13px/1.3 var(--sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-ib {
+  flex: none; min-width: 48px; min-height: 44px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--ink); font-size: 12.5px;
+}
+.dl-ib-ph { border: 0; background: none; }
+
+/* ───────── 角色卡 ───────── */
+.dl-row { display: flex; gap: 6px; }
+.dl-ch {
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 78px;
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 6px 7px; text-align: left;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink);
+}
+.duel button.dl-ch { border: 1px solid var(--line); }
+.duel button.dl-ch.on, .dl-ch.on { border: 2px solid var(--el, var(--ink2)); padding: 5px 6px; }
+.dl-ch.on::after {
+  content: "出战"; position: absolute; right: 4px; top: 4px;
+  font: 700 8.5px/1 var(--sans); padding: 2px 4px; border-radius: 4px;
+  background: var(--surface-2); color: var(--ink2); border: 1px solid var(--line);
+}
+.dl-ch.dead { opacity: .5; }
+.dl-ch-hd { display: flex; align-items: center; gap: 4px; min-width: 0; padding-right: 30px; }
+.dl-el {
+  flex: none; width: 18px; height: 18px; display: grid; place-items: center;
+  border-radius: 6px; font: 700 10px/1 var(--sans); font-style: normal;
+  background: var(--el, var(--ink3)); color: rgba(255,255,255,.94);
+}
+.dl-ch-nm { flex: 1; min-width: 0; font: 700 11px/1.25 var(--sans); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-ch-cr { font-size: 9.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-hp { display: block; height: 5px; border-radius: 99px; background: var(--line2); overflow: hidden; }
+.dl-hp i { display: block; height: 100%; background: var(--good); transition: transform 200ms ease; transform-origin: left center; }
+.dl-ch-ft { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.dl-hpn { font: 700 10px/1 var(--num, system-ui); color: var(--ink2); }
+.dl-en { display: flex; gap: 2px; }
+.dl-en i { width: 7px; height: 7px; border-radius: 2px; border: 1px solid var(--line); background: none; }
+.dl-en i.f { background: var(--jin); border-color: var(--jin); }
+.dl-badges { display: flex; flex-wrap: wrap; gap: 2px; min-height: 14px; }
+.dl-bg {
+  font: 400 8.5px/1 var(--sans); font-style: normal; padding: 2px 4px;
+  border-radius: 4px; border: 1px solid var(--line);
+  background: rgba(127,127,127,.14); color: var(--ink2); white-space: nowrap;
+}
+.dl-bg.dl-aura { border-color: var(--el, var(--line)); color: var(--ink); }
+
+/* ───────── 骰子 / 支援 ───────── */
+.dl-dice { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; align-items: center; }
+.dl-die {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center;
+  border-radius: 6px; border: 1px solid var(--el, var(--line));
+  background: var(--surface-2); color: var(--el, var(--ink));
+  font: 700 11px/1 var(--sans);
+}
+.duel button.dl-die { width: 44px; height: 44px; font-size: 17px; border-radius: 10px; }
+.duel button.dl-die.mark {
+  border-width: 2px; border-style: dashed; border-color: var(--ink);
+  outline: 2px solid var(--ink2); outline-offset: 1px;
+  transform: translateY(-3px);
+}
+.dl-dice-none, .dl-hand-none, .dl-none { font-size: 11px; color: var(--ink3); }
+.dl-sup { display: flex; flex-wrap: wrap; gap: 3px; }
+.dl-sp {
+  font: 400 9.5px/1 var(--sans); font-style: normal; padding: 3px 6px;
+  border-radius: var(--r-pill); border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink2); white-space: nowrap;
+}
+.dl-sp-eq { border-color: var(--jin); color: var(--ink); }
+
+/* ───────── 对手区 / 中间战台+日志 / 我方区 ───────── */
+.dl-opp { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 6px 8px 4px; border-bottom: 1px solid var(--line2); }
+.dl-mid { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; }
+.dl-stage-box {
+  flex: 1 1 auto; min-height: 120px; position: relative;
+  border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden;
+  background: #131d2e;
+}
+.dl-canvas { display: block; width: 100%; height: 100%; }
+.dl-log {
+  flex: 0 0 58px; overflow-y: auto; padding: 5px 8px;
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.dl-log p { margin: 0 0 3px; font-size: 11px; line-height: 1.45; color: var(--ink2); }
+.dl-log p:last-child { color: var(--ink); }
+.dl-me { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 4px 8px 6px; border-top: 1px solid var(--line2); }
+.dl-banner {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 10px;
+  border: 1px dashed var(--jin); border-radius: var(--r-sm);
+  background: var(--jin-soft); color: var(--ink);
+}
+.dl-banner b { flex: none; font-size: 12px; }
+.dl-banner span { flex: 1; min-width: 0; font-size: 11px; color: var(--ink2); }
+
+/* ───────── 行动按钮 ───────── */
+.dl-acts { display: flex; gap: 4px; }
+.dl-act {
+  flex: 1 1 0; min-width: 0; min-height: 52px; padding: 4px 3px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); text-align: center;
+}
+.dl-act b { font: 700 11.5px/1.2 var(--sans); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-act small { font-size: 9px; line-height: 1.2; color: var(--ink3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel button.dl-act.off { opacity: .45; border-style: dashed; }
+
+/* ───────── 手牌 ───────── */
+.dl-hand {
+  flex: none; display: flex; gap: 6px; padding: 6px 8px 10px;
+  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+.dl-card {
+  flex: none; width: 96px; min-width: 96px; height: 92px;
+  display: flex; flex-direction: column; gap: 2px; padding: 5px 6px;
+  text-align: left; border: 1px solid var(--rc, #8a94a6); border-radius: 10px;
+  background: var(--surface-2); color: var(--ink);
+}
+.duel button.dl-card { border: 1px solid var(--rc, #8a94a6); }
+.duel button.dl-card.off { opacity: .5; border-style: dashed; }
+.dl-card-hd { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+.dl-card-hd b { font: 700 9.5px/1 var(--num, system-ui); color: var(--ink2); }
+.dl-card-hd i { font: 400 8.5px/1 var(--sans); font-style: normal; padding: 2px 4px; border-radius: 4px; background: rgba(127,127,127,.14); color: var(--ink2); }
+.dl-card-ic { display: block; width: 18px; height: 18px; color: var(--rc, #8a94a6); }
+.dl-card-ic .gsk-ic { stroke-width: 1.7; }
+.dl-card-nm { font: 700 10.5px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-card-rl {
+  flex: 1; min-height: 0; font-size: 8.5px; line-height: 1.3; color: var(--ink2);
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
+
+/* ───────── 菜单 ───────── */
+.dl-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 12px 16px; }
+.dl-lead { margin: 0 0 10px; font-size: 12px; line-height: 1.55; color: var(--ink2); }
+.dl-team { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.dl-slot {
+  width: 100%; min-height: 56px; display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px; text-align: left;
+  border: 1px dashed var(--line); border-radius: var(--r-md);
+  background: var(--surface); color: var(--ink);
+}
+.duel button.dl-slot { border: 1px dashed var(--line); }
+.duel button.dl-slot.off { opacity: .5; }
+.dl-slot .dl-el { width: 30px; height: 30px; font-size: 14px; border-radius: 9px; }
+.dl-slot-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-slot-tx b { font: 700 12.5px/1.25 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-slot-tx small { font-size: 10.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-slot-go { flex: none; font: 400 10.5px/1 var(--sans); font-style: normal; padding: 4px 7px; border-radius: var(--r-pill); border: 1px solid var(--line); color: var(--ink2); }
+.dl-menu-btns { display: flex; gap: 8px; }
+.dl-btn {
+  flex: 1 1 0; min-height: 48px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 700;
+}
+.dl-btn-main { border-color: var(--zhu); background: var(--zhu); color: rgba(255,255,255,.95); }
+.dl-stat { margin: 12px 2px 0; font-size: 11.5px; color: var(--ink3); }
+
+/* ───────── 选角 / 选目标 ───────── */
+.dl-chips { flex: none; display: flex; gap: 6px; padding: 8px 10px 4px; }
+.dl-chip {
+  flex: 1 1 0; min-height: 44px; padding: 0 4px;
+  border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--ink2); font-size: 12px;
+}
+.duel button.dl-chip.on { border: 2px solid var(--ink); color: var(--ink); font-weight: 700; }
+.dl-pick { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 10px 14px; }
+.dl-pk {
+  width: 100%; min-height: 52px; display: flex; align-items: center; gap: 9px;
+  padding: 6px 4px; text-align: left;
+  border-bottom: 1px solid var(--line2); background: none; color: var(--ink);
+}
+.dl-pk .dl-el { width: 26px; height: 26px; font-size: 12px; border-radius: 8px; }
+.dl-pk-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-pk-tx b { font: 700 12px/1.25 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-pk-tx small { font-size: 10.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-pk-r {
+  flex: none; font: 700 10px/1 var(--num, system-ui); font-style: normal;
+  padding: 3px 6px; border-radius: 5px;
+  background: var(--rc, #8a94a6); color: rgba(255,255,255,.95);
+}
+
+/* ───────── 规则 ───────── */
+.dl-help { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 12px 18px; }
+
+/* ───────── 结算 ───────── */
+.dl-result {
+  position: absolute; left: 50%; top: 46%; z-index: 3;
+  width: 264px; padding: 16px 14px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); color: var(--ink);
+  box-shadow: 0 8px 28px rgba(15,20,30,.28);
+}
+.dl-result b { font: 700 22px/1.2 var(--serif); }
+.dl-result span { font-size: 12px; color: var(--ink2); }
+.dl-result-btns { display: flex; gap: 8px; width: 100%; margin-top: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .duel, .dl-hp i { transition: none; }
+}

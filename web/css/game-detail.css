@@ -41,10 +41,12 @@
   animation:dCardIn .52s cubic-bezier(.2,.8,.2,1) both;
 }
 
-/* 顶部卡图区：132px 高，稀有度色从底部往上淡出（顶部保持深色，稀有度徽章才读得清） */
+/* 顶部卡图区：168px 高，稀有度色从底部往上淡出（顶部保持深色，稀有度徽章才读得清）。
+ * 168px 是 UR 虹光的外沿预算：128px 的像素小人上下各留 20px，
+ * 人物中心到上下边各 84px，虹光可见外沿 79.9px，整圈都露得出来（原来 132px 会上下各裁掉约 60px）。 */
 #gpDetail .gp-d-top{
   position:relative;
-  height:132px;
+  height:168px;
   border-radius:2px;
   overflow:hidden;
   background:
@@ -64,6 +66,27 @@
  * game.css 的 `.gp-img-px img` 会被 `.gp-btile .gp-img-px img{image-rendering:auto}` 之外的规则盖住，
  * 这里按 #gpDetail 提高特异性。 */
 #gpDetail .gp-d-top .gp-img.big.gp-img-px{width:128px;height:128px}
+/* UR 详情：人物身后一圈慢慢转的虹光（原来详情页人物背后只有一片纯粉渐变）。
+ * z-index:0 建层叠上下文，::before 的 z-index:-1 才不会被 .gp-d-top 的底色盖掉；只动 transform / opacity。
+ * 130% = 166.4px 边长、半径 83.2、遮罩外点 96% → 可见外沿约 79.9px，
+ * 小于人物中心到 .gp-d-top 上下边的 84px，不会被卡图区的 overflow:hidden 裁掉。 */
+#gpDetail.rar-UR .gp-d-top .gp-img.gp-img-px{position:relative;z-index:0}
+#gpDetail.rar-UR .gp-d-top .gp-img.gp-img-px::before{
+  content:"";
+  position:absolute;left:50%;top:50%;width:130%;height:130%;margin:-65% 0 0 -65%;z-index:-1;
+  pointer-events:none;border-radius:50%;
+  background:conic-gradient(from 0deg,
+    rgba(236,72,153,.52) 0deg, rgba(244,114,182,.28) 30deg,
+    rgba(245,158,11,.52) 60deg, rgba(253,224,71,.28) 90deg,
+    rgba(52,211,153,.52) 120deg, rgba(45,212,191,.28) 150deg,
+    rgba(59,130,246,.52) 180deg, rgba(167,139,250,.28) 210deg,
+    rgba(236,72,153,.52) 240deg, rgba(244,114,182,.28) 270deg,
+    rgba(245,158,11,.52) 300deg, rgba(253,224,71,.28) 330deg,
+    rgba(236,72,153,.52) 360deg);
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 34%,rgba(0,0,0,0) 96%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 34%,rgba(0,0,0,0) 96%);
+  animation:dSpin 7s linear infinite, dBreath 2.6s ease-in-out infinite;
+}
 #gpDetail .gp-d-top .gp-img.big.gp-img-px img,
 #gpDetail .gp-d-top .gp-img.gp-img-px img{image-rendering:pixelated;-ms-interpolation-mode:nearest-neighbor}
 #gpDetail .gp-d-top .gp-ph{font-size:34px;color:rgba(255,255,255,.86)}
@@ -220,6 +243,8 @@
   transition:transform .12s cubic-bezier(.2,.8,.2,1);
 }
 #gpDetail .gp-d-x:active{transform:scale(.92)}
+/* 视觉上保持 34×34，用 ::before 把热区扩到 46×46（按钮自身是 fixed，祖先裁不到它） */
+#gpDetail .gp-d-x::before{content:"";position:absolute;left:-6px;top:-6px;right:-6px;bottom:-6px}
 
 /* ---------- 5. 详情卡入场关键帧（只动 transform / opacity） ---------- */
 /* game.css 的 cardIn 是给开包翻牌用的（translateY(150px) + scale(.5) + rotate(-10deg)），

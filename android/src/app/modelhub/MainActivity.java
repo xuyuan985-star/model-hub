@@ -10,6 +10,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
@@ -31,10 +33,17 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -42,6 +51,8 @@ public class MainActivity extends Activity {
     private Http http;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private long lastBack = 0;
+    private ValueCallback<Uri[]> filePathCallback = null;
+    private String pendingPermissionName = null;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -76,6 +87,25 @@ public class MainActivity extends Activity {
             @Override
             public boolean onConsoleMessage(ConsoleMessage m) {
                 android.util.Log.d("ModelHubJS", m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+                return true;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (MainActivity.this.filePathCallback != null) {
+                    MainActivity.this.filePathCallback.onReceiveValue(null);
+                }
+                MainActivity.this.filePathCallback = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("*/*");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                try {
+                    startActivityForResult(intent, 1002);
+                } catch (Exception e) {
+                    MainActivity.this.filePathCallback = null;
+                    Toast.makeText(MainActivity.this, "打不开文件选择器", Toast.LENGTH_SHORT).show();
+                    return false;
+                }
                 return true;
             }
         });
@@ -149,6 +179,31 @@ public class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         js("window.__onSystemTheme&&window.__onSystemTheme(" + isNight() + ")");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 1002) return;
+        ValueCallback<Uri[]> cb = filePathCallback;
+        filePathCallback = null;
+        if (cb == null) return;
+        Uri[] result = null;
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            result = new Uri[] { data.getData() };
+        }
+        cb.onReceiveValue(result);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != 1001) return;
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        String name = pendingPermissionName == null ? "" : pendingPermissionName;
+        pendingPermissionName = null;
+        js("window.__permResult && window.__permResult(" + JSONObject.quote(name) + "," + granted + ")");
     }
 
     @Override
@@ -238,6 +293,138 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         Log.d("ModelHub", "askNotify failed: " + e);
                     }
+                }
+            });
+        }
+
+        private String permissionFor(String name) {
+            if ("record_audio".equals(name)) return "android.permission.RECORD_AUDIO";
+            if ("vibrate".equals(name)) return "android.permission.VIBRATE";
+            if ("notifications".equals(name)) return "android.permission.POST_NOTIFICATIONS";
+            if ("storage".equals(name)) return "android.permission.READ_EXTERNAL_STORAGE";
+            return null;
+        }
+
+        /** 列出能接收 text/plain 分享的应用（排除自身），按名字排序，最多 30 个。 */
+        @JavascriptInterface
+        public String listAgents() {
+            JSONObject out = new JSONObject();
+            try {
+                PackageManager pm = getPackageManager();
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("text/plain");
+                List<ResolveInfo> infos = pm.queryIntentActivities(intent, 0);
+                List<JSONObject> agents = new ArrayList<JSONObject>();
+                for (ResolveInfo ri : infos) {
+                    try {
+                        if (ri == null || ri.activityInfo == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg == null || pkg.length() == 0 || pkg.equals(getPackageName())) continue;
+                        if (ri.activityInfo.applicationInfo == null) continue;
+                        String name = ri.activityInfo.applicationInfo.loadLabel(pm).toString();
+                        JSONObject a = new JSONObject();
+                        a.put("pkg", pkg);
+                        a.put("name", name);
+                        agents.add(a);
+                    } catch (Exception ignored) {
+                    }
+                }
+                Collections.sort(agents, new Comparator<JSONObject>() {
+                    @Override
+                    public int compare(JSONObject a, JSONObject b) {
+                        return a.optString("name").compareTo(b.optString("name"));
+                    }
+                });
+                JSONArray arr = new JSONArray();
+                for (int i = 0; i < agents.size() && i < 30; i++) arr.put(agents.get(i));
+                out.put("ok", true);
+                out.put("agents", arr);
+            } catch (Throwable t) {
+                try {
+                    out = new JSONObject();
+                    out.put("ok", false);
+                    out.put("error", Http.describe(t));
+                    out.put("agents", new JSONArray());
+                } catch (Exception ignored) {
+                }
+            }
+            return out.toString();
+        }
+
+        /** 把文本直接发给指定包名；无 chooser。 */
+        @JavascriptInterface
+        public String launchAgent(final String pkg, final String text) {
+            final JSONObject out = new JSONObject();
+            if (pkg == null || pkg.length() == 0) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", "打不开这个应用");
+                } catch (Exception ignored) {
+                }
+                return out.toString();
+            }
+            final CountDownLatch latch = new CountDownLatch(1);
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                        i.setPackage(pkg);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                        out.put("ok", true);
+                    } catch (Throwable t) {
+                        try {
+                            out.put("ok", false);
+                            out.put("error", "打不开这个应用");
+                        } catch (Exception ignored) {
+                        }
+                    } finally {
+                        latch.countDown();
+                    }
+                }
+            });
+            try {
+                latch.await(3, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public boolean hasPermission(final String name) {
+            String perm = permissionFor(name);
+            if (perm == null) return false;
+            if ("notifications".equals(name)) {
+                if (Build.VERSION.SDK_INT < 33) return true;
+            } else if (Build.VERSION.SDK_INT < 23) {
+                return true;
+            }
+            try {
+                return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void requestPermission(final String name) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    String safeName = name == null ? "" : name;
+                    String perm = permissionFor(safeName);
+                    boolean needRequest = perm != null && Build.VERSION.SDK_INT >= 23;
+                    if ("notifications".equals(safeName) && Build.VERSION.SDK_INT < 33) needRequest = false;
+                    if (!needRequest) {
+                        js("window.__permResult && window.__permResult(" + JSONObject.quote(safeName) + ",true)");
+                        return;
+                    }
+                    pendingPermissionName = safeName;
+                    requestPermissions(new String[] { perm }, 1001);
                 }
             });
         }

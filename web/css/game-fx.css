@@ -41,12 +41,31 @@
     repeating-linear-gradient(115deg, rgba(255,255,255,.10) 0 2px, rgba(255,255,255,0) 2px 8px);
   animation:fxBreath 2.6s ease-in-out infinite;
 }
-/* UR：彩虹锥形光缓慢旋转（被 .gp-c-art 的 overflow:hidden 裁住，旋转不会溢出） */
+/* UR：彩虹锥形光缓慢旋转（被 .gp-c-art 的 overflow:hidden 裁住，旋转不会溢出）。
+ * 改法（原来「只转两大块色」的两个根因都修了）：
+ *  1) 盒子改成 left/top:50% + 负 margin 的正方形，旋转中心必然落在卡图正中（像素小人所在位置），
+ *     原来 inset:-60% 的盒子在 grid 容器里跟着内容走，中心会偏到卡图外，露出来的只有被裁剩的半圈扇面；
+ *  2) 色标按 6 个主色等分 60°，每两个主色之间再插一个半透明过渡色，整圈 360° 连续，
+ *     原来 0→30 只有 30°、240→300 / 300→360 各 60° 且后半圈只重复粉，转起来就是两块色。 */
 .gp-card.fx-UR .gp-c-art::before{
-  inset:-60%;
+  inset:auto;
+  left:50%;top:50%;width:280%;height:280%;margin:-140% 0 0 -140%;
   background:
     radial-gradient(closest-side, rgba(255,255,255,.24), rgba(255,255,255,0) 72%),
-    conic-gradient(from 0deg, rgba(236,72,153,.30), rgba(245,158,11,.30), rgba(59,130,246,.30), rgba(236,72,153,.30));
+    conic-gradient(from 0deg,
+      rgba(236,72,153,.22) 0deg, rgba(244,114,182,.12) 30deg,
+      rgba(245,158,11,.22) 60deg, rgba(253,224,71,.12) 90deg,
+      rgba(52,211,153,.22) 120deg, rgba(45,212,191,.12) 150deg,
+      rgba(59,130,246,.22) 180deg, rgba(167,139,250,.12) 210deg,
+      rgba(236,72,153,.22) 240deg, rgba(244,114,182,.12) 270deg,
+      rgba(245,158,11,.22) 300deg, rgba(253,224,71,.12) 330deg,
+      rgba(236,72,153,.22) 360deg);
+  /* 径向遮罩：不透明内沿从 62% 收到 30%。
+   * 原来 62% 意味着半径 87px 的整块彩色圆盘铺满卡图（alpha .34），像素小人站在一片亮色上，
+   * 轮廓直接被吃掉 —— 这就是「宏光遮挡住了上方像素小人」。收到 30% 后只有中心一小块有色，
+   * 外圈很快化开，小人四周回到深色卡图底。峰值 alpha 也从 .34/.20 压到 .22/.12。 */
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 30%,rgba(0,0,0,0) 100%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 30%,rgba(0,0,0,0) 100%);
   animation:fxSpin 7s linear infinite;
 }
 
@@ -71,15 +90,36 @@
 }
 
 /* 卡面金属边框流光：旋转的锥形光铺满卡面，.gp-c-in（不透明）盖住中间，
- * 只在 5px 金属边框那一圈露出来；.gp-face-f 自带 overflow:hidden + 圆角负责裁切 */
+ * 只在 5px 金属边框那一圈露出来；.gp-face-f 自带 overflow:hidden + 圆角负责裁切。
+ *
+ * 「色块旋转」的两个根因（都修了）：
+ *  1) 盒子原来用 inset:-60%，在 grid 容器里中心会跟着内容走；改成 left/top:50% + 负 margin 的
+ *     正方形，旋转中心必然钉在卡面正中，和 UR 那条同一套写法。
+ *  2) 原来整圈只有两段有色（白峰 0→80°、金峰 180→280°），80°→180° 和 280°→360° 全是 alpha 0，
+ *     转起来就是「两块色板在追」。现在 13 个色标铺满 360°，每个 30° 一格、没有 alpha 0 的空档，
+ *     白 / 粉 / 金三个峰之间用低 alpha 同色系过渡，转起来是一条连续流动的光带。
+ *  峰值 alpha 也压下来了（原来 .85 / .75 的单点尖峰在扇形边缘能看出一条棱）。 */
 .gp-card.flash .gp-face-f::before{
   content:"";
-  position:absolute;inset:-60%;z-index:0;
+  position:absolute;left:50%;top:50%;width:260%;height:260%;margin:-130% 0 0 -130%;z-index:0;
   pointer-events:none;
   background:conic-gradient(from 0deg,
-    rgba(255,255,255,0) 0deg,rgba(255,255,255,.85) 40deg,rgba(255,255,255,0) 80deg,
-    rgba(245,158,11,0) 180deg,rgba(245,158,11,.75) 220deg,rgba(255,255,255,0) 280deg,
-    rgba(255,255,255,0) 360deg);
+    rgba(245,158,11,.12) 0deg,
+    rgba(253,224,71,.34) 30deg,
+    rgba(255,255,255,.72) 60deg,
+    rgba(253,224,71,.34) 90deg,
+    rgba(245,158,11,.14) 120deg,
+    rgba(236,72,153,.30) 150deg,
+    rgba(236,72,153,.55) 180deg,
+    rgba(236,72,153,.30) 210deg,
+    rgba(245,158,11,.14) 240deg,
+    rgba(245,158,11,.22) 270deg,
+    rgba(245,158,11,.44) 300deg,
+    rgba(253,224,71,.30) 330deg,
+    rgba(245,158,11,.12) 360deg);
+  /* 径向遮罩：让锥形光的外圈化开，不在卡面边框上留硬边 */
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 46%,rgba(0,0,0,0) 100%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 46%,rgba(0,0,0,0) 100%);
   animation:fxSpin 2.4s linear infinite;
 }
 
@@ -127,8 +167,10 @@
   /* 同 game-detail.css：inset:0，避免把 #gpDetail 的 scrollHeight 撑出屏幕 */
   position:absolute;inset:0;z-index:-2;
   pointer-events:none;
+  /* 补中间色标：原来 0→#f59e0b→白→#ec4899 四个色标直接硬接，转起来是几块色板在追；
+   * 每个硬色标两侧各插一个半透明色标，接缝摊成缓坡。 */
   background:conic-gradient(from 0deg,
-    rgba(255,255,255,0) 0deg,#f59e0b 40deg,rgba(255,255,255,.95) 80deg,#ec4899 120deg,
+    rgba(255,255,255,0) 0deg,rgba(245,158,11,.45) 20deg,#f59e0b 40deg,rgba(253,230,138,.75) 60deg,rgba(255,255,255,.95) 80deg,rgba(251,146,200,.75) 100deg,#ec4899 120deg,rgba(236,72,153,.4) 160deg,
     rgba(255,255,255,0) 200deg,rgba(255,255,255,0) 360deg);
   animation:fxSpin 2.6s linear infinite;
 }
@@ -153,6 +195,28 @@
   background:linear-gradient(90deg,#f59e0b,#ec4899);
   box-shadow:0 0 0 1px rgba(255,255,255,.45), 0 2px 8px rgba(236,72,153,.45);
   animation:fxBreath 1.8s ease-in-out infinite;
+}
+
+/* 图鉴格 UR：人物后面垫一圈慢慢转的虹光（game.js 在 .gp-btile 上挂了 rar-* 钩子）。
+ * 盒子是 34px 的小图，用 210% 的正方形 + 负 margin 把旋转中心钉在人物身上；只动 transform / opacity。
+ * 210% = 71.4px 边长、半径 35.7、遮罩外点 96% → 可见外沿约 34.3px，
+ * 小于人物中心到 .gp-btile 顶边的 37px（padding-top:18 + margin-top:2 + 半个 34），整圈都露得出来。 */
+.gp-btile.rar-UR .gp-img-px{position:relative;z-index:0}
+.gp-btile.rar-UR .gp-img-px::before{
+  content:"";
+  position:absolute;left:50%;top:50%;width:210%;height:210%;margin:-105% 0 0 -105%;z-index:-1;
+  pointer-events:none;border-radius:50%;
+  background:conic-gradient(from 0deg,
+    rgba(236,72,153,.50) 0deg, rgba(244,114,182,.26) 30deg,
+    rgba(245,158,11,.50) 60deg, rgba(253,224,71,.26) 90deg,
+    rgba(52,211,153,.50) 120deg, rgba(45,212,191,.26) 150deg,
+    rgba(59,130,246,.50) 180deg, rgba(167,139,250,.26) 210deg,
+    rgba(236,72,153,.50) 240deg, rgba(244,114,182,.26) 270deg,
+    rgba(245,158,11,.50) 300deg, rgba(253,224,71,.26) 330deg,
+    rgba(236,72,153,.50) 360deg);
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 30%,rgba(0,0,0,0) 96%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 30%,rgba(0,0,0,0) 96%);
+  animation:fxSpin 7s linear infinite, fxBreath 2.6s ease-in-out infinite;
 }
 
 /* 图鉴格 FLASH 款：金 → 粉 描边 + 角标（只动 opacity） */
