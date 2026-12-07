@@ -10,18 +10,21 @@
 <link rel="stylesheet" href="css/game-fx.css">
 <link rel="stylesheet" href="css/game-detail.css">
 <link rel="stylesheet" href="css/game-tear.css">
+<link rel="stylesheet" href="css/game-amb.css">
+<link rel="stylesheet" href="css/viewer.css">
+<link rel="stylesheet" href="css/chat.css">
+<link rel="stylesheet" href="css/community.css">
+<link rel="stylesheet" href="css/game-skill.css">
+<link rel="stylesheet" href="css/duel.css">
 </head>
 <body>
 <div id="app">
-  <header id="top">
-    <h1 id="title">榜单</h1>
-  </header>
   <main id="page" tabindex="-1"></main>
   <button id="toTop" hidden aria-label="回到顶部">↑</button>
   <div id="cmpBar" hidden></div>
   <nav id="tabs" aria-label="主导航">
     <button data-tab="rank"><b>榜</b><span>榜单</span></button>
-    <button data-tab="price"><b>价</b><span>价格</span></button>
+    <button data-tab="chat"><b>话</b><span>对话</span></button>
     <button data-tab="game"><b>抽</b><span>抽卡</span></button>
     <button data-tab="news"><b>讯</b><span>快讯</span></button>
     <button data-tab="mine"><b>我</b><span>我的</span></button>
@@ -44,6 +47,8 @@
 <script src="js/aa-extra.js"></script>
 <script src="js/sources.js"></script>
 <script src="js/news.js"></script>
+<script src="js/demo-sources.js"></script>
+<script src="js/viewer.js"></script>
 <script src="js/update.js"></script>
 <script src="js/usage.js"></script>
 <script src="js/plans.js"></script>
@@ -60,6 +65,7 @@
 <script src="js/scenario.js"></script>
 <script src="js/tokencalc.js"></script>
 <script src="js/mods.js"></script>
+<script src="js/community.js"></script>
 <script src="js/pet.js"></script>
 <script src="js/bg.js"></script>
 <script src="js/workshop.js"></script>
@@ -67,10 +73,21 @@
 <script src="js/views-workshop.js"></script>
 <script src="js/px-pool.js"></script>
 <script src="js/px-bg.js"></script>
+<script src="js/game-art.js"></script>
 <script src="js/game-roster.js"></script>
 <script src="js/game-unrated.js"></script>
+<script src="js/game-ui.js"></script>
+<script src="js/game-ach.js"></script>
+<script src="js/duel-data.js"></script>
+<script src="js/game-skill.js"></script>
 <script src="js/game.js"></script>
 <script src="js/views-more.js"></script>
 <script src="js/app.js"></script>
+<!-- chat.js 必须排在 app.js 之后：它在加载时包一层 window.__onBack，排在前面会被 app.js 的赋值整层覆盖，返回键就再也关不掉对话层 -->
+<script src="js/chat.js"></script>
+<!-- duel-stage.js 为七圣召唤提供 Canvas 2D 实时战场与元素特效渲染，需在 duel.js 之前加载 -->
+<script src="js/duel-stage.js"></script>
+<!-- duel.js 必须排在 app.js / chat.js 之后：它加载时也要包一层 window.__onBack（返回键先收对战层），排在前面会被后面的赋值整层覆盖 -->
+<script src="js/duel.js"></script>
 </body>
 </html>

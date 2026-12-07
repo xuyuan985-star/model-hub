@@ -1,0 +1,257 @@
+/* game-skill.css — 第 13 条：skill 卡 / mcp 卡 的卡面、卡背、图鉴格子样式
+ *
+ * 挂载：index.html 里排在 community.css 之后（队长接）。全部类名带 .gsk- 前缀，
+ * 只复用 game.css 里已经存在的 .gp-btile / .gp-img / .gp-tags / .gp-sm / .gp-book /
+ * .gp-book-rar / .gp-rar-badge / .gp-book-pool / .gp-book-more，不覆盖它们的任何属性。
+ *
+ * 硬约束：不用 :is() / :where() / :has() / @container / color-mix() / @property /
+ * backdrop-filter / filter:brightness()；动效只动 transform / opacity；
+ * 颜色只用 app.css 变量 + 四个稀有度 hex + 卡包印刷色（#151a2c / #ffe600 / #e11d48 / #3b2a06）+ rgba()。
+ *
+ * 四档稀有度的视觉差异（不靠颜色也能分）：
+ *   R   1px 边框，无光效
+ *   SR  2px 边框，图标底加一层静态光晕
+ *   SSR 2px 边框 + 一条横向扫光（transform:translateX + opacity，循环）
+ *   UR  3px 边框 + 扫光 + 一圈缓慢自转的虹彩环（transform:rotate）
+ */
+
+/* ---------- 图标：24×24 viewBox，currentColor 描边（对齐 game-art.js 的 emblemSvg） ---------- */
+.gsk-ic{
+  display:block;width:100%;height:100%;
+  fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+
+/* ---------- 整卡容器：卡面 + 卡背叠在一起，默认看卡面 ---------- */
+.gsk-card{
+  --gsk-w:160px;
+  position:relative;display:block;
+  width:var(--gsk-w);aspect-ratio:216/284;
+  font-family:var(--sans);color:var(--ink);
+}
+.gsk-card.big{--gsk-w:216px}
+.gsk-card.sm{--gsk-w:112px}
+
+/* ---------- 卡面 ---------- */
+.gsk-face{
+  position:absolute;left:0;top:0;right:0;bottom:0;
+  display:flex;flex-direction:column;align-items:center;
+  padding:7px 8px 8px;
+  border-radius:12px;overflow:hidden;
+  background:var(--surface);
+  border:1px solid var(--rc,#8a94a6);
+  color:var(--ink);
+}
+.gsk-face.rar-SR{border-width:2px}
+.gsk-face.rar-SSR{border-width:2px}
+.gsk-face.rar-UR{border-width:3px}
+
+/* 顶部色带：种类 + 稀有度 */
+.gsk-hd{
+  position:relative;z-index:2;
+  display:flex;align-items:center;justify-content:space-between;
+  width:100%;margin-bottom:3px;
+}
+.gsk-kind{
+  font:900 8px/1.5 var(--num,system-ui);letter-spacing:.08em;
+  padding:1px 5px;border-radius:4px;
+  color:var(--surface);background:var(--ink2);
+}
+.gsk-k-mcp .gsk-kind{background:var(--ink);color:var(--surface)}
+.gsk-rar{
+  font:900 8px/1.5 var(--num,system-ui);font-style:normal;letter-spacing:.06em;
+  padding:1px 5px;border-radius:4px;
+  color:#151a2c;background:var(--rc,#8a94a6);
+  transform:skewX(-10deg);
+}
+
+/* 图标区 */
+.gsk-art{
+  position:relative;z-index:1;
+  display:grid;place-items:center;
+  width:38px;height:38px;margin:1px 0 2px;
+  color:var(--rc,#8a94a6);
+}
+.gsk-art .gsk-ic{width:26px;height:26px}
+.gsk-art::before{
+  content:"";position:absolute;left:0;top:0;right:0;bottom:0;
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(127,127,127,.16) 0,rgba(127,127,127,0) 70%);
+  opacity:0;
+}
+.gsk-face.rar-SR .gsk-art::before{opacity:1}
+.gsk-face.rar-SSR .gsk-art::before{opacity:1}
+.gsk-face.rar-UR .gsk-art::before{opacity:1;transform:scale(1.25)}
+
+.gsk-nm{
+  position:relative;z-index:1;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:700 11.5px/1.25 var(--sans);color:var(--ink);
+}
+.gsk-vd{
+  position:relative;z-index:1;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:9px;line-height:1.3;color:var(--ink3);
+}
+.gsk-desc{
+  position:relative;z-index:1;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+  overflow:hidden;
+  margin-top:2px;
+  font-size:8.5px;line-height:1.32;color:var(--ink2);text-align:center;
+}
+.gsk-tags{position:relative;z-index:1;margin:3px 0 0}
+.gsk-tags .gp-sm{font-size:8px;padding:1px 4px}
+
+/* 数值三格 */
+.gsk-st{
+  position:relative;z-index:1;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:3px;
+  width:100%;margin-top:4px;
+}
+.gsk-st-c{
+  display:flex;flex-direction:column;align-items:center;
+  padding:2px 0;border-radius:5px;
+  background:var(--surface-2);border:1px solid var(--line2);
+}
+.gsk-st-c i{font-style:normal;font-size:7px;line-height:1.2;color:var(--ink3)}
+.gsk-st-c b{font:700 10px/1.2 var(--num,system-ui);color:var(--ink)}
+
+.gsk-rule{
+  position:relative;z-index:1;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  overflow:hidden;
+  margin-top:auto;padding-top:3px;
+  font-size:8px;line-height:1.3;color:var(--ink2);text-align:center;
+}
+
+/* 扫光：SSR / UR 才开，只动 transform + opacity */
+.gsk-shine{
+  position:absolute;left:0;top:-10%;bottom:-10%;width:46%;
+  z-index:0;pointer-events:none;
+  background:linear-gradient(100deg,rgba(255,255,255,0) 0,rgba(255,255,255,.34) 50%,rgba(255,255,255,0) 100%);
+  opacity:0;transform:translateX(-130%);
+}
+.gsk-face.rar-SSR .gsk-shine{opacity:1;animation:gskSweep 3.2s ease-in-out infinite}
+.gsk-face.rar-UR .gsk-shine{opacity:1;animation:gskSweep 2.2s ease-in-out infinite}
+@keyframes gskSweep{
+  0%{transform:translateX(-130%);opacity:0}
+  20%{opacity:1}
+  70%{opacity:1}
+  100%{transform:translateX(230%);opacity:0}
+}
+
+/* ---------- 卡背：深色实物卡纸（深浅两套主题下都一样成立） ---------- */
+.gsk-back{
+  position:absolute;left:0;top:0;right:0;bottom:0;
+  border-radius:12px;overflow:hidden;
+  background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,0) 62%),#151a2c;
+  border:1px solid var(--rc,#8a94a6);
+  color:rgba(255,255,255,.9);
+  opacity:0;transform:scale(.94);
+  transition:opacity 180ms ease,transform 180ms ease;
+  pointer-events:none;
+}
+.gsk-back.rar-SR{border-width:2px}
+.gsk-back.rar-SSR{border-width:2px}
+.gsk-back.rar-UR{border-width:3px}
+.gsk-card.back-on .gsk-back{opacity:1;transform:none;pointer-events:auto}
+.gsk-card.back-on .gsk-face{opacity:0;transition:opacity 180ms ease}
+
+/* 四角回纹（多重背景画在四个角上，不占 DOM） */
+.gsk-back::after{
+  content:"";position:absolute;left:0;top:0;right:0;bottom:0;z-index:0;pointer-events:none;
+  background:
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) left 6px top 6px/12px 2px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) left 6px top 6px/2px 12px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) right 6px top 6px/12px 2px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) right 6px top 6px/2px 12px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) left 6px bottom 6px/12px 2px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) left 6px bottom 6px/2px 12px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) right 6px bottom 6px/12px 2px no-repeat,
+    linear-gradient(var(--rc,#8a94a6),var(--rc,#8a94a6)) right 6px bottom 6px/2px 12px no-repeat,
+    linear-gradient(180deg,var(--rc,#8a94a6) 0,var(--rc,#8a94a6) 3px,rgba(255,255,255,0) 3px);
+}
+.gsk-bk-pat{
+  position:absolute;left:0;top:0;right:0;bottom:0;z-index:0;
+  display:block;color:rgba(255,255,255,1);
+}
+.gsk-bk-pat svg{display:block;width:100%;height:100%}
+
+/* 稀有度色带 */
+.gsk-bk-rar{
+  position:absolute;left:8px;top:9px;z-index:2;
+  padding:1px 5px 1px 4px;
+  font:900 8px/1.3 var(--num,system-ui);letter-spacing:.06em;
+  color:#151a2c;background:var(--rc,#8a94a6);
+  transform:skewX(-10deg);
+}
+/* 种类徽记：mcp = 插头，skill = 闪电 */
+.gsk-bk-crest{
+  position:absolute;left:50%;top:20%;z-index:2;
+  width:20%;aspect-ratio:1;
+  transform:translate(-50%,-50%);
+  display:block;color:var(--rc,#8a94a6);
+}
+.gsk-bk-crest .gsk-ic{stroke-width:1.9}
+/* 主图标：卡背正中的大图标 */
+.gsk-bk-ic{
+  position:absolute;left:50%;top:50%;z-index:2;
+  width:44%;aspect-ratio:1;
+  transform:translate(-50%,-50%);
+  display:block;color:rgba(255,255,255,.92);
+}
+.gsk-bk-ic .gsk-ic{stroke-width:1.5}
+.gsk-bk-nm{
+  position:absolute;left:0;right:0;top:74%;z-index:2;
+  font:700 9px/1.2 var(--serif);font-style:normal;
+  letter-spacing:.12em;text-align:center;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:0 6px;
+  color:rgba(255,255,255,.9);
+}
+.gsk-bk-no{
+  position:absolute;left:0;right:0;bottom:19px;z-index:2;
+  font:700 7px/1.2 var(--num,system-ui);font-style:normal;
+  letter-spacing:.1em;text-align:center;
+  color:var(--rc,#8a94a6);
+}
+.gsk-back small{
+  position:absolute;left:0;right:0;bottom:7px;z-index:2;
+  margin:0;text-align:center;
+  font-size:8.5px;font-weight:700;letter-spacing:.24em;
+  color:rgba(255,255,255,.78);
+}
+.gsk-card.big .gsk-bk-rar{font-size:10px;padding:2px 7px 2px 6px}
+.gsk-card.big .gsk-bk-nm{font-size:11.5px}
+.gsk-card.big .gsk-bk-no{font-size:8.5px;bottom:24px}
+
+/* ---------- 图鉴格子（复用 .gp-btile 的排版，只换图标与边框） ---------- */
+.gsk-tile{position:relative}
+.gsk-tile.rar-SR{border-width:2px}
+.gsk-tile.rar-SSR{border-width:2px}
+.gsk-tile.rar-UR{border-width:3px}
+.gsk-tile .gsk-img{color:var(--rc,#8a94a6)}
+.gsk-tile .gsk-img .gsk-ic{width:24px;height:24px;stroke-width:1.7}
+.gsk-tile .gp-btile-sub small{max-width:56px}
+/* SSR / UR 格子：一条缓慢扫过的光（只动 transform / opacity） */
+.gsk-tile::after{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:44%;
+  pointer-events:none;
+  background:linear-gradient(100deg,rgba(255,255,255,0) 0,rgba(255,255,255,.30) 50%,rgba(255,255,255,0) 100%);
+  opacity:0;transform:translateX(-130%);
+}
+.gsk-tile.rar-SSR::after{opacity:1;animation:gskSweep 4s ease-in-out infinite}
+.gsk-tile.rar-UR::after{opacity:1;animation:gskSweep 2.6s ease-in-out infinite}
+
+/* 详情层（#gpDetail.gsk-detail）里的居中容器：卡面居中、上下留白，卡本身宽度由 .gsk-card 决定 */
+#gpDetail.gsk-detail{padding:56px 14px 24px;justify-content:flex-start}
+#gpDetail.gsk-detail .gsk-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;margin:auto;width:100%;max-width:300px}
+#gpDetail.gsk-detail .gsk-card{--gsk-w:min(260px,72vw)}
+/* 图鉴分组标题 / 展开按钮：沿用 .gp-book-pool / .gp-book-more，这里只补一点间距 */
+.gsk-pool{margin-top:22px}
+.gsk-more b{font-family:var(--num,system-ui);color:var(--ink2)}
+
+@media (prefers-reduced-motion:reduce){
+  .gsk-shine,.gsk-tile::after{animation:none;opacity:0}
+}

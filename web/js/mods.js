@@ -156,6 +156,42 @@
     },
     /** 检查一条收录项（或清单）能否在当前 App 版本上安装；兼容返回 null，否则返回原因。 */
     compat: function (entry) { return compat(entry || {}); },
+    /**
+     * 只读解读一份清单：给「AI 总结」的本地降级用，不安装、不改任何状态。
+     * 返回 {ok, error, type, typeLabel, changes:[中文短句], vars:[变量名], note}。读不懂时 ok 为 false，其余字段尽力给。
+     */
+    describe: function (raw) {
+      var out = { ok: false, error: '', type: '', typeLabel: '', changes: [], vars: [], note: '' };
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { out.error = '清单不是 JSON 对象'; return out; }
+      var v = validate(raw);
+      out.ok = !!v.ok; out.error = v.ok ? '' : v.error;
+      var m = v.ok ? v.mod : raw;
+      var type = typeof m.type === 'string' ? m.type : '';
+      var TYPES = { theme: '主题', effect: '效果', pet: '桌宠', background: '背景' };
+      out.type = TYPES[type] ? type : '';
+      out.typeLabel = TYPES[type] || '未知类型';
+      var light = pickVars(m.light), dark = pickVars(m.dark);
+      var names = [], seen = {};
+      [light, dark].forEach(function (o) { Object.keys(o).forEach(function (k) { if (!seen[k]) { seen[k] = 1; names.push(k); } }); });
+      out.vars = names;
+      if (type === 'theme') {
+        out.changes.push('浅色模式改 ' + Object.keys(light).length + ' 个颜色变量');
+        out.changes.push('深色模式改 ' + Object.keys(dark).length + ' 个颜色变量');
+        out.note = '只能覆盖白名单里的 ' + ALLOWED.length + ' 个颜色变量';
+      } else if (type === 'effect') {
+        out.changes.push('给榜单前三名套用内置「' + ((EFFECTS[m.style] || {}).label || m.style || '未知') + '」样式');
+        out.note = '只能从内置样式表里选，不能带自定义 CSS';
+      } else if (type === 'pet') {
+        out.changes.push('在屏幕底部放一只内置形象的桌宠「' + ((PETS[m.sprite] || {}).label || m.sprite || '未知') + '」');
+        out.note = '只能引用内置形象，图片来自应用自带资源';
+      } else if (type === 'background') {
+        out.changes.push('把列表与卡片改成透明底，铺上内置背景「' + ((BACKGROUNDS[m.background] || {}).label || m.background || '未知') + '」');
+        out.note = '只能引用内置背景图，不接受外部地址';
+      } else {
+        out.note = '类型不在支持范围内';
+      }
+      return out;
+    },
     appVersion: appVersion,
     CATEGORIES: CATEGORIES,
     get enabledId() { return state.enabled; },

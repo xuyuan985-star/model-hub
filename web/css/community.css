@@ -1,0 +1,49 @@
+/* community.css — 社区工坊：未读事件条、社区列表补充信息、AI 四段总结。颜色只用 app.css 的变量，深浅两套主题都可读。
+ * 动效只动 transform / opacity；不使用 :is() :where() :has() backdrop-filter 等 Chrome 91 WebView 不支持的写法。 */
+
+/* 工坊顶部未读事件条 */
+.cm-bar{display:flex;align-items:flex-start;gap:10px;margin:0 16px 10px;padding:9px 12px;border-radius:6px;background:var(--zhu-soft);border:1px solid var(--line);color:var(--ink);font-size:12.5px;line-height:1.45}
+.cm-bar-txt{flex:1;min-width:0}
+.cm-bar-txt b{font-weight:600;color:var(--zhu)}
+.cm-bar-txt span{display:block;color:var(--ink2);margin-top:2px}
+.cm-bar .btn{flex:none}
+
+/* 事件面板 */
+.cm-events{margin:0 16px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:hidden}
+.cm-ev{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line2);font-size:12.5px;line-height:1.45;color:var(--ink2)}
+.cm-ev:last-child{border-bottom:0}
+.cm-ev i{flex:none;margin-top:5px;width:6px;height:6px;border-radius:50%;background:var(--ink3)}
+.cm-ev.new i{background:var(--good)}
+.cm-ev.update i{background:var(--dian)}
+.cm-ev.incompat i{background:var(--zhu)}
+.cm-ev b{color:var(--ink);font-weight:600}
+.cm-ev small{display:block;color:var(--ink3);font-size:11.5px;margin-top:1px}
+
+/* 社区列表行里的补充信息（下载量 / 星标 / 更新时间），没有的字段不渲染 */
+.cm-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:3px;color:var(--ink3);font-size:11.5px;line-height:1.3}
+.cm-meta span{white-space:nowrap}
+.cm-tag{display:inline-block;padding:0 5px;border:1px solid var(--line);border-radius:3px;color:var(--ink2);font-size:11px;line-height:1.5;white-space:nowrap}
+.cm-tag.bad{border-color:transparent;background:var(--zhu-soft);color:var(--zhu)}
+
+/* 搜索框与来源说明 */
+.cm-tools{padding:0 16px 8px}
+.cm-tools .search{width:100%}
+.cm-src{padding:0 16px 8px;color:var(--ink3);font-size:11.5px;line-height:1.4}
+
+/* AI 四段总结 */
+.cm-sum{margin:0 16px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:hidden}
+.cm-sum-hd{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line2);font:700 13.5px var(--serif);color:var(--ink)}
+.cm-sum-hd span{flex:1;min-width:0}
+.cm-sum-hd small{flex:none;font:400 11.5px var(--sans);color:var(--ink3)}
+.cm-sec{padding:9px 12px;border-bottom:1px solid var(--line2)}
+.cm-sec:last-child{border-bottom:0}
+.cm-sec b{display:block;margin-bottom:2px;font-size:12px;font-weight:600;color:var(--ink2);letter-spacing:.02em}
+.cm-sec p{margin:0;color:var(--ink);font-size:13px;line-height:1.55;word-break:break-word}
+.cm-sum-load{padding:12px;color:var(--ink2);font-size:12.5px}
+.cm-sum-load i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--dian);animation:cmPulse 1.1s ease-in-out infinite}
+.cm-sum-fb{padding:8px 12px;border-top:1px solid var(--line2);color:var(--ink3);font-size:11.5px;line-height:1.45}
+@keyframes cmPulse{50%{opacity:.22}}
+
+/* 入场：只动 opacity / transform */
+.cm-in{animation:cmIn .22s ease-out both}
+@keyframes cmIn{from{opacity:0;transform:translateY(6px)}}

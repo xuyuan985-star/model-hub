@@ -1,0 +1,112 @@
+/* game-amb.css — 抽卡页氛围背景层（v1.1.5）
+ * 零额外 DOM：只用 .gp::before（底纹）/ .gp::after（漂移柔光斑）/ .gp-stage::before（斜向光带）三层伪元素。
+ * 动效只动 transform（translate3d）与 opacity，全部在合成层完成，不触发重绘。
+ * 深色主题克制（深色壁纸上叠一层极淡星云，最亮一层 opacity ≤ .10）；浅色主题放开（≤ .28）。
+ * 面向 Android WebView / Chrome 91：不使用 CSS 嵌套、:is/:where 选择器、容器查询、color-mix 混色等新特性。
+ */
+
+/* ---------- 0. 堆叠上下文 ---------- */
+/* .gp 自己不画背景，但要让 ::before / ::after 的 z-index:-1 稳定地落在 .gp 内容之下、
+ * 纸底之上（不被祖先的动画透明度 / 兄弟层打乱顺序）。.gp 内的 fixed 元素只有 body 下的
+ * #gpOv / #gpDetail，不在 .gp 里，隔离不会把它们关进去。 */
+.gp{isolation:isolate}
+
+/* ---------- 1. 整页氛围底 ---------- */
+/* 挂在 .gp 上，position:absolute 的包含块是 .gp 的 padding box；
+ * 左右各外扩 100vw 铺满整屏（#page 是 overflow-x:hidden，不会出横向滚动条）。
+ * z-index:-1：落在页面内容之下、纸张底色之上，不盖任何卡片。 */
+.gp::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  left:-100vw;right:-100vw;top:0;bottom:0;
+  background:
+    radial-gradient(circle at 1px 1px,rgba(25,31,43,.075) 1px,rgba(25,31,43,0) 1.6px) 0 0/15px 15px,
+    repeating-linear-gradient(115deg,rgba(25,31,43,.045) 0 1px,rgba(25,31,43,0) 1px 13px),
+    radial-gradient(130% 62% at 50% -8%,rgba(245,158,11,.115),rgba(245,158,11,0) 62%),
+    radial-gradient(95% 55% at 104% 106%,rgba(236,72,153,.075),rgba(236,72,153,0) 60%),
+    linear-gradient(180deg,rgba(255,255,255,.6),rgba(244,245,247,0) 44%);
+  background-repeat:repeat,repeat,no-repeat,no-repeat,no-repeat;
+}
+html[data-theme=light] .gp::before{
+  background:
+    radial-gradient(circle at 1px 1px,rgba(25,31,43,.075) 1px,rgba(25,31,43,0) 1.6px) 0 0/15px 15px,
+    repeating-linear-gradient(115deg,rgba(25,31,43,.045) 0 1px,rgba(25,31,43,0) 1px 13px),
+    radial-gradient(130% 62% at 50% -8%,rgba(245,158,11,.115),rgba(245,158,11,0) 62%),
+    radial-gradient(95% 55% at 104% 106%,rgba(236,72,153,.075),rgba(236,72,153,0) 60%),
+    linear-gradient(180deg,rgba(255,255,255,.6),rgba(244,245,247,0) 44%);
+  background-repeat:repeat,repeat,no-repeat,no-repeat,no-repeat;
+}
+/* 深色：极低饱和、极低透明度，只是一层深色壁纸上的细网点 + 斜纹 + 顶部一点冷色 */
+html[data-theme=dark] .gp::before{
+  background:
+    radial-gradient(circle at 1px 1px,rgba(226,232,240,.042) 1px,rgba(226,232,240,0) 1.6px) 0 0/17px 17px,
+    repeating-linear-gradient(115deg,rgba(226,232,240,.026) 0 1px,rgba(226,232,240,0) 1px 15px),
+    radial-gradient(130% 60% at 50% -10%,rgba(59,130,246,.075),rgba(59,130,246,0) 64%),
+    radial-gradient(90% 52% at 102% 108%,rgba(236,72,153,.04),rgba(236,72,153,0) 60%),
+    linear-gradient(180deg,rgba(226,232,240,.022),rgba(19,22,29,0) 46%);
+  background-repeat:repeat,repeat,no-repeat,no-repeat,no-repeat;
+}
+
+/* ---------- 2. 缓慢漂移的柔光斑 ---------- */
+/* 三个大 radial-gradient 叠在同一个元素上，24s 一个来回的 translate3d 漂移 */
+.gp::after{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  left:-100vw;right:-100vw;top:0;bottom:0;
+  background:
+    radial-gradient(58% 42% at 20% 16%,rgba(245,158,11,.22),rgba(245,158,11,0) 70%),
+    radial-gradient(52% 40% at 84% 38%,rgba(59,130,246,.18),rgba(59,130,246,0) 70%),
+    radial-gradient(64% 44% at 46% 96%,rgba(236,72,153,.16),rgba(236,72,153,0) 72%);
+  opacity:.28;
+  will-change:transform;
+  animation:gpAmbDrift 24s ease-in-out infinite;
+}
+html[data-theme=light] .gp::after{
+  background:
+    radial-gradient(58% 42% at 20% 16%,rgba(245,158,11,.22),rgba(245,158,11,0) 70%),
+    radial-gradient(52% 40% at 84% 38%,rgba(59,130,246,.18),rgba(59,130,246,0) 70%),
+    radial-gradient(64% 44% at 46% 96%,rgba(236,72,153,.16),rgba(236,72,153,0) 72%);
+  opacity:.28;
+}
+/* 深色：光斑本身颜色更浓，但整层 opacity 压到 .10 —— 落在纸底上只有一层极淡星云，不是霓虹 */
+html[data-theme=dark] .gp::after{
+  background:
+    radial-gradient(58% 42% at 20% 16%,rgba(59,130,246,.50),rgba(59,130,246,0) 70%),
+    radial-gradient(52% 40% at 84% 38%,rgba(236,72,153,.40),rgba(236,72,153,0) 70%),
+    radial-gradient(64% 44% at 46% 96%,rgba(245,158,11,.40),rgba(245,158,11,0) 72%);
+  opacity:.10;
+}
+@keyframes gpAmbDrift{
+  0%,100%{transform:translate3d(0,0,0)}
+  33%{transform:translate3d(-2.4%,1.6%,0)}
+  66%{transform:translate3d(2%,-1.4%,0)}
+}
+
+/* ---------- 3. 斜向光带扫描 ---------- */
+/* 一个大尺寸伪元素整条滑过舞台，用 translate3d（合成动画），不靠背景坐标位移动画。
+ * 高度锁在舞台盒内，不外溢到 HUD / 架子；z-index:-1 保证从卡包背后穿过。 */
+.gp-stage::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  left:0;top:0;width:46%;height:100%;
+  background:linear-gradient(102deg,rgba(255,255,255,0) 0,rgba(255,255,255,0) 36%,rgba(255,255,255,.9) 50%,rgba(255,255,255,0) 64%,rgba(255,255,255,0) 100%);
+  opacity:.16;
+  transform:translate3d(-170%,0,0) skewX(-16deg);
+  will-change:transform,opacity;
+  animation:gpAmbSweep 19s linear infinite;
+}
+html[data-theme=light] .gp-stage::before{opacity:.16}
+html[data-theme=dark] .gp-stage::before{
+  background:linear-gradient(102deg,rgba(226,179,78,0) 0,rgba(226,179,78,0) 36%,rgba(226,179,78,.9) 50%,rgba(226,179,78,0) 64%,rgba(226,179,78,0) 100%);
+  opacity:.05;
+}
+@keyframes gpAmbSweep{
+  0%{transform:translate3d(-170%,0,0) skewX(-16deg)}
+  42%,100%{transform:translate3d(250%,0,0) skewX(-16deg)}
+}
+
+/* ---------- 4. 抽卡页锁定整屏时：背景同样铺满，且不吃掉舞台 ---------- */
+.gp-packview::before,.gp-packview::after{top:0;bottom:0}
+
+/* ---------- 5. 系统减弱动态效果：关掉漂移与扫描，只留静态底纹 ---------- */
+@media (prefers-reduced-motion:reduce){
+  .gp::after,.gp-stage::before{animation:none}
+  .gp-stage::before{opacity:0}
+}

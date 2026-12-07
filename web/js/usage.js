@@ -182,5 +182,18 @@
     var a = U.accounts.filter(function (x) { return x.id === id; })[0]; if (!a) return Promise.resolve();
     return U.query(a).then(function (r) { U.results[id] = r; C.store.set('usage-results.json', U.results); C.emit('usage'); return r; });
   };
+  /** 返回支持 AI 对话的 BaseURL（由额度供应商映射到对应 OpenAI 兼容端点） */
+  U.chatBaseUrl = function (a) {
+    if (!a) return '';
+    var p = U.get(a.providerId);
+    var b = String(a.baseUrl || (p && p.baseUrl) || '').trim().replace(/\/+$/, '');
+    if (!b) return '';
+    if (a.providerId === 'openrouter' && b.indexOf('/api/v1') < 0) return b + '/api/v1';
+    if (a.providerId === 'siliconflow' && b.indexOf('/v1') < 0) return b + '/v1';
+    if (a.providerId === 'moonshot' && b.indexOf('/v1') < 0) return b + '/v1';
+    if (a.providerId === 'commandcode' && b.indexOf('/provider') < 0) return b + '/provider/v1';
+    if (a.providerId === 'newapi' && b.indexOf('/v1') < 0) return b + '/v1';
+    return b;
+  };
   w.Usage = U;
 })(window);

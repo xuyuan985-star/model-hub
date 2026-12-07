@@ -37,7 +37,8 @@
     return 0;
   }
   U.cmp = cmp;
-  U.current = function () { return String(C.info.version || '0'); };
+  // C.info 在浏览器/无原生桥时可能是 null（JSON.parse(null) === null），必须兜底，否则设置→更新整页抛错
+  U.current = function () { var inf = C.info || {}; return String(inf.version || '0'); };
 
   function extractSha(text) {
     var m = String(text || '').match(/SHA256[:：\s]+([0-9a-fA-F]{64})/i);
@@ -228,10 +229,11 @@
   };
 
   /** 每次打开应用都静默检查一次（30 分钟内不重复），查到新版由界面弹窗提醒。 */
-  U.autoCheck = function () {
+  U.autoCheck = function (force) {
     var KEY = 'update.checkedAt', last = 0;
     try { last = parseInt(w.localStorage.getItem(KEY) || '0', 10) || 0; } catch (e) { last = 0; }
-    if (Date.now() - last < 30 * 60 * 1000 && U.latest) return null;
+    // force：打开应用 / 回前台 / 断网重连这三种时机必须真查一次，穿透 30 分钟节流
+    if (!force && Date.now() - last < 30 * 60 * 1000 && U.latest) return null;
     return U.check().then(function (r) {
       if (r) { try { w.localStorage.setItem(KEY, String(Date.now())); } catch (e) {} }
       return r;

@@ -1,0 +1,491 @@
+/* viewer.css — 应用内查看器（文章阅读器 / 模型实测展示器）。前缀 .vw-。
+ * 目标 Chrome 91 WebView：只用 transform / opacity 做动效，不用 :is/:where/:has/@container/color-mix/backdrop-filter。
+ * 颜色全部走 app.css 的 CSS 变量，深浅两套主题都可读。 */
+
+/* ---------- 图层 ---------- */
+.vw-mask {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 40;
+  background: var(--mask, rgba(0, 0, 0, .45));
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.vw-mask:not([hidden]) { opacity: 1; }
+.vw-mask.out { opacity: 0; }
+
+.vw {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  transform: translateY(24px);
+  opacity: 0;
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+.vw[hidden] { display: none; }
+.vw:not([hidden]) { transform: translateY(0); opacity: 1; }
+.vw.out { transform: translateY(24px); opacity: 0; }
+
+/* 打开时锁住底层滚动 */
+body.vw-open { overflow: hidden; }
+
+/* ---------- 顶栏 ---------- */
+.vw-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 48px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.vw-back {
+  flex: 0 0 auto;
+  position: relative;
+  width: 34px; height: 34px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 600 22px/1 var(--sans);
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.vw-back:active { transform: scale(.94); opacity: .7; }
+/* 视觉盒 34×34 不动，用 ::after 把热区外扩到 44×44（触摸目标下限） */
+.vw-back::after {
+  content: "";
+  position: absolute;
+  left: -7px; right: -7px; top: -7px; bottom: -7px;
+}
+
+.vw-ttl {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.vw-ttl b {
+  font: 600 14.5px/1.3 var(--sans);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vw-ttl small {
+  font: 400 11px/1.3 var(--sans);
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* gap 18px：相邻 ::after 各外扩 6px，热区之间留 6px 空隙，elementFromPoint 才不会命中邻居 */
+.vw-acts {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.vw-act {
+  position: relative;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--ink2);
+  font: 500 12px/1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.vw-act:active { transform: scale(.95); opacity: .7; }
+.vw-act::after {
+  content: "";
+  position: absolute;
+  left: -7px; right: -7px; top: -7px; bottom: -7px;
+}
+/* 右上角只剩「⋯」浓缩键 + 「×」关闭；视觉盒 34×34，热区 ::after 外扩到 44×44 */
+.vw-act.vw-more,
+.vw-act.vw-x {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--ink3);
+}
+.vw-act.vw-more[aria-expanded="true"] {
+  background: var(--zhu-soft);
+  border-color: var(--zhu);
+  color: var(--zhu);
+}
+
+/* ---------- 「⋯」下拉菜单（z-index 42 > 查看器层 41 / 遮罩 40） ---------- */
+.vw-menu {
+  position: fixed;
+  z-index: 42;
+  min-width: 176px;
+  max-width: 240px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .18);
+  transform: translateY(-6px) scale(.96);
+  transform-origin: 100% 0;
+  opacity: 0;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+.vw-menu[hidden] { display: none; }
+.vw-menu.on { transform: translateY(0) scale(1); opacity: 1; }
+.vw-mi {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 14px/1.3 var(--sans);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.vw-mi:active { transform: scale(.98); opacity: .7; }
+.vw-mi + .vw-mi { margin-top: 2px; }
+
+/* ---------- 进度条 ---------- */
+.vw-prog {
+  flex: 0 0 auto;
+  height: 2px;
+  background: transparent;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.vw-prog.on { opacity: 1; }
+.vw-prog i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--zhu);
+  transform: translateX(-100%);
+  animation: vw-slide 1100ms linear infinite;
+}
+@keyframes vw-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+/* ---------- 主体 ---------- */
+.vw-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 16px 40px;
+}
+.vw-body.vw-b-err { padding-top: 22px; }
+
+.vw-h1 {
+  margin: 2px 0 12px;
+  font: 700 19px/1.4 var(--serif);
+  color: var(--ink);
+  letter-spacing: .2px;
+}
+
+/* ---------- 文章排版 ---------- */
+.vw-art {
+  font: 400 15.5px/1.75 var(--sans);
+  color: var(--ink);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.vw-art p { margin: 0 0 14px; }
+.vw-art h1, .vw-art h2, .vw-art h3, .vw-art h4 {
+  margin: 22px 0 10px;
+  font-family: var(--serif);
+  color: var(--ink);
+  line-height: 1.45;
+}
+.vw-art h1 { font-size: 18px; }
+.vw-art h2 { font-size: 17px; }
+.vw-art h3 { font-size: 16px; }
+.vw-art h4 { font-size: 15px; }
+.vw-art a {
+  color: var(--zhu);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.vw-art strong { color: var(--ink); font-weight: 700; }
+.vw-art em { font-style: italic; color: var(--ink2); }
+.vw-art ul, .vw-art ol { margin: 0 0 14px; padding-left: 22px; }
+.vw-art li { margin: 0 0 6px; }
+.vw-art blockquote {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--zhu-soft);
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  color: var(--ink2);
+}
+.vw-art code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font: 400 13px/1.5 var(--mono);
+  color: var(--ink);
+}
+.vw-art pre {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  overflow-x: auto;
+}
+.vw-art pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink2);
+}
+.vw-art img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 14px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.vw-art figure { margin: 0 0 16px; }
+.vw-art figcaption,
+.vw-cap {
+  margin-top: 6px;
+  font: 400 12px/1.5 var(--sans);
+  color: var(--ink3);
+  text-align: center;
+}
+.vw-art table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+.vw-art th, .vw-art td {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.vw-art th { background: var(--surface-2); color: var(--ink2); font-weight: 600; }
+
+/* 摘要兜底块 */
+.vw-sum {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+/* ---------- 视频 / 图片区 ---------- */
+.vw-video {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--line);
+}
+.vw-video video {
+  position: absolute;
+  left: 0; top: 0;
+  width: 100%; height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #000;
+}
+.vw-fig {
+  margin: 0 0 16px;
+}
+.vw-fig img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+/* 嵌入（YouTube / Bilibili / Vimeo）——只做说明卡，不塞 iframe（WebView 会跳出 App） */
+.vw-embed {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink2);
+  font: 400 13px/1.6 var(--sans);
+}
+.vw-embed b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------- 来源 / 说明 ---------- */
+.vw-src {
+  margin: 14px 0 0;
+  font: 400 12px/1.6 var(--sans);
+  color: var(--ink3);
+}
+.vw-src-top { margin: 0 0 12px; }
+.vw-note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink2);
+  font: 400 13px/1.6 var(--sans);
+}
+
+/* ---------- 知名博主实测卡（DEMO_SOURCES 命中） ---------- */
+.vw-ds {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.vw-ds-k {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  font: 600 13px/1.4 var(--sans);
+  color: var(--ink2);
+}
+.vw-ds-pl {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--zhu-soft);
+  color: var(--zhu);
+  font: 600 11.5px/1.5 var(--sans);
+}
+.vw-ds-t {
+  margin: 0;
+  font: 600 15.5px/1.45 var(--serif);
+  color: var(--ink);
+}
+.vw-ds .vw-note { margin: 10px 0 0; }
+
+/* ---------- 快讯行右侧「⋯」：只开摘要 sheet，热区 44×44 ---------- */
+.news-more {
+  flex: none;
+  position: relative;
+  align-self: center;
+  width: 34px;
+  height: 34px;
+  margin: -4px -6px -4px 0;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink3);
+  font: 600 16px/1 var(--sans);
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.news-more:active { transform: scale(.94); opacity: .7; }
+.news-more::after {
+  content: "";
+  position: absolute;
+  left: -7px; right: -7px; top: -7px; bottom: -7px;
+}
+.vw-empty {
+  margin: 18px 0;
+  color: var(--ink3);
+  font: 400 13px/1.6 var(--sans);
+  text-align: center;
+}
+
+/* ---------- 加载态 ---------- */
+.vw-load {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 56px 0;
+  color: var(--ink3);
+  font: 400 13px/1.6 var(--sans);
+}
+.vw-spin {
+  width: 26px; height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--line2);
+  border-top-color: var(--zhu);
+  animation: vw-spin 800ms linear infinite;
+}
+@keyframes vw-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* ---------- 失败态 ---------- */
+.vw-err {
+  padding: 18px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: center;
+}
+.vw-err b {
+  display: block;
+  margin-bottom: 6px;
+  font: 600 15px/1.5 var(--sans);
+  color: var(--ink);
+}
+.vw-err p {
+  margin: 0 0 14px;
+  font: 400 13px/1.6 var(--sans);
+  color: var(--ink3);
+}
+
+.vw-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+}
+.vw-err .vw-btns { justify-content: center; }
+.vw-btns .btn { flex: 1 1 auto; }
+
+/* ---------- 动效降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .vw, .vw-mask, .vw-act, .vw-back, .vw-prog { transition: none; }
+  .vw-spin, .vw-prog i { animation: none; }
+}

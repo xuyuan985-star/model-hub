@@ -202,7 +202,8 @@
       } else {
         html += '<div class="list">' + shown.map(function (x, i) {
           var ct = cleanText(x.title), cs = cleanText(x.summary);
-          return '<button class="row news-row' + (x.pin ? ' is-pin' : '') + '" data-ni="' + i + '">' +
+          // 行本身直接进应用内观看页；右侧「⋯」才开摘要 sheet（分享 / 其他 app 打开都在观看页右上角，这里只留摘要与复制）
+          return '<div class="row news-row' + (x.pin ? ' is-pin' : '') + '" role="button" tabindex="0" data-ni="' + i + '">' +
             '<div class="mid">' +
             '<div class="news-meta">' +
               '<span class="tag' + (x.pin ? ' zhu' : x.local ? ' good' : '') + '">' + esc(x.pin ? '置顶速报' : x.src || catLabel(x.cat)) + '</span>' +
@@ -210,7 +211,9 @@
             '</div>' +
             '<div class="news-title">' + esc(ct) + '</div>' +
             (cs ? '<div class="news-sum">' + esc(cs) + '</div>' : '') +
-            '</div></button>';
+            '</div>' +
+            '<button class="news-more" type="button" data-nmore="' + i + '" aria-label="摘要与更多操作">⋯</button>' +
+            '</div>';
         }).join('') + '</div>';
       }
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreN">再看 ' + Math.min(30, rows.length - shown.length) + ' 条</button></div>';
@@ -225,19 +228,48 @@
       if ($('#moreN')) $('#moreN').onclick = function () { st.rankLimit += 30; render(); };
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-ni]'); if (!b) return;
-        var x = shown[+b.getAttribute('data-ni')];
+        var more = e.target.closest ? e.target.closest('[data-nmore]') : null;
+        var b = more || (e.target.closest ? e.target.closest('[data-ni]') : null);
+        if (!b) return;
+        var x = shown[+(more ? more.getAttribute('data-nmore') : b.getAttribute('data-ni'))];
+        if (!x) return;
         var ct = cleanText(x.title), cs = cleanText(x.summary);
+        // 点行：直接进应用内观看页（不再先弹 sheet）；Viewer 没加载出来时降级回外部打开
+        if (!more) {
+          if (x.url && w.Viewer && w.Viewer.openArticle) {
+            w.Viewer.openArticle({ title: ct, url: x.url, src: x.src || catLabel(x.cat), at: x.at, summary: cs });
+            return;
+          }
+          if (x.url) { w.Native.openUrl(x.url); return; }
+          // 本机监测条目没有原文链接（url 为空）：退回摘要 sheet
+        }
         openSheet('<h2>' + esc(ct) + '</h2>' +
           '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(x.src || catLabel(x.cat)) + (x.at ? ' · ' + C.ago(x.at) : '') + '</p>' +
           '<p style="margin:0 0 14px;line-height:1.65;color:var(--ink)">' + (cs ? mdToHtml(cs) : '暂无更多摘要，点下方按钮阅读原文。') + '</p>' +
           '<div class="btns">' +
-          (x.url ? '<button class="btn main" id="nOpen">阅读原文</button><button class="btn" id="nCopy">复制链接</button>' : '') +
+          (x.url ? '<button class="btn main" id="nOpen">在应用内阅读</button><button class="btn" id="nCopy">复制链接</button><button class="btn ghost" id="nOpenExt">用系统浏览器打开</button>' : '') +
           '<button class="btn" id="cl">关闭</button></div>', function () {
-          if ($('#nOpen')) $('#nOpen').onclick = function () { w.Native.openUrl(x.url); };
+          if ($('#nOpen')) $('#nOpen').onclick = function () {
+            // 同样走应用内阅读器；Viewer 没加载出来（加载顺序问题）时降级回外部打开
+            if (w.Viewer && w.Viewer.openArticle) {
+              closeSheet();
+              w.Viewer.openArticle({ title: ct, url: x.url, src: x.src || catLabel(x.cat), at: x.at, summary: cs });
+            } else {
+              w.Native.openUrl(x.url);
+            }
+          };
+          if ($('#nOpenExt')) $('#nOpenExt').onclick = function () { w.Native.openUrl(x.url); };
           if ($('#nCopy')) $('#nCopy').onclick = function () { w.Native.copy(x.url); toast('已复制原文链接'); };
           $('#cl').onclick = closeSheet;
         });
+      });
+      // 行是 div[role=button]：补键盘回车 / 空格
+      if (lst) lst.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var b = e.target.closest ? e.target.closest('[data-ni]') : null;
+        if (!b || e.target.closest('[data-nmore]')) return;
+        e.preventDefault();
+        b.click();
       });
     }
 

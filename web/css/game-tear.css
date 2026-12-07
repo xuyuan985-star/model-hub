@@ -191,3 +191,19 @@
     repeating-linear-gradient(90deg,rgba(255,255,255,.8) 0 1px,rgba(255,255,255,0) 1px 71px) 19px 0/100% 100% no-repeat;
   clip-path:polygon(0 100%,0 70%,5% 20%,10% 80%,16% 45%,22% 90%,28% 15%,34% 85%,40% 50%,46% 92%,52% 25%,58% 80%,64% 40%,70% 90%,76% 18%,82% 85%,88% 55%,94% 88%,100% 30%,100% 100%);
 }
+
+/* ---------- 没撕到位：封条平滑卷回初始状态（JS 逐帧写 --pl / --pr） ----------
+ * 回弹期间必须关掉 .gp-pack::before/::after 上那 .14s 的 transform 过渡和纸屑循环动画，
+ * 否则 CSS 过渡会和 JS 每帧改的变量抢同一个 transform，卷回去会一顿一顿。 */
+.gp-pack.reeling::before,.gp-pack.reeling::after{transition:none}
+.gp-pack.reeling .gp-curl::before,.gp-pack.reeling .gp-curl::after{animation:none;opacity:0}
+.gp-pack.reeling .gp-curl{opacity:.7}
+
+/* ---------- 撕到 90% 自动撕完（game.js 的 finishTear，130ms）：只给被撕下那一条一点「绷不住」的加速 ----------
+ * 严禁复用 .reeling：那条规则会 transition:none + 关掉卷角纸屑动画，收尾正是要这些特效一路响到最后。 */
+.gp-pack.finishing::before,.gp-pack.finishing::after{transition:transform .05s linear}
+.gp-pack.finishing .gp-curl::before,.gp-pack.finishing .gp-curl::after{animation-duration:.3s}
+
+/* ---------- 全面屏侧滑返回手势：撕纸检测区左右各内缩 28px，边缘留给系统手势 ----------
+ * 封条视觉不变，只在 JS 的 pointerdown 里按 clientX 判定（见 game.js 的 EDGE_GUARD）。 */
+

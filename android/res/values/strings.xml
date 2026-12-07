@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">模型行情</string>
+    <string name="acc_service_label">模型行情 · 本机 Agent 协作助手</string>
+    <string name="acc_service_desc">用于在模型行情内发出指令后，自动填入并发送给豆包 / DeepSeek / Kimi 等已安装的 AI 客户端，并在需要时协助读取回复内容。</string>
 </resources>

@@ -136,7 +136,9 @@
           ? '<span class="tag good">延迟 ' + pg.ms + 'ms · ' + esc(pg.grade) + '</span>'
           : '<span class="tag zhu">' + esc(pg.error || '测速失败') + (pg.ms ? ' (' + pg.ms + 'ms)' : '') + '</span>') + '</div>';
       }
-      html += '<div class="btns"><button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
+      html += '<div class="btns">' +
+        '<button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
+        '<button class="btn sm" data-chat-acct="' + a.id + '">用于 AI 对话</button>' +
         '<button class="btn sm" data-p="' + a.id + '">测速</button>' +
         '<button class="btn sm" data-d="' + a.id + '">删除</button></div>';
       openSheet(html, function (el) {
@@ -182,6 +184,13 @@
     function bindUsage(el, onDone) {
       el.onclick = function (e) {
         var q = e.target.getAttribute('data-q'), pBtn = e.target.getAttribute('data-p'), d = e.target.getAttribute('data-d');
+        var ca = e.target.getAttribute('data-chat-acct');
+        if (ca && w.Chat && w.Chat._internal && w.Chat._internal.useUsageAccount) {
+          closeSheet();
+          w.Chat.open();
+          w.Chat._internal.useUsageAccount(ca);
+          return;
+        }
         var ac = e.target.closest('[data-acct]');
         if (ac) {
           var hit = U.accounts.filter(function (x) { return x.id === ac.getAttribute('data-acct'); })[0];
@@ -371,7 +380,10 @@
 
     /** 设置子页：存储与备份 */
     function viewStorage() {
+      var inf = C.info || {};
+      var devStr = inf.device ? (esc(inf.device) + ' · Android ' + esc(inf.release || inf.sdk || '')) : '浏览器 / 非原生环境';
       page.innerHTML = '<div class="card">' +
+        '<div class="kv"><span>当前设备</span><span>' + devStr + '</span></div>' +
         '<div class="kv"><span>本地缓存占用</span><span>' + (w.Native.dataSize() / 1048576).toFixed(1) + ' MB</span></div>' +
         '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div>';
       $('#rf').onclick = function () { toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(r.every(Boolean) ? '已刷新' : '部分数据未刷新成功'); render(); }); };
@@ -392,18 +404,37 @@
       $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData(); toast('已清空，请重新打开应用'); }); };
     }
 
-    /** 我的页：额度账号占主要篇幅，下面是两个条目：模型图鉴 / 设置（抽卡已上底栏，不重复） */
+    /**
+     * 我的页（t11 权重布局）：额度账号 → 常用（AI 对话 / 模型图鉴，给大行 + 一句说明）
+     * → 更多（插件工坊 / 设置，收成普通小行）。低权重模块只降占比，入口一律保留、id 不变。
+     */
     function viewMine() {
       var l = w.Update && w.Update.latest;
       page.innerHTML = '<div class="sec" style="padding-top:6px">额度账号</div>' + usageHtml() +
+        '<div class="sec">常用</div>' +
+        '<div class="list boxed">' +
+        '<button class="un-row hot" id="chatOpen"><span class="ur-l"><b>AI 对话</b><small>填好 API Key 就能在应用内聊，不用跳浏览器</small></span><span class="ar">›</span></button>' +
+        '<button class="un-row hot" id="bookOpen"><span class="ur-l"><b>模型图鉴</b><small>抽到的卡都收在这里</small></span><span class="ar">›</span></button>' +
+        '<button class="un-row hot" id="duelOpen"><span class="ur-l"><b>模型对决</b><small>用榜单上的模型卡打一局七圣召唤式对战</small></span><span class="ar">›</span></button></div>' +
         '<div class="sec">更多</div>' +
         '<div class="list boxed">' +
-        '<button class="un-row" id="bookOpen"><span>模型图鉴</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="wsOpen"><span>插件工坊</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div>';
       bindUsage(page);
       $('#bookOpen').onclick = function () { go('game', 'book'); };
       $('#wsOpen').onclick = function () { go('workshop'); };
+      // AI 对话：模块没加载也只提示，不报错（chat.js 由 index.html 引入）
+      $('#chatOpen').onclick = function () {
+        var Ch = w.Chat;
+        if (Ch && Ch.open) { Ch.open(); return; }
+        toast('对话模块还没加载');
+      };
+      // 模型对决：模块没加载也只提示，不报错（duel.js 由 index.html 引入）
+      $('#duelOpen').onclick = function () {
+        var D = w.Duel;
+        if (D && D.open) { D.open(); return; }
+        toast('对决模块还没加载');
+      };
       $('#miscOpen').onclick = function () { go('misc'); };
     }
 
