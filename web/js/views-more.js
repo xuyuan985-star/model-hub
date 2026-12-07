@@ -136,7 +136,9 @@
           ? '<span class="tag good">延迟 ' + pg.ms + 'ms · ' + esc(pg.grade) + '</span>'
           : '<span class="tag zhu">' + esc(pg.error || '测速失败') + (pg.ms ? ' (' + pg.ms + 'ms)' : '') + '</span>') + '</div>';
       }
-      html += '<div class="btns"><button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
+      html += '<div class="btns">' +
+        '<button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
+        '<button class="btn sm" data-chat-acct="' + a.id + '">用于 AI 对话</button>' +
         '<button class="btn sm" data-p="' + a.id + '">测速</button>' +
         '<button class="btn sm" data-d="' + a.id + '">删除</button></div>';
       openSheet(html, function (el) {
@@ -182,6 +184,13 @@
     function bindUsage(el, onDone) {
       el.onclick = function (e) {
         var q = e.target.getAttribute('data-q'), pBtn = e.target.getAttribute('data-p'), d = e.target.getAttribute('data-d');
+        var ca = e.target.getAttribute('data-chat-acct');
+        if (ca && w.Chat && w.Chat._internal && w.Chat._internal.useUsageAccount) {
+          closeSheet();
+          w.Chat.open();
+          w.Chat._internal.useUsageAccount(ca);
+          return;
+        }
         var ac = e.target.closest('[data-acct]');
         if (ac) {
           var hit = U.accounts.filter(function (x) { return x.id === ac.getAttribute('data-acct'); })[0];

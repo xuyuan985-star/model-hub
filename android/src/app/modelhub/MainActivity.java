@@ -61,6 +61,42 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1002;
     private static final int REQ_OVERLAY = 1003;
     private static final int REQ_NOTIFY = 1004;
+    private static final int REQ_BOOT_PERMS = 1005;
+
+    /** 安装后首次进入直接一次性集中申请全部运行时权限（麦克风/相机/存储媒体/通知），避免后续弹窗打断操作。 */
+    private void requestStartupPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        android.content.SharedPreferences sp = getSharedPreferences("boot_prefs", Context.MODE_PRIVATE);
+        if (sp.getBoolean("perms_asked_v1", false)) return;
+        sp.edit().putBoolean("perms_asked_v1", true).apply();
+        List<String> need = new ArrayList<String>();
+        String[] base = new String[] {
+            "android.permission.RECORD_AUDIO",
+            "android.permission.CAMERA"
+        };
+        for (String p : base) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            String[] media = new String[] {
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.READ_MEDIA_IMAGES",
+                "android.permission.READ_MEDIA_VIDEO",
+                "android.permission.READ_MEDIA_AUDIO"
+            };
+            for (String p : media) {
+                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
+            }
+        } else if (checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE") != PackageManager.PERMISSION_GRANTED) {
+            need.add("android.permission.READ_EXTERNAL_STORAGE");
+        }
+        if (!need.isEmpty()) {
+            try {
+                requestPermissions(need.toArray(new String[0]), REQ_BOOT_PERMS);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -137,6 +173,12 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("file:///android_asset/web/index.html");
+        web.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                requestStartupPermissionsIfNeeded();
+            }
+        }, 450);
     }
 
     private boolean isNight() {
@@ -222,6 +264,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_BOOT_PERMS) {
+            js("window.__permResult && window.__permResult(\"boot\",true)");
+            return;
+        }
         if (requestCode == REQ_NOTIFY) {
             boolean ok = grantResults != null && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             js("window.__permResult && window.__permResult(\"notifications\"," + ok + ")");

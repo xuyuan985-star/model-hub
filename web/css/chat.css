@@ -14,13 +14,13 @@
   background: var(--paper);
   color: var(--ink);
   font-family: var(--sans);
-  transform: translateY(18px);
+  transform: translateY(20px) scale(.985);
   opacity: 0;
-  transition: transform 220ms ease, opacity 220ms ease;
+  transition: transform 280ms cubic-bezier(.22, 1, .36, 1), opacity 220ms ease;
 }
 .ch[hidden] { display: none; }
-.ch:not([hidden]) { transform: translateY(0); opacity: 1; }
-.ch.out { transform: translateY(18px); opacity: 0; }
+.ch:not([hidden]) { transform: translateY(0) scale(1); opacity: 1; }
+.ch.out { transform: translateY(20px) scale(.985); opacity: 0; }
 
 body.ch-open { overflow: hidden; }
 
@@ -499,30 +499,61 @@ body.ch-open { overflow: hidden; }
   outline: 0;
 }
 .ch-input textarea::placeholder { color: var(--ink3); }
-.ch-send, .ch-stop {
+.ch-action {
   flex: 0 0 auto;
   position: relative;
-  height: 36px;
-  min-width: 54px;
-  margin-bottom: 2px;
-  padding: 0 13px;
-  border: 1px solid var(--zhu);
-  border-radius: 99px;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 1px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--line2);
+  color: var(--ink3);
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(.22, 1, .36, 1), background-color 180ms ease, color 180ms ease;
+}
+.ch-action::after { content: ''; position: absolute; left: -3px; top: -3px; right: -3px; bottom: -3px; }
+.ch-action:active { transform: scale(.9); }
+.ch-action.ready {
   background: var(--zhu);
   color: var(--surface);
-  font: 600 13px/1 var(--sans);
-  cursor: pointer;
-  transition: transform 120ms ease, opacity 120ms ease;
 }
-.ch-send::after, .ch-stop::after { content: ''; position: absolute; left: -2px; top: -4px; right: -2px; bottom: -4px; }
-.ch-send:active, .ch-stop:active { transform: scale(.96); opacity: .85; }
-.ch-send:disabled { opacity: .5; }
-.ch-stop {
-  border-color: var(--line);
-  background: var(--paper);
-  color: var(--ink);
+.ch-action.busy {
+  background: var(--ink);
+  color: var(--surface);
 }
-.ch-stop[hidden] { display: none; }
+.ch-act-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+.ch-act-ico svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ch-stop-sq {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: currentColor;
+  animation: chStopPulse 1.2s ease-in-out infinite;
+}
+@keyframes chStopPulse {
+  0%, 100% { transform: scale(1); opacity: .92; }
+  50% { transform: scale(.86); opacity: 1; }
+}
 
 /* ---------- 子面板（会话 / 模型 / 设置） ---------- */
 .ch-mask {
@@ -699,15 +730,23 @@ body.ch-open { overflow: hidden; }
 .ch-page-sec { margin: 16px 0 8px; font: 600 12.5px/1.4 var(--sans); color: var(--ink2); }
 .ch-perm-st { flex: 0 0 auto; font: 600 11.5px/1 var(--sans); color: var(--ink3); padding: 4px 8px; border-radius: 99px; background: var(--paper); border: 1px solid var(--line2); }
 .ch-perm-st.on { color: var(--good); border-color: transparent; background: rgba(19, 122, 89, .12); }
+.ch-picklist { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.ch-stat-dates { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.ch-stat-dates input {
+  flex: 1 1 0; min-width: 0; height: 40px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--ink); font-size: 13px;
+}
+.ch-stat-dates span { color: var(--ink3); font-size: 12px; }
 .ch-page {
   position: absolute; left: 0; top: 0; right: 0; bottom: 0;
   z-index: 6; display: flex; flex-direction: column;
   background: var(--paper); color: var(--ink);
-  transform: translateX(16px); opacity: 0;
-  transition: transform 180ms ease, opacity 180ms ease;
+  transform: translateX(26px); opacity: 0;
+  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease;
 }
 .ch-page[hidden] { display: none; }
-.ch-page:not([hidden]) { transform: translateX(0); opacity: 1; }
+.ch-page.show { transform: translateX(0); opacity: 1; }
 .ch-page-hd {
   flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
   min-height: 54px; padding: 6px 10px;

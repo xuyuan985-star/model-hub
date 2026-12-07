@@ -589,12 +589,12 @@ body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze 
 .sub .flag{display:inline-block;width:13px;height:9px;margin-left:3px;vertical-align:-1px;border-radius:1px;box-shadow:0 0 0 .5px rgba(0,0,0,.18);object-fit:cover}
 
 /* ---------- 页面切换动画（只用 transform / opacity；系统「减少动态效果」时由上方全局规则整体关闭） ---------- */
-@keyframes pgFade{from{opacity:0}to{opacity:1}}
-@keyframes pgInL{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}
-@keyframes pgInR{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}
-#page.pg-fade{animation:pgFade .16s ease-out both}
-#page.pg-in-l{animation:pgInL .24s cubic-bezier(.22,.7,.3,1) both}
-#page.pg-in-r{animation:pgInR .24s cubic-bezier(.22,.7,.3,1) both}
+@keyframes pgFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pgInL{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes pgInR{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+#page.pg-fade{animation:pgFade .22s cubic-bezier(.22,1,.36,1) both}
+#page.pg-in-l{animation:pgInL .28s cubic-bezier(.22,1,.36,1) both}
+#page.pg-in-r{animation:pgInR .28s cubic-bezier(.22,1,.36,1) both}
 
 /* 底部弹层 / 居中对话框的退场：先播动画再隐藏 */
 @keyframes shDown{to{transform:translateY(100%);opacity:.5}}

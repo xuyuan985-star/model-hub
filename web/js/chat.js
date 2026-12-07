@@ -26,11 +26,14 @@
   /** 密钥占位符：两个左花括号 + secret: + 账户id + 两个右花括号。用拼接拼出来，别写完整字面量。 */
   function secretRef(id) { return '{' + '{secret:' + id + '}' + '}'; }
 
-  var DEF = { provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', stream: false, system: '', verified: false, models: [], personas: [], defaultPersonaId: '' };
+  var DEF = { provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', stream: false, system: '', verified: false, models: [], rememberedModels: [], activeAccountId: '', personas: [], defaultPersonaId: '', memoryNote: '', localRules: [] };
   var S = C.store.get(FILE, null) || {};
   var cfg = Object.assign({}, DEF, S.cfg || {});
   if (!Array.isArray(cfg.personas)) cfg.personas = [];
+  if (!Array.isArray(cfg.rememberedModels)) cfg.rememberedModels = [];
+  if (!Array.isArray(cfg.localRules)) cfg.localRules = [];
   if (typeof cfg.defaultPersonaId !== 'string') cfg.defaultPersonaId = '';
+  if (typeof cfg.activeAccountId !== 'string') cfg.activeAccountId = '';
   // 兼容旧版 system 字段：迁移成一张默认人格卡，不丢用户已写提示词
   if (!cfg.personas.length && cfg.system && String(cfg.system).trim()) {
     var migId = 'p_legacy';
@@ -39,6 +42,91 @@
   }
   var sessions = Array.isArray(S.sessions) ? S.sessions : [];
   var curId = S.curId || (sessions[0] ? sessions[0].id : '');
+
+  /** 与「我的 → 额度账号」互通：确定当前用于请求的 secretId / 供应商 / 网址 */
+  function activeUsageAccount() {
+    var U = w.Usage;
+    if (!U || !Array.isArray(U.accounts)) return null;
+    if (cfg.activeAccountId) {
+      var hit = U.accounts.filter(function (a) { return a.id === cfg.activeAccountId; })[0];
+      if (hit) return hit;
+    }
+    return null;
+  }
+  function activeSecretId() {
+    var ac = activeUsageAccount();
+    if (ac) {
+      try { if (N.hasSecret(ac.id)) return ac.id; } catch (e) {}
+    }
+    return SECRET_ID;
+  }
+  /** 兼容两处入口：若用户在「我的」记过额度账号而 Chat 尚未单独设过 key，自动同步激活第一个账号 */
+  function syncFromUsageIfNeeded() {
+    var U = w.Usage;
+    if (!U || !Array.isArray(U.accounts) || !U.accounts.length) return;
+    if (!hasKey() && !cfg.activeAccountId) {
+      var first = U.accounts[0];
+      useUsageAccount(first.id, true);
+    }
+  }
+  function useUsageAccount(id, silent) {
+    var U = w.Usage;
+    if (!U) return false;
+    var a = (U.accounts || []).filter(function (x) { return x.id === id; })[0];
+    if (!a) return false;
+    cfg.activeAccountId = a.id;
+    cfg.provider = a.providerId === 'newapi' ? 'custom' : (a.providerId || 'custom');
+    var bu = U.chatBaseUrl ? U.chatBaseUrl(a) : (a.baseUrl || '');
+    if (bu) cfg.baseUrl = bu;
+    cfg.models = Array.isArray(a.models) ? a.models.slice() : cfg.models;
+    cfg.rememberedModels = Array.isArray(a.rememberedModels) ? a.rememberedModels.slice() : [];
+    if (a.defaultModel) cfg.model = a.defaultModel;
+    else if (cfg.rememberedModels.length) cfg.model = cfg.rememberedModels[0];
+    else {
+      var pr = PRESETS.filter(function (x) { return x.id === cfg.provider; })[0];
+      if (pr && pr.models.length) cfg.model = pr.models[0];
+    }
+    cfg.verified = true;
+    save();
+    if (!silent) { render(); toast('已切换到 API：' + (a.label || a.providerId)); }
+    return true;
+  }
+  /** 把在 Chat 接口设置里保存的 URL/Key 反向同步记入「我的 → 额度账号」，实现完全互通互记 */
+  function syncChatKeyToUsage(rawKey) {
+    var U = w.Usage;
+    if (!U || !Array.isArray(U.accounts)) return;
+    var bu = baseUrl().replace(/\/(v1|api\/v1)$/i, '');
+    var pid = cfg.provider === 'custom' ? 'newapi' : (U.get && U.get(cfg.provider) ? cfg.provider : 'newapi');
+    var ac = activeUsageAccount();
+    if (!ac) {
+      for (var i = 0; i < U.accounts.length; i++) {
+        var x = U.accounts[i];
+        var xb = (U.chatBaseUrl ? U.chatBaseUrl(x) : (x.baseUrl || '')).replace(/\/(v1|api\/v1)$/i, '');
+        if (xb && xb === bu) { ac = x; break; }
+      }
+    }
+    if (ac) {
+      ac.baseUrl = bu;
+      ac.models = cfg.models ? cfg.models.slice() : [];
+      ac.rememberedModels = cfg.rememberedModels ? cfg.rememberedModels.slice() : [];
+      ac.defaultModel = cfg.model;
+      if (rawKey) try { N.setSecret(ac.id, rawKey); } catch (e) {}
+      cfg.activeAccountId = ac.id;
+      U.saveAccounts();
+      C.emit('usage');
+    } else if (rawKey && U.get && U.get(pid)) {
+      var created = U.addAccount({
+        providerId: pid,
+        label: preset(cfg.provider).name,
+        baseUrl: bu,
+        models: cfg.models ? cfg.models.slice() : [],
+        rememberedModels: cfg.rememberedModels ? cfg.rememberedModels.slice() : [],
+        defaultModel: cfg.model
+      }, rawKey);
+      cfg.activeAccountId = created.id;
+      C.emit('usage');
+    }
+  }
 
   function personaById(id) {
     if (!id) return null;
@@ -54,15 +142,37 @@
     return defaultPersona();
   }
   function sessionSystemPrompt(s) {
+    var parts = [];
     var p = sessionPersona(s);
-    if (p && p.prompt && String(p.prompt).trim()) return String(p.prompt).trim();
-    return '';
+    if (p && p.prompt && String(p.prompt).trim()) parts.push(String(p.prompt).trim());
+    if (cfg.memoryNote && String(cfg.memoryNote).trim()) parts.push('【长期记忆 / 用户背景】\n' + String(cfg.memoryNote).trim());
+    var rules = (cfg.localRules || []).filter(function (r) { return r && r.on !== false && r.text; });
+    if (rules.length) {
+      parts.push('【行为约束（本地规则引擎）】\n' + rules.map(function (r) { return '- ' + String(r.text).trim(); }).join('\n'));
+    }
+    return parts.join('\n\n');
   }
 
   function save() {
+    var ac = activeUsageAccount();
+    if (ac) {
+      ac.models = cfg.models ? cfg.models.slice() : [];
+      ac.rememberedModels = cfg.rememberedModels ? cfg.rememberedModels.slice() : [];
+      ac.defaultModel = cfg.model;
+      if (w.Usage && w.Usage.saveAccounts) w.Usage.saveAccounts();
+    }
     C.store.set(FILE, { v: 1, cfg: cfg, sessions: sessions, curId: curId });
   }
-  function hasKey() { try { return !!N.hasSecret(SECRET_ID); } catch (e) { return false; } }
+  function hasKey() {
+    try {
+      if (N.hasSecret(activeSecretId())) return true;
+      var U = w.Usage;
+      if (U && Array.isArray(U.accounts) && U.accounts.length) {
+        return U.accounts.some(function (a) { try { return !!N.hasSecret(a.id); } catch (e) { return false; } });
+      }
+      return !!N.hasSecret(SECRET_ID);
+    } catch (e) { return false; }
+  }
   function isReady() { return hasKey() && !!cfg.verified && !!baseUrl(); }
 
   // ---------- 预设 ----------
@@ -89,7 +199,7 @@
     return b + path;
   }
   function authHeaders() {
-    return { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer ' + secretRef(SECRET_ID) };
+    return { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer ' + secretRef(activeSecretId()) };
   }
 
   // ---------- 错误翻译（全部中文） ----------
@@ -130,7 +240,7 @@
   function get(path) {
     var url = apiUrl(path);
     if (!url) return Promise.resolve({ status: 0, error: '还没填网址' });
-    return C.net(url, { method: 'GET', headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + secretRef(SECRET_ID) }, timeoutMs: 20000 });
+    return C.net(url, { method: 'GET', headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + secretRef(activeSecretId()) }, timeoutMs: 20000 });
   }
 
   /** 从各种形状的返回里挖出文本 */
@@ -364,8 +474,7 @@
           '<textarea rows="1" placeholder="发消息或输入需求…" autocomplete="off"></textarea>' +
           '<button class="ch-in-ico" type="button" data-chact="voice" aria-label="语音输入">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>' +
-          '<button class="ch-send" type="button">发送</button>' +
-          '<button class="ch-stop" type="button" hidden>停止</button>' +
+          '<button class="ch-action" type="button" aria-label="发送"><span class="ch-act-ico">↑</span></button>' +
         '</div>' +
       '</footer>' +
       '<div class="ch-mask" hidden></div>' +
@@ -375,7 +484,7 @@
       '<aside class="ch-side" hidden aria-label="侧边栏"></aside>';
     doc.body.appendChild(layer);
     bodyEl = $('.ch-body', layer); inputEl = $('.ch-input textarea', layer);
-    sendBtn = $('.ch-send', layer); stopBtn = $('.ch-stop', layer); toEndBtn = $('.ch-toend', layer);
+    sendBtn = $('.ch-action', layer); stopBtn = null; toEndBtn = $('.ch-toend', layer);
     ttlEl = $('.ch-ttl', layer); subEl = $('.ch-sub', layer); maskEl = $('.ch-mask', layer); pageEl = $('.ch-page', layer);
     shadeEl = $('.ch-shade', layer); sideEl = $('.ch-side', layer);
     popEl = $('.ch-pop', layer); fileEl = $('#chFile', layer);
@@ -385,13 +494,12 @@
     bindLongPress();
     maskEl.onclick = function () { hideSub(); };
     shadeEl.onclick = function () { closeSide(); };
-    sendBtn.onclick = function () { submit(); };
-    stopBtn.onclick = function () { stopGen(); };
+    sendBtn.onclick = function () { onActionClick(); };
     toEndBtn.onclick = function () { stick = true; forceStick = true; render(); };
     if (fileEl) fileEl.addEventListener('change', onFilePick);
-    inputEl.addEventListener('input', autoGrow);
+    inputEl.addEventListener('input', function () { autoGrow(); syncActionBtn(); });
     inputEl.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); onActionClick(); }
     });
     bodyEl.addEventListener('scroll', onBodyScroll, { passive: true });
     return layer;
@@ -453,10 +561,40 @@
     });
   }
 
+  function syncActionBtn() {
+    if (!sendBtn || !inputEl) return;
+    var hasTxt = String(inputEl.value || '').trim().length > 0;
+    var mode = hasTxt ? 'send' : (busy ? 'stop' : 'idle');
+    sendBtn.setAttribute('data-state', mode);
+    sendBtn.classList.toggle('ready', hasTxt);
+    sendBtn.classList.toggle('busy', mode === 'stop');
+    sendBtn.disabled = false;
+    var ico = $('.ch-act-ico', sendBtn);
+    if (mode === 'stop') {
+      if (ico) ico.innerHTML = '<i class="ch-stop-sq" aria-hidden="true"></i>';
+      sendBtn.setAttribute('aria-label', '停止生成');
+    } else {
+      if (ico) ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+      sendBtn.setAttribute('aria-label', hasTxt && busy ? '打断并发送' : '发送');
+    }
+  }
+  function onActionClick() {
+    var hasTxt = inputEl && String(inputEl.value || '').trim().length > 0;
+    if (busy) {
+      if (hasTxt) {
+        submit(true); // 生成中文本框有内容/附件：直接打断当前生成并强制注入继续发送
+      } else {
+        stopGen();
+      }
+      return;
+    }
+    submit(false);
+  }
   function fillInput(text) {
     if (!inputEl) return;
     inputEl.value = String(text == null ? '' : text);
     autoGrow();
+    syncActionBtn();
     try { inputEl.focus(); } catch (e) {}
   }
 
@@ -601,8 +739,10 @@
       if (sideOpen) closeSide();
       if (k === 'model') { if (!isReady()) showSettings(); else showModels(); }
       else if (k === 'sessions') showSessions();
-      else if (k === 'settings' || k === 'usage') showSettings();
+      else if (k === 'settings') showSettings();
+      else if (k === 'usage' || k === 'stats') showUsagePage();
       else if (k === 'personas') showPersonas();
+      else if (k === 'local') showLocalSuite();
       else if (k === 'agents') showAgents();
       else if (k === 'close') { if (personaOpen) hidePersonas(); else if (settingsOpen) hideSettings(); else hideSub(); }
       return;
@@ -641,6 +781,27 @@
       if (v === 'clear') { clearKey(); return; }
       if (v === 'models') { fetchModelsInto(); return; }
       if (v === 'perm' && pv) { requestPerm(pv); return; }
+      if (v === 'useacct' && pv) { useUsageAccount(pv); showSettings(); return; }
+      if (v === 'refreshacct' && pv) { if (w.Usage && w.Usage.refreshAccount) { toast('正在查额度…'); w.Usage.refreshAccount(pv).then(function (r) { toast(r && r.ok ? '额度已更新' : (r && r.error || '查询失败')); if (settingsOpen) showSettings(); if (personaOpen) showUsagePage(); }); } return; }
+      if (v === 'statrange' && pv) { statsRange = pv; showUsagePage(); return; }
+      if (v === 'statcustom') {
+        var sd = $('#chStatFrom', pageEl), ed = $('#chStatTo', pageEl);
+        if (sd && ed) { statsFrom = sd.value || ''; statsTo = ed.value || ''; statsRange = 'custom'; showUsagePage(); }
+        return;
+      }
+      if (v === 'mtog' && pv) { toggleRememberModel(pv); return; }
+      if (v === 'msavepick') { savePickedModels(); return; }
+      if (v === 'mallsel') { toggleAllPickedModels(true); return; }
+      if (v === 'mallclr') { toggleAllPickedModels(false); return; }
+      if (v === 'memclear') { cfg.memoryNote = ''; save(); toast('已清空长期记忆'); showLocalSuite(); return; }
+      if (v === 'memsave') {
+        var me = $('#chLocalMem', pageEl);
+        cfg.memoryNote = me ? String(me.value || '').trim() : '';
+        save(); toast('已保存长期记忆'); showLocalSuite(); return;
+      }
+      if (v === 'ruleadd') { addLocalRule(); return; }
+      if (v === 'ruletog' && pv != null) { var rx = cfg.localRules[+pv]; if (rx) { rx.on = !rx.on; save(); showLocalSuite(); } return; }
+      if (v === 'ruledel' && pv != null) { cfg.localRules.splice(+pv, 1); save(); showLocalSuite(); return; }
       if (v === 'agent' && pv) { launchAgent(pv); return; }
       if (v === 'agentweb' && pv) { openAgentTab(pv); return; }
       if (v === 'agenttab' && pv) { activeAgentId = pv; showAgents(); return; }
@@ -752,21 +913,43 @@
     return '<div class="ch-usage"><span>' + (u.est ? '约 ' : '') + u.total.toLocaleString() + ' tok（' + u.inTok.toLocaleString() + ' 入 / ' + u.outTok.toLocaleString() + ' 出' +
       (u.cr ? ' · 缓存 ' + u.hitRate + '%' : '') + '）' + timeStr + '</span><b>' + money + '</b></div>';
   }
-  function usageStats() {
-    var tot = { inTok: 0, outTok: 0, cr: 0, cw: 0, total: 0, usd: 0, known: 0, n: 0, lastOutTok: 0, lastMs: 0, sumMs: 0, firstMs: 0 };
+  var statsRange = 'all', statsFrom = '', statsTo = '';
+  function rangeBounds() {
+    var now = Date.now(), d = new Date(), sod = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    if (statsRange === 'today') return { from: sod, to: now + 864e5 };
+    if (statsRange === '7d') return { from: now - 7 * 864e5, to: now + 864e5 };
+    if (statsRange === '30d') return { from: now - 30 * 864e5, to: now + 864e5 };
+    if (statsRange === 'custom') {
+      var f = statsFrom ? Date.parse(statsFrom + 'T00:00:00') : 0;
+      var t = statsTo ? Date.parse(statsTo + 'T23:59:59') : now + 864e5;
+      return { from: isFinite(f) ? f : 0, to: isFinite(t) ? t : now + 864e5 };
+    }
+    return { from: 0, to: Infinity };
+  }
+  function usageStats(range) {
+    var b = range || { from: 0, to: Infinity };
+    var tot = { inTok: 0, outTok: 0, cr: 0, cw: 0, total: 0, usd: 0, known: 0, n: 0, lastOutTok: 0, lastMs: 0, sumMs: 0, firstMs: 0, byVendor: {} };
     sessions.forEach(function (s) { (s.msgs || []).forEach(function (m) {
       if (m.role !== 'assistant' || m.err) return;
+      var at = m.at || s.at || 0;
+      if (at < b.from || at > b.to) return;
       var u = normUsage(m.use);
       if (!u.total && m.content) u = ensureUsage(null, [], m.content);
       if (!u || !u.total) return;
       var c = costOf(u, m.model);
       tot.inTok += u.inTok; tot.outTok += u.outTok; tot.cr += u.cr; tot.cw += u.cw; tot.total += u.total;
       tot.n++; if (c.known) { tot.usd += c.usd; tot.known++; }
+      var vn = m.provider || preset(cfg.provider).name;
+      if (!tot.byVendor[vn]) tot.byVendor[vn] = { name: vn, tok: 0, inTok: 0, outTok: 0, usd: 0, known: 0, n: 0, sumMs: 0, outForSp: 0 };
+      var vb = tot.byVendor[vn];
+      vb.tok += u.total; vb.inTok += u.inTok; vb.outTok += u.outTok; vb.n++;
+      if (c.known) { vb.usd += c.usd; vb.known++; }
       if (m.ms > 0) {
         tot.sumMs += m.ms;
         tot.lastMs = m.ms;
         tot.lastOutTok = u.outTok || u.total;
-        if (!tot.firstMs) tot.firstMs = m.ttftMs || m.ms;
+        vb.sumMs += m.ms; vb.outForSp += (u.outTok || u.total);
+        if (!tot.firstMs || (m.ttftMs || m.ms) < tot.firstMs) tot.firstMs = m.ttftMs || m.ms;
       }
     }); });
     tot.usdKnown = tot.known > 0;
@@ -776,7 +959,6 @@
   }
   function contextPct() {
     var s = cur(), sp = modelSpecOf(cfg.model), cap = (sp && sp.ctx > 0) ? sp.ctx : 128000;
-    // 若最后一条回答带了真实 prompt_tokens + completion_tokens，直接按真实上下文占比算
     for (var i = (s.msgs || []).length - 1; i >= 0; i--) {
       var m = s.msgs[i];
       if (m.role === 'assistant' && m.use && !m.use.est && m.use.total > 0) {
@@ -787,23 +969,65 @@
     (s.msgs || []).forEach(function (m) { tok += estTokens(m.content) + 4; });
     return Math.min(100, Math.round(tok / cap * 1000) / 10);
   }
-  function usagePanelHtml() {
-    var t = usageStats();
+  /** 独立「用量统计」全屏页面：支持时间段筛选、各维度明细、各厂商/余额汇总 */
+  function showUsagePage() {
+    hideSub();
+    settingsOpen = false;
+    personaOpen = true;
+    var b = rangeBounds(), t = usageStats(b);
     var sp = modelSpecOf(cfg.model), capStr = (sp && sp.ctx) ? Math.round(sp.ctx / 1000) + 'K' : '128K';
     var kv = function (k, v) { return '<div class="ch-urow"><span>' + k + '</span><b>' + v + '</b></div>'; };
-    return '<div class="ch-side-usage">' +
-      '<div class="ch-side-sec ch-u-sec"><span>用量统计</span><small>' + esc(cfg.model || '') + ' · ' + capStr + '</small></div>' +
-      '<div class="ch-usage-panel">' +
-      kv('上下文占比', contextPct() + '%') +
-      kv('缓存命中率', t.hitRate + '%') +
-      kv('Token 消耗总量', t.total.toLocaleString()) +
-      kv('供应商', esc(preset(cfg.provider).name)) +
-      kv('新增输入 / 输出', t.inTok.toLocaleString() + ' / ' + t.outTok.toLocaleString()) +
-      kv('缓存命中 / 写入', t.cr.toLocaleString() + ' / ' + t.cw.toLocaleString()) +
-      kv('命中速度', t.speed > 0 ? t.speed + ' tok/s' : '—') +
-      kv('首字 / 耗时', t.firstMs ? (t.firstMs / 1000).toFixed(1) + 's / ' + (t.lastMs / 1000).toFixed(1) + 's' : '—') +
-      kv('预估费用', t.usdKnown ? fmtCost(t.usd) : '价格未知') +
-      '</div></div>';
+    var vendors = Object.keys(t.byVendor).map(function (k) { return t.byVendor[k]; }).sort(function (a, b1) { return b1.tok - a.tok; });
+    var accts = (w.Usage && w.Usage.accounts) || [];
+    var acctRows = accts.map(function (a) {
+      var r = w.Usage.results && w.Usage.results[a.id];
+      var f = r && r.ok ? r.fields : null;
+      var rem = f && f.remaining != null ? ((r.unit === 'CNY' ? '¥' : '$') + (+f.remaining).toFixed(2)) : (r ? '查询失败' : '未查询');
+      var isOn = cfg.activeAccountId === a.id;
+      return '<div class="ch-item' + (isOn ? ' on' : '') + '">' +
+        '<button class="ch-it ch-pick" type="button" data-chpick="useacct" data-chpv="' + esc(a.id) + '" style="border:0;background:none;padding:0">' +
+        '<b>' + esc(a.label || a.providerId) + (isOn ? ' · 当前对话使用中' : '') + '</b>' +
+        '<small>余额：' + esc(rem) + (a.defaultModel ? ' · ' + esc(a.defaultModel) : '') + '</small></button>' +
+        '<button class="ch-btn sm" type="button" data-chpick="refreshacct" data-chpv="' + esc(a.id) + '">查额度</button></div>';
+    }).join('');
+
+    pageEl.innerHTML =
+      '<div class="ch-page-hd">' +
+        '<button class="ch-page-back" type="button" data-chact="close" aria-label="返回">‹</button>' +
+        '<h2>用量统计与额度</h2>' +
+      '</div>' +
+      '<div class="ch-page-body">' +
+        '<div class="ch-chips" style="margin-bottom:8px">' +
+          [['all', '全部时间'], ['today', '今天'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['custom', '自定义']].map(function (x) {
+            return '<button class="chip ch-chip' + (statsRange === x[0] ? ' on' : '') + '" type="button" data-chpick="statrange" data-chpv="' + x[0] + '">' + x[1] + '</button>';
+          }).join('') +
+        '</div>' +
+        (statsRange === 'custom'
+          ? '<div class="ch-stat-dates"><input type="date" id="chStatFrom" value="' + esc(statsFrom) + '"><span>至</span><input type="date" id="chStatTo" value="' + esc(statsTo) + '"><button class="ch-btn sm main" type="button" data-chpick="statcustom">筛选</button></div>'
+          : '') +
+        '<div class="ch-pcard on">' +
+          '<div class="ch-pcard-hd"><b>当前窗口与时间段统计</b><span class="ch-pcard-tags"><i class="ch-ptag on">' + esc(cfg.model || '') + ' · ' + capStr + '</i></span></div>' +
+          kv('当前上下文占比', contextPct() + '%') +
+          kv('缓存命中率', t.hitRate + '%') +
+          kv('Token 消耗总量', t.total.toLocaleString() + '（' + t.n + ' 轮）') +
+          kv('当前供应商', esc(preset(cfg.provider).name)) +
+          kv('新增输入 / 输出', t.inTok.toLocaleString() + ' / ' + t.outTok.toLocaleString()) +
+          kv('缓存命中 / 写入', t.cr.toLocaleString() + ' / ' + t.cw.toLocaleString()) +
+          kv('命中输出速度', t.speed > 0 ? t.speed + ' tok/s' : '—') +
+          kv('最快首字 / 末次耗时', t.firstMs ? (t.firstMs / 1000).toFixed(1) + 's / ' + (t.lastMs / 1000).toFixed(1) + 's' : '—') +
+          kv('预估费用', t.usdKnown ? fmtCost(t.usd) : '价格未知') +
+        '</div>' +
+        '<div class="ch-page-sec">按供应商汇总（时间段内）</div>' +
+        (vendors.length ? '<div class="ch-list" style="margin-bottom:12px">' + vendors.map(function (v) {
+          var vsp = v.sumMs > 0 ? Math.round(v.outForSp / (v.sumMs / 1000)) + ' tok/s' : '—';
+          return '<div class="ch-item"><span class="ch-it"><b>' + esc(v.name) + ' · ' + v.tok.toLocaleString() + ' tok</b>' +
+            '<small>' + v.n + ' 次 · 入 ' + v.inTok.toLocaleString() + ' / 出 ' + v.outTok.toLocaleString() + ' · ' + vsp + '</small></span>' +
+            '<span class="ch-perm-st on">' + (v.known ? fmtCost(v.usd) : '—') + '</span></div>';
+        }).join('') + '</div>' : '<div class="ch-empty" style="padding:12px">该时间段内暂无对话消耗记录</div>') +
+        '<div class="ch-page-sec">已记账户与实时余额（与「我的」页同步）</div>' +
+        (acctRows ? '<div class="ch-list">' + acctRows + '</div>' : '<div class="ch-empty" style="padding:12px">暂无关联额度账号，到接口设置或「我的」添加密钥即可同步查看</div>') +
+      '</div>';
+    showPagePanel();
   }
   function metaOf(m) {
     var name = String((m && m.model) || cfg.model || '模型');
@@ -854,9 +1078,8 @@
     $$('.ch-md', bodyEl).forEach(decorate);
     if (forceStick || stick) { bodyEl.scrollTop = bodyEl.scrollHeight; stick = true; }
     forceStick = false;
-    inputEl.disabled = false; sendBtn.disabled = busy;
-    sendBtn.textContent = busy ? '生成中' : '发送';
-    if (stopBtn) stopBtn.hidden = !busy;
+    inputEl.disabled = false;
+    syncActionBtn();
     updateToEnd();
     if (sideOpen) renderSide();
   }
@@ -874,15 +1097,28 @@
   }
 
   // ---------- 发送 ----------
-  function submit() {
-    if (busy) return;
+  function submit(forceInject) {
+    if (busy && !forceInject) return;
     var text = String(inputEl.value || '').trim();
     if (!text) { toast('先写点内容'); return; }
     if (!isReady()) { showSettings(); toast(hasKey() ? '密钥还没通过测试连接' : '先填 API Key'); return; }
     var s = cur();
+    if (busy && forceInject) {
+      // 生成中继续发送：作废上一轮在途请求，保留已输出的半截内容后把新指令强制注入并续发
+      genSeq++;
+      liveStop();
+      var prevLast = s.msgs[s.msgs.length - 1];
+      if (prevLast && prevLast.streaming) {
+        prevLast.streaming = false;
+        if (prevLast.content) prevLast.stopped = true;
+        else s.msgs.pop();
+      }
+      busy = false;
+      toast('已注入新指令并继续生成');
+    }
     s.msgs.push({ role: 'user', content: text, at: Date.now() });
     if (s.msgs.length === 1) s.title = text.replace(/\s+/g, ' ').slice(0, 18);
-    inputEl.value = ''; autoGrow();
+    inputEl.value = ''; autoGrow(); syncActionBtn();
     runTurn(s);
   }
   function livePaint() {
@@ -892,6 +1128,7 @@
   function liveStop() { if (liveT) { clearTimeout(liveT); liveT = 0; } }
   function runTurn(s) {
     var my = ++genSeq;
+    var pLabel = preset(cfg.provider).name;
     busy = true; forceStick = true; render();
     var msgs = [];
     var sysPrompt = sessionSystemPrompt(s);
@@ -901,22 +1138,22 @@
     var go = cfg.stream ? sendStream : send;
     go(msgs, {}, function (delta) {
       if (my !== genSeq) return;             // 这一轮已被「停止生成」作废
-      if (!live) { live = { role: 'assistant', content: '', reason: '', at: Date.now(), model: cfg.model, streaming: true }; s.msgs.push(live); }
+      if (!live) { live = { role: 'assistant', content: '', reason: '', at: Date.now(), model: cfg.model, provider: pLabel, streaming: true }; s.msgs.push(live); }
       live.content += String(delta == null ? '' : delta);
       livePaint();
     }).then(function (r) {
       if (my !== genSeq) return;             // 迟到的结果直接丢弃
       liveStop(); busy = false;
       var fin = r.ok
-        ? { role: 'assistant', content: r.text, reason: r.reason || '', at: Date.now(), ms: r.ms, ttftMs: r.ttftMs || r.ms, model: cfg.model, use: r.usage || null }
-        : { role: 'assistant', content: '', err: r.error || '请求失败', at: Date.now(), model: cfg.model };
+        ? { role: 'assistant', content: r.text, reason: r.reason || '', at: Date.now(), ms: r.ms, ttftMs: r.ttftMs || r.ms, model: cfg.model, provider: pLabel, use: r.usage || null }
+        : { role: 'assistant', content: '', err: r.error || '请求失败', at: Date.now(), model: cfg.model, provider: pLabel };
       var ix = live ? s.msgs.indexOf(live) : -1;
       if (ix >= 0) s.msgs[ix] = fin; else s.msgs.push(fin);
       touch(s); save(); render();
     }).catch(function (e) {
       if (my !== genSeq) return;
       liveStop(); busy = false;
-      var fin2 = { role: 'assistant', content: '', err: '出错了：' + ((e && e.message) || String(e)), at: Date.now(), model: cfg.model };
+      var fin2 = { role: 'assistant', content: '', err: '出错了：' + ((e && e.message) || String(e)), at: Date.now(), model: cfg.model, provider: pLabel };
       var ix2 = live ? s.msgs.indexOf(live) : -1;
       if (ix2 >= 0) s.msgs[ix2] = fin2; else s.msgs.push(fin2);
       save(); render();
@@ -993,13 +1230,18 @@
         '<button class="ch-snav" type="button" data-chact="settings">' +
           '<span class="ch-snav-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.42 1.09H21a2 2 0 0 1 0 4h-.09c-.65.09-1.16.49-1.51 1z"/></svg></span>' +
           '<span class="ch-snav-tx"><b>接口设置</b><small>网址 / 密钥 / 模型</small></span></button>' +
+        '<button class="ch-snav" type="button" data-chact="usage">' +
+          '<span class="ch-snav-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span>' +
+          '<span class="ch-snav-tx"><b>用量统计</b><small>' + contextPct() + '% 上下文 · ' + usageStats().total.toLocaleString() + ' tok</small></span></button>' +
+        '<button class="ch-snav" type="button" data-chact="local">' +
+          '<span class="ch-snav-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>' +
+          '<span class="ch-snav-tx"><b>本地化中心</b><small>长期记忆 · 规则 · 离线推演</small></span></button>' +
         '<button class="ch-snav" type="button" data-chact="agents">' +
           '<span class="ch-snav-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg></span>' +
           '<span class="ch-snav-tx"><b>本机 Agent</b><small>调用已安装的 AI App</small></span></button>' +
         '<button class="ch-side-all" type="button" data-chact="sessions">查看全部（' + sessions.length + '）</button>' +
       '</div>' +
       '<div class="ch-side-scroll">' +
-        usagePanelHtml() +
         '<div class="ch-side-sec"><span>最近</span><button type="button" data-chact="sessions" aria-label="会话管理">⋯</button></div>' +
         '<div class="ch-slist">' + sideRowsHtml(q) + '</div>' +
       '</div>' +
@@ -1112,50 +1354,135 @@
 
   function formEl() { return settingsOpen && pageEl ? pageEl : subEl; }
 
-  var modelFilterQ = '';
+  var modelFilterQ = '', pendingPickedModels = [];
   function showModels() {
-    var srcModels = (cfg.models && cfg.models.length) ? cfg.models.slice() : [];
+    var remembered = Array.isArray(cfg.rememberedModels) ? cfg.rememberedModels.slice() : [];
     var presetModels = preset(cfg.provider).models.slice();
-    var pinned = [];
-    function addPin(m) { m = String(m || '').trim(); if (m && pinned.indexOf(m) < 0) pinned.push(m); }
+    var list = [];
+    function addPin(m) { m = String(m || '').trim(); if (m && list.indexOf(m) < 0) list.push(m); }
     addPin(cfg.model);
-    presetModels.forEach(addPin);
-    var extraPool = srcModels.filter(function (m) { return pinned.indexOf(String(m).trim()) < 0; });
-    showSub('models', '<h2>选择模型</h2>' +
-      '<p class="mut" style="margin:-4px 0 10px">默认展示常用推荐（共缓存 ' + (pinned.length + extraPool.length) + ' 个模型），用下方搜索可筛选而不刷屏。</p>' +
-      '<div class="ch-fld" style="margin-bottom:8px"><input id="chModelSearch" value="' + esc(modelFilterQ) + '" placeholder="搜索模型名称，或直接填自定义模型…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
-      '<div class="ch-list" id="chModelList"></div>' +
-      '<div class="ch-btns">' +
-      '<button class="ch-btn main" type="button" id="chModelOk">使用输入的模型名</button>' +
-      '<button class="ch-btn" type="button" data-chact="settings">接口设置</button>' +
-      '<button class="ch-btn" type="button" data-chact="close">关闭</button></div>');
-    var listEl = $('#chModelList', subEl), inpEl = $('#chModelSearch', subEl);
-    function paintModelList() {
-      var q = String(modelFilterQ || '').trim().toLowerCase();
-      var shown;
-      if (q) {
-        shown = pinned.concat(extraPool).filter(function (m) { return m.toLowerCase().indexOf(q) >= 0; }).slice(0, 12);
-      } else {
-        // 不把所有可连模型一次性倒出来：只显示当前 + 预设推荐，最多补到 6 条
-        shown = pinned.slice(0, 6);
-        for (var i = 0; i < extraPool.length && shown.length < 6; i++) shown.push(extraPool[i]);
-      }
-      if (!shown.length) {
-        listEl.innerHTML = '<div class="ch-empty">没有匹配「' + esc(q) + '」的预设，点下方「使用输入的模型名」可直接使用</div>';
-        return;
-      }
-      listEl.innerHTML = shown.map(function (m) {
-        return '<button class="ch-item ch-pick' + (m === cfg.model ? ' on' : '') + '" type="button" data-chpick="model" data-chpv="' + esc(m) + '">' +
-          '<span class="ch-it"><b>' + esc(m) + '</b></span></button>';
-      }).join('');
+    if (remembered.length) {
+      remembered.forEach(addPin);
+    } else {
+      presetModels.forEach(addPin);
     }
-    paintModelList();
-    if (inpEl) inpEl.oninput = function () { modelFilterQ = inpEl.value; paintModelList(); };
+    showSub('models', '<h2>选择模型</h2>' +
+      '<p class="mut" style="margin:-4px 0 10px">' +
+        (remembered.length ? '这里只显示你在拉取弹窗勾选记住的 ' + remembered.length + ' 个模型。' : '当前显示常用默认模型；到接口设置拉取并勾选即可自定义常用列表。') +
+      '</p>' +
+      '<div class="ch-list" id="chModelList">' + list.map(function (m) {
+        return '<button class="ch-item ch-pick' + (m === cfg.model ? ' on' : '') + '" type="button" data-chpick="model" data-chpv="' + esc(m) + '">' +
+          '<span class="ch-it"><b>' + esc(m) + '</b></span>' + (m === cfg.model ? '<span class="ch-perm-st on">当前</span>' : '') + '</button>';
+      }).join('') + '</div>' +
+      '<div class="ch-fld" style="margin-top:10px"><span>或直接输入模型名</span>' +
+      '<input id="chModelSearch" value="' + esc(cfg.model) + '" placeholder="输入模型 ID" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+      '<div class="ch-btns">' +
+      '<button class="ch-btn main" type="button" id="chModelOk">使用输入的模型</button>' +
+      '<button class="ch-btn" type="button" data-chpick="models">拉取并勾选模型</button>' +
+      '<button class="ch-btn" type="button" data-chact="close">关闭</button></div>');
+    var inpEl = $('#chModelSearch', subEl);
     var ok = $('#chModelOk', subEl);
     if (ok) ok.onclick = function () {
-      var v = String((inpEl && inpEl.value) || cfg.model || '').trim();
+      var v = String((inpEl && inpEl.value) || '').trim();
       if (v) { setModel(v); hideSub(); }
     };
+  }
+  function showModelPickerModal(fetchedList) {
+    var list = (fetchedList && fetchedList.length) ? fetchedList : (cfg.models || []);
+    if (!list.length) { toast('没有可选模型，请先拉取模型列表'); return; }
+    pendingPickedModels = (cfg.rememberedModels && cfg.rememberedModels.length)
+      ? cfg.rememberedModels.slice()
+      : (cfg.model ? [cfg.model] : list.slice(0, 3));
+    modelFilterQ = '';
+    showSub('modelpick', '<h2>勾选要记住的模型</h2>' +
+      '<p class="mut" style="margin:-4px 0 8px">共拉取到 ' + list.length + ' 个模型。只勾选常用的，之后「切换模型」栏就只会出现这些。</p>' +
+      '<div class="ch-fld" style="margin-bottom:8px"><input id="chPickQ" placeholder="搜索过滤模型名…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+      '<div class="ch-btns" style="margin:0 0 8px"><button class="ch-btn sm" type="button" data-chpick="mallsel">全选当前</button><button class="ch-btn sm" type="button" data-chpick="mallclr">清空勾选</button></div>' +
+      '<div class="ch-list ch-picklist" id="chPickList"></div>' +
+      '<div class="ch-btns"><button class="ch-btn main" type="button" data-chpick="msavepick">保存记住的列表</button><button class="ch-btn" type="button" data-chact="close">取消</button></div>');
+    paintModelPicker();
+    var qEl = $('#chPickQ', subEl);
+    if (qEl) qEl.oninput = function () { modelFilterQ = qEl.value; paintModelPicker(); };
+  }
+  function paintModelPicker() {
+    var box = $('#chPickList', subEl);
+    if (!box) return;
+    var q = String(modelFilterQ || '').trim().toLowerCase();
+    var src = (cfg.models || []).filter(function (m) { return !q || m.toLowerCase().indexOf(q) >= 0; });
+    box.innerHTML = src.slice(0, 120).map(function (m) {
+      var on = pendingPickedModels.indexOf(m) >= 0;
+      return '<button class="ch-item ch-pick' + (on ? ' on' : '') + '" type="button" data-chpick="mtog" data-chpv="' + esc(m) + '">' +
+        '<span class="ch-it"><b>' + esc(m) + '</b></span>' +
+        '<span class="ch-perm-st' + (on ? ' on' : '') + '">' + (on ? '✓ 已记' : '选择') + '</span></button>';
+    }).join('') || '<div class="ch-empty">没有匹配该关键词的模型</div>';
+  }
+  function toggleRememberModel(m) {
+    var ix = pendingPickedModels.indexOf(m);
+    if (ix >= 0) pendingPickedModels.splice(ix, 1);
+    else pendingPickedModels.push(m);
+    paintModelPicker();
+  }
+  function toggleAllPickedModels(selectAll) {
+    if (!selectAll) { pendingPickedModels = []; paintModelPicker(); return; }
+    var q = String(modelFilterQ || '').trim().toLowerCase();
+    var src = (cfg.models || []).filter(function (m) { return !q || m.toLowerCase().indexOf(q) >= 0; }).slice(0, 60);
+    src.forEach(function (m) { if (pendingPickedModels.indexOf(m) < 0) pendingPickedModels.push(m); });
+    paintModelPicker();
+  }
+  function savePickedModels() {
+    cfg.rememberedModels = pendingPickedModels.slice();
+    if (cfg.rememberedModels.length && cfg.rememberedModels.indexOf(cfg.model) < 0) {
+      cfg.model = cfg.rememberedModels[0];
+    }
+    save();
+    hideSub();
+    render();
+    if (settingsOpen) showSettings();
+    toast('已记住 ' + cfg.rememberedModels.length + ' 个常用模型');
+  }
+
+  /** 本地化中心（融合 dsh-go 本地规则引擎 / Local Dream 梦境记忆沉淀 / Nightmare 离线压测与提示词实验室） */
+  function showLocalSuite() {
+    hideSub();
+    settingsOpen = false;
+    personaOpen = true;
+    var stats = usageStats();
+    var rulesHtml = (cfg.localRules || []).map(function (r, idx) {
+      return '<div class="ch-item">' +
+        '<button class="ch-it ch-pick" type="button" data-chpick="ruletog" data-chpv="' + idx + '" style="border:0;background:none;padding:0">' +
+        '<b>' + esc(r.text) + '</b><small>' + (r.on !== false ? '生效中（注入系统上下文）' : '已停用') + '</small></button>' +
+        '<button class="ch-btn sm" type="button" data-chpick="ruledel" data-chpv="' + idx + '">删</button></div>';
+    }).join('');
+    pageEl.innerHTML =
+      '<div class="ch-page-hd"><button class="ch-page-back" type="button" data-chact="close" aria-label="返回">‹</button><h2>本地化功能中心</h2></div>' +
+      '<div class="ch-page-body">' +
+        '<div class="ch-pcard on">' +
+          '<div class="ch-pcard-hd"><b>dsh-go 本地规则引擎</b><span class="ch-pcard-tags"><i class="ch-ptag on">' + (cfg.localRules || []).length + ' 条规则</i></span></div>' +
+          '<p class="ch-pcard-tx">所有规则纯本地保存在手机安全目录中，每次对话自动合并到系统指令（与人格卡叠加），不依赖第三方云端配置。</p>' +
+          '<div class="ch-fld" style="margin-bottom:8px"><input id="chRuleIn" placeholder="新增一条本地约束，如：代码只给最小 diff、结论放最前…"></div>' +
+          '<div class="ch-btns" style="margin-top:0;margin-bottom:10px"><button class="ch-btn main sm" type="button" data-chpick="ruleadd">添加规则</button></div>' +
+          (rulesHtml ? '<div class="ch-list">' + rulesHtml + '</div>' : '<div class="ch-empty" style="padding:8px">暂无本地约束规则</div>') +
+        '</div>' +
+        '<div class="ch-pcard">' +
+          '<div class="ch-pcard-hd"><b>Local Dream 梦境记忆沉淀</b><span class="ch-pcard-tags"><i class="ch-ptag def">离线持久</i></span></div>' +
+          '<p class="ch-pcard-tx">参照 Local Dream 长期记忆思路，把你的偏好、硬件环境、常用技术栈沉淀在本地；换新对话或换模型也能延续上下文。</p>' +
+          '<label class="ch-fld" style="margin-bottom:8px"><textarea id="chLocalMem" rows="4" placeholder="例如：测试机 Android 13，偏好 Kotlin/ES2019，回复简洁直接…">' + esc(cfg.memoryNote || '') + '</textarea></label>' +
+          '<div class="ch-btns" style="margin-top:0"><button class="ch-btn main sm" type="button" data-chpick="memsave">保存记忆</button><button class="ch-btn sm" type="button" data-chpick="memclear">清空</button></div>' +
+        '</div>' +
+        '<div class="ch-pcard">' +
+          '<div class="ch-pcard-hd"><b>Nightmare 本地快照与离线自检</b><span class="ch-pcard-tags"><i class="ch-ptag">零上传</i></span></div>' +
+          '<p class="ch-pcard-tx">本地已保存 ' + sessions.length + ' 段会话、累计 ' + stats.total.toLocaleString() + ' token 记录，所有附件解析与字数/费用推演均在本地完成。</p>' +
+          '<div class="ch-btns" style="margin-top:0"><button class="ch-btn sm" type="button" data-chact="usage">查看本地用量明细</button><button class="ch-btn sm" type="button" data-chact="personas">管理人格卡</button></div>' +
+        '</div>' +
+      '</div>';
+    showPagePanel();
+  }
+  function addLocalRule() {
+    var inp = $('#chRuleIn', pageEl);
+    var txt = inp ? String(inp.value || '').trim() : '';
+    if (!txt) { toast('先写规则内容'); return; }
+    cfg.localRules.push({ text: txt, on: true, at: Date.now() });
+    save(); showLocalSuite(); toast('已添加本地规则');
   }
 
   var WEB_AGENTS = [
@@ -1230,8 +1557,7 @@
         '</div>' +
         (otherHtml ? '<div class="ch-page-sec">已检测到的本机可联动应用</div><div class="ch-list">' + otherHtml + '</div>' : '') +
       '</div>';
-    pageEl.hidden = false;
-    pageEl.scrollTop = 0;
+    showPagePanel();
   }
   function openAgentTab(id) {
     var a = WEB_AGENTS.filter(function (x) { return x.id === id; })[0];
@@ -1269,14 +1595,40 @@
       else if (personaOpen && $('#chAgentText', pageEl)) showAgents();
     });
   }
+  var pageAnimT = 0;
+  function showPagePanel() {
+    if (!pageEl) return;
+    clearTimeout(pageAnimT);
+    if (pageEl.hidden) {
+      pageEl.classList.remove('show');
+      pageEl.hidden = false;
+      if (w.requestAnimationFrame) {
+        w.requestAnimationFrame(function () {
+          w.requestAnimationFrame(function () { if (pageEl) pageEl.classList.add('show'); });
+        });
+      }
+      pageAnimT = setTimeout(function () { if (pageEl) pageEl.classList.add('show'); }, 40);
+    } else {
+      pageEl.classList.add('show');
+    }
+    pageEl.scrollTop = 0;
+  }
+  function hidePagePanel() {
+    if (!pageEl || pageEl.hidden) return;
+    clearTimeout(pageAnimT);
+    pageEl.classList.remove('show');
+    pageAnimT = setTimeout(function () {
+      if (!personaOpen && !settingsOpen && pageEl) { pageEl.hidden = true; pageEl.innerHTML = ''; }
+    }, 220);
+  }
   function hideSettings() {
     settingsOpen = false;
-    if (!personaOpen && pageEl) { pageEl.hidden = true; pageEl.innerHTML = ''; }
+    if (!personaOpen) hidePagePanel();
   }
   function hidePersonas() {
     personaOpen = false;
     personaEditId = '';
-    if (!settingsOpen && pageEl) { pageEl.hidden = true; pageEl.innerHTML = ''; }
+    if (!settingsOpen) hidePagePanel();
   }
   function showPersonas() {
     hideSub();
@@ -1311,8 +1663,7 @@
         '<p class="mut" style="margin:0 0 12px">选定人格卡后，将在本话题开头立即作为系统提示词注入。设为「默认」的人格卡会自动应用到新话题。</p>' +
         (cardsHtml || '<div class="ch-empty">还没有人格卡，点右上角「＋ 新建」创建一份吧。</div>') +
       '</div>';
-    pageEl.hidden = false;
-    pageEl.scrollTop = 0;
+    showPagePanel();
   }
   function showPersonaEdit(id) {
     hideSub();
@@ -1340,8 +1691,7 @@
           '<button class="ch-btn" type="button" data-chpick="pback">取消</button>' +
         '</div>' +
       '</div>';
-    pageEl.hidden = false;
-    pageEl.scrollTop = 0;
+    showPagePanel();
   }
   function savePersona() {
     var nmEl = $('#chPName', pageEl), prEl = $('#chPPrompt', pageEl), defEl = $('#chPDef', pageEl), nowEl = $('#chPNow', pageEl);
@@ -1451,10 +1801,23 @@
     personaOpen = false;
     settingsOpen = true;
     var st = isReady(), hk = hasKey();
+    var accts = (w.Usage && w.Usage.accounts) || [];
+    var acctBlock = accts.length ? ('<div class="ch-page-sec">从「我的 · 额度账号」同步的 API（点击即互通使用）</div><div class="ch-list" style="margin-bottom:12px">' +
+      accts.map(function (a) {
+        var r = w.Usage.results && w.Usage.results[a.id];
+        var f = r && r.ok ? r.fields : null;
+        var rem = f && f.remaining != null ? ((r.unit === 'CNY' ? '¥' : '$') + (+f.remaining).toFixed(2)) : (r ? '查询失败' : '未查余额');
+        var isOn = cfg.activeAccountId === a.id;
+        return '<div class="ch-item' + (isOn ? ' on' : '') + '">' +
+          '<button class="ch-it ch-pick" type="button" data-chpick="useacct" data-chpv="' + esc(a.id) + '" style="border:0;background:none;padding:0">' +
+          '<b>' + esc(a.label || a.providerId) + '</b><small>余额 ' + esc(rem) + (a.rememberedModels && a.rememberedModels.length ? ' · 已记 ' + a.rememberedModels.length + ' 模型' : '') + '</small></button>' +
+          '<span class="ch-perm-st' + (isOn ? ' on' : '') + '">' + (isOn ? '使用中' : '切换') + '</span></div>';
+      }).join('') + '</div>') : '';
     var h = '<div class="ch-page-hd"><button class="ch-page-back" type="button" data-chact="close" aria-label="返回">‹</button><h2>接口设置</h2></div>' +
       '<div class="ch-page-body">' +
       '<p class="mut">状态：' + (st ? '<b class="good">已配置，可用</b>' : (hk ? '<b class="bad">密钥已存，但没通过测试连接</b>' : '<b class="bad">未配置</b>')) +
-      ' · 密钥只存在本机硬件加密存储里，网页拿不到明文。</p>' +
+      ' · 与「我的 → 额度账号」双向互通，密钥只存在本机硬件加密存储里。</p>' +
+      acctBlock +
       '<div class="ch-chips">' + PRESETS.map(function (p) {
         return '<button class="ch-chip' + (p.id === cfg.provider ? ' on' : '') + '" type="button" data-chpick="preset" data-chpv="' + esc(p.id) + '">' + esc(p.name) + '</button>';
       }).join('') + '</div>' +
@@ -1463,7 +1826,7 @@
       '<small>' + esc(preset(cfg.provider).note || '') + '</small></label>' +
       '<label class="ch-fld"><span>模型名</span>' +
       '<input id="chModel" value="' + esc(cfg.model || '') + '" placeholder="deepseek-chat" autocomplete="off" autocapitalize="off" spellcheck="false">' +
-      '<small>不确定就点下面「获取模型列表」从接口拉。</small></label>' +
+      '<small>可先点下方「拉取并勾选模型」弹窗选定常用模型，切换栏只展示你记住的模型。</small></label>' +
       '<label class="ch-fld"><span>API Key' + (hk ? '（已配置，留空则不改）' : '') + '</span>' +
       '<input id="chKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (hk ? '已配置' : 'sk-...') + '"></label>' +
       '<label class="ch-row ch-swrow"><span>流式输出（失败会自动退回普通模式）</span>' +
@@ -1471,8 +1834,10 @@
       '<div class="ch-btns">' +
       '<button class="ch-btn main" type="button" data-chpick="save">保存并测试连接</button>' +
       '<button class="ch-btn" type="button" data-chpick="test">只测试连接</button>' +
-      '<button class="ch-btn" type="button" data-chpick="models">获取模型列表</button>' +
+      '<button class="ch-btn" type="button" data-chpick="models">拉取并勾选模型</button>' +
+      '<button class="ch-btn" type="button" data-chact="usage">查看额度与用量</button>' +
       '<button class="ch-btn" type="button" data-chact="personas">人格卡管理</button>' +
+      '<button class="ch-btn" type="button" data-chact="local">本地化中心</button>' +
       (hk ? '<button class="ch-btn" type="button" data-chpick="clear">删除密钥</button>' : '') +
       (preset(cfg.provider).key ? '<button class="ch-btn" type="button" id="chKeyPage">去申请密钥</button>' : '') +
       '</div>' +
@@ -1488,8 +1853,7 @@
       '</div>' +
       '<p class="mut" id="chMsg" style="margin:10px 0 0"></p></div>';
     pageEl.innerHTML = h;
-    pageEl.hidden = false;
-    pageEl.scrollTop = 0;
+    showPagePanel();
     var kp = $('#chKeyPage', pageEl);
     if (kp) kp.onclick = function () { try { N.openUrl(preset(cfg.provider).key); } catch (e) { toast('打不开'); } };
   }
@@ -1512,9 +1876,11 @@
     if (!/^https?:\/\//i.test(baseUrl())) { say('网址要以 http:// 或 https:// 开头', 'bad'); return; }
     if (!key && !hasKey()) { say('先填 API Key', 'bad'); return; }
     if (key) {
-      try { if (!N.setSecret(SECRET_ID, key)) { say('密钥没能存进手机的安全存储', 'bad'); return; } }
+      var sid = activeSecretId();
+      try { if (!N.setSecret(sid, key)) { say('密钥没能存进手机的安全存储', 'bad'); return; } }
       catch (e) { say('密钥没能存进手机的安全存储：' + ((e && e.message) || e), 'bad'); return; }
     }
+    syncChatKeyToUsage(key);
     cfg.verified = false; save();
     say('正在测试连接…');
     testConn();
@@ -1547,17 +1913,27 @@
   function clearKey() {
     var ok = w.confirm ? w.confirm('删除本机保存的 API Key？') : true;
     if (!ok) return;
-    try { N.deleteSecret(SECRET_ID); } catch (e) {}
+    try { N.deleteSecret(activeSecretId()); N.deleteSecret(SECRET_ID); } catch (e) {}
     cfg.verified = false; save(); showSettings(); render(); toast('已删除密钥');
   }
   function fetchModelsInto() {
-    readForm();
-    if (!baseUrl() || !hasKey()) { say('先填网址和密钥', 'bad'); return; }
-    say('正在获取模型列表…');
+    if (settingsOpen && pageEl) readForm();
+    if (!baseUrl() || !hasKey()) {
+      if (settingsOpen) say('先填网址和密钥', 'bad');
+      else toast('请先配置接口网址和 API Key');
+      return;
+    }
+    if (settingsOpen) say('正在获取模型列表…');
+    else toast('正在拉取模型列表…');
     Chat.listModels().then(function (list) {
-      if (!list.length) { say('没拿到模型列表（这个接口可能没开 /models，或密钥无效）。可以直接手填模型名。', 'bad'); return; }
+      if (!list.length) {
+        if (settingsOpen) say('没拿到模型列表（这个接口可能没开 /models，或密钥无效）。可以直接手填模型名。', 'bad');
+        else toast('未获取到模型列表');
+        return;
+      }
       cfg.models = list.slice(0, 200); save();
-      say('拿到 ' + list.length + ' 个模型：' + list.slice(0, 6).join('、') + (list.length > 6 ? ' …' : ''), 'good');
+      if (settingsOpen) say('拿到 ' + list.length + ' 个模型，请在弹窗勾选常用模型。', 'good');
+      showModelPickerModal(cfg.models);
     });
   }
 
@@ -1582,6 +1958,7 @@
         if (inf.device) cfg.deviceLabel = inf.device + ' · Android ' + (inf.sdk || '');
       } catch (e) {}
     }
+    syncFromUsageIfNeeded();
     return Chat;
   }
   function close() {
@@ -1609,6 +1986,11 @@
     close(); return true;
   }
 
+  C.on('usage', function () {
+    syncFromUsageIfNeeded();
+    if (opened && settingsOpen) showSettings();
+  });
+
   /** 供调试 / 测试用的内部出口 */
   Chat._internal = {
     cfg: cfg, sessions: function () { return sessions; }, save: save, send: send, sendStream: sendStream,
@@ -1618,6 +2000,8 @@
     isSideOpen: function () { return sideOpen; }, renderSide: renderSide, sideMenu: sideMenu,
     showSettings: showSettings, hideSettings: hideSettings, isSettingsOpen: function () { return settingsOpen; },
     showPersonas: showPersonas, hidePersonas: hidePersonas, isPersonasOpen: function () { return personaOpen; },
+    showUsagePage: showUsagePage, showLocalSuite: showLocalSuite, showModelPickerModal: showModelPickerModal,
+    useUsageAccount: useUsageAccount, activeSecretId: activeSecretId,
     showAgents: showAgents, showModels: showModels, requestPerm: requestPerm,
     clearAllSessions: clearAllSessions, isBusy: function () { return busy; },
     isSticking: function () { return stick; }
