@@ -173,7 +173,7 @@
     return { text: text, reason: reason, usage: usage };
   }
 
-  /** 发一轮对话。messages = [{role, content}]。返回 {ok, text, reason, error, ms} */
+  /** 发一轮对话。messages = [{role, content}]。返回 {ok, text, reason, error, ms, usage} */
   function send(messages, opt) {
     opt = opt || {};
     if (!baseUrl()) return Promise.resolve({ ok: false, text: '', error: '还没填接口网址' });
@@ -183,24 +183,26 @@
     if (opt.temperature != null) payload.temperature = opt.temperature;
     var t0 = Date.now();
     return post('/chat/completions', payload, opt.timeoutMs).then(function (r) {
-      if (!r.status || r.status >= 400) return { ok: false, text: '', error: translate(r, payload.model), ms: Date.now() - t0 };
-      var j; try { j = JSON.parse(r.body); } catch (e) { return { ok: false, text: '', error: '返回的不是 JSON，可能网址填到了网页地址', ms: Date.now() - t0 }; }
+      var ms = Date.now() - t0;
+      if (!r.status || r.status >= 400) return { ok: false, text: '', error: translate(r, payload.model), ms: ms };
+      var j; try { j = JSON.parse(r.body); } catch (e) { return { ok: false, text: '', error: '返回的不是 JSON，可能网址填到了网页地址', ms: ms }; }
       var text = digText(j);
-      if (!text) return { ok: false, text: '', error: '接口没有返回内容：' + (serverMsg(j) || '返回体里没有 choices[0].message.content'), ms: Date.now() - t0 };
-      return { ok: true, text: text, reason: digReason(j), error: '', ms: Date.now() - t0, usage: normUsage(j.usage) };
+      if (!text) return { ok: false, text: '', error: '接口没有返回内容：' + (serverMsg(j) || '返回体里没有 choices[0].message.content'), ms: ms };
+      return { ok: true, text: text, reason: digReason(j), error: '', ms: ms, ttftMs: ms, usage: ensureUsage(j.usage, messages, text) };
     });
   }
 
   /** 流式（可选）：失败自动退回非流式 */
   function sendStream(messages, opt, onDelta) {
     opt = opt || {};
-    var payload = { model: opt.model || cfg.model, messages: messages, stream: true };
+    var payload = { model: opt.model || cfg.model, messages: messages, stream: true, stream_options: { include_usage: true } };
     if (opt.maxTokens) payload.max_tokens = opt.maxTokens;
     var t0 = Date.now();
     return post('/chat/completions', payload, opt.timeoutMs || 90000).then(function (r) {
+      var ms = Date.now() - t0;
       if (r && r.status === 200 && /data:/.test(r.body || '')) {
         var out = parseSse(r.body);
-        if (out.text) { if (onDelta) onDelta(out.text); return { ok: true, text: out.text, reason: out.reason, error: '', ms: Date.now() - t0, streamed: true, usage: out.usage }; }
+        if (out.text) { if (onDelta) onDelta(out.text); return { ok: true, text: out.text, reason: out.reason, error: '', ms: ms, ttftMs: ms, streamed: true, usage: ensureUsage(out.usage, messages, out.text) }; }
       }
       // 退回非流式
       return send(messages, opt).then(function (res) { res.ms = Date.now() - t0; return res; });
@@ -350,7 +352,8 @@
         '<div class="ch-pop" hidden role="menu"></div>' +
         '<div class="ch-dock" aria-label="快捷功能">' +
           '<button class="ch-dchip ch-dmode" type="button" data-chact="pop">对话 ▾</button>' +
-          QUICK.slice(0, 5).map(function (q) {
+          '<button class="ch-dchip" type="button" data-chact="agents">豆包 / 本机 Agent</button>' +
+          QUICK.slice(0, 4).map(function (q) {
             return '<button class="ch-dchip" type="button" data-chq="' + esc(q.q) + '">' + esc(q.t) + '</button>';
           }).join('') +
         '</div>' +
@@ -480,6 +483,7 @@
     popOpen = true;
     popEl.innerHTML =
       '<button class="ch-pop-row" type="button" data-chact="closepop"><span>对话</span><span class="ch-pop-ck">✓</span></button>' +
+      '<button class="ch-pop-row" type="button" data-chact="agents"><span>本机 Agent</span><small>豆包 / DeepSeek</small></button>' +
       '<button class="ch-pop-row" type="button" data-chact="model"><span>模型</span><small>' + esc(cfg.model || '未选择') + '</small></button>' +
       '<button class="ch-pop-row" type="button" data-chact="settings"><span>接口</span><small>' + esc(preset(cfg.provider).name) + '</small></button>' +
       '<button class="ch-pop-row" type="button" data-chact="usage"><span>可用额度</span><small>' + esc(usageSummary()) + '</small></button>';
@@ -519,10 +523,22 @@
   /** 权限申请：Name 由原生桥定义，回调走 window.__permResult。 */
   function permLabel(name) {
     if (name === 'record_audio') return '麦克风（语音输入）';
+    if (name === 'camera') return '相机（拍照提问）';
     if (name === 'vibrate') return '振动';
     if (name === 'notifications') return '通知';
-    if (name === 'storage') return '本机文件读取';
+    if (name === 'storage') return '本机文件与媒体读取';
+    if (name === 'overlay') return '悬浮窗（跨应用回传）';
+    if (name === 'accessibility') return '无障碍自动代操作';
     return '相关权限';
+  }
+  function hasPerm(name) {
+    try { return !!(N && N.hasPermission && N.hasPermission(name)); } catch (e) { return false; }
+  }
+  function permRowHtml(id, name, desc) {
+    var on = hasPerm(id);
+    return '<button class="ch-item ch-pick" type="button" data-chpick="perm" data-chpv="' + id + '">' +
+      '<span class="ch-it"><b>' + esc(name) + '</b><small>' + esc(desc) + '</small></span>' +
+      '<span class="ch-perm-st' + (on ? ' on' : '') + '">' + (on ? '已开启' : '去授权 ›') + '</span></button>';
   }
   function withPerm(name, cb) {
     var has = true;
@@ -540,6 +556,13 @@
     } catch (e) { w.__permResult = prev; toast('权限申请失败'); }
   }
   function startVoice() { withPerm('record_audio', function (ok) { if (ok) startVoiceReal(); else toast('需要麦克风权限才能语音输入'); }); }
+  w.__agentReturn = function (text) {
+    if (!text || !opened) return;
+    var s = cur();
+    s.msgs.push({ role: 'assistant', content: String(text), at: Date.now(), model: '本机 Agent 回传' });
+    touch(s); save(); render();
+    toast('已收回本机 Agent 回复');
+  };
 
   function onLayerClick(e) {
     var t = e.target;
@@ -619,6 +642,8 @@
       if (v === 'models') { fetchModelsInto(); return; }
       if (v === 'perm' && pv) { requestPerm(pv); return; }
       if (v === 'agent' && pv) { launchAgent(pv); return; }
+      if (v === 'agentweb' && pv) { openAgentTab(pv); return; }
+      if (v === 'agenttab' && pv) { activeAgentId = pv; showAgents(); return; }
       if (v === 'pnew') { showPersonaEdit(''); return; }
       if (v === 'pedit' && pv) { showPersonaEdit(pv); return; }
       if (v === 'psave') { savePersona(); return; }
@@ -631,32 +656,77 @@
   }
 
   // ---------- token 用量 / 费用估算（第 2、4 条的共用数据） ----------
+  function estTokens(text) {
+    if (!text) return 0;
+    if (w.TokenCalc && w.TokenCalc.estimate) return w.TokenCalc.estimate(String(text)).tokens;
+    return Math.max(1, Math.round(String(text).length / 3.2));
+  }
   function normUsage(u) {
     u = u || {};
     var num = function (x) { var v = +x; return isFinite(v) && v > 0 ? v : 0; };
-    var pt = num(u.prompt_tokens), ct = num(u.completion_tokens);
-    var d = u.prompt_tokens_details || {};
+    var pt = num(u.prompt_tokens) || num(u.input_tokens);
+    var ct = num(u.completion_tokens) || num(u.output_tokens);
+    var d = u.prompt_tokens_details || u.input_tokens_details || {};
     var cr = num(d.cached_tokens) || num(u.cached_prompt_tokens) || num(u.cache_read_input_tokens);
     var cw = num(d.cache_write_tokens) || num(u.cache_creation_input_tokens) || num(u.cached_write_tokens);
     var total = num(u.total_tokens) || (pt + ct);
-    return { inTok: pt, outTok: ct, cr: cr, cw: cw, total: total,
+    return { inTok: pt, outTok: ct, cr: cr, cw: cw, total: total, est: !!u.est,
       hitRate: pt > 0 ? Math.min(100, Math.round(cr / pt * 1000) / 10) : 0 };
   }
-  function priceOf(model) {
-    var src = w.CORE_PRICES && w.CORE_PRICES.data;
-    if (!src) return null;
-    var key = String(model || cfg.model || '');
-    var providers = src.providers || src;
-    for (var pk in providers) {
-      if (!Object.prototype.hasOwnProperty.call(providers, pk)) continue;
-      var ms = providers[pk].models || [];
-      for (var i = 0; i < ms.length; i++) {
-        var m = ms[i];
-        if (!m || !(m.i || m.o)) continue;
-        if (m.id === key || m.n === key || (m.id && m.id.indexOf(key) >= 0) || (key && key.indexOf(m.id) >= 0)) return { i: +m.i || 0, o: +m.o || 0, cr: +m.cr || 0, cw: +m.cw || 0 };
+  /** 接口未返回 usage 时，使用本地估算补齐，保证每条回答都稳定展示 token 与预估费用 */
+  function ensureUsage(u, messages, replyText) {
+    var nu = normUsage(u);
+    if (nu.total > 0) return nu;
+    var inStr = (messages || []).map(function (m) { return String(m.content || ''); }).join('\n');
+    var inTok = estTokens(inStr);
+    var outTok = estTokens(replyText);
+    return normUsage({ prompt_tokens: inTok, completion_tokens: outTok, total_tokens: inTok + outTok, est: true });
+  }
+  function matchKey(s) {
+    if (w.Norm && w.Norm.modelKey) return w.Norm.modelKey(s);
+    return String(s || '').toLowerCase().replace(/^.*\//, '').replace(/[^a-z0-9]+/g, '');
+  }
+  /** 查真实模型报价与上下文窗口：先查 C.sources.prices，再兜底 C.sources.aa */
+  function modelSpecOf(model) {
+    var key = String(model || cfg.model || ''), k = matchKey(key);
+    var pr = C.sources && C.sources.prices && C.sources.prices.data;
+    var best = null;
+    if (pr && pr.providers) {
+      var prefPid = cfg.provider === 'ark' ? 'volcengine' : cfg.provider;
+      var pids = Object.keys(pr.providers);
+      pids.sort(function (a, b) { return (a === prefPid ? -1 : 0) - (b === prefPid ? -1 : 0); });
+      for (var pi = 0; pi < pids.length; pi++) {
+        var pv = pr.providers[pids[pi]], ms = (pv && pv.models) || [];
+        for (var i = 0; i < ms.length; i++) {
+          var m = ms[i];
+          if (!m) continue;
+          var mk = matchKey(m.id), mn = matchKey(m.n);
+          var hit = (m.id === key || m.n === key || (k && (mk === k || mn === k)) || (k.length >= 5 && (mk.indexOf(k) >= 0 || k.indexOf(mk) >= 0)));
+          if (hit) {
+            if (m.i || m.o) return { i: +m.i || 0, o: +m.o || 0, cr: +m.cr || 0, cw: +m.cw || 0, ctx: +m.ctx || 0 };
+            if (!best && m.ctx) best = { i: 0, o: 0, cr: 0, cw: 0, ctx: +m.ctx || 0 };
+          }
+        }
       }
     }
-    return null;
+    var aa = C.sources && C.sources.aa && C.sources.aa.data;
+    if (aa && aa.models) {
+      for (var j = 0; j < aa.models.length; j++) {
+        var am = aa.models[j];
+        var ak = matchKey(am.releaseName || am.name), as = matchKey(am.slug);
+        if (k && (ak === k || as === k || (k.length >= 5 && ak.indexOf(k) >= 0))) {
+          if (am.priceInputPer1M != null || am.priceOutputPer1M != null) {
+            return { i: +am.priceInputPer1M || 0, o: +am.priceOutputPer1M || 0, cr: +am.priceCacheReadPer1M || 0, cw: +am.priceCacheWritePer1M || 0, ctx: +am.contextWindowTokens || 0 };
+          }
+          if (!best && am.contextWindowTokens) best = { i: 0, o: 0, cr: 0, cw: 0, ctx: +am.contextWindowTokens || 0 };
+        }
+      }
+    }
+    return best;
+  }
+  function priceOf(model) {
+    var sp = modelSpecOf(model);
+    return (sp && (sp.i || sp.o)) ? sp : null;
   }
   function costOf(u, model) {
     var p = priceOf(model), tok = u || normUsage(null);
@@ -665,39 +735,64 @@
     var usd = (fresh * p.i + tok.cr * (p.cr || p.i) + tok.cw * (p.cw || p.i) + tok.outTok * p.o) / 1e6;
     return { usd: usd, known: true };
   }
-  function usageHtml(u, model) {
+  function fmtCost(usd) {
+    if (w.Calc && w.Calc.money) return w.Calc.money(usd);
+    var cny = C.settings && C.settings.currency === 'CNY';
+    var v = cny ? usd * (C.fxRate ? C.fxRate() : 7.2) : usd;
+    var sym = cny ? '¥' : '$';
+    if (v <= 0) return sym + '0';
+    if (v < 0.0001) return '< ' + sym + '0.0001';
+    return sym + v.toFixed(v >= 1 ? 2 : v >= 0.01 ? 3 : 4);
+  }
+  function usageHtml(u, model, ms) {
     if (!u || !u.total) return '';
     var c = costOf(u, model);
-    var money = c.known ? (c.usd < 0.01 ? '小于一分' : '$' + c.usd.toFixed(2)) : '价格未知';
-    return '<div class="ch-usage"><span>' + u.inTok.toLocaleString() + ' 入 · ' + u.outTok.toLocaleString() + ' 出' +
-      (u.cr ? ' · 缓存 ' + u.hitRate + '%' : '') + '</span><b>' + money + '</b></div>';
+    var money = c.known ? ('约 ' + fmtCost(c.usd)) : '价格未知';
+    var timeStr = ms > 0 ? (' · ' + (ms / 1000).toFixed(1) + 's') : '';
+    return '<div class="ch-usage"><span>' + (u.est ? '约 ' : '') + u.total.toLocaleString() + ' tok（' + u.inTok.toLocaleString() + ' 入 / ' + u.outTok.toLocaleString() + ' 出' +
+      (u.cr ? ' · 缓存 ' + u.hitRate + '%' : '') + '）' + timeStr + '</span><b>' + money + '</b></div>';
   }
   function usageStats() {
-    var tot = { inTok: 0, outTok: 0, cr: 0, cw: 0, total: 0, usd: 0, known: 0, n: 0, firstMs: 0, lastMs: 0 };
+    var tot = { inTok: 0, outTok: 0, cr: 0, cw: 0, total: 0, usd: 0, known: 0, n: 0, lastOutTok: 0, lastMs: 0, sumMs: 0, firstMs: 0 };
     sessions.forEach(function (s) { (s.msgs || []).forEach(function (m) {
-      if (m.role !== 'assistant' || !m.use || !m.use.total) return;
-      var u = normUsage(m.use), c = costOf(u, m.model);
+      if (m.role !== 'assistant' || m.err) return;
+      var u = normUsage(m.use);
+      if (!u.total && m.content) u = ensureUsage(null, [], m.content);
+      if (!u || !u.total) return;
+      var c = costOf(u, m.model);
       tot.inTok += u.inTok; tot.outTok += u.outTok; tot.cr += u.cr; tot.cw += u.cw; tot.total += u.total;
       tot.n++; if (c.known) { tot.usd += c.usd; tot.known++; }
-      if (m.ms > 0 && (!tot.firstMs || m.ms < tot.firstMs)) tot.firstMs = m.ms;
-      if (m.ms > tot.lastMs) tot.lastMs = m.ms;
+      if (m.ms > 0) {
+        tot.sumMs += m.ms;
+        tot.lastMs = m.ms;
+        tot.lastOutTok = u.outTok || u.total;
+        if (!tot.firstMs) tot.firstMs = m.ttftMs || m.ms;
+      }
     }); });
     tot.usdKnown = tot.known > 0;
     tot.hitRate = tot.inTok > 0 ? Math.round(tot.cr / tot.inTok * 1000) / 10 : 0;
+    tot.speed = (tot.lastMs > 0 && tot.lastOutTok > 0) ? Math.round(tot.lastOutTok / (tot.lastMs / 1000)) : 0;
     return tot;
   }
   function contextPct() {
-    var s = cur(), chars = 0;
-    (s.msgs || []).forEach(function (m) { chars += String(m.content || '').length + 4; });
-    var ctx = 0, pr = w.CORE_PRICES && w.CORE_PRICES.data;
-    if (pr && pr.models && pr.models[cfg.model]) ctx = +pr.models[cfg.model].ctx || 0;
-    var cap = ctx > 0 ? ctx : 128000;
-    return Math.min(100, Math.round(chars / 3.2 / cap * 1000) / 10);
+    var s = cur(), sp = modelSpecOf(cfg.model), cap = (sp && sp.ctx > 0) ? sp.ctx : 128000;
+    // 若最后一条回答带了真实 prompt_tokens + completion_tokens，直接按真实上下文占比算
+    for (var i = (s.msgs || []).length - 1; i >= 0; i--) {
+      var m = s.msgs[i];
+      if (m.role === 'assistant' && m.use && !m.use.est && m.use.total > 0) {
+        return Math.min(100, Math.round(m.use.total / cap * 1000) / 10);
+      }
+    }
+    var tok = 0;
+    (s.msgs || []).forEach(function (m) { tok += estTokens(m.content) + 4; });
+    return Math.min(100, Math.round(tok / cap * 1000) / 10);
   }
   function usagePanelHtml() {
     var t = usageStats();
+    var sp = modelSpecOf(cfg.model), capStr = (sp && sp.ctx) ? Math.round(sp.ctx / 1000) + 'K' : '128K';
     var kv = function (k, v) { return '<div class="ch-urow"><span>' + k + '</span><b>' + v + '</b></div>'; };
-    return '<div class="ch-side-sec ch-u-sec"><span>用量统计</span></div>' +
+    return '<div class="ch-side-usage">' +
+      '<div class="ch-side-sec ch-u-sec"><span>用量统计</span><small>' + esc(cfg.model || '') + ' · ' + capStr + '</small></div>' +
       '<div class="ch-usage-panel">' +
       kv('上下文占比', contextPct() + '%') +
       kv('缓存命中率', t.hitRate + '%') +
@@ -705,10 +800,10 @@
       kv('供应商', esc(preset(cfg.provider).name)) +
       kv('新增输入 / 输出', t.inTok.toLocaleString() + ' / ' + t.outTok.toLocaleString()) +
       kv('缓存命中 / 写入', t.cr.toLocaleString() + ' / ' + t.cw.toLocaleString()) +
-      kv('命中速度', t.total > 0 ? (t.total / Math.max(1, t.lastMs) * 1000).toFixed(0) + ' tok/s' : '—') +
-      kv('首字 / 时间', t.firstMs ? (t.firstMs / 1000).toFixed(1) + 's' : '—') +
-      kv('预估费用', t.usdKnown ? '$' + t.usd.toFixed(2) : '价格未知') +
-      '</div>';
+      kv('命中速度', t.speed > 0 ? t.speed + ' tok/s' : '—') +
+      kv('首字 / 耗时', t.firstMs ? (t.firstMs / 1000).toFixed(1) + 's / ' + (t.lastMs / 1000).toFixed(1) + 's' : '—') +
+      kv('预估费用', t.usdKnown ? fmtCost(t.usd) : '价格未知') +
+      '</div></div>';
   }
   function metaOf(m) {
     var name = String((m && m.model) || cfg.model || '模型');
@@ -772,7 +867,9 @@
     h += '<div class="ch-md">' + mdHtml(m.content) + '</div>';
     if (m.streaming) h += '<div class="ch-typing ch-typing-in"><i></i><i></i><i></i></div>';
     if (m.stopped) h += '<p class="ch-stopnote">已停止生成</p>';
-    h += usageHtml(normUsage(m.use), m.model);
+    var msgUse = normUsage(m.use);
+    if (!msgUse.total && m.content) msgUse = ensureUsage(null, [], m.content);
+    h += usageHtml(msgUse, m.model, m.ms);
     return h;
   }
 
@@ -811,7 +908,7 @@
       if (my !== genSeq) return;             // 迟到的结果直接丢弃
       liveStop(); busy = false;
       var fin = r.ok
-        ? { role: 'assistant', content: r.text, reason: r.reason || '', at: Date.now(), ms: r.ms, model: cfg.model, use: r.usage || null }
+        ? { role: 'assistant', content: r.text, reason: r.reason || '', at: Date.now(), ms: r.ms, ttftMs: r.ttftMs || r.ms, model: cfg.model, use: r.usage || null }
         : { role: 'assistant', content: '', err: r.error || '请求失败', at: Date.now(), model: cfg.model };
       var ix = live ? s.msgs.indexOf(live) : -1;
       if (ix >= 0) s.msgs[ix] = fin; else s.msgs.push(fin);
@@ -901,8 +998,11 @@
           '<span class="ch-snav-tx"><b>本机 Agent</b><small>调用已安装的 AI App</small></span></button>' +
         '<button class="ch-side-all" type="button" data-chact="sessions">查看全部（' + sessions.length + '）</button>' +
       '</div>' +
-      '<div class="ch-side-sec"><span>最近</span><button type="button" data-chact="sessions" aria-label="会话管理">⋯</button></div>' +
-      '<div class="ch-slist">' + sideRowsHtml(q) + '</div>' +
+      '<div class="ch-side-scroll">' +
+        usagePanelHtml() +
+        '<div class="ch-side-sec"><span>最近</span><button type="button" data-chact="sessions" aria-label="会话管理">⋯</button></div>' +
+        '<div class="ch-slist">' + sideRowsHtml(q) + '</div>' +
+      '</div>' +
       '<div class="ch-side-ft">' +
         '<button class="ch-acct" type="button" data-chact="settings">' +
           '<span class="ch-acct-av">' + esc(avChar) + '</span>' +
@@ -917,7 +1017,6 @@
             '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg></button>' +
         '</div>' +
       '</div>';
-    sideEl.insertAdjacentHTML('beforeend', usagePanelHtml());
     var sq = $('#chSideQ', sideEl);
     if (sq) {
       sq.oninput = function () {
@@ -1013,33 +1112,61 @@
 
   function formEl() { return settingsOpen && pageEl ? pageEl : subEl; }
 
+  var modelFilterQ = '';
   function showModels() {
-    var all = (cfg.models && cfg.models.length) ? cfg.models.slice() : preset(cfg.provider).models.slice();
-    var common = preset(cfg.provider).models.slice(0, 4);
-    var list = [];
-    function add(m) {
-      m = String(m || '').trim();
-      if (m && list.indexOf(m) < 0) list.push(m);
-    }
-    add(cfg.model); common.forEach(add); all.slice(0, 6).forEach(add);
-    if (list.length > 8) list = list.slice(0, 8);
+    var srcModels = (cfg.models && cfg.models.length) ? cfg.models.slice() : [];
+    var presetModels = preset(cfg.provider).models.slice();
+    var pinned = [];
+    function addPin(m) { m = String(m || '').trim(); if (m && pinned.indexOf(m) < 0) pinned.push(m); }
+    addPin(cfg.model);
+    presetModels.forEach(addPin);
+    var extraPool = srcModels.filter(function (m) { return pinned.indexOf(String(m).trim()) < 0; });
     showSub('models', '<h2>选择模型</h2>' +
-      '<p class="mut" style="margin:-4px 0 10px">这里只列当前模型和常用模型。更多接口可用模型请到接口设置里获取。</p>' +
-      '<div class="ch-list">' + list.map(function (m) {
+      '<p class="mut" style="margin:-4px 0 10px">默认展示常用推荐（共缓存 ' + (pinned.length + extraPool.length) + ' 个模型），用下方搜索可筛选而不刷屏。</p>' +
+      '<div class="ch-fld" style="margin-bottom:8px"><input id="chModelSearch" value="' + esc(modelFilterQ) + '" placeholder="搜索模型名称，或直接填自定义模型…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+      '<div class="ch-list" id="chModelList"></div>' +
+      '<div class="ch-btns">' +
+      '<button class="ch-btn main" type="button" id="chModelOk">使用输入的模型名</button>' +
+      '<button class="ch-btn" type="button" data-chact="settings">接口设置</button>' +
+      '<button class="ch-btn" type="button" data-chact="close">关闭</button></div>');
+    var listEl = $('#chModelList', subEl), inpEl = $('#chModelSearch', subEl);
+    function paintModelList() {
+      var q = String(modelFilterQ || '').trim().toLowerCase();
+      var shown;
+      if (q) {
+        shown = pinned.concat(extraPool).filter(function (m) { return m.toLowerCase().indexOf(q) >= 0; }).slice(0, 12);
+      } else {
+        // 不把所有可连模型一次性倒出来：只显示当前 + 预设推荐，最多补到 6 条
+        shown = pinned.slice(0, 6);
+        for (var i = 0; i < extraPool.length && shown.length < 6; i++) shown.push(extraPool[i]);
+      }
+      if (!shown.length) {
+        listEl.innerHTML = '<div class="ch-empty">没有匹配「' + esc(q) + '」的预设，点下方「使用输入的模型名」可直接使用</div>';
+        return;
+      }
+      listEl.innerHTML = shown.map(function (m) {
         return '<button class="ch-item ch-pick' + (m === cfg.model ? ' on' : '') + '" type="button" data-chpick="model" data-chpv="' + esc(m) + '">' +
           '<span class="ch-it"><b>' + esc(m) + '</b></span></button>';
-      }).join('') + '</div>' +
-      '<div class="ch-fld" style="margin-top:12px"><span>或直接输入模型名</span>' +
-      '<input id="chModelIn" value="' + esc(cfg.model) + '" placeholder="例如 deepseek-chat" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
-      '<div class="ch-btns"><button class="ch-btn main" type="button" id="chModelOk">用这个模型</button>' +
-      '<button class="ch-btn" type="button" data-chact="settings">接口设置 / 获取更多模型</button>' +
-      '<button class="ch-btn" type="button" data-chact="close">关闭</button></div>');
+      }).join('');
+    }
+    paintModelList();
+    if (inpEl) inpEl.oninput = function () { modelFilterQ = inpEl.value; paintModelList(); };
     var ok = $('#chModelOk', subEl);
-    if (ok) ok.onclick = function () { var v = String($('#chModelIn', subEl).value || '').trim(); if (v) { setModel(v); hideSub(); } };
+    if (ok) ok.onclick = function () {
+      var v = String((inpEl && inpEl.value) || cfg.model || '').trim();
+      if (v) { setModel(v); hideSub(); }
+    };
   }
 
+  var WEB_AGENTS = [
+    { id: 'doubao', name: '豆包', pkg: 'com.larus.nova', url: 'https://www.doubao.com/chat/', desc: '字节豆包网页端，支持保留登录态站内发收' },
+    { id: 'deepseek', name: 'DeepSeek', pkg: 'com.deepseek.chat', url: 'https://chat.deepseek.com/', desc: '深度求索官方网页端，登录一次后即可站内直用' },
+    { id: 'kimi', name: 'Kimi', pkg: 'com.moonshot.kimichat', url: 'https://kimi.moonshot.cn/', desc: '月之暗面 Kimi，支持长文与文件理解' },
+    { id: 'qwen', name: '通义千问', pkg: 'com.aliyun.tongyi', url: 'https://tongyi.aliyun.com/qianwen/', desc: '阿里千问网页端与本地客户端协同' }
+  ];
+  var activeAgentId = 'doubao';
   function agentText() {
-    var el = $('#chAgentText', subEl);
+    var el = $('#chAgentText', pageEl) || $('#chAgentText', subEl);
     if (el && String(el.value || '').trim()) return String(el.value).trim();
     if (inputEl && String(inputEl.value || '').trim()) return String(inputEl.value).trim();
     var s = cur(), i;
@@ -1049,30 +1176,75 @@
     return '';
   }
   function showAgents() {
-    var h = '<h2>本机 Agent</h2><p class="mut" style="margin:-4px 0 10px">把内容交给手机上已安装的 AI App 处理，例如豆包、DeepSeek。实际工作由对方 App 完成。</p>' +
-      '<div class="ch-fld"><span>要发送的内容</span><textarea id="chAgentText" rows="3" placeholder="输入要交给本机 Agent 的内容…">' + esc(agentText()) + '</textarea></div>' +
-      '<div id="chAgentList" class="ch-list"><div class="ch-item"><span class="ch-it"><b>正在查找已安装的 Agent…</b></span></div></div>' +
-      '<div class="ch-btns"><button class="ch-btn" type="button" data-chact="close">关闭</button></div>';
-    showSub('agents', h);
-    var box = $('#chAgentList', subEl);
-    if (!N || !N.listAgents) {
-      if (box) box.innerHTML = '<div class="ch-item"><span class="ch-it"><b>当前环境不支持调用本机 Agent</b></span></div>';
-      return;
+    hideSub();
+    settingsOpen = false;
+    personaOpen = true;
+    var r = {};
+    try { if (N && N.listAgents) r = JSON.parse(N.listAgents() || '{}'); } catch (e) {}
+    var arr = (r && r.agents) || [];
+    var installedByPkg = {};
+    arr.forEach(function (a) { installedByPkg[a.pkg] = a; });
+    var curA = WEB_AGENTS.filter(function (a) { return a.id === activeAgentId; })[0] || WEB_AGENTS[0];
+    var installed = !!installedByPkg[curA.pkg];
+    var accOk = !!r.accEnabled || hasPerm('accessibility');
+    var ovOk = !!r.overlayEnabled || hasPerm('overlay');
+
+    var tabsHtml = '<div class="ch-chips" style="margin-bottom:10px">' + WEB_AGENTS.map(function (a) {
+      var hasApp = !!installedByPkg[a.pkg];
+      return '<button class="chip ch-chip' + (a.id === curA.id ? ' on' : '') + '" type="button" data-chpick="agenttab" data-chpv="' + a.id + '">' +
+        esc(a.name) + (hasApp ? ' · 已装' : '') + '</button>';
+    }).join('') + '</div>';
+
+    var otherHtml = arr.filter(function (a) {
+      return !WEB_AGENTS.some(function (w1) { return w1.pkg === a.pkg; });
+    }).slice(0, 12).map(function (a) {
+      return '<button class="ch-item ch-pick" type="button" data-chpick="agent" data-chpv="' + esc(a.pkg) + '">' +
+        '<span class="ch-it"><b>' + esc(a.name || a.pkg) + '</b><small>' + esc(a.pkg) + ' · 原生客户端代发</small></span>' +
+        '<span class="ch-perm-st">调用 ›</span></button>';
+    }).join('');
+
+    pageEl.innerHTML =
+      '<div class="ch-page-hd">' +
+        '<button class="ch-page-back" type="button" data-chact="close" aria-label="返回">‹</button>' +
+        '<h2>本机 Agent 工作台</h2>' +
+      '</div>' +
+      '<div class="ch-page-body">' +
+        tabsHtml +
+        '<div class="ch-pcard on">' +
+          '<div class="ch-pcard-hd"><b>' + esc(curA.name) + ' · 专属工作页</b><span class="ch-pcard-tags">' +
+            (installed ? '<i class="ch-ptag on">已安装原 App</i>' : '<i class="ch-ptag">站内网页版</i>') +
+          '</span></div>' +
+          '<p class="ch-pcard-tx">' + esc(curA.desc) + '。在下方输入指令：点「站内直接用 ' + esc(curA.name) + '」会在内置网页中打开并自动填入提问，登录后即可全程在本应用内交互' +
+          (installed ? '；也可点「联动原 App」借助无障碍与悬浮窗把内容直接交给手机上的 ' + esc(curA.name) + ' 执行。' : '。') + '</p>' +
+          '<label class="ch-fld" style="margin-bottom:10px"><span>输入要交给 ' + esc(curA.name) + ' 执行的内容</span>' +
+          '<textarea id="chAgentText" rows="3" placeholder="在这里输入指令或问题，例如：帮我总结下面这段代码…">' + esc(agentText()) + '</textarea></label>' +
+          '<div class="ch-btns" style="margin-top:0">' +
+            '<button class="ch-btn main" type="button" data-chpick="agentweb" data-chpv="' + curA.id + '">站内直接用 ' + esc(curA.name) + '</button>' +
+            (installed ? '<button class="ch-btn" type="button" data-chpick="agent" data-chpv="' + esc(curA.pkg) + '">联动原 App' + (accOk ? '（自动填发）' : '') + '</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="ch-page-sec">自动联动权限（联动原 App 时使用）</div>' +
+        '<div class="ch-list" style="margin-bottom:12px">' +
+          permRowHtml('accessibility', '无障碍自动代填与发送', accOk ? '已开启，拉起外部 App 后自动填词并尝试点击发送' : '未开启，去系统无障碍中开启') +
+          permRowHtml('overlay', '悬浮窗回传按钮', ovOk ? '已开启，外部 App 侧边显示一键回传模型行情' : '未开启，授权后可一键抓回回复') +
+        '</div>' +
+        (otherHtml ? '<div class="ch-page-sec">已检测到的本机可联动应用</div><div class="ch-list">' + otherHtml + '</div>' : '') +
+      '</div>';
+    pageEl.hidden = false;
+    pageEl.scrollTop = 0;
+  }
+  function openAgentTab(id) {
+    var a = WEB_AGENTS.filter(function (x) { return x.id === id; })[0];
+    if (!a) return;
+    var text = agentText();
+    if (N && N.openAgentWeb) {
+      try {
+        var r = JSON.parse(N.openAgentWeb(a.url, a.name, a.pkg, text) || '{}');
+        if (r && r.ok !== false) return;
+      } catch (e) {}
     }
-    try {
-      var r = JSON.parse(N.listAgents() || '{}');
-      var arr = (r && r.agents) || [];
-      if (!arr.length) {
-        if (box) box.innerHTML = '<div class="ch-item"><span class="ch-it"><b>没找到可接收文本的 Agent</b></span></div>';
-        return;
-      }
-      if (box) box.innerHTML = arr.map(function (a) {
-        return '<button class="ch-item ch-pick" type="button" data-chpick="agent" data-chpv="' + esc(a.pkg) + '">' +
-          '<span class="ch-it"><b>' + esc(a.name || a.pkg) + '</b><small>' + esc(a.pkg) + '</small></span></button>';
-      }).join('');
-    } catch (e) {
-      if (box) box.innerHTML = '<div class="ch-item"><span class="ch-it"><b>读取本机 Agent 失败</b></span></div>';
-    }
+    if (N && N.openUrl) { N.openUrl(a.url); toast('已在外部打开 ' + a.name); return; }
+    toast('当前环境不支持内嵌网页 Agent');
   }
   function launchAgent(pkg) {
     var text = agentText();
@@ -1083,15 +1255,19 @@
       if (typeof r === 'string') { try { var j = JSON.parse(r); ok = j.ok !== false; } catch (e2) {} }
       else if (r === false) ok = false;
       if (!ok) { toast('调用本机 Agent 失败'); return; }
-      toast('已交给本机 Agent'); hideSub();
+      toast('已交给本机 Agent 执行');
     } catch (e) { toast('调用本机 Agent 失败'); }
   }
   function requestPerm(name) {
     if (!N || !N.hasPermission || !N.requestPermission) { toast('当前环境不支持权限申请'); return; }
     var has = false;
     try { has = !!N.hasPermission(name); } catch (e) {}
-    if (has) { toast(permLabel(name) + '已开启'); return; }
-    withPerm(name, function (ok) { toast(ok ? (permLabel(name) + '已开启') : (permLabel(name) + '未开启')); });
+    if (has) { toast(permLabel(name) + '已开启'); if (settingsOpen) showSettings(); else if (personaOpen) showAgents(); return; }
+    withPerm(name, function (ok) {
+      toast(ok ? (permLabel(name) + '已开启') : (permLabel(name) + '未开启'));
+      if (settingsOpen) showSettings();
+      else if (personaOpen && $('#chAgentText', pageEl)) showAgents();
+    });
   }
   function hideSettings() {
     settingsOpen = false;
@@ -1300,12 +1476,15 @@
       (hk ? '<button class="ch-btn" type="button" data-chpick="clear">删除密钥</button>' : '') +
       (preset(cfg.provider).key ? '<button class="ch-btn" type="button" id="chKeyPage">去申请密钥</button>' : '') +
       '</div>' +
-      '<div class="ch-side-sec ch-u-sec"><span>权限与本机能力</span></div>' +
-      '<div class="ch-usage-panel">' +
-      '<button class="ch-btn" type="button" data-chpick="perm" data-chpv="record_audio">麦克风 / 语音输入</button>' +
-      '<button class="ch-btn" type="button" data-chpick="perm" data-chpv="notifications">通知</button>' +
-      '<button class="ch-btn" type="button" data-chpick="perm" data-chpv="storage">本机文件读取</button>' +
-      '<button class="ch-btn" type="button" data-chact="agents">本机 Agent</button>' +
+      '<div class="ch-page-sec">本机能力与权限</div>' +
+      '<div class="ch-list ch-perm-list">' +
+      permRowHtml('record_audio', '麦克风', '语音转文字输入') +
+      permRowHtml('camera', '相机', '拍照提问 / 识别题目') +
+      permRowHtml('storage', '存储 / 相册', '选择本地文件与图片') +
+      permRowHtml('notifications', '通知', '抽卡冷却 / 任务提醒') +
+      permRowHtml('overlay', '悬浮窗', '在外部 App 悬浮回传') +
+      permRowHtml('accessibility', '无障碍服务', '辅助自动输入并发送给本机 Agent') +
+      '<button class="ch-item ch-pick" type="button" data-chact="agents"><span class="ch-it"><b>本机 Agent 中心</b><small>内置豆包 / DeepSeek / Kimi 等页内直接使用</small></span><span class="ch-perm-st">打开 ›</span></button>' +
       '</div>' +
       '<p class="mut" id="chMsg" style="margin:10px 0 0"></p></div>';
     pageEl.innerHTML = h;
@@ -1397,7 +1576,12 @@
     forceStick = true; stick = true;
     render();
     if (opts.prompt) { inputEl.value = String(opts.prompt); autoGrow(); }
-    // 初次进入只在空态/顶栏提示填写 API，不强制弹出接口设置页。
+    if (N && N.info) {
+      try {
+        var inf = JSON.parse(N.info() || '{}');
+        if (inf.device) cfg.deviceLabel = inf.device + ' · Android ' + (inf.sdk || '');
+      } catch (e) {}
+    }
     return Chat;
   }
   function close() {

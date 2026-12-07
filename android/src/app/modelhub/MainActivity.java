@@ -8,6 +8,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -20,11 +21,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.Window;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -46,6 +49,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
+    public static volatile String pendingAgentReturn = null;
     private WebView web;
     private Store store;
     private Http http;
@@ -53,6 +57,10 @@ public class MainActivity extends Activity {
     private long lastBack = 0;
     private ValueCallback<Uri[]> filePathCallback = null;
     private String pendingPermissionName = null;
+    private static final int REQ_PERM = 1001;
+    private static final int REQ_FILE = 1002;
+    private static final int REQ_OVERLAY = 1003;
+    private static final int REQ_NOTIFY = 1004;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -91,6 +99,16 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (request != null) request.grant(request.getResources());
+                    }
+                });
+            }
+
+            @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (MainActivity.this.filePathCallback != null) {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
@@ -100,7 +118,7 @@ public class MainActivity extends Activity {
                 intent.setType("*/*");
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
-                    startActivityForResult(intent, 1002);
+                    startActivityForResult(intent, REQ_FILE);
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
                     Toast.makeText(MainActivity.this, "打不开文件选择器", Toast.LENGTH_SHORT).show();
@@ -184,7 +202,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != 1002) return;
+        if (requestCode == REQ_OVERLAY) {
+            boolean granted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+            pendingPermissionName = null;
+            js("window.__permResult && window.__permResult(\"overlay\"," + granted + ")");
+            return;
+        }
+        if (requestCode != REQ_FILE) return;
         ValueCallback<Uri[]> cb = filePathCallback;
         filePathCallback = null;
         if (cb == null) return;
@@ -198,7 +222,12 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != 1001) return;
+        if (requestCode == REQ_NOTIFY) {
+            boolean ok = grantResults != null && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            js("window.__permResult && window.__permResult(\"notifications\"," + ok + ")");
+            return;
+        }
+        if (requestCode != REQ_PERM) return;
         boolean granted = grantResults != null && grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         String name = pendingPermissionName == null ? "" : pendingPermissionName;
@@ -209,7 +238,33 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if ("accessibility".equals(pendingPermissionName)) {
+            pendingPermissionName = null;
+            js("window.__permResult && window.__permResult(\"accessibility\"," + isAccEnabled() + ")");
+        }
+        if (pendingAgentReturn != null && !pendingAgentReturn.isEmpty()) {
+            String ret = pendingAgentReturn;
+            pendingAgentReturn = null;
+            js("window.__agentReturn && window.__agentReturn(" + JSONObject.quote(ret) + ")");
+        }
         js("window.__onResume&&window.__onResume()");
+    }
+
+    private boolean isAccEnabled() {
+        try {
+            if (AgentAccService.isConnected()) return true;
+            String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null || enabled.isEmpty()) return false;
+            ComponentName me = new ComponentName(this, AgentAccService.class);
+            TextUtils.SimpleStringSplitter sp = new TextUtils.SimpleStringSplitter(':');
+            sp.setString(enabled);
+            while (sp.hasNext()) {
+                ComponentName cn = ComponentName.unflattenFromString(sp.next());
+                if (me.equals(cn)) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     @Override
@@ -280,6 +335,9 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** 申请通知权限（�
+ Android 13+ 有效）；结果由系统弹窗决定，网页不阻塞等�
+。 */
         /** 申请通知权限（仅 Android 13+ 有效）；结果由系统弹窗决定，网页不阻塞等待。 */
         @JavascriptInterface
         public void askNotify() {
@@ -288,7 +346,7 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 1002);
+                            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, REQ_NOTIFY);
                         }
                     } catch (Exception e) {
                         Log.d("ModelHub", "askNotify failed: " + e);
@@ -299,46 +357,81 @@ public class MainActivity extends Activity {
 
         private String permissionFor(String name) {
             if ("record_audio".equals(name)) return "android.permission.RECORD_AUDIO";
+            if ("camera".equals(name)) return "android.permission.CAMERA";
             if ("vibrate".equals(name)) return "android.permission.VIBRATE";
             if ("notifications".equals(name)) return "android.permission.POST_NOTIFICATIONS";
-            if ("storage".equals(name)) return "android.permission.READ_EXTERNAL_STORAGE";
+            if ("storage".equals(name)) {
+                return Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_IMAGES" : "android.permission.READ_EXTERNAL_STORAGE";
+            }
             return null;
         }
 
-        /** 列出能接收 text/plain 分享的应用（排除自身），按名字排序，最多 30 个。 */
+        /** 列出本机已安装的常见 AI 客户端 + 能接收 text/plain 分享的应用（排除自身）。 */
         @JavascriptInterface
         public String listAgents() {
             JSONObject out = new JSONObject();
             try {
                 PackageManager pm = getPackageManager();
+                java.util.LinkedHashMap<String, JSONObject> map = new java.util.LinkedHashMap<String, JSONObject>();
+                String[][] known = new String[][] {
+                    { "com.larus.nova", "豆包", "https://www.doubao.com/chat/" },
+                    { "com.deepseek.chat", "DeepSeek", "https://chat.deepseek.com/" },
+                    { "com.moonshot.kimichat", "Kimi", "https://kimi.moonshot.cn/" },
+                    { "com.aliyun.tongyi", "通义千问", "https://tongyi.aliyun.com/qianwen/" },
+                    { "com.tencent.hunyuan.app.chat", "腾讯元宝", "https://yuanbao.tencent.com/" },
+                    { "com.zhipuai.qingyan", "智谱清言", "https://chatglm.cn/" },
+                    { "com.baidu.newapp", "文心一言", "https://yiyan.baidu.com/" }
+                };
+                for (String[] k : known) {
+                    try {
+                        android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(k[0], 0);
+                        if (ai != null) {
+                            JSONObject a = new JSONObject();
+                            a.put("pkg", k[0]);
+                            a.put("name", k[1]);
+                            a.put("webUrl", k[2]);
+                            a.put("installed", true);
+                            a.put("known", true);
+                            map.put(k[0], a);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
                 Intent intent = new Intent(Intent.ACTION_SEND);
                 intent.setType("text/plain");
                 List<ResolveInfo> infos = pm.queryIntentActivities(intent, 0);
-                List<JSONObject> agents = new ArrayList<JSONObject>();
                 for (ResolveInfo ri : infos) {
                     try {
                         if (ri == null || ri.activityInfo == null) continue;
                         String pkg = ri.activityInfo.packageName;
                         if (pkg == null || pkg.length() == 0 || pkg.equals(getPackageName())) continue;
+                        if (map.containsKey(pkg)) continue;
                         if (ri.activityInfo.applicationInfo == null) continue;
                         String name = ri.activityInfo.applicationInfo.loadLabel(pm).toString();
                         JSONObject a = new JSONObject();
                         a.put("pkg", pkg);
                         a.put("name", name);
-                        agents.add(a);
+                        a.put("installed", true);
+                        a.put("known", false);
+                        map.put(pkg, a);
                     } catch (Exception ignored) {
                     }
                 }
+                List<JSONObject> agents = new ArrayList<JSONObject>(map.values());
                 Collections.sort(agents, new Comparator<JSONObject>() {
                     @Override
                     public int compare(JSONObject a, JSONObject b) {
+                        boolean ka = a.optBoolean("known", false), kb = b.optBoolean("known", false);
+                        if (ka != kb) return ka ? -1 : 1;
                         return a.optString("name").compareTo(b.optString("name"));
                     }
                 });
                 JSONArray arr = new JSONArray();
-                for (int i = 0; i < agents.size() && i < 30; i++) arr.put(agents.get(i));
+                for (int i = 0; i < agents.size() && i < 40; i++) arr.put(agents.get(i));
                 out.put("ok", true);
                 out.put("agents", arr);
+                out.put("accEnabled", isAccEnabled());
+                out.put("overlayEnabled", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this));
             } catch (Throwable t) {
                 try {
                     out = new JSONObject();
@@ -351,7 +444,28 @@ public class MainActivity extends Activity {
             return out.toString();
         }
 
-        /** 把文本直接发给指定包名；无 chooser。 */
+        /** 打开站内 Agent WebView 页（保留登录态，直接站内收发，并可一键切原 App）。 */
+        @JavascriptInterface
+        public String openAgentWeb(final String url, final String name, final String pkg, final String prompt) {
+            final JSONObject out = new JSONObject();
+            try {
+                if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+                    out.put("ok", false); out.put("error", "地址无效"); return out.toString();
+                }
+                Intent i = new Intent(MainActivity.this, AgentWebActivity.class);
+                i.putExtra("url", url);
+                i.putExtra("name", name == null ? "本机 Agent" : name);
+                i.putExtra("pkg", pkg == null ? "" : pkg);
+                i.putExtra("prompt", prompt == null ? "" : prompt);
+                startActivity(i);
+                out.put("ok", true);
+            } catch (Throwable t) {
+                try { out.put("ok", false); out.put("error", Http.describe(t)); } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+
+        /** 把文本发给指定包名 App（若无障碍服务已开启，同时安排自动填充、点击发送与悬浮回传）。 */
         @JavascriptInterface
         public String launchAgent(final String pkg, final String text) {
             final JSONObject out = new JSONObject();
@@ -368,13 +482,32 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
-                        Intent i = new Intent(Intent.ACTION_SEND);
-                        i.setType("text/plain");
-                        i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
-                        i.setPackage(pkg);
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(i);
-                        out.put("ok", true);
+                        if (text != null && !text.isEmpty()) {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("模型行情指令", text));
+                            AgentAccService.scheduleDispatch(pkg, text);
+                        }
+                        boolean started = false;
+                        try {
+                            Intent i = new Intent(Intent.ACTION_SEND);
+                            i.setType("text/plain");
+                            i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                            i.setPackage(pkg);
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                            started = true;
+                        } catch (Throwable ignored) {
+                        }
+                        if (!started) {
+                            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                            if (launch != null) {
+                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(launch);
+                                started = true;
+                            }
+                        }
+                        out.put("ok", started);
+                        if (!started) out.put("error", "未安装或无法拉起该应用");
                     } catch (Throwable t) {
                         try {
                             out.put("ok", false);
@@ -396,6 +529,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean hasPermission(final String name) {
+            if ("overlay".equals(name)) {
+                return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this);
+            }
+            if ("accessibility".equals(name)) {
+                return isAccEnabled();
+            }
             String perm = permissionFor(name);
             if (perm == null) return false;
             if ("notifications".equals(name)) {
@@ -416,6 +555,26 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     String safeName = name == null ? "" : name;
+                    if ("overlay".equals(safeName)) {
+                        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this)) {
+                            js("window.__permResult && window.__permResult(\"overlay\",true)");
+                            return;
+                        }
+                        pendingPermissionName = "overlay";
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                        startActivityForResult(i, REQ_OVERLAY);
+                        return;
+                    }
+                    if ("accessibility".equals(safeName)) {
+                        if (isAccEnabled()) {
+                            js("window.__permResult && window.__permResult(\"accessibility\",true)");
+                            return;
+                        }
+                        pendingPermissionName = "accessibility";
+                        Toast.makeText(MainActivity.this, "请在无障碍列表开启「模型行情 · 本机 Agent 协作助手」", Toast.LENGTH_LONG).show();
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        return;
+                    }
                     String perm = permissionFor(safeName);
                     boolean needRequest = perm != null && Build.VERSION.SDK_INT >= 23;
                     if ("notifications".equals(safeName) && Build.VERSION.SDK_INT < 33) needRequest = false;
@@ -424,20 +583,25 @@ public class MainActivity extends Activity {
                         return;
                     }
                     pendingPermissionName = safeName;
-                    requestPermissions(new String[] { perm }, 1001);
+                    requestPermissions(new String[] { perm }, REQ_PERM);
                 }
             });
         }
-
         @JavascriptInterface
         public String info() {
             try {
                 JSONObject o = new JSONObject();
                 o.put("platform", "android");
                 o.put("sdk", Build.VERSION.SDK_INT);
+                o.put("release", Build.VERSION.RELEASE);
                 o.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+                o.put("brand", Build.BRAND);
+                o.put("hardware", Build.HARDWARE);
+                o.put("abi", Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
                 o.put("night", isNight());
                 o.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+                o.put("accEnabled", isAccEnabled());
+                o.put("overlayEnabled", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this));
                 return o.toString();
             } catch (Exception e) {
                 return "{}";

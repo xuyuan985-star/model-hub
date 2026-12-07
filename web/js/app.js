@@ -762,8 +762,7 @@
     var isOther = OTHER.indexOf(st.rankMode) >= 0;
     var topSeg = subMod.segHtml([['llm', '智能体'], ['price', '价格'], ['other', isOther ? otherLab[st.rankMode] : '其他 ›']], isOther ? 'other' : st.rankMode, 'data-rm');
     if (st.rankMode === 'other') { page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + otherSheetHtml(); bindOther(); return; }
-    // 价格页降为榜单页的次级页：外层榜单 seg 先渲染，价格自己的四段 seg 跟在下面（必须带 .pm 类，
-    // 否则 bindSeg('.seg') 会绑到外层那一排上，价格 seg 就点不动了）
+    // 价格页降为榜单页的次级页：与智能体榜保持完全一致的头部节奏（搜索框+操作钮 → 榜单切换 → 轻量价格切换 → 通栏列表）
     if (st.rankMode === 'price') {
       st.rankSeg = '<div class="rk-tabs">' + topSeg + '</div>';
       VIEWS.price();
@@ -911,49 +910,88 @@
     });
   }
 
+  function guessVendor(name, fallback) {
+    var s = String(name || fallback || '').toLowerCase();
+    if (/deepseek/.test(s)) return 'DeepSeek';
+    if (/claude|anthropic/.test(s)) return 'Anthropic';
+    if (/gpt|openai|\bo[134]-|\bo3\b/.test(s)) return 'OpenAI';
+    if (/gemini|gemma|google/.test(s)) return 'Google';
+    if (/qwen|alibaba|tongyi|dashscope/.test(s)) return 'Alibaba';
+    if (/kimi|moonshot/.test(s)) return 'Kimi';
+    if (/glm|zhipu|\bz\.ai\b|zai/.test(s)) return 'Z AI';
+    if (/minimax/.test(s)) return 'MiniMax';
+    if (/doubao|seed|bytedance|volces|ark/.test(s)) return 'ByteDance Seed';
+    if (/hunyuan|tencent/.test(s)) return 'Tencent';
+    if (/ernie|baidu/.test(s)) return 'Baidu';
+    if (/mistral|mixtral|codestral/.test(s)) return 'Mistral';
+    if (/llama|meta/.test(s)) return 'Meta';
+    if (/grok|xai|spacexai/.test(s)) return 'SpaceXAI';
+    if (/step/.test(s)) return 'StepFun';
+    if (/xiaomi|mimo/.test(s)) return 'Xiaomi';
+    if (/nova|aws|amazon|bedrock/.test(s)) return 'Amazon';
+    if (/azure|microsoft|phi/.test(s)) return 'Microsoft';
+    if (/nvidia|nemotron/.test(s)) return 'NVIDIA';
+    if (/cohere|command/.test(s)) return 'Cohere';
+    if (/perplexity|sonar/.test(s)) return 'Perplexity';
+    return fallback || name || '';
+  }
+
   VIEWS.price = function () {
     var pmSeg = subMod.segHtml([['prov', '按平台'], ['cmp', '比价'], ['plans', '套餐'], ['calc', '算费用']], st.priceMode, 'data-pm').replace('class="seg-wrap', 'class="seg-wrap pm');
-    var topSeg = (st.rankSeg || '') + pmSeg;
-    if (st.priceMode === 'cmp') return subMod.viewPriceCompare(topSeg);
-    if (st.priceMode === 'plans') return subMod.viewPlans(topSeg);
+    var rkTabs = st.rankSeg || '';
+    var headerHtml = function (searchHtml, extraHtml) {
+      return '<div class="rk-search">' + searchHtml + '</div>' + rkTabs + pmSeg + (extraHtml || '');
+    };
+    if (st.priceMode === 'cmp') return subMod.viewPriceCompare({ rkTabs: rkTabs, pmSeg: pmSeg, header: headerHtml, guessVendor: guessVendor });
+    if (st.priceMode === 'plans') return subMod.viewPlans({ rkTabs: rkTabs, pmSeg: pmSeg, header: headerHtml, guessVendor: guessVendor });
     if (st.priceMode === 'value') { st.priceMode = 'prov'; }
-    if (st.priceMode === 'calc') return subMod.viewCalc(topSeg);
+    if (st.priceMode === 'calc') return subMod.viewCalc({ rkTabs: rkTabs, pmSeg: pmSeg, header: headerHtml, guessVendor: guessVendor });
     var d = C.sources.prices.data;
-    if (!d) { page.innerHTML = topSeg + empty('正在获取价格', ''); subMod.bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
+    if (!d) { page.innerHTML = headerHtml(searchBox('pq', st.pq, '搜索模型') + '<button class="rk-fbtn" id="morep">' + icoSteer() + '平台</button>') + empty('正在获取价格', ''); subMod.bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
     var pins = C.settings.pinned.filter(function (id) { return d.providers[id]; });
     if (!st.provider || !d.providers[st.provider]) st.provider = pins[0] || Object.keys(d.providers)[0];
     var p = d.providers[st.provider];
     var ratio = C.settings.blend;
-    // 降噪：只列按量计费的模型，免费 / 订阅套餐款不混进价格表（数量写进提示行，不占一屏）
     var nFree = 0;
     var rows = p.models.filter(function (m) {
       if (m.i || m.o) return true;
       nFree++; return false;
     });
     if (st.pq) { var q = st.pq.toLowerCase(); rows = rows.filter(function (m) { return (m.n + ' ' + m.id).toLowerCase().indexOf(q) >= 0; }); }
-    // 一律按混合价从低到高，不再给排序下拉（换排序只会让人更晕）
     rows.sort(function (a, b) {
       var ba = N.blended(a.i, a.o, ratio), bb = N.blended(b.i, b.o, ratio);
       return (ba == null ? 1e9 : ba) - (bb == null ? 1e9 : bb) || String(b.rd || '').localeCompare(String(a.rd || ''));
     });
     var pShown = rows.slice(0, st.rankLimit || 60);
+    var maxB = 0, minB = Infinity;
+    pShown.forEach(function (m) {
+      var b = N.blended(m.i, m.o, ratio);
+      if (b > 0) { if (b > maxB) maxB = b; if (b < minB) minB = b; }
+    });
 
-    var html = topSeg + '<div class="chips">' + pins.map(function (id) { return '<button class="chip' + (id === st.provider ? ' on' : '') + '" data-p="' + id + '">' + esc(provName(d.providers[id])) + '</button>'; }).join('') + '<button class="chip more" id="morep">＋ 更多平台</button></div>' +
-      '<div class="tools">' + searchBox('pq', st.pq, '搜索 ' + provName(p)) + '</div>' +
-      '<div class="hint"><span>' + rows.length + ' 款 · 价 = 每百万 tokens，混合价按 ' + ratio + ':1 输入输出</span>' +
-      '<span>' + (nFree ? '另 ' + nFree + ' 款免费/套餐未列' : (C.settings.currency === 'CNY' ? '人民币（汇率 ' + C.fxRate().toFixed(2) + '）' : '美元 USD')) + '</span></div>';
+    var html = headerHtml(
+      searchBox('pq', st.pq, '搜索 ' + provName(p)) + '<button class="rk-fbtn' + (pins.indexOf(st.provider) < 0 ? ' on' : '') + '" id="morep">' + icoSteer() + '平台' + (pins.indexOf(st.provider) < 0 ? '<i class="rk-fdot"></i>' : '') + '</button>',
+      '<div class="hint"><span>' + esc(provName(p)) + ' · ' + rows.length + ' 款 · 每百万 tokens</span>' +
+      '<span>' + (nFree ? '另 ' + nFree + ' 款免费/套餐' : (C.settings.currency === 'CNY' ? 'CNY · 汇率 ' + C.fxRate().toFixed(2) : 'USD · 混合 ' + ratio + ':1')) + '</span></div>'
+    );
 
     html += pShown.length ? '<div class="list">' + pShown.map(function (m, i) {
-      return '<button class="row" data-i="' + i + '"><div class="mid"><div class="nm"><span class="nt">' + esc(m.n) + '</span></div>' +
-        '<div class="sub">' + fmtCtx(m.ctx) + ' 上下文' + (m.rd ? ' · ' + esc(String(m.rd).slice(0, 7)) : '') + '</div></div>' +
-        '<div class="pn big1">' + C.money(N.blended(m.i, m.o, ratio)) + '<small>混合</small></div>' +
-        '<div class="pn">' + C.money(m.i) + '<small>输入</small></div><div class="pn">' + C.money(m.o) + '<small>输出</small></div></button>';
+      var b = N.blended(m.i, m.o, ratio);
+      var pct = b > 0 && minB < Infinity ? Math.max(8, 100 * minB / b) : 100;
+      var vnd = guessVendor(m.n + ' ' + m.id, provName(p));
+      return '<button class="row" data-i="' + i + '">' + seal(i + 1) +
+        '<div class="mid"><div class="nm">' + logo(vnd) + '<span class="nt">' + esc(m.n) + '</span></div>' +
+        '<div class="sub">入 ' + C.money(m.i) + ' · 出 ' + C.money(m.o) + ' · ' + fmtCtx(m.ctx) + '</div>' +
+        '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
+        '<div class="val">' + C.money(b) + '<small>混合价</small></div></button>';
     }).join('') + '</div>' : '<div class="empty"><b>没有符合的模型</b>' + (nFree ? '<p>这个平台有 ' + nFree + ' 款免费 / 订阅套餐款，不按 token 计费，所以没列出来。</p>' : '') + '<div class="btns"><button class="btn sm" id="clrFp">清除搜索</button></div></div>';
     if (rows.length > pShown.length) html += '<div class="morewrap"><button class="btn sm" id="morePrice">再看 ' + Math.min(40, rows.length - pShown.length) + ' 款</button></div>';
+    html += '<p class="foot">当前平台：' + esc(provName(p)) + ' · <button class="linkbtn" id="pickProvFoot">切换平台</button></p>';
     page.innerHTML = html;
     subMod.bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
 
-    page.querySelector('.chips').addEventListener('click', function (e) { var b = e.target.closest('[data-p]'); if (b) { st.provider = b.getAttribute('data-p'); st.pq = ''; st.rankLimit = 60; render(); } if (e.target.id === 'morep') providerPicker(); });
+    $('#morep').onclick = providerPicker;
+    if ($('#pickProvFoot')) $('#pickProvFoot').onclick = providerPicker;
     $('#pq').addEventListener('input', debounce(function (e) { st.pq = e.target.value; st.rankLimit = 60; var pos = e.target.selectionStart; render(); var q = $('#pq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
     var clrPq = page.querySelector('[data-clr="pq"]'); if (clrPq) clrPq.onclick = function () { st.pq = ''; st.rankLimit = 60; render(); };
     if ($('#morePrice')) $('#morePrice').onclick = function () { st.rankLimit += 40; render(); };

@@ -371,7 +371,10 @@
 
     /** 设置子页：存储与备份 */
     function viewStorage() {
+      var inf = C.info || {};
+      var devStr = inf.device ? (esc(inf.device) + ' · Android ' + esc(inf.release || inf.sdk || '')) : '浏览器 / 非原生环境';
       page.innerHTML = '<div class="card">' +
+        '<div class="kv"><span>当前设备</span><span>' + devStr + '</span></div>' +
         '<div class="kv"><span>本地缓存占用</span><span>' + (w.Native.dataSize() / 1048576).toFixed(1) + ' MB</span></div>' +
         '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div>';
       $('#rf').onclick = function () { toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(r.every(Boolean) ? '已刷新' : '部分数据未刷新成功'); render(); }); };

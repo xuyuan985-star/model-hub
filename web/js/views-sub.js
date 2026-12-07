@@ -231,30 +231,70 @@
     }
 
     // ---------- 3) 价格子视图：按模型跨平台比价 ----------
-    function viewPriceCompare(topSeg) {
+    function icoSteer() {
+      return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
+    }
+
+    function cmpFilterDlg() {
+      var sort = st.cmpSort || 'hot', pinOnly = !!st.cmpPinOnly;
+      var html = '<h3>比价筛选</h3>' +
+        '<p class="dgrp">排序方式</p><div class="dgrid">' +
+        [['hot', '热门平台优先'], ['cheap', '最低混合价'], ['save', '差价省钱比例']].map(function (x) {
+          return '<button class="chip' + (sort === x[0] ? ' on' : '') + '" data-cs="' + x[0] + '">' + x[1] + '</button>';
+        }).join('') + '</div>' +
+        '<p class="dgrp">平台范围</p><div class="dgrid">' +
+        '<button class="chip' + (!pinOnly ? ' on' : '') + '" data-cp="0">全部在售平台</button>' +
+        '<button class="chip' + (pinOnly ? ' on' : '') + '" data-cp="1">仅看含常用置顶平台</button></div>' +
+        '<div class="dbtns"><button class="btn" id="fClr">重置</button><button class="btn main" id="fCl">完成</button></div>';
+      openDlg(html, function (d) {
+        function repaint() { closeDlg(); cmpFilterDlg(); }
+        d.onclick = function (e) {
+          var x;
+          if ((x = e.target.closest('[data-cs]'))) { st.cmpSort = x.getAttribute('data-cs'); st.rankLimit = 50; render(); repaint(); return; }
+          if ((x = e.target.closest('[data-cp]'))) { st.cmpPinOnly = x.getAttribute('data-cp') === '1'; st.rankLimit = 50; render(); repaint(); return; }
+          if (e.target.id === 'fClr') { st.cmpSort = 'hot'; st.cmpPinOnly = false; st.cmpQ = ''; st.rankLimit = 50; render(); repaint(); return; }
+          if (e.target.id === 'fCl') closeDlg();
+        };
+      }, 'wide');
+    }
+
+    function viewPriceCompare(ctx) {
+      var hdr = typeof ctx === 'string' ? function (s) { return ctx + '<div class="tools">' + s + '</div>'; } : ctx.header;
+      var gv = ctx && ctx.guessVendor ? ctx.guessVendor : function (n) { return n; };
       var list = getCmpIndex();
-      if (!list.length) { page.innerHTML = topSeg + '<div class="empty"><b>正在整理比价数据</b></div>'; bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
-      var rows = list;
+      if (!list.length) { page.innerHTML = hdr(searchBox('cmpQ', st.cmpQ, '搜模型名比全网价')) + '<div class="empty"><b>正在整理比价数据</b></div>'; bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
+      var rows = list.slice();
+      if (st.cmpPinOnly) rows = rows.filter(function (g) { return g.pinCount > 0; });
       if (st.cmpQ) {
         var q = st.cmpQ.toLowerCase();
         rows = rows.filter(function (g) { return g.name.toLowerCase().indexOf(q) >= 0 || g.key.indexOf(q.replace(/[^a-z0-9]/g, '')) >= 0; });
       }
+      var sort = st.cmpSort || 'hot';
+      if (sort === 'cheap') rows.sort(function (a, b) { return (a.minB || 1e9) - (b.minB || 1e9); });
+      else if (sort === 'save') rows.sort(function (a, b) { return b.savePct - a.savePct || b.offers.length - a.offers.length; });
       var shown = rows.slice(0, st.rankLimit || 50);
-      // 降噪：一行只回答三件事 —— 最低混合价是多少、谁家最低、比最贵能省多少
-      var html = topSeg +
-        '<div class="tools">' + searchBox('cmpQ', st.cmpQ, '搜模型名比全网价（如 Claude、DeepSeek、GLM）') + '</div>' +
-        '<div class="hint"><span>' + rows.length + ' 款可跨平台比价 · 价 = 每百万 tokens</span><span>混合价按 ' + C.settings.blend + ':1 输入输出</span></div>';
+      var fOn = sort !== 'hot' || !!st.cmpPinOnly;
+      var maxSave = shown.reduce(function (m, g) { return Math.max(m, g.savePct || 0); }, 10);
+
+      var html = hdr(
+        searchBox('cmpQ', st.cmpQ, '搜索跨平台比价模型') + '<button class="rk-fbtn' + (fOn ? ' on' : '') + '" id="fBtn">' + icoSteer() + '筛选' + (fOn ? '<i class="rk-fdot"></i>' : '') + '</button>',
+        '<div class="hint"><span>' + rows.length + ' 款跨平台比价 · 混合 ' + C.settings.blend + ':1</span><span>点击查看各平台价差</span></div>'
+      );
       html += shown.length ? '<div class="list">' + shown.map(function (g, i) {
-        var save = g.savePct >= 5 ? '省 ' + g.savePct + '%' : '—';
-        return '<button class="row" data-gi="' + i + '"><div class="mid"><div class="nm"><span class="nt">' + esc(g.name) + '</span></div>' +
-          '<div class="sub">' + g.offers.length + ' 家在售 · 最低 ' + esc(g.best.pname) + '</div></div>' +
-          '<div class="pn big1">' + (g.minB > 0 ? C.money(g.minB) : '—') + '<small>最低混合</small></div>' +
-          '<div class="pn">' + save + '<small>比最贵</small></div></button>';
+        var vnd = gv(g.name, g.best.pname);
+        var pct = g.savePct >= 5 ? Math.max(8, 100 * g.savePct / maxSave) : 12;
+        return '<button class="row" data-gi="' + i + '">' + seal(i + 1) +
+          '<div class="mid"><div class="nm">' + logo(vnd) + '<span class="nt">' + esc(g.name) + '</span></div>' +
+          '<div class="sub">' + g.offers.length + ' 家在售 · 最低 ' + esc(g.best.pname) + (g.savePct >= 5 ? ' · 省 ' + g.savePct + '%' : '') + '</div>' +
+          '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
+          '<div class="val">' + (g.minB > 0 ? C.money(g.minB) : '—') + '<small>最低混合</small></div></button>';
       }).join('') + '</div>' : '<div class="empty"><b>没找到这个模型</b></div>';
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreG">再看 ' + Math.min(40, rows.length - shown.length) + ' 款</button></div>';
+      html += '<p class="foot">共 ' + rows.length + ' 款模型 · 同模型跨平台按混合价从低到高对比</p>';
 
       page.innerHTML = html;
       bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
+      if ($('#fBtn')) $('#fBtn').onclick = cmpFilterDlg;
       $('#cmpQ').addEventListener('input', debounce(function (e) { st.cmpQ = e.target.value; st.rankLimit = 50; var pos = e.target.selectionStart; render(); var q = $('#cmpQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
       bindClr(page, 'cmpQ', function () { st.cmpQ = ''; }, render, function () { st.rankLimit = 50; });
       if ($('#moreG')) $('#moreG').onclick = function () { st.rankLimit += 40; render(); };
@@ -294,34 +334,73 @@
       });
     }
 
-    function viewPlans(topSeg) {
-      var all = P.all();
+    function planFilterDlg() {
       var grpList = ['全部', 'Open Design', 'Command Code', 'OpenCode', '其他'];
       var curG = st.planGrp || '全部';
-      var shown = all.filter(function (x) {
-        if (curG === '全部') return true;
-        if (curG === '其他') return x.grp !== 'Open Design' && x.grp !== 'Command Code' && x.grp !== 'OpenCode';
-        return x.grp === curG;
-      });
-      // 降噪：卡片只留 月费 / 首月价 / 额度 / 模型数，其余（模型清单、备注、API 支持、官网）进详情
-      var html = topSeg +
-        '<div class="chips">' + grpList.map(function (g) {
+      var apiMode = st.planApi || 'all';
+      var html = '<h3>套餐筛选</h3>' +
+        '<p class="dgrp">平台分组</p><div class="dgrid">' + grpList.map(function (g) {
           return '<button class="chip' + (g === curG ? ' on' : '') + '" data-pg="' + esc(g) + '">' + esc(g) + '</button>';
         }).join('') + '</div>' +
-        '<div class="hint"><span>' + shown.length + ' 个套餐 · 金额随币种换算</span><span>点开看模型清单</span></div>';
+        '<p class="dgrp">调用方式</p><div class="dgrid">' +
+        [['all', '全部'], ['api', '支持 API'], ['client', '仅客户端/网页']].map(function (x) {
+          return '<button class="chip' + (apiMode === x[0] ? ' on' : '') + '" data-pa="' + x[0] + '">' + x[1] + '</button>';
+        }).join('') + '</div>' +
+        '<div class="dbtns"><button class="btn" id="addPlanDlg">＋ 添加套餐</button><button class="btn main" id="fCl">完成</button></div>';
+      openDlg(html, function (d) {
+        function repaint() { closeDlg(); planFilterDlg(); }
+        d.onclick = function (e) {
+          var x;
+          if ((x = e.target.closest('[data-pg]'))) { st.planGrp = x.getAttribute('data-pg'); render(); repaint(); return; }
+          if ((x = e.target.closest('[data-pa]'))) { st.planApi = x.getAttribute('data-pa'); render(); repaint(); return; }
+          if (e.target.id === 'addPlanDlg') { closeDlg(); addPlanSheet(); return; }
+          if (e.target.id === 'fCl') closeDlg();
+        };
+      }, 'wide');
+    }
 
-      html += '<div class="list">' + shown.map(function (x, i) {
+    function viewPlans(ctx) {
+      var hdr = typeof ctx === 'string' ? function (s) { return ctx + '<div class="tools">' + s + '</div>'; } : ctx.header;
+      var gv = ctx && ctx.guessVendor ? ctx.guessVendor : function (n, fb) { return fb || n; };
+      var all = P.all();
+      var curG = st.planGrp || '全部';
+      var apiMode = st.planApi || 'all';
+      var shown = all.filter(function (x) {
+        if (curG === '其他') { if (x.grp === 'Open Design' || x.grp === 'Command Code' || x.grp === 'OpenCode') return false; }
+        else if (curG !== '全部' && x.grp !== curG) return false;
+        if (apiMode === 'api' && !x.api) return false;
+        if (apiMode === 'client' && x.api) return false;
+        if (st.planQ) {
+          var q = st.planQ.toLowerCase();
+          if ((x.grp + ' ' + x.name + ' ' + (x.models || '') + ' ' + (x.note || '')).toLowerCase().indexOf(q) < 0) return false;
+        }
+        return true;
+      });
+      var fOn = curG !== '全部' || apiMode !== 'all';
+      var maxCredit = shown.reduce(function (m, x) { return Math.max(m, x.credit || 0); }, 100);
+
+      var html = hdr(
+        searchBox('planQ', st.planQ, '搜索套餐或包含模型') + '<button class="rk-fbtn' + (fOn ? ' on' : '') + '" id="fBtn">' + icoSteer() + '筛选' + (fOn ? '<i class="rk-fdot"></i>' : '') + '</button>',
+        '<div class="hint"><span>' + shown.length + ' 个套餐 · ' + esc(curG) + '</span><span>点开看模型清单 · 可自定义</span></div>'
+      );
+
+      html += shown.length ? '<div class="list">' + shown.map(function (x, i) {
         var mt = /(\d+)\s*款/.exec(x.models || '');
-        return '<button class="row" data-pl="' + i + '"><div class="mid"><div class="nm"><span class="nt">' + esc(x.grp + ' · ' + x.name) + '</span></div>' +
-          '<div class="sub">' + (x.firstUsd ? '首月 ' + C.money(x.firstUsd, 0) + ' · ' : '') + (x.credit ? '含 ' + C.money(x.credit, 0) + ' 额度' : '额度未标注') + '</div></div>' +
-          '<div class="pn big1">' + C.money(x.usd, 0) + '<small>月费</small></div>' +
-          '<div class="pn">' + (mt ? mt[1] : '—') + '<small>模型数</small></div></button>';
-      }).join('') + '</div>';
-      html += '<div class="pad"><button class="btn main" id="addPlan">＋ 添加自定义套餐</button></div>';
+        var vnd = gv(x.grp + ' ' + (x.models || ''), x.grp);
+        var pct = x.credit ? Math.max(10, 100 * x.credit / maxCredit) : 24;
+        return '<button class="row" data-pl="' + i + '">' + seal(i + 1) +
+          '<div class="mid"><div class="nm">' + logo(vnd) + '<span class="nt">' + esc(x.grp + ' · ' + x.name) + '</span></div>' +
+          '<div class="sub">' + (x.firstUsd ? '首月 ' + C.money(x.firstUsd, 0) + ' · ' : '') + (x.credit ? '含 ' + C.money(x.credit, 0) + ' 额度' : '额度未标注') + (mt ? ' · ' + mt[1] + ' 款模型' : '') + '</div>' +
+          '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
+          '<div class="val">' + C.money(x.usd, 0) + '<small>每月</small></div></button>';
+      }).join('') + '</div>' : '<div class="empty"><b>没有符合的套餐</b></div>';
+      html += '<p class="foot">支持本地新增中转站或订阅方案 · <button class="linkbtn" id="addPlan">＋ 添加自定义套餐</button></p>';
 
       page.innerHTML = html;
       bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
-      page.querySelector('.chips').addEventListener('click', function (e) { var b = e.target.closest('[data-pg]'); if (b) { st.planGrp = b.getAttribute('data-pg'); render(); } });
+      if ($('#fBtn')) $('#fBtn').onclick = planFilterDlg;
+      $('#planQ').addEventListener('input', debounce(function (e) { st.planQ = e.target.value; var pos = e.target.selectionStart; render(); var q = $('#planQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
+      bindClr(page, 'planQ', function () { st.planQ = ''; }, render, function () {});
       page.onclick = function (e) {
         if (e.target.id === 'addPlan') { addPlanSheet(); return; }
         var b = e.target.closest('[data-pl]'); if (!b) return;
@@ -342,12 +421,13 @@
       };
     }
 
-    // ---------- 5) 算费用：两页签，一页按量算账、一页按文本估 token ----------
+    // ---------- 5) 算费用：同一本书的榜单式列表，参数收进弹层 ----------
     var calcMode = 'plan';
     var tokenView = null;
 
-    function viewCalc(topSeg) {
-      if (calcMode === 'token' && tokenView) { tokenView(topSeg); bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
+    function viewCalc(ctx) {
+      if (calcMode === 'token' && tokenView) { tokenView(ctx); bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
+      var hdr = typeof ctx === 'string' ? function (s) { return ctx + '<div class="tools">' + s + '</div>'; } : ctx.header;
       var aa = C.sources.aa.data, pd = C.sources.prices.data;
       var cs = st.calc || { scene: 'code', budgetUsd: 10, inM: 30, outM: 3, cache: 65, write: 0 };
       if (cs.write == null) cs.write = 0;
@@ -355,39 +435,42 @@
       var cny = C.settings.currency === 'CNY', fx = C.fxRate();
       var CACHE_CHIPS = [0, 25, 50, 75, 90];
 
-      // 顶部：一句话说清这页在干嘛（原来没有任何说明）
-      var html = topSeg +
-        '<div class="chips">' + [['plan', '按用量算'], ['token', '按文本算']].map(function (x) {
-          return '<button class="chip' + (calcMode === x[0] ? ' on' : '') + '" data-cm="' + x[0] + '">' + x[1] + '</button>';
-        }).join('') + '</div>' +
-        '<div class="calc-lead">填好每月用多少 token，下表按月费用从低到高列出每个模型要花多少钱。</div>' +
-        '<div class="card">' +
-        '<div class="kv"><span>每月预算</span><span><input id="cbud" type="number" step="1" class="inline-num" value="' + Math.round(cny ? cs.budgetUsd * fx : cs.budgetUsd) + '"> <span class="mut" style="font-family:var(--sans);font-size:12px">' + (cny ? '元' : '美元') + '</span></span></div>' +
-        '<div class="kv"><span>月用量（百万 tokens）</span><span>入 <input id="cin" type="number" step="1" class="inline-num sm" value="' + cs.inM + '"> 出 <input id="cout" type="number" step="0.5" class="inline-num sm" value="' + cs.outM + '"></span></div>' +
-        '<div class="kv kv-col"><span>缓存命中率</span><span class="cache-chips" id="cc">' + CACHE_CHIPS.map(function (v) {
-          return '<button class="chip' + (Math.round(cs.cache) === v ? ' on' : '') + '" data-ch="' + v + '">' + v + '%</button>';
-        }).join('') + '</span></div>' +
-        '<div class="kv kv-col"><span>典型场景</span><span class="cache-chips scene-chips" id="sc">' + K.SCENES.map(function (sc) {
-          return '<button class="chip' + (cs.scene === sc.id ? ' on' : '') + '" data-sc="' + sc.id + '">' + esc(sc.name) + '</button>';
-        }).join('') + '</span></div>' +
+      var html = hdr(
+        searchBox('calcQ', st.calcQ, '搜索计价模型或厂商') + '<button class="rk-fbtn on" id="fBtn">' + icoSteer() + '参数<i class="rk-fdot"></i></button>',
+        '<div class="chips" id="calcBar">' +
+          [['plan', '按用量算'], ['token', '按文本算']].map(function (x) {
+            return '<button class="chip' + (calcMode === x[0] ? ' on' : '') + '" data-cm="' + x[0] + '">' + x[1] + '</button>';
+          }).join('') +
+          '<button class="chip' + (cs.scene ? ' on' : '') + '" id="scBtn">' + esc((K.SCENES.filter(function (x) { return x.id === cs.scene; })[0] || { name: '选场景' }).name) + '</button>' +
+          '<button class="chip on" id="ccBtn">缓存 ' + Math.round(cs.cache) + '%</button>' +
         '</div>' +
-        '<div id="calcRes"></div>';
+        '<div id="calcHint"></div>'
+      ) + '<div id="calcRes"></div>';
 
       page.innerHTML = html;
       bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
-      page.querySelectorAll('.chips')[0].addEventListener('click', function (e) {
-        var b = e.target.closest('[data-cm]'); if (!b) return;
-        calcMode = b.getAttribute('data-cm'); render();
+      if ($('#calcBar')) $('#calcBar').addEventListener('click', function (e) {
+        var cm = e.target.closest('[data-cm]');
+        if (cm) { calcMode = cm.getAttribute('data-cm'); render(); return; }
+        if (e.target.id === 'scBtn' || e.target.id === 'ccBtn') calcParamsDlg();
       });
 
-      // 结果区：只重绘这一块，改输入时表单不跳、光标不丢
       var resBox = $('#calcRes');
+      var hintBox = $('#calcHint');
       var rows = [];
       function paint() {
         if (!aa) { resBox.innerHTML = '<div class="empty"><b>正在加载榜单数据</b></div>'; return; }
         rows = K.costTable(aa, pd, { inM: cs.inM, outM: cs.outM, cache: cs.cache / 100, write: cs.write / 100, budgetUsd: cs.budgetUsd });
-        if (!rows.length) { resBox.innerHTML = '<div class="empty"><b>没有可用报价</b><p>榜单数据里还没有带价格的模型。</p></div>'; return; }
-        var nIn = 0, noCacheN = 0;
+        if (st.calcQ) {
+          var q = st.calcQ.toLowerCase();
+          rows = rows.filter(function (r) { return ((r.m.releaseName || r.m.name) + ' ' + (r.m.creatorName || '')).toLowerCase().indexOf(q) >= 0; });
+        }
+        if (!rows.length) {
+          if (hintBox) hintBox.innerHTML = '<div class="hint"><span>0 款可用</span><span>请调整搜索词或参数</span></div>';
+          resBox.innerHTML = '<div class="empty"><b>没有符合的模型</b><p>试试清掉搜索词，或点右上角「参数」切换。</p></div>';
+          return;
+        }
+        var nIn = 0, noCacheN = 0, minCost = rows[0].c.total > 0 ? rows[0].c.total : 0.0001;
         var body = '';
         rows.forEach(function (r, i) {
           if (r.over > 0 && nIn === i) {
@@ -396,54 +479,90 @@
           if (r.over <= 0) nIn++;
           var c = r.c;
           if (c.noCachePrice) noCacheN++;
-          var sub = '智能 ' + fmtNum(r.ii, 1);
+          var sub = '智能 ' + fmtNum(r.ii, 1) + ' · ' + (c.source === 'platform' ? esc(c.platform) : '官方标价');
           if (c.noCachePrice) sub += ' · 无缓存价，按未缓存计';
           else if (c.cacheSaved > 0.005) sub += ' · 缓存省 ' + K.money(c.cacheSaved);
+          var pct = c.total > 0 ? Math.max(6, 100 * minCost / c.total) : 100;
           body += '<button class="row calc-row' + (r.over > 0 ? ' over' : '') + '" data-ci="' + i + '">' + seal(i + 1) +
             '<div class="mid"><div class="nm">' + logo(r.m.creatorName) + '<span class="nt">' + esc(r.m.releaseName || r.m.name) + '</span></div>' +
-            '<div class="sub">' + sub + '</div></div>' +
-            '<div class="pn">' + (c.source === 'platform' ? esc(c.platform) : '官方标价') + '<small>报价来源</small></div>' +
+            '<div class="sub">' + sub + '</div>' +
+            '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
             '<div class="val">' + K.money(c.total) + '<small>' + (r.over > 0 ? '超 ' + K.money(r.over) : '每月') + '</small></div></button>';
         });
         var cacheHint = Math.round(cs.cache) + '%';
         if (cs.cache > 0 && noCacheN > 0) {
           cacheHint += noCacheN === rows.length ? '（均无缓存价）' : '（' + noCacheN + ' 款无缓存价）';
         }
-        resBox.innerHTML = '<div class="hint"><span>' + rows.length + ' 款 · 按月费用从低到高</span><span>入 ' + cs.inM + 'M · 出 ' + cs.outM + 'M · 缓存 ' + cacheHint + '</span></div>' +
-          '<div class="list">' + body + '</div>' +
-          '<p class="foot">月费用 = 输入×(1−命中率)×输入价 + 输入×命中率×缓存读价 + 缓存写入×缓存写价 + 输出×输出价。缓存价以厂商公布为准，没公布就按未缓存算，不做估算。</p>';
+        if (hintBox) {
+          hintBox.innerHTML = '<div class="hint"><span>' + rows.length + ' 款 · 入 ' + cs.inM + 'M · 出 ' + cs.outM + 'M · 缓存 ' + cacheHint + '</span><span>预算 ' + C.money(cs.budgetUsd, 0) + '</span></div>';
+        }
+        var ccBtn = $('#ccBtn'); if (ccBtn) ccBtn.textContent = '缓存 ' + Math.round(cs.cache) + '%';
+        var scBtn = $('#scBtn');
+        if (scBtn) {
+          var scObj = K.SCENES.filter(function (x) { return x.id === cs.scene; })[0];
+          scBtn.textContent = scObj ? scObj.name : '自定义用量';
+          scBtn.classList.toggle('on', !!scObj);
+        }
+        resBox.innerHTML = '<div class="list">' + body + '</div>' +
+          '<p class="foot">按月费用从低到高 · <button class="linkbtn" id="calcToTok">切到按文本估算 ›</button></p>';
+        if ($('#calcToTok')) $('#calcToTok').onclick = function () { calcMode = 'token'; render(); };
       }
       paint();
 
-      var markScene = function () {
-        var b = page.querySelector('#sc');
-        if (b) Array.prototype.forEach.call(b.querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-sc') === cs.scene); });
-      };
-      var markCache = function () {
-        var b = page.querySelector('#cc');
-        if (b) Array.prototype.forEach.call(b.querySelectorAll('.chip'), function (x) { x.classList.toggle('on', +x.getAttribute('data-ch') === Math.round(cs.cache)); });
-      };
-      var cc = $('#cc');
-      if (cc) cc.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-ch]'); if (!b) return;
-        cs.cache = +b.getAttribute('data-ch'); cs.scene = ''; markCache(); markScene(); paint();
-      });
-      var sc1 = $('#sc');
-      if (sc1) sc1.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-sc]'); if (!b) return;
-        var sc = K.SCENES.filter(function (x) { return x.id === b.getAttribute('data-sc'); })[0];
-        if (!sc) return;
-        cs.scene = sc.id; cs.inM = sc.inM; cs.outM = sc.outM; cs.cache = sc.cache;
-        $('#cin').value = sc.inM; $('#cout').value = sc.outM;
-        markScene(); markCache(); paint();
-      });
-      var applyInp = debounce(function () {
-        var b = parseFloat($('#cbud').value); if (isFinite(b) && b > 0) cs.budgetUsd = cny ? b / fx : b;
-        var i1 = parseFloat($('#cin').value); if (isFinite(i1) && i1 >= 0) cs.inM = i1;
-        var o1 = parseFloat($('#cout').value); if (isFinite(o1) && o1 >= 0) cs.outM = o1;
-        cs.scene = ''; markScene(); paint();
-      }, 300);
-      $('#cbud').oninput = applyInp; $('#cin').oninput = applyInp; $('#cout').oninput = applyInp;
+      function calcParamsDlg() {
+        var htmlDlg = '<h3>算费用参数</h3>' +
+          '<p class="dgrp">估算模式</p><div class="dgrid">' +
+          '<button class="chip on" data-cm="plan">按月用量算</button>' +
+          '<button class="chip" data-cm="token">按文本算</button></div>' +
+          '<div class="kv"><span>每月预算（' + (cny ? '元' : '美元') + '）</span><span><input id="cbud" type="number" step="1" class="inline-num" value="' + Math.round(cny ? cs.budgetUsd * fx : cs.budgetUsd) + '"></span></div>' +
+          '<div class="kv"><span>月用量（百万 tokens）</span><span>入 <input id="cin" type="number" step="1" class="inline-num sm" value="' + cs.inM + '"> 出 <input id="cout" type="number" step="0.5" class="inline-num sm" value="' + cs.outM + '"></span></div>' +
+          '<p class="dgrp">缓存命中率</p><div class="dgrid" id="cc">' + CACHE_CHIPS.map(function (v) {
+            return '<button class="chip' + (Math.round(cs.cache) === v ? ' on' : '') + '" data-ch="' + v + '">' + v + '%</button>';
+          }).join('') + '</div>' +
+          '<p class="dgrp">典型场景</p><div class="dgrid" id="sc">' + K.SCENES.map(function (sc) {
+            return '<button class="chip' + (cs.scene === sc.id ? ' on' : '') + '" data-sc="' + sc.id + '">' + esc(sc.name) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="dbtns"><button class="btn main" id="fCl">完成</button></div>';
+        openDlg(htmlDlg, function (d) {
+          var markScene = function () {
+            var b = d.querySelector('#sc');
+            if (b) Array.prototype.forEach.call(b.querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-sc') === cs.scene); });
+          };
+          var markCache = function () {
+            var b = d.querySelector('#cc');
+            if (b) Array.prototype.forEach.call(b.querySelectorAll('.chip'), function (x) { x.classList.toggle('on', +x.getAttribute('data-ch') === Math.round(cs.cache)); });
+          };
+          d.onclick = function (e) {
+            var cm = e.target.closest('[data-cm]');
+            if (cm) { calcMode = cm.getAttribute('data-cm'); closeDlg(); render(); return; }
+            var ch = e.target.closest('[data-ch]');
+            if (ch) { cs.cache = +ch.getAttribute('data-ch'); cs.scene = ''; markCache(); markScene(); paint(); return; }
+            var sb = e.target.closest('[data-sc]');
+            if (sb) {
+              var sc = K.SCENES.filter(function (x) { return x.id === sb.getAttribute('data-sc'); })[0];
+              if (!sc) return;
+              cs.scene = sc.id; cs.inM = sc.inM; cs.outM = sc.outM; cs.cache = sc.cache;
+              if ($('#cin', d)) $('#cin', d).value = sc.inM;
+              if ($('#cout', d)) $('#cout', d).value = sc.outM;
+              markScene(); markCache(); paint(); return;
+            }
+            if (e.target.id === 'fCl') closeDlg();
+          };
+          var applyInp = debounce(function () {
+            var bv = parseFloat(($('#cbud', d) || {}).value); if (isFinite(bv) && bv > 0) cs.budgetUsd = cny ? bv / fx : bv;
+            var i1 = parseFloat(($('#cin', d) || {}).value); if (isFinite(i1) && i1 >= 0) cs.inM = i1;
+            var o1 = parseFloat(($('#cout', d) || {}).value); if (isFinite(o1) && o1 >= 0) cs.outM = o1;
+            cs.scene = ''; markScene(); paint();
+          }, 220);
+          if ($('#cbud', d)) $('#cbud', d).oninput = applyInp;
+          if ($('#cin', d)) $('#cin', d).oninput = applyInp;
+          if ($('#cout', d)) $('#cout', d).oninput = applyInp;
+        }, 'wide');
+      }
+
+      if ($('#fBtn')) $('#fBtn').onclick = calcParamsDlg;
+      $('#calcQ').addEventListener('input', debounce(function (e) { st.calcQ = e.target.value; paint(); }, 200));
+      bindClr(page, 'calcQ', function () { st.calcQ = ''; }, paint, function () {});
       resBox.onclick = function (e) {
         var b = e.target.closest('[data-ci]'); if (!b) return;
         var r = rows[+b.getAttribute('data-ci')];
