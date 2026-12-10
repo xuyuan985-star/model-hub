@@ -1,0 +1,278 @@
+/* game-polish3.css — 稀有度分级揭晓 + 卡包立体建模
+ * 只追加规则：不动 packPage() 的首屏骨架、不动 fitPack() 的尺寸逻辑、不改撕封条的 --pl / --pr 口径。
+ * 兼容 Chrome 91 WebView：不注册自定义属性、不用关系伪类 / 容器查询 / 新颜色函数；
+ * 裁剪只用 polygon()，遮罩 -webkit-mask-image + mask-image 双写；动效只用 transform / opacity。
+ */
+
+/* ================= A. 卡包立体建模 =================
+ * 做法（照参考站 pack-wrap + #pack3d 的思路，弃用「平面 rotate + box-shadow 堆厚度」）：
+ *   1) .gp-pack 自身带 perspective() + rotateX / rotateY 的固定三维姿态（右上朝后、左下朝前），永不参与动画；
+ *   2) 厚度：JS 在 bindPack 里往 .gp-pack 补 8 层 .gp-pk-slab，每层 translateZ(calc(var(--d) * -1.7px))，
+ *      侧壁是真实的三维厚度（会被透视压缩），不是一层层假阴影；
+ *   3) 浮动：袋身 / 封条 / 侧壁一起做 4.2s 的上下浮动（沿用 game.css 的 breathe）；
+ *   4) 手势期间一律 animation-play-state:paused —— 绝不用 animation:none，姿态不会跳回平面；
+ *   5) 抖动（长按蓄力 / 轻点）走 --pk-hx / --pk-hr 两个 CSS 变量，由 .gp-pack 自己的 transform 消费，
+ *      不再写 inline transform：既不会被动画盖掉，松手瞬间也不会抽搐回原版。 */
+.gp-pack{
+  transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate3d(var(--pk-hx,0px),0,0) rotate(var(--pk-hr,0deg));
+  transform-style:preserve-3d;
+  box-shadow:
+    0 0 0 3px #151a2c,
+    0 0 calc(var(--charge,0) * 26px) rgba(255,255,255,calc(var(--charge,0) * .9)),
+    0 0 calc(var(--charge,0) * 48px) rgba(0,0,0,calc(var(--charge,0) * .3));
+}
+/* 真实厚度侧壁：8 层，每层往 -Z 退 1.7px，最后一层带落地投影。
+ * 侧壁必须跟着袋身一起上下浮动，所以 translateZ 里叠了一个 breathe 的位移（同一个 4.2s 周期，位移量与 game.css 的 breathe 完全一致）。
+ * translateZ 用 calc(var(--d) * -1.7px) 写法 —— Chrome 91 的 transform 解析器不认裸 var()，会整条判为无效。 */
+.gp-pk-slab{
+  position:absolute;inset:0;border-radius:14px;pointer-events:none;
+  background:linear-gradient(160deg,#262e4a,#151a2c);
+  animation:gpSlabFloat 4.2s ease-in-out infinite;
+}
+.gp-pk-slab.a{background:linear-gradient(160deg,#2b3454,#1b2238)}
+.gp-pk-slab.last{background:linear-gradient(160deg,#151a2c,#0b0f20);box-shadow:0 26px 40px -14px rgba(0,0,0,.85)}
+@keyframes gpSlabFloat{
+  0%,100%{transform:translate3d(0,0,calc(var(--d,1) * -1.7px))}
+  50%{transform:translate3d(0,-6px,calc(var(--d,1) * -1.7px))}
+}
+/* 按住蓄力：只暂停浮动，位置和姿态都留在原地（动画优先级高于 inline style，不能写 transform） */
+.gp-pack.holding .gp-pack-in,.gp-pack.holding .gp-strip,.gp-pack.holding .gp-pk-slab{animation-play-state:paused}
+
+/* 既有三个换姿态的一次性动画都落在 .gp-pack 上：重定义成带三维底姿的版本（同名 keyframes 覆盖 game.css） */
+@keyframes nudge{
+  0%,100%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg)}
+  30%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) rotate(-2.2deg)}
+  65%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) rotate(1.6deg)}
+}
+@keyframes gpPackSwap{
+  from{opacity:0;transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translateY(10px) scale(.96)}
+  to{opacity:1;transform:perspective(1100px) rotateX(8deg) rotateY(15deg)}
+}
+@keyframes gpPackShake{
+  0%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(0,0) rotate(0)}
+  15%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(-5px,1px) rotate(-2.4deg)}
+  30%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(5px,-1px) rotate(2.2deg)}
+  45%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(-4px,1px) rotate(-1.8deg)}
+  60%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(4px,0) rotate(1.6deg)}
+  75%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(-2px,-1px) rotate(-1deg)}
+  100%{transform:perspective(1100px) rotateX(8deg) rotateY(15deg) translate(0,0) rotate(0)}
+}
+
+/* 箔面镜面光带：金属感才立得住（只动 transform / opacity） */
+.gp-pack>.gp-pack-in>.gp-foil::before{
+  content:"";position:absolute;top:0;bottom:0;left:-34%;width:38%;pointer-events:none;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.36),rgba(255,255,255,0));
+  transform:translateX(0) skewX(-14deg);opacity:.55;
+  animation:gpFoilSpec 5.2s ease-in-out infinite;
+}
+@keyframes gpFoilSpec{
+  0%,100%{transform:translateX(0) skewX(-14deg);opacity:.55}
+  50%{transform:translateX(150%) skewX(-14deg);opacity:.9}
+}
+
+/* ================= B. 稀有度分级揭晓 =================
+ * R  ：落位即卡面（.rv-auto），不用点；
+ * SR ：同样是落位即卡面，再叠紫色光晕 + 紫色火花 + 紫色卡框；
+ * SSR ：先播一段「破晓」景色动画，卡位上只留一张迷你景色，等点击才翻出卡面；
+ * UR  ：保持「点击翻面」两段式，翻面那一刻放专属的棱镜光柱 / 彩虹冲击环 / 虹彩碎片。 */
+.gp-card.rv-auto .gp-card-in{transform:rotateY(180deg);transition:none}
+.gp-card.rv-auto::after{animation:flipGlow .9s ease-out .25s both}
+
+/* SR：紫色特效 */
+.gp-card.rv-sr::before{
+  content:"";position:absolute;inset:-16px;border-radius:50%;z-index:-1;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(168,85,247,.62),rgba(168,85,247,0) 72%);
+  animation:gpSrAura 2.2s ease-in-out infinite;
+}
+@keyframes gpSrAura{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.12)}}
+.gp-ov .gp-card.fx-SR .gp-face-f{background:linear-gradient(145deg,#f5edff 0%,#a855f7 42%,#f5edff 52%,#7e22ce 100%)}
+.gp-ov .gp-card.fx-SR .gp-face-f::after{
+  content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:44%;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(233,213,255,.85),rgba(255,255,255,0));
+  transform:translateX(-150%) skewX(-18deg);animation:holoSweep 2.6s ease-in-out infinite;
+}
+.gp-spark.pur{background:#e9d5ff;box-shadow:0 0 10px rgba(168,85,247,.95)}
+
+/* SSR：金色光晕 + 卡位上的迷你景色 */
+.gp-card.rv-ssr::before{
+  content:"";position:absolute;inset:-18px;border-radius:50%;z-index:-1;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(251,191,36,.62),rgba(245,158,11,0) 74%);
+  animation:gpSsrAura 2s ease-in-out infinite;
+}
+@keyframes gpSsrAura{0%,100%{opacity:.5;transform:scale(.9)}50%{opacity:1;transform:scale(1.12)}}
+.gp-scn-mini{
+  position:absolute;inset:0;z-index:3;border-radius:12px;overflow:hidden;pointer-events:none;
+  -webkit-backface-visibility:hidden;backface-visibility:hidden;
+  background:linear-gradient(180deg,#1e2a6b 0%,#5b3a8f 30%,#c2477a 58%,#f59e0b 82%,#fde68a 100%);
+}
+.gp-scn-mini::before{
+  content:"";position:absolute;left:50%;bottom:16%;width:46%;aspect-ratio:1;margin-left:-23%;border-radius:50%;
+  background:radial-gradient(circle,#fffbeb 0%,#fde68a 46%,rgba(245,158,11,0) 100%);
+  transform:translateY(0);animation:gpScnMiniSun 2.2s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes gpScnMiniSun{from{transform:translateY(85%)}to{transform:translateY(0)}}
+.gp-scn-mini::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:36%;background:#1b1438;
+  clip-path:polygon(0 100%,0 62%,12% 40%,24% 60%,36% 30%,48% 56%,60% 34%,72% 58%,84% 42%,100% 60%,100% 100%);
+}
+
+/* SSR 景色动画：破晓（整层压在结果页上，卡牌与标题在它上面） */
+.gp-scn-fx{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;
+  background:linear-gradient(180deg,#070a1c 0%,#131a3f 46%,#241a4d 72%,#3a1f55 100%);
+  opacity:1;animation:gpScnIn .5s ease-out both}
+.gp-scn-fx.out{animation:gpScnOut .6s ease-in both}
+@keyframes gpScnIn{from{opacity:0}to{opacity:1}}
+@keyframes gpScnOut{from{opacity:1}to{opacity:0}}
+.scn-sky{position:absolute;inset:0;opacity:1;
+  background:linear-gradient(180deg,#1e2a6b 0%,#5b3a8f 30%,#c2477a 58%,#f59e0b 82%,#fde68a 100%);
+  animation:gpScnDawn 2.2s ease-out .15s both}
+@keyframes gpScnDawn{from{opacity:0}to{opacity:1}}
+.scn-stars{position:absolute;inset:0;opacity:0;transform:translateY(-12px);
+  background:
+    radial-gradient(circle at 8% 12%,#fff 0 1.1px,rgba(255,255,255,0) 1.8px),
+    radial-gradient(circle at 19% 26%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
+    radial-gradient(circle at 27% 9%,#fff 0 1.3px,rgba(255,255,255,0) 2px),
+    radial-gradient(circle at 38% 22%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
+    radial-gradient(circle at 47% 6%,#fff 0 1.2px,rgba(255,255,255,0) 1.9px),
+    radial-gradient(circle at 58% 18%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
+    radial-gradient(circle at 66% 30%,#fff 0 1.3px,rgba(255,255,255,0) 2px),
+    radial-gradient(circle at 77% 11%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
+    radial-gradient(circle at 86% 24%,#fff 0 1.2px,rgba(255,255,255,0) 1.9px),
+    radial-gradient(circle at 93% 8%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
+    radial-gradient(circle at 13% 40%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
+    radial-gradient(circle at 71% 44%,#fff 0 1px,rgba(255,255,255,0) 1.6px);
+  animation:gpScnStars 2.4s ease-out .2s both}
+@keyframes gpScnStars{from{opacity:1;transform:translateY(0)}60%{opacity:.85}to{opacity:0;transform:translateY(-12px)}}
+.scn-sun{position:absolute;left:50%;bottom:24%;width:34vmin;height:34vmin;margin-left:-17vmin;border-radius:50%;
+  background:radial-gradient(circle,#fffbeb 0%,#fde68a 42%,#f59e0b 74%,rgba(245,158,11,0) 100%);
+  transform:translateY(0) scale(1);opacity:1;
+  animation:gpScnSun 2.2s cubic-bezier(.2,.8,.2,1) .2s both}
+@keyframes gpScnSun{from{transform:translateY(75%) scale(.7);opacity:.2}to{transform:translateY(0) scale(1);opacity:1}}
+.scn-rays{position:absolute;left:50%;bottom:24%;width:200vmax;height:200vmax;margin:-100vmax 0 0 -100vmax;opacity:.9;
+  background:repeating-conic-gradient(from 0deg,rgba(253,230,138,0) 0deg,rgba(253,230,138,.24) 3deg,rgba(253,230,138,0) 6deg,rgba(253,230,138,0) 14deg);
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 16%,rgba(0,0,0,0) 44%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 16%,rgba(0,0,0,0) 44%);
+  animation:gpScnRaysIn 2.4s ease-out .3s both, gpScnSpin 44s linear infinite}
+@keyframes gpScnRaysIn{from{opacity:0}to{opacity:.9}}
+@keyframes gpScnSpin{to{transform:rotate(360deg)}}
+.scn-cloud{position:absolute;height:8vmin;border-radius:99px;opacity:.85;
+  background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(255,255,255,.5))}
+/* 云朵顶部鼓两个包，别让它只是一条圆角矩形 */
+.scn-cloud::before{content:"";position:absolute;left:20%;top:-52%;width:34%;height:112%;border-radius:50%;background:rgba(255,255,255,.92)}
+.scn-cloud::after{content:"";position:absolute;left:52%;top:-30%;width:26%;height:92%;border-radius:50%;background:rgba(255,255,255,.86)}
+.scn-cloud.c1{left:-32%;top:20%;width:46vmin;animation:gpScnCloud 15s linear infinite}
+.scn-cloud.c2{left:-44%;top:36%;width:62vmin;animation:gpScnCloud 21s linear .4s infinite}
+.scn-cloud.c3{left:-26%;top:11%;width:36vmin;animation:gpScnCloud 18s linear .9s infinite}
+@keyframes gpScnCloud{from{transform:translateX(0);opacity:0}10%{opacity:.85}to{transform:translateX(240vmin);opacity:.85}}
+.scn-mtn{position:absolute;left:0;right:0;bottom:0;transform:translateY(0);opacity:1}
+.scn-mtn.b{height:44%;background:linear-gradient(180deg,#3b2a6b,#1a1440);
+  clip-path:polygon(0 100%,0 62%,8% 44%,15% 58%,23% 30%,31% 52%,38% 38%,46% 60%,54% 26%,62% 48%,70% 34%,78% 56%,86% 40%,94% 58%,100% 46%,100% 100%);
+  animation:gpScnMtn 1.6s cubic-bezier(.2,.8,.2,1) .1s both}
+.scn-mtn.f{height:30%;background:linear-gradient(180deg,#1b1438,#0a0820);
+  clip-path:polygon(0 100%,0 74%,6% 60%,13% 72%,20% 52%,28% 68%,35% 58%,43% 76%,50% 56%,58% 72%,66% 50%,74% 70%,82% 58%,90% 74%,96% 62%,100% 70%,100% 100%);
+  animation:gpScnMtn 1.6s cubic-bezier(.2,.8,.2,1) .35s both}
+@keyframes gpScnMtn{from{transform:translateY(42%);opacity:0}to{transform:translateY(0);opacity:1}}
+.scn-motes{position:absolute;inset:0;opacity:1;
+  background:
+    radial-gradient(circle at 18% 72%,rgba(253,230,138,.9) 0 2px,rgba(253,230,138,0) 2.6px),
+    radial-gradient(circle at 31% 54%,rgba(253,230,138,.8) 0 1.6px,rgba(253,230,138,0) 2.2px),
+    radial-gradient(circle at 44% 78%,rgba(253,230,138,.85) 0 1.8px,rgba(253,230,138,0) 2.4px),
+    radial-gradient(circle at 57% 48%,rgba(253,230,138,.8) 0 1.6px,rgba(253,230,138,0) 2.2px),
+    radial-gradient(circle at 69% 70%,rgba(253,230,138,.9) 0 2px,rgba(253,230,138,0) 2.6px),
+    radial-gradient(circle at 82% 56%,rgba(253,230,138,.8) 0 1.6px,rgba(253,230,138,0) 2.2px),
+    radial-gradient(circle at 91% 80%,rgba(253,230,138,.85) 0 1.8px,rgba(253,230,138,0) 2.4px);
+  animation:gpScnMotes 3.2s ease-in-out infinite}
+@keyframes gpScnMotes{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-18px);opacity:1}}
+.scn-cap{position:absolute;left:50%;top:8%;padding:6px 16px;border-radius:99px;
+  background:rgba(11,16,38,.55);border:1px solid rgba(253,230,138,.55);color:#fde68a;
+  font-size:12px;font-weight:900;line-height:1;letter-spacing:.3em;white-space:nowrap;
+  opacity:1;transform:translate(-50%,0);animation:gpScnCap 1s ease-out .5s both}
+@keyframes gpScnCap{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
+
+/* UR：翻面前就有的虹彩光晕（点击前是「蓄势」，翻面后继续转） */
+.gp-card.rv-ur::before{
+  content:"";position:absolute;inset:-22px;border-radius:50%;z-index:-1;pointer-events:none;opacity:.85;
+  background:conic-gradient(from 0deg,#f472b6,#fbbf24,#34d399,#60a5fa,#a78bfa,#f472b6);
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 46%,rgba(0,0,0,0) 78%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 46%,rgba(0,0,0,0) 78%);
+  animation:gpUrAura 2.6s linear infinite;
+}
+@keyframes gpUrAura{
+  0%{transform:rotate(0) scale(.92);opacity:.7}
+  50%{transform:rotate(180deg) scale(1.06);opacity:1}
+  100%{transform:rotate(360deg) scale(.92);opacity:.7}
+}
+/* UR 专属特效（翻面那一刻放一次）：棱镜光柱 + 三道彩虹冲击环 + 虹彩碎片 */
+.gp-ur-pillar{position:absolute;left:50%;top:0;bottom:0;width:38%;margin-left:-19%;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,rgba(244,114,182,0),rgba(244,114,182,.5) 22%,rgba(251,191,36,.75) 50%,rgba(96,165,250,.5) 78%,rgba(96,165,250,0));
+  -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 55%,rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(180deg,#000 0%,#000 55%,rgba(0,0,0,0) 100%);
+  transform-origin:50% 100%;animation:gpUrPillar 1.1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes gpUrPillar{0%{opacity:0;transform:scaleY(.1) scaleX(.4)}22%{opacity:1}100%{opacity:0;transform:scaleY(1.15) scaleX(1.5)}}
+.gp-ur-ring{position:absolute;left:50%;top:46%;width:56%;aspect-ratio:1;margin:-28% 0 0 -28%;border-radius:50%;z-index:1;pointer-events:none;
+  border:3px solid #fde68a;box-shadow:inset 0 0 22px rgba(244,114,182,.7),0 0 22px rgba(96,165,250,.6);
+  animation:gpUrRing 1s cubic-bezier(.16,.84,.3,1) both}
+@keyframes gpUrRing{0%{opacity:0;transform:scale(.1)}18%{opacity:1}100%{opacity:0;transform:scale(1.7)}}
+.gp-ur-shard{position:absolute;width:9px;height:14px;border-radius:2px;z-index:1;pointer-events:none;
+  animation:gpUrShard 1.1s cubic-bezier(.15,.75,.3,1) both}
+@keyframes gpUrShard{0%{opacity:0;transform:translate(0,0) scale(.3) rotate(0)}16%{opacity:1}100%{opacity:0;transform:translate(var(--dx,0px),var(--dy,-160px)) rotate(var(--r,300deg)) scale(1)}}
+.gp-ov .gp-card.ur-pop,.gp-ov.ten .gp-card.ur-pop{animation:gpUrPop .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes gpUrPop{0%{transform:scale(1)}30%{transform:scale(1.14) rotate(-1.5deg)}60%{transform:scale(.98) rotate(1deg)}100%{transform:scale(1)}}
+
+/* ================= C. 减弱动态效果 ================= */
+@media (prefers-reduced-motion:reduce){
+  .gp-pk-slab,.gp-pack>.gp-pack-in>.gp-foil::before,
+  .gp-card.rv-auto::after,.gp-card.rv-sr::before,.gp-card.rv-ssr::before,.gp-card.rv-ur::before,
+  .gp-scn-fx,.gp-scn-fx i,.gp-scn-fx b,.gp-scn-mini::before,
+  .gp-ur-pillar,.gp-ur-ring,.gp-ur-shard,
+  .gp-ov .gp-card.ur-pop,.gp-ov.ten .gp-card.ur-pop,
+  .gp-ov .gp-card.fx-SR .gp-face-f::after{animation:none}
+}
+
+/* ================= D. 补：分级揭晓的配套修正 ================= */
+/* 卡位上的迷你景色：点卡翻面那一刻就收掉，别跟着卡背一起转过去 */
+.gp-card.flip .gp-scn-mini,.gp-card.settled .gp-scn-mini{display:none}
+/* 3D 倾斜只对「已经亮出卡面」的牌生效：没翻的牌（SSR / UR）被 hover 倾斜时不能被强行转成正面 */
+.gp-ov:not(.ten) .gp-card:not(.flip).tilting .gp-card-in{transform:none}
+@media (prefers-reduced-motion:reduce){
+  .gp-ov:not(.ten) .gp-card:not(.flip).tilting .gp-card-in{transform:none}
+}
+/* UR 碎片以卡面中心为原点（left/top 由 JS 写 inline） */
+.gp-ur-shard{margin:-7px 0 0 -5px}
+
+/* ================= E. 多张卡折叠成一叠 + 左右划切下一张 =================
+ * 照参考站 .card-stage.with-stack / .card-stack / .stack-sheet / #personCard.swiping：
+ * 只有当前这张是真卡（.gp-card），后面压着的是 .gp-stack-sheet 牌背；
+ * 划动时整张卡跟手（--swipe-x / --swipe-y / --swipe-angle），松手甩出去换下一张。 */
+.gp-cards.with-stack{
+  display:block;position:relative;
+  width:min(250px,66vw);max-width:66vw;margin:10px auto 12px;
+  padding-bottom:var(--stack-overhang,0px);
+  perspective:900px;
+}
+.gp-cards.with-stack .gp-card{display:block;width:100%;max-width:none;margin:0;position:relative;z-index:1}
+.gp-stack{
+  position:absolute;inset:0 8% var(--stack-overhang,0px) 1%;
+  pointer-events:none;z-index:0;
+}
+.gp-stack-sheet{
+  position:absolute;inset:0;border:1.5px solid #c8b38e;border-radius:12px;
+  background:repeating-linear-gradient(115deg,rgba(255,255,255,.06) 0 1px,transparent 1px 6px),linear-gradient(160deg,#2b3566,#0d1128 72%);
+  box-shadow:0 2px 0 #3c2d4e,inset 0 0 0 1px #131023;
+  --stack-offset:var(--stack-depth,1);
+  transform:translate(calc(var(--stack-offset) * var(--stack-step-x,6px)),calc(var(--stack-offset) * var(--stack-step-y,9px)));
+  transition:transform 220ms cubic-bezier(.2,.8,.2,1);
+}
+.gp-stack-sheet:nth-child(even){border-color:#ead0a0}
+.gp-cards.advancing .gp-stack-sheet{--stack-offset:calc(var(--stack-depth,1) - 1)}
+.gp-cards.with-stack .gp-card.swiping{
+  transform:translate3d(var(--swipe-x,0px),var(--swipe-y,0px),0) rotate(var(--swipe-angle,0deg));
+  transition:none;
+}
+.gp-cards.with-stack .gp-card.swipe-reset{transition:transform 180ms cubic-bezier(.18,.78,.28,1)}
+.gp-cards.advancing .gp-card{pointer-events:none}
+/* 叠牌下整叠一起做 3D 倾斜（.gp-card-in 已经在管翻面，这里只让牌背跟着错开一点） */
+.gp-cards.with-stack .gp-stack{transform-style:preserve-3d}
+@media (prefers-reduced-motion:reduce){
+  .gp-stack-sheet,.gp-cards.with-stack .gp-card.swipe-reset{transition:none}
+}

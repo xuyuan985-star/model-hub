@@ -1,0 +1,255 @@
+/* game-polish2.css — 抽卡模块「对话框 / 星辰商店 / 存档 / 音效开关」样式
+ *
+ * 只追加，不改任何既有文件；选择器全部带 #gpDlg / .gp-dlg- / .gp-shop / .gp-save / .gp-snd 前缀。
+ * 约束同 game-fx.css：Chrome 91 WebView 不用 CSS 嵌套、:is/:where、容器查询、color-mix()、oklch()、
+ * @property、:has()、clip-path:path()、@layer；动效只动 transform / opacity。
+ * 颜色只用主题变量 + 稀有度四色 #8a94a6 / #3b82f6 / #f59e0b / #ec4899 及其 rgba()。
+ */
+
+/* ======================================================================
+ * 1. 通用对话框 #gpDlg（独立于 #gpFx，需要 pointer-events）
+ * ====================================================================== */
+
+#gpDlg {
+  position: fixed; inset: 0; z-index: 98;
+  display: grid; place-items: center;
+  padding: 20px;
+  background: rgba(20, 14, 34, .66);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; transition: opacity .28s ease;
+}
+#gpDlg.in { opacity: 1; }
+#gpDlg:not(.in) { pointer-events: none; }
+#gpDlg[hidden] { display: none !important; }
+
+.gp-dlg-panel {
+  position: relative;
+  width: min(100%, 330px);
+  max-height: calc(100% - 40px);
+  overflow-x: hidden; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 26px 22px 20px;
+  border-radius: 26px;
+  text-align: center;
+  color: #f3ead6;
+  background: radial-gradient(120% 60% at 50% 0, #5a4390 0, #2c2244 46%, #1a142c 100%);
+  box-shadow: inset 0 0 0 1px rgba(230, 194, 122, .55), inset 0 1px 0 1px rgba(255, 255, 255, .18), 0 30px 60px -20px rgba(0, 0, 0, .8);
+  transform: translateY(26px) scale(.92);
+  transition: transform .45s cubic-bezier(.2, .8, .2, 1);
+  isolation: isolate;
+}
+#gpDlg.in .gp-dlg-panel { transform: none; }
+
+.gp-dlg-rays {
+  position: absolute; left: 50%; top: 92px;
+  width: 520px; height: 520px; margin: -260px 0 0 -260px;
+  z-index: -1; border-radius: 50%; opacity: .5; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 233, 166, .18) 0 7deg, rgba(255, 233, 166, 0) 7deg 18deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0) 62%);
+          mask-image: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0) 62%);
+  animation: gpDlgSpin 26s linear infinite;
+}
+
+.gp-dlg-x {
+  position: absolute; right: 10px; top: 10px; z-index: 2;
+  width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .1); color: rgba(243, 234, 214, .82);
+  font-size: 20px; line-height: 1;
+  transition: transform .14s cubic-bezier(.2, .8, .2, 1), opacity .14s ease;
+}
+.gp-dlg-x:active { transform: scale(.92); }
+.gp-dlg-x:focus-visible { outline: 2px solid #f6c84e; outline-offset: 2px; }
+
+.gp-dlg-title {
+  margin: 0 0 6px;
+  font-size: 13px; font-weight: 800; letter-spacing: .5em; text-indent: .5em;
+  color: #e6c27a;
+}
+
+.gp-dlg-body { font-size: 13px; line-height: 1.6; color: rgba(243, 234, 214, .86); }
+.gp-dlg-body p { margin: 0 0 8px; }
+.gp-dlg-body b { color: #f6c84e; font-weight: 800; }
+.gp-dlg-body small { display: block; font-size: 11.5px; color: rgba(243, 234, 214, .6); }
+
+.gp-dlg-btns { display: flex; gap: 8px; margin-top: 18px; }
+.gp-dlg-btn, .gp-dlg-ok {
+  position: relative; overflow: hidden;
+  flex: 1 1 0; min-width: 0; height: 46px; padding: 0 10px;
+  border: 0; border-radius: 23px;
+  font-size: 15px; font-weight: 800; letter-spacing: .2em; text-indent: .2em;
+  transition: transform .14s cubic-bezier(.2, .8, .2, 1), opacity .14s ease;
+}
+.gp-dlg-btn.ghost {
+  color: rgba(243, 234, 214, .9);
+  background: rgba(255, 255, 255, .1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2);
+}
+.gp-dlg-ok {
+  color: #3a2206;
+  background: linear-gradient(180deg, #ffefb0, #f0b83c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 10px 22px -10px rgba(240, 184, 60, .9);
+}
+.gp-dlg-ok::after {
+  content: ""; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .45), rgba(255, 255, 255, 0));
+  transform: translateX(-120%) skewX(-18deg);
+  animation: gpDlgSheen 2.8s 1s ease-in-out infinite;
+  pointer-events: none;
+}
+.gp-dlg-btn:active, .gp-dlg-ok:active { transform: scale(.97); }
+.gp-dlg-btn:focus-visible, .gp-dlg-ok:focus-visible { outline: 2px solid #f6c84e; outline-offset: 2px; }
+
+/* ---------- 1.1 升级对话框（参考站 .lu-*） ---------- */
+#gpDlg.lu .gp-dlg-panel { padding-top: 30px; }
+.lu-levels {
+  display: flex; align-items: baseline; justify-content: center; gap: 12px;
+  margin: 6px 0 20px;
+}
+.lu-old { font-size: 30px; color: rgba(243, 234, 214, .44); }
+.lu-levels svg { width: 36px; height: 14px; color: #e6c27a; animation: gpDlgArrow 1.4s ease-in-out infinite; }
+.lu-new {
+  font-size: 68px; line-height: 1; font-weight: 800;
+  background: linear-gradient(180deg, #fff6c8, #f6c84e 50%, #c9891a);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 16px rgba(246, 200, 78, .5));
+  animation: gpDlgPop .7s .15s cubic-bezier(.2, 1.35, .4, 1) both;
+}
+.lu-rows { display: flex; flex-direction: column; gap: 7px; margin-bottom: 4px; }
+.lu-row {
+  display: grid; grid-template-columns: 54px 1fr 18px 1fr; align-items: center; gap: 8px;
+  padding: 9px 14px 9px 10px; border-radius: 14px;
+  background: rgba(255, 255, 255, .06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  animation: gpDlgRow .5s cubic-bezier(.2, .8, .2, 1) both;
+  animation-delay: calc(.35s + var(--i, 0) * 80ms);
+}
+.lu-a { font-size: 12.5px; color: rgba(243, 234, 214, .5); text-align: right; }
+.lu-b { font-size: 16px; font-weight: 800; text-align: left; color: #f3ead6; }
+.lu-row.up .lu-b { color: #8ff08a; text-shadow: 0 0 10px rgba(95, 208, 106, .5); }
+.lu-arrow { color: rgba(230, 194, 122, .7); font-size: 12px; text-align: center; }
+
+/* ======================================================================
+ * 2. 星辰商店（奖励页内，不是抽卡首屏）
+ * ====================================================================== */
+
+.gp-shop-bal {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 8px 0 10px; padding: 10px 12px;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+}
+.gp-shop-bal b { font-size: 18px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.gp-shop-bal small { font-size: 11.5px; color: var(--ink3); }
+
+.gp-shop-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gp-shop-item {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-height: 96px; padding: 10px 6px 8px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface); color: var(--ink2);
+  text-align: center;
+  transition: transform .14s cubic-bezier(.2, .8, .2, 1), opacity .14s ease;
+}
+.gp-shop-item:active { transform: scale(.96); }
+.gp-shop-item:focus-visible { outline: 2px solid var(--jin); outline-offset: 2px; }
+.gp-shop-item b { font-size: 12.5px; font-weight: 800; color: var(--ink); }
+.gp-shop-item small { font-size: 10.5px; color: var(--ink3); }
+.gp-shop-item i {
+  font-style: normal; font-size: 11px; font-weight: 800;
+  padding: 2px 8px; border-radius: 99px;
+  color: #2b1d5c; background: linear-gradient(180deg, #ede9fe, #c4b5fd);
+  font-variant-numeric: tabular-nums;
+}
+.gp-shop-item[disabled] { opacity: .45; }
+.gp-shop-item[disabled]:active { transform: none; }
+.gp-shop-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--ink3); }
+
+/* ======================================================================
+ * 3. 存档导入 / 导出（奖励页底部）
+ * ====================================================================== */
+
+.gp-save-btns { display: flex; gap: 8px; margin: 8px 0 0; }
+.gp-save-btns .btn { flex: 1 1 0; min-width: 0; }
+.gp-save-ta {
+  display: block; width: 100%; box-sizing: border-box;
+  min-height: 92px; margin: 8px 0 0; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface-2); color: var(--ink);
+  font-family: var(--mono, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 11px; line-height: 1.45;
+  resize: vertical;
+}
+.gp-save-msg { margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--ink2); }
+.gp-save-msg.is-err { color: #e11d48; }
+.gp-save-msg.is-ok { color: var(--good, #16a34a); }
+
+/* ======================================================================
+ * 4. 音效开关（放在概率面板 / 奖励页里，不占首屏）
+ * ====================================================================== */
+
+.gp-snd {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 5px 11px;
+  border: 1px solid var(--line); border-radius: 99px;
+  background: var(--surface); color: var(--ink2);
+  font-size: 12px; font-weight: 700;
+  transition: transform .12s cubic-bezier(.2, .8, .2, 1), opacity .12s ease;
+}
+.gp-snd:active { transform: scale(.95); }
+.gp-snd:focus-visible { outline: 2px solid var(--jin); outline-offset: 2px; }
+.gp-snd svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gp-snd[aria-pressed="false"] { opacity: .6; }
+.gp-snd[aria-pressed="false"] svg .on { display: none; }
+.gp-snd[aria-pressed="true"] svg .off { display: none; }
+.gp-odds-tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 8px 0 0; }
+
+/* ======================================================================
+ * 5. 关键帧（只动 transform / opacity）
+ * ====================================================================== */
+
+@keyframes gpDlgSpin { to { transform: rotate(360deg); } }
+@keyframes gpDlgSheen {
+  0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+  25% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translateX(360%) skewX(-18deg); opacity: 0; }
+}
+@keyframes gpDlgArrow { 50% { transform: translateX(5px); } }
+@keyframes gpDlgPop {
+  0% { transform: scale(.3); opacity: 0; }
+  60% { transform: scale(1.18); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes gpDlgRow { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+
+/* ======================================================================
+ * 6. 媒体查询
+ * ====================================================================== */
+
+@media (max-width: 360px) {
+  .gp-dlg-panel { padding: 22px 16px 16px; border-radius: 22px; }
+  .lu-new { font-size: 56px; }
+  .gp-shop-grid { gap: 6px; }
+}
+@media (max-height: 500px) {
+  .gp-dlg-panel { padding: 16px 16px 14px; }
+  .lu-levels { margin: 2px 0 10px; }
+  .lu-new { font-size: 44px; }
+  .lu-old { font-size: 22px; }
+  .gp-dlg-rays { display: none; }
+  .gp-dlg-btns { margin-top: 10px; }
+}
+/* 触屏：输入框 16px 防自动缩放 */
+@media (pointer: coarse) {
+  .gp-save-ta { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gpDlg, #gpDlg * {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0s !important;
+  }
+  .gp-dlg-rays, .gp-dlg-ok::after, .lu-levels svg, .lu-new, .lu-row { animation: none !important; }
+}
