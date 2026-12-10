@@ -415,6 +415,7 @@
         '<div class="list boxed">' +
         '<button class="un-row hot" id="chatOpen"><span class="ur-l"><b>AI 对话</b><small>填好 API Key 就能在应用内聊，不用跳浏览器</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="bookOpen"><span class="ur-l"><b>模型图鉴</b><small>抽到的卡都收在这里</small></span><span class="ar">›</span></button>' +
+        '<button class="un-row hot" id="tycoonOpen"><span class="ur-l"><b>星樱商业街</b><small>二次元挂机经营 · 抽到的模型看板娘都能入驻打工</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="duelOpen"><span class="ur-l"><b>模型对决</b><small>用榜单上的模型卡打一局七圣召唤式对战</small></span><span class="ar">›</span></button></div>' +
         '<div class="sec">更多</div>' +
         '<div class="list boxed">' +
@@ -434,6 +435,11 @@
         var D = w.Duel;
         if (D && D.open) { D.open(); return; }
         toast('对决模块还没加载');
+      };
+      $('#tycoonOpen').onclick = function () {
+        var T = w.Tycoon;
+        if (T && T.open) { T.open(); return; }
+        toast('商业街模块还没加载');
       };
       $('#miscOpen').onclick = function () { go('misc'); };
     }

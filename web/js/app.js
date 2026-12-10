@@ -111,7 +111,8 @@
     sheetOpen = false; dlgOpen = false;
     // 查看器（文章 / 实测）层级最高，切页时一并收掉，不留遮罩挡住新页面
     if (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) w.Viewer.close({ all: true, silent: true });
-  if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) w.Duel.close();
+    if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) w.Duel.close();
+    if (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) w.Tycoon.close();
     [[$('#sheet'), $('#sheetMask')], [$('#dlg'), $('#dlgMask')]].forEach(function (pair) {
       pair.forEach(function (el) {
         if (!el) return;
@@ -446,7 +447,7 @@
   function go(tab, sub) {
     // 切 tab 前先同步关掉弹层：遮罩 z-index 高于底栏，等退场动画会挡住新页面
     // 查看器（z40/z41）盖在最上面，只开它时也得收掉，否则遮罩会一直压在新页面上
-    if (sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden || (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) || (w.Duel && w.Duel.isOpen && w.Duel.isOpen())) forceCloseLayers();
+    if (sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden || (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) || (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) || (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen())) forceCloseLayers();
     // 离开工坊后重置工坊内部状态：再点「插件工坊」必须回到列表，而不是卡在上次的详情页
     if (st.tab === 'workshop' && tab !== 'workshop' && wsMod && wsMod.reset) wsMod.reset();
     // 抽卡页的图鉴独立入口只在抽卡页有效，离开就复位，免得残留状态去劫持别的 tab 的返回键
@@ -485,7 +486,7 @@
     var t = b.getAttribute('data-tab');
     // 底栏第 2 颗是「对话」：它是盖在页面上的整层，不走 go()，否则会先把底下的页重画一遍
     if (t === 'chat') {
-      if (sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden || (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) || (w.Duel && w.Duel.isOpen && w.Duel.isOpen())) forceCloseLayers();
+      if (sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden || (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) || (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) || (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen())) forceCloseLayers();
       if (w.Chat && w.Chat.open) w.Chat.open(); else toast('对话模块还没加载好');
       return;
     }

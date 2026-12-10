@@ -1467,7 +1467,7 @@
     var items = [['pack', '卡包'], ['ach', '成就'], ['reward', '奖励']];
     return '<div class="seg-wrap"><div class="seg">' + items.map(function (it) {
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '">' + it[1] + '</button>';
-    }).join('') + '</div></div>';
+    }).join('') + '<button data-tycoon-go="1">🌸商业街</button></div></div>';
   }
 
   // 当前选中的卡包（切特殊卡包只换主卡包，不直接开）
@@ -1997,6 +1997,7 @@
   }
   function onClick(e) {
     var t = e.target;
+    if (t.closest('[data-tycoon-go]')) { if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); else toastFn('商业街模块加载中'); return; }
     var sg = t.closest('[data-seg]'); if (sg) { setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
     var pm = t.closest('[data-poolmore]');
     if (pm) {
@@ -2104,5 +2105,9 @@
 
   w.Game = { registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
     catalog: catalog, pxFamily: pxFamily, pxCard: pxCard, pxSkins: pxSkins,
+    collectedMap: function () { return Object.assign({}, S.collected || {}); },
+    packCounts: function () { return { basic: S.packs.basic || 0, sr: S.packs.sr || 0, ssr: S.packs.ssr || 0, ur: S.packs.ur || 0, v: Object.assign({}, S.packs.v || {}) }; },
+    grantPacks: function (give) { grant(give); save(); },
+    quickOpenPack: function (type, vendor, count) { var res = openPack(type, vendor || null, count || 1); if (res) save(); return res; },
     noScroll: function () { return seg === 'pack' && !standalone; } };
 })(window);
