@@ -348,9 +348,105 @@
     return Math.max(0.04, 0.08 - relicBonus('stock_threshold'));
   }
 
+  function fmtAway(sec) {
+    if (sec < 60) return sec + ' 秒';
+    var m = Math.floor(sec / 60), s = sec % 60;
+    if (m < 60) return m + ' 分 ' + (s ? s + ' 秒' : '');
+    var h = Math.floor(m / 60), rm = m % 60;
+    return h + ' 小时 ' + rm + ' 分';
+  }
+
+  // 统一后台/切屏/锁屏/离线满速结算（支持最长 24 小时，奇物【女仆长的银怀表】每星再+12小时且提升效率！）
+  function settleBackgroundTime(now, showReport) {
+    now = now || Date.now();
+    var rawSec = Math.floor((now - (S.lastTickAt || now)) / 1000);
+    if (rawSec < 2) {
+      S.lastTickAt = now;
+      return null;
+    }
+    var watchLv = (S.relics && S.relics.r_watch) || 0;
+    var maxHours = 24 + watchLv * 12;
+    var awaySec = Math.min(maxHours * 3600, rawSec);
+
+    var gps = getTotalGps(now);
+    var eff = 1.0 + relicBonus('offline_cap'); // 基础即 100% 满速无折损！
+    var offGold = Math.round(gps * awaySec * eff);
+    if (S.secLv >= 3 && gps > 0) {
+      offGold += Math.round(Math.floor(awaySec / 10) * gps * 1.5);
+    }
+    if (offGold > 0) S.gold += offGold;
+
+    // 刮刮乐库存离线自动补货
+    var rSec = scratchRestockSec();
+    var refilled = 0;
+    if (S.scratchStock < D.SCRATCH_CFG.maxStock) {
+      var canAdd = Math.floor(awaySec / rSec);
+      if (canAdd > 0) {
+        refilled = Math.min(D.SCRATCH_CFG.maxStock - S.scratchStock, canAdd);
+        S.scratchStock += refilled;
+        S.nextScratchAt = now + rSec * 1000;
+      }
+    }
+
+    // 离线盈利股票股东分红（严格来自投资收益，单次离线封顶 20 💎）
+    var offDia = 0;
+    if (awaySec >= 120) {
+      var th = stockProfitThreshold(), si;
+      for (si = 0; si < D.STOCKS.length; si++) {
+        var sd = D.STOCKS[si], mst = S.stocks[sd.id];
+        if (mst && mst.shares > 0 && mst.price >= mst.avgCost * (1 + th * 0.5)) {
+          if (mst.shares * mst.avgCost >= Math.max(80, gps * 3)) {
+            offDia += Math.min(10, Math.floor(awaySec / 180));
+          }
+        }
+      }
+      if (offDia > 20) offDia = 20;
+      if (offDia > 0) {
+        S.diamonds += offDia;
+        S.investLog.unshift('🌙 离线盈利持仓股东分红：+' + offDia + ' 💎');
+        if (S.investLog.length > 10) S.investLog.pop();
+      }
+    }
+
+    // 检查已完成的远征与路演孵化
+    var doneExps = 0, eid;
+    for (eid in S.activeExps) {
+      if (S.activeExps[eid] && now >= S.activeExps[eid].endAt) doneExps++;
+    }
+    var pitchDone = !!(S.activePitch && now >= S.activePitch.endAt);
+
+    S.lastTickAt = now;
+    save();
+
+    var report = { awaySec: awaySec, offGold: offGold, offDia: offDia, refilled: refilled, doneExps: doneExps, pitchDone: pitchDone, effPct: Math.round(eff * 100), maxHours: maxHours };
+    if (showReport && awaySec >= 15 && (offGold > 0 || offDia > 0 || refilled > 0 || doneExps > 0 || pitchDone)) {
+      var extras = [];
+      if (offDia > 0) extras.push('💎 盈利持股股东分红 +' + offDia + ' 星钻');
+      if (refilled > 0) extras.push('🎫 刮刮乐自动补货 +' + refilled + ' 张');
+      if (doneExps > 0) extras.push('🛵 ' + doneExps + ' 支远征小队已满载归来！');
+      if (pitchDone) extras.push('🚀 创投路演项目已孵化完毕可结算！');
+      showModal(
+        '<div class="ty-sec-title"><span>🌙 秘书娘的后台/离线收益账本</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+        '<p style="margin:0;font-size:13px;line-height:1.5;">“店长欢迎回来♡ 后台挂机的 <b>' + esc(fmtAway(awaySec)) + '</b> 里，商业街按 <b>' + report.effPct + '% 满速</b>运转（最长支持离线 ' + maxHours + ' 小时）！”</p>' +
+        (offGold > 0 ? '<div style="font-size:20px;font-weight:900;color:#fde047;text-align:center;padding:8px 0;">🪙 后台进账 +' + fmt(offGold) + ' 金币</div>' : '') +
+        (extras.length ? '<div style="background:#141730;border-radius:10px;padding:8px 10px;font-size:12px;color:#cbd5e1;line-height:1.6;">' + extras.map(esc).join('<br>') + '</div>' : '') +
+        '<button class="ty-btn pink" data-ty="m-close">开心收下全部收益！</button>'
+      );
+    }
+    return report;
+  }
+
   function tick() {
+    // 关键：未打开商业街或 App 在后台/息屏时绝不覆盖 S.lastTickAt，确保 100% 离线/后台时间完整累计！
+    if (!opened || doc.hidden) return;
     var now = Date.now();
-    var dt = Math.min(20, Math.max(0, (now - S.lastTickAt) / 1000));
+    if (now - (S.lastTickAt || now) >= 15000) {
+      settleBackgroundTime(now, true);
+      renderHeader();
+      renderBody();
+      return;
+    }
+    var dt = Math.max(0, (now - S.lastTickAt) / 1000);
     S.lastTickAt = now;
 
     var gps = getTotalGps(now);
@@ -596,8 +692,8 @@
         evHtml + festStrip +
         '<div class="ty-canvas-wrap"><canvas id="tyStreetCanvas" width="780" height="192"></canvas></div>' +
         '<div class="ty-stage-foot">' +
-          '<span>👆 点击街上已开业店铺收小费+攒热力' + (S.secLv >= 3 ? ' (秘书自动代收已激活)' : '') + '</span>' +
-          '<span>已收录看板娘：' + cards.length + ' 人</span>' +
+          '<span>🌙 支持切后台/锁屏/关App 100%满速挂机 · 点店铺收小费</span>' +
+          '<span>看板娘：' + cards.length + ' 人</span>' +
         '</div>' +
       '</div>';
 
@@ -1547,30 +1643,55 @@
   function open() {
     ensureLayer();
     if (opened) return;
-    // 计算离线挂机收益（离开超过 45 秒触发秘书账本汇报！）
-    var now = Date.now(), awaySec = Math.min(8 * 3600, Math.floor((now - (S.lastTickAt || now)) / 1000));
-    var offGold = 0;
-    if (awaySec >= 45) {
-      var gps = getTotalGps(now);
-      var eff = 0.65 + relicBonus('offline_cap');
-      offGold = Math.round(gps * awaySec * eff);
-      if (offGold > 0) S.gold += offGold;
-    }
-    S.lastTickAt = now;
-
+    var now = Date.now();
     opened = true;
     layer.hidden = false;
+    var rep = settleBackgroundTime(now, false);
     renderHeader();
     renderBody();
     setTimeout(function () { if (layer) layer.classList.remove('out'); }, 16);
-
-    if (offGold > 0) {
-      showModal('<div class="ty-sec-title"><span>🌙 秘书娘的离线经营账本</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
-        '<p style="margin:0;font-size:13px;line-height:1.5;">“店长欢迎回来♡ 您不在的 <b>' + Math.round(awaySec / 60) + ' 分钟</b>里，看板娘们把商业街打理得井井有条哦！”</p>' +
-        '<div style="font-size:18px;font-weight:900;color:#fde047;text-align:center;padding:10px;">🪙 离线进账 +' + fmt(offGold) + ' 金币</div>' +
-        '<button class="ty-btn pink" data-ty="m-close">收下营业款！</button>');
+    if (rep && rep.awaySec >= 15 && (rep.offGold > 0 || rep.offDia > 0 || rep.refilled > 0 || rep.doneExps > 0 || rep.pitchDone)) {
+      // 重用统一汇报弹窗
+      S.lastTickAt = now - rep.awaySec * 1000;
+      // 已经加过资产了，只弹出账本展示
+      var extras = [];
+      if (rep.offDia > 0) extras.push('💎 盈利持股股东分红 +' + rep.offDia + ' 星钻');
+      if (rep.refilled > 0) extras.push('🎫 刮刮乐自动补货 +' + rep.refilled + ' 张');
+      if (rep.doneExps > 0) extras.push('🛵 ' + rep.doneExps + ' 支远征小队已满载归来！');
+      if (rep.pitchDone) extras.push('🚀 创投路演项目已孵化完毕可结算！');
+      S.lastTickAt = now;
+      showModal(
+        '<div class="ty-sec-title"><span>🌙 秘书娘的后台/离线收益账本</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+        '<p style="margin:0;font-size:13px;line-height:1.5;">“店长欢迎回来♡ 后台挂机的 <b>' + esc(fmtAway(rep.awaySec)) + '</b> 里，商业街按 <b>' + rep.effPct + '% 满速</b>运转（最长支持离线 ' + rep.maxHours + ' 小时）！”</p>' +
+        (rep.offGold > 0 ? '<div style="font-size:20px;font-weight:900;color:#fde047;text-align:center;padding:8px 0;">🪙 后台进账 +' + fmt(rep.offGold) + ' 金币</div>' : '') +
+        (extras.length ? '<div style="background:#141730;border-radius:10px;padding:8px 10px;font-size:12px;color:#cbd5e1;line-height:1.6;">' + extras.map(esc).join('<br>') + '</div>' : '') +
+        '<button class="ty-btn pink" data-ty="m-close">开心收下全部收益！</button>'
+      );
     }
   }
+
+  // 监听手机切后台/锁屏/切回前台，立刻存档并按真实流逝时间 100% 补发收益
+  doc.addEventListener('visibilitychange', function () {
+    if (doc.hidden) {
+      save();
+    } else if (opened) {
+      settleBackgroundTime(Date.now(), true);
+      renderHeader();
+      renderBody();
+    }
+  });
+  w.addEventListener('pagehide', save);
+  w.addEventListener('beforeunload', save);
+
+  var prevResume = w.__onResume;
+  w.__onResume = function () {
+    if (prevResume) try { prevResume.apply(w, arguments); } catch (e) {}
+    if (opened) {
+      settleBackgroundTime(Date.now(), true);
+      renderHeader();
+      renderBody();
+    }
+  };
 
   function close() {
     if (!opened) return;
