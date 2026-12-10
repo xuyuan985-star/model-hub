@@ -86,52 +86,24 @@ Pop-Location
 & "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.D8 --release --min-api 24 --lib $AJAR --output $B "$B\classes.jar"
 if ($LASTEXITCODE -ne 0) { throw "D8 failed" }
 
-Write-Host "[5/6] Fixing APK slash paths, adding classes.dex, and zipaligning..."
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-
+Write-Host "[5/6] Fixing APK slash paths (true ZIP_STORED for resources.arsc), adding classes.dex, and zipaligning..."
 $fixedApk = "$B\fixed.apk"
 if (Test-Path $fixedApk) { Remove-Item $fixedApk -Force }
-$zi = [System.IO.Compression.ZipFile]::OpenRead("$B\base.apk")
-$fsOut = [System.IO.File]::Create($fixedApk)
-$zo = New-Object System.IO.Compression.ZipArchive($fsOut, [System.IO.Compression.ZipArchiveMode]::Create, $false)
-
-try {
-  foreach ($entry in $zi.Entries) {
-    $normName = $entry.FullName.Replace('\', '/')
-    $stored = ($normName -eq "resources.arsc") -or $normName.EndsWith(".png") -or $normName.EndsWith(".webp") -or $normName.EndsWith(".jpg") -or $normName.EndsWith(".woff2")
-    $level = if ($stored) { [System.IO.Compression.CompressionLevel]::NoCompression } else { [System.IO.Compression.CompressionLevel]::Optimal }
-    $outEntry = $zo.CreateEntry($normName, $level)
-    $inStream = $entry.Open()
-    $outStream = $outEntry.Open()
-    $inStream.CopyTo($outStream)
-    $outStream.Close()
-    $inStream.Close()
-  }
-  # 写入 classes.dex
-  $dexEntry = $zo.CreateEntry("classes.dex", [System.IO.Compression.CompressionLevel]::Optimal)
-  $dexIn = [System.IO.File]::OpenRead("$B\classes.dex")
-  $dexOut = $dexEntry.Open()
-  $dexIn.CopyTo($dexOut)
-  $dexOut.Close()
-  $dexIn.Close()
-} finally {
-  $zo.Dispose()
-  $fsOut.Dispose()
-  $zi.Dispose()
-}
+& "$JDK\java.exe" "$ROOT\tools\FixApkPaths.java" "$B\base.apk" "$B\classes.dex" $fixedApk
+if ($LASTEXITCODE -ne 0) { throw "FixApkPaths failed" }
 
 & $ZIPALIGN -f -p 4 $fixedApk "$B\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
-Write-Host "[6/6] Signing APK..."
+Write-Host "[6/6] Signing APK (v1 + v2 + v3)..."
 $KS = "$ROOT\tools\debug.keystore"
 if (-not (Test-Path $KS)) {
   & "$JDK\keytool.exe" -genkeypair -keystore $KS -storepass modelhub -keypass modelhub -alias modelhub `
     -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=ModelHub" | Out-Null
 }
 $OUT_APK = "$DIST\modelhub.apk"
-& "$JDK\java.exe" -jar $APKSIGNER_JAR sign --ks $KS --ks-pass pass:modelhub --key-pass pass:modelhub --out $OUT_APK "$B\aligned.apk"
+& "$JDK\java.exe" -jar $APKSIGNER_JAR sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
+  --ks $KS --ks-pass pass:modelhub --key-pass pass:modelhub --out $OUT_APK "$B\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
 
 $apkInfo = Get-Item $OUT_APK

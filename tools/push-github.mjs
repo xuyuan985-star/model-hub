@@ -95,6 +95,7 @@ async function main() {
     'web/assets/tycoon/anime_sky_bg.jpg',
     'web/assets/tycoon/anime_gacha_banner.jpg',
     'tools/build-apk-win.ps1',
+    'tools/FixApkPaths.java',
     'tools/push-github.mjs',
   ];
   // 若 token 具备 workflow 权限也一并推送 Actions，否则自动降级跳过 workflow 文件
