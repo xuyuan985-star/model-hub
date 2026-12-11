@@ -529,8 +529,15 @@
         }
       }
 
-      // 1. 整幅手绘二次元 2.5D 商业小镇全景底图（天空→樱花林→上层露台→中央喷泉广场→下层步行街一体化无缝融合！）
-      var mapRec = getImg('assets/tycoon/town_sakura_map.jpg');
+      // 1. 四大街区各自拥有完全独立手绘的 2.5D 商业街底图（彻底告别变色滤镜套壳！）
+      var mapFiles = {
+        sakura: 'assets/tycoon/town_sakura_map.jpg',
+        akiba: 'assets/tycoon/town_akiba_map.jpg',
+        harajuku: 'assets/tycoon/town_harajuku_map.jpg',
+        skyline: 'assets/tycoon/town_skyline_map.jpg'
+      };
+      var mapRec = getImg(mapFiles[S.currentDistrict] || mapFiles.sakura);
+      if (!mapRec || !mapRec.ok) mapRec = getImg(mapFiles.sakura);
       if (mapRec && mapRec.ok) {
         var mw = mapRec.img.naturalWidth || mapRec.img.width || 1024;
         var mh = mapRec.img.naturalHeight || mapRec.img.height || 1024;
@@ -540,30 +547,10 @@
         ctx.drawImage(mapRec.img, sxM, syM, swM, shM, 0, 0, W, H);
       } else {
         var gFallback = ctx.createLinearGradient(0, 0, 0, H);
-        gFallback.addColorStop(0, '#93c5fd');
-        gFallback.addColorStop(0.4, '#fde2f3');
-        gFallback.addColorStop(1, '#f3dfd4');
+        gFallback.addColorStop(0, isNight ? '#1e1b4b' : '#93c5fd');
+        gFallback.addColorStop(0.45, isNight ? '#581c87' : '#fde2f3');
+        gFallback.addColorStop(1, isNight ? '#0f172a' : '#f3dfd4');
         ctx.fillStyle = gFallback;
-        ctx.fillRect(0, 0, W, H);
-      }
-
-      // 按 4 大街区叠加柔和电影级氛围滤镜（不破坏手绘质感）
-      if (S.currentDistrict === 'akiba') {
-        var akTint = ctx.createLinearGradient(0, 0, 0, H);
-        akTint.addColorStop(0, 'rgba(24, 18, 66, 0.52)');
-        akTint.addColorStop(0.5, 'rgba(91, 33, 182, 0.28)');
-        akTint.addColorStop(1, 'rgba(15, 23, 56, 0.48)');
-        ctx.fillStyle = akTint;
-        ctx.fillRect(0, 0, W, H);
-      } else if (S.currentDistrict === 'harajuku') {
-        ctx.fillStyle = 'rgba(232, 121, 249, 0.14)';
-        ctx.fillRect(0, 0, W, H);
-      } else if (S.currentDistrict === 'skyline') {
-        var skTint = ctx.createLinearGradient(0, 0, 0, H);
-        skTint.addColorStop(0, 'rgba(15, 23, 48, 0.42)');
-        skTint.addColorStop(0.6, 'rgba(245, 158, 11, 0.16)');
-        skTint.addColorStop(1, 'rgba(15, 23, 48, 0.34)');
-        ctx.fillStyle = skTint;
         ctx.fillRect(0, 0, W, H);
       }
 
@@ -594,13 +581,37 @@
         ctx.beginPath(); ctx.arc(bp.x, bp.y, 3.6, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
+      // 四大街区专属环境粒子：樱花瓣 / 秋叶原霓虹像素光点 / 原宿马卡龙彩带纸屑 / 星穹金色星芒！
       for (i = 0; i < petals.length; i++) {
         var p = petals[i];
         ctx.save();
         ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-        ctx.fillStyle = (fever || fest) ? 'rgba(251,191,36,0.92)' : (isNight ? 'rgba(56,189,248,0.82)' : 'rgba(255,143,179,0.88)');
-        ctx.beginPath(); ctx.ellipse(0, 0, p.sz * 1.1, p.sz * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+        if (S.currentDistrict === 'akiba') {
+          var neonCol = (i % 3 === 0) ? '#38bdf8' : (i % 3 === 1) ? '#f472b6' : '#a855f7';
+          ctx.fillStyle = neonCol;
+          ctx.shadowColor = neonCol;
+          ctx.shadowBlur = 8;
+          ctx.fillRect(-p.sz * 0.65, -p.sz * 0.65, p.sz * 1.3, p.sz * 1.3);
+        } else if (S.currentDistrict === 'harajuku') {
+          ctx.rotate(p.rot);
+          var popCols = ['#f472b6', '#c084fc', '#34d399', '#fbbf24'];
+          ctx.fillStyle = popCols[i % popCols.length];
+          ctx.fillRect(-p.sz * 1.2, -p.sz * 0.45, p.sz * 2.4, p.sz * 0.9);
+        } else if (S.currentDistrict === 'skyline') {
+          var tw = 0.55 + Math.sin(nowSec * 5 + i) * 0.45;
+          ctx.globalAlpha = tw;
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.moveTo(0, -p.sz * 1.4); ctx.lineTo(p.sz * 0.4, -p.sz * 0.4);
+          ctx.lineTo(p.sz * 1.4, 0); ctx.lineTo(p.sz * 0.4, p.sz * 0.4);
+          ctx.lineTo(0, p.sz * 1.4); ctx.lineTo(-p.sz * 0.4, p.sz * 0.4);
+          ctx.lineTo(-p.sz * 1.4, 0); ctx.lineTo(-p.sz * 0.4, -p.sz * 0.4);
+          ctx.closePath(); ctx.fill();
+        } else {
+          ctx.rotate(p.rot);
+          ctx.fillStyle = (fever || fest) ? 'rgba(251,191,36,0.92)' : 'rgba(255,143,179,0.90)';
+          ctx.beginPath(); ctx.ellipse(0, 0, p.sz * 1.1, p.sz * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+        }
         ctx.restore();
       }
       for (i = 0; i < floaters.length; i++) {

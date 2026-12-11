@@ -736,10 +736,12 @@
       '</div>' +
       '<div class="ty-hud-speech" data-ty="touch-sec">' + esc(line) + '</div>';
 
+    if (layer) layer.setAttribute('data-dist', S.currentDistrict || 'sakura');
+    var distIcons = { sakura: '🌸', akiba: '⚡', harajuku: '🎀', skyline: '👑' };
     distBox.innerHTML = D.DISTRICTS.map(function (d) {
       var ul = S.unlockedDist[d.id];
       return '<button class="ty-dist-chip' + (S.currentDistrict === d.id ? ' on' : '') + '" data-ty="sel-dist" data-id="' + d.id + '">' +
-        (ul ? '🌸' : '🔒') + esc(d.name.slice(0, 4)) + '</button>';
+        (ul ? (distIcons[d.id] || '🌸') : '🔒') + esc(d.name.slice(0, 4)) + '</button>';
     }).join('');
 
     var qReady = D.QUESTS.filter(function (q) { return !S.claimedQuests[q.id] && questProg(q) >= q.need; }).length;

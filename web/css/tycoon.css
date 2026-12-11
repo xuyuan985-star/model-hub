@@ -203,6 +203,25 @@
   box-shadow: 0 2.5px 0 #be295a;
   color: #ffffff;
 }
+#tycoonLayer[data-dist="akiba"] .ty-dist-chip.on,
+#tycoonLayer[data-dist="akiba"] .ty-dock-btn.primary {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border-color: #0284c7;
+  box-shadow: 0 3px 0 #1d4ed8;
+}
+#tycoonLayer[data-dist="harajuku"] .ty-dist-chip.on,
+#tycoonLayer[data-dist="harajuku"] .ty-dock-btn.primary {
+  background: linear-gradient(135deg, #c084fc, #f472b6);
+  border-color: #a855f7;
+  box-shadow: 0 3px 0 #9333ea;
+}
+#tycoonLayer[data-dist="skyline"] .ty-dist-chip.on,
+#tycoonLayer[data-dist="skyline"] .ty-dock-btn.primary {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  border-color: #d97706;
+  box-shadow: 0 3px 0 #b45309;
+  color: #451a03;
+}
 .ty-fev-pill {
   pointer-events: auto;
   background: rgba(255, 255, 255, 0.90);
