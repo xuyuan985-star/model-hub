@@ -112,6 +112,7 @@ async function main() {
     'web/css/game-polish3.css',
     'web/css/tycoon.css',
     'web/js/app.js',
+    'web/js/update.js',
     'web/js/chat.js',
     'web/js/news.js',
     'web/js/game.js',

@@ -26,6 +26,13 @@
   ];
 
   var U = { REPO: REPO, MIRRORS: MIRROR_LIST, latest: null, checking: false, lastAt: 0, error: null };
+  // 当前安装包的构建时间戳（用于支持同版本号原地修复补丁的自动检测；留 3 分钟缓冲避免新包误报自己）
+  var LOCAL_BUILD_AT = Date.parse('2026-12-11T01:28:00Z');
+  function isPatchNewer(ver, remoteAt) {
+    if (cmp(ver, U.current()) !== 0) return false;
+    var rMs = Date.parse(remoteAt || '');
+    return !!(rMs && LOCAL_BUILD_AT && rMs > LOCAL_BUILD_AT + 180000);
+  }
 
   function parts(v) { return String(v || '0').replace(/^v/i, '').split(/[.+-]/).map(function (x) { return parseInt(x, 10) || 0; }); }
   function cmp(a, b) {
@@ -53,10 +60,12 @@
       var rawTag = String(j.tag_name || '');
       if (!rawTag) return null;
       var sha = (apk && apk.digest && /^sha256:/i.test(apk.digest) ? apk.digest.slice(7).toLowerCase() : '') || extractSha(j.body);
+      var patchNewer = isPatchNewer(rawTag, j.published_at);
       return {
         rawTag: rawTag,
         tag: rawTag.replace(/^v/i, ''),
-        newer: cmp(rawTag, U.current()) > 0,
+        newer: cmp(rawTag, U.current()) > 0 || patchNewer,
+        isPatch: patchNewer,
         apk: apk ? { name: apk.name, size: apk.size || 0, url: apk.browser_download_url } : null,
         sha256: sha,
         notes: String(j.body || ''),
@@ -70,10 +79,12 @@
     var rtag = j.tag || ('v' + ver);
     var fname = j.apkName || 'modelhub.apk';
     var url = j.apkUrl || ('https://github.com/' + REPO + '/releases/download/' + encodeURIComponent(rtag) + '/' + encodeURIComponent(fname));
+    var patchNewer2 = isPatchNewer(ver, j.publishedAt);
     return {
       rawTag: rtag,
       tag: ver,
-      newer: cmp(ver, U.current()) > 0,
+      newer: cmp(ver, U.current()) > 0 || patchNewer2,
+      isPatch: patchNewer2,
       apk: { name: fname, size: +j.size || 0, url: url },
       sha256: String(j.sha256 || '').toLowerCase(),
       notes: String(j.notes || ''),

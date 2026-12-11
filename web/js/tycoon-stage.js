@@ -44,11 +44,19 @@
 
   function pxUrl(pxFile) { return 'assets/px/' + pxFile + '.png'; }
 
-  // 浅色晴空风股票走势图
+  var FONT_UI = '"PingFang SC","HarmonyOS Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
+
+  // 浅色晴空风高清股票走势图（支持手机 Retina 高分屏 DPR 缩放）
   function drawStockChart(canvas, stockDef, st, profitThreshold) {
     if (!canvas || !stockDef || !st) return;
+    var dpr = Math.min(2.5, Math.max(1.5, w.devicePixelRatio || 2));
+    var W = 460, H = 150;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+    }
     var ctx = canvas.getContext('2d');
-    var W = canvas.width, H = canvas.height;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#fffdf9';
     ctx.fillRect(0, 0, W, H);
@@ -364,9 +372,11 @@
       var key = arch + '@' + distId;
       if (tintCache[key]) return tintCache[key];
       var oc = w.document.createElement('canvas');
-      oc.width = 280; oc.height = 240;
+      oc.width = 420; oc.height = 360;
       var octx = oc.getContext('2d');
-      octx.drawImage(img, 0, 0, 280, 240);
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = 'high';
+      octx.drawImage(img, 0, 0, 420, 360);
       // 真实手游离屏环境光统一着色（Ambient Color Grading Pass），让建筑贴图完美吃进当前街区天色！
       var glaze = distId === 'akiba'
         ? 'rgba(42, 34, 118, 0.30)'
@@ -377,7 +387,7 @@
             : 'rgba(255, 206, 198, 0.11)';
       octx.globalCompositeOperation = 'source-atop';
       octx.fillStyle = glaze;
-      octx.fillRect(0, 0, 280, 240);
+      octx.fillRect(0, 0, 420, 360);
       octx.globalCompositeOperation = 'source-over';
       tintCache[key] = oc;
       return oc;
@@ -407,12 +417,12 @@
 
       if (!sst.owned) {
         // 通透二次元待建空地蓝图（自然融入石板路面，不遮挡插画美感）
-        roundBox(ctx, r.x + 12, r.y + r.h - 46, r.w - 24, 42, 14, isNight ? 'rgba(20,24,52,0.68)' : 'rgba(255,252,248,0.78)', isNight ? 'rgba(129,140,248,0.85)' : 'rgba(236,72,153,0.55)', 2);
-        ctx.fillStyle = isNight ? '#f8fafc' : '#3b2b52';
-        ctx.font = 'bold 11.5px sans-serif';
+        roundBox(ctx, r.x + 10, r.y + r.h - 48, r.w - 20, 44, 14, isNight ? 'rgba(20,24,52,0.74)' : 'rgba(255,252,248,0.86)', isNight ? 'rgba(129,140,248,0.88)' : 'rgba(236,72,153,0.60)', 2);
+        ctx.fillStyle = isNight ? '#f8fafc' : '#2b2342';
+        ctx.font = '700 12.5px ' + FONT_UI;
         ctx.textAlign = 'center';
-        ctx.fillText(sh.name, cx, r.y + r.h - 27);
-        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(sh.name, cx, r.y + r.h - 28);
+        ctx.font = '700 10.5px ' + FONT_UI;
         ctx.fillStyle = distUnlocked ? '#ec4899' : '#94a3b8';
         ctx.fillText(distUnlocked ? '🔨 点击盘下开业' : '🔒 解锁街区可建', cx, r.y + r.h - 11);
         return;
@@ -456,28 +466,28 @@
         }
       }
 
-      // 精致悬浮店名小牌（放在屋檐下/门前底边，不挡插画细节）
-      var nameW = Math.min(r.w + 8, Math.max(92, sh.name.length * 11 + 18));
-      roundBox(ctx, cx - nameW / 2, r.y + r.h - 6, nameW, 18, 9, 'rgba(255,255,255,0.94)', sh.roof, 1.6);
+      // 精致悬浮店名小牌（高清无锯齿锐利字体）
+      var nameW = Math.min(r.w + 14, Math.max(98, sh.name.length * 12.5 + 22));
+      roundBox(ctx, cx - nameW / 2, r.y + r.h - 7, nameW, 21, 10.5, 'rgba(255,255,255,0.96)', sh.roof, 1.8);
       ctx.fillStyle = '#2b2342';
-      ctx.font = 'bold 10.5px sans-serif';
+      ctx.font = '700 11.5px ' + FONT_UI;
       ctx.textAlign = 'center';
-      ctx.fillText(sh.name, cx, r.y + r.h + 6.5);
+      ctx.fillText(sh.name, cx, r.y + r.h + 7.5);
 
       // 屋顶角标：等级徽章 + 揽客气泡
-      roundBox(ctx, r.x + r.w - 42, drawY + 6, 42, 17, 8.5, sst.level >= 10 ? '#ec4899' : '#2b2342', '#fff', 1.5);
+      roundBox(ctx, r.x + r.w - 46, drawY + 5, 46, 19, 9.5, sst.level >= 10 ? '#ec4899' : '#2b2342', '#fff', 1.6);
       ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 9.5px sans-serif';
+      ctx.font = '700 10.5px ' + FONT_UI;
       ctx.textAlign = 'center';
-      ctx.fillText('Lv.' + sst.level, r.x + r.w - 21, drawY + 18);
+      ctx.fillText('Lv.' + sst.level, r.x + r.w - 23, drawY + 18.5);
 
       var hawkCd = (getStateFn().hawkCd && getStateFn().hawkCd[sh.id]) ? Math.ceil((getStateFn().hawkCd[sh.id] - Date.now()) / 1000) : 0;
       if (hawkCd <= 0) {
         var hBob = Math.sin(nowSec * 5 + r.idx) * 1.8;
-        roundBox(ctx, r.x + 2, drawY + 6 + hBob, 48, 17, 8.5, '#ff5c8d', '#fff', 1.4);
+        roundBox(ctx, r.x + 2, drawY + 5 + hBob, 52, 19, 9.5, '#ff5c8d', '#fff', 1.5);
         ctx.fillStyle = '#fff';
-        ctx.font = 'bold 9px sans-serif';
-        ctx.fillText('📣可揽客', r.x + 26, drawY + 18 + hBob);
+        ctx.font = '700 10px ' + FONT_UI;
+        ctx.fillText('📣可揽客', r.x + 28, drawY + 18.5 + hBob);
       }
     }
 
@@ -727,6 +737,13 @@
       mount: function (cvs, getter) {
         canvas = cvs;
         ctx = cvs ? cvs.getContext('2d') : null;
+        if (canvas && ctx) {
+          // 强制启用 2×~2.5× 视网膜高清渲染缓冲，彻底解决手机端画布字体发虚发糊问题！
+          var dpr = Math.min(2.5, Math.max(2, w.devicePixelRatio || 2));
+          canvas.width = Math.round(W * dpr);
+          canvas.height = Math.round(H * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
         getStateFn = getter;
         if (!raf && ctx) { lastMs = 0; raf = requestAnimationFrame(frame); }
       },
