@@ -367,15 +367,17 @@
   background: linear-gradient(180deg, #fffdf9 0%, #fff4f8 100%);
   border-top: 3px solid #ff7aa8;
   border-radius: 26px 26px 0 0;
-  padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 14px calc(22px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
   color: #2b2342;
   box-shadow: 0 -14px 36px rgba(60, 30, 70, 0.24);
   animation: tyModalPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.ty-modal > * { flex: none; }
 @keyframes tyMaskFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes tyModalPop { from { opacity: 0; transform: translate3d(0, 42px, 0); } to { opacity: 1; transform: none; } }
 
