@@ -19,21 +19,37 @@
   to { opacity: 1; transform: none; }
 }
 
-/* ==================== 1. 100% 全屏可横滑 2.5D 小镇视口 ==================== */
+/* ==================== 1. 100% 全屏可自由拖拽/缩放 2.5D 小镇视口 ==================== */
 .ty-world-viewport {
   position: absolute;
   inset: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
+  cursor: grab;
   background: linear-gradient(180deg, #93c5fd 0%, #fde2f3 35%, #f8ece2 100%);
 }
+.ty-world-viewport.dragging { cursor: grabbing; user-select: none; }
 #tyStreetCanvas {
   display: block;
   height: 100%;
   width: auto;
   min-width: 100%;
   aspect-ratio: 740 / 720;
+  transition: width 0.22s ease, height 0.22s ease;
+}
+/* 竖屏一键「全景模式」：7家店铺与整座商业街同屏一眼看全！ */
+.ty-world-viewport.fit-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #141126;
+}
+.ty-world-viewport.fit-all #tyStreetCanvas {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  max-height: 100%;
 }
 
 /* ==================== 2. 悬浮顶部游戏 HUD（透明叠加在天空上，不占实体白条！） ==================== */

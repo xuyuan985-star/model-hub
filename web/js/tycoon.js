@@ -614,7 +614,7 @@
   setInterval(function () { if (opened) save(); }, 7000);
 
   // ==================== UI 图层与全屏小镇渲染 ====================
-  var opened = false, layer = null, modalOpen = false, curTab = 'shops', activeDrawer = null;
+  var opened = false, layer = null, modalOpen = false, curTab = 'shops', activeDrawer = null, fitAllMode = false, didDragPan = false;
   var stage = TS.createStage();
   var expDraftTeam = []; // 远征选人暂存
 
@@ -676,6 +676,36 @@
     if (cvs) {
       stage.mount(cvs, function () { return S; });
       cvs.onclick = onCanvasTap;
+    }
+    // 支持手机竖屏与鼠标丝滑拖拽全图，并自动防误触（拖动超过 8px 不触发点店铺）
+    var vp = doc.getElementById('tyWorldViewport');
+    if (vp) {
+      var dragOn = false, sx = 0, sy = 0, sl = 0, st0 = 0;
+      vp.addEventListener('pointerdown', function (ev) {
+        if (ev.button && ev.button !== 0) return;
+        dragOn = true; didDragPan = false;
+        sx = ev.clientX; sy = ev.clientY;
+        sl = vp.scrollLeft; st0 = vp.scrollTop;
+      });
+      vp.addEventListener('pointermove', function (ev) {
+        if (!dragOn) return;
+        var dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (!didDragPan && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+          didDragPan = true;
+          vp.classList.add('dragging');
+        }
+        if (didDragPan) {
+          vp.scrollLeft = sl - dx;
+          vp.scrollTop = st0 - dy;
+        }
+      });
+      function endDrag() {
+        dragOn = false;
+        vp.classList.remove('dragging');
+        setTimeout(function () { didDragPan = false; }, 40);
+      }
+      vp.addEventListener('pointerup', endDrag);
+      vp.addEventListener('pointercancel', endDrag);
     }
   }
 
@@ -749,6 +779,7 @@
     if (S.streetEvent) {
       railHtml += '<button class="ty-rail-btn event-pulse" data-ty="event-modal"><i>' + S.streetEvent.icon + '</i><span>突发</span></button>';
     }
+    railHtml += '<button class="ty-rail-btn" data-ty="toggle-zoom"><i>' + (fitAllMode ? '🔍' : '🗺️') + '</i><span>' + (fitAllMode ? '近景' : '全景') + '</span></button>';
     railHtml += '<button class="ty-rail-btn" data-ty="fest-modal"' + (fest ? ' style="border-color:#ec4899;color:#db2777;"' : '') + '><i>🎪</i><span>' + (fest ? Math.ceil((fest.endAt - now) / 1000) + 's' : '祭典') + '</span></button>';
     railHtml += '<button class="ty-rail-btn" data-ty-drawer="quests"><i>📋</i><span>委托</span>' + (qReady ? '<em class="ty-dot" id="tyDotQu">' + qReady + '</em>' : '<em class="ty-dot" id="tyDotQu" hidden></em>') + '</button>';
     railHtml += '<button class="ty-rail-btn" data-ty="goto-gacha"><i>🎴</i><span>抽卡台</span></button>';
@@ -781,6 +812,7 @@
   }
 
   function onCanvasTap(e) {
+    if (didDragPan) return;
     var now = Date.now();
     var hit = stage.hitInteractive ? stage.hitInteractive(e.clientX, e.clientY, S.currentDistrict) : stage.hitShop(e.clientX, e.clientY, S.currentDistrict);
     if (!hit) return;
@@ -1564,6 +1596,14 @@
 
     if (act === 'close') { close(); return; }
     if (act === 'm-close') { hideModal(); return; }
+    if (act === 'toggle-zoom') {
+      fitAllMode = !fitAllMode;
+      var vpz = doc.getElementById('tyWorldViewport');
+      if (vpz) vpz.classList.toggle('fit-all', fitAllMode);
+      renderHeader();
+      toast(fitAllMode ? '🗺️ 已切换为全景一览模式（全街7店同屏可见）' : '🔍 已切换为近景模式（可自由拖动屏幕逛街）');
+      return;
+    }
     if (act === 'fest-modal') { activeDrawer = null; openFestModal(); return; }
     if (act === 'sec-modal') { openDrawer('sec'); return; }
     if (act === 'hawk-shop') {

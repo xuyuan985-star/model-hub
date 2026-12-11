@@ -225,35 +225,35 @@
         { idx: 5, tier: 1, x: 380, y: 446, w: 162, h: 118 },
         { idx: 6, tier: 1, x: 558, y: 446, w: 162, h: 118 }
       ],
-      // ② 秋叶霓虹街：赛博斜向十字路口（中央留出超大霓虹斑马线广场，店铺环绕四象限+高架桥中枢！）
+      // ② 秋叶霓虹街：严格对齐秋叶原十字路口四角发光地块 + 高架桥下钻石广场（中央发光斑马线100%留空！）
       akiba: [
-        { idx: 0, tier: 0, x: 284, y: 138, w: 172, h: 118 }, // 顶部高架桥中枢旗舰
-        { idx: 1, tier: 0, x: 28,  y: 196, w: 164, h: 116 }, // 左上霓虹塔
-        { idx: 2, tier: 0, x: 548, y: 196, w: 164, h: 116 }, // 右上霓虹塔
-        { idx: 3, tier: 1, x: 24,  y: 386, w: 164, h: 116 }, // 左中街角铺
-        { idx: 4, tier: 1, x: 552, y: 386, w: 164, h: 116 }, // 右中街角铺
-        { idx: 5, tier: 1, x: 146, y: 516, w: 168, h: 116 }, // 左下十字路口铺
-        { idx: 6, tier: 1, x: 426, y: 516, w: 168, h: 116 }  // 右下十字路口铺
+        { idx: 0, tier: 0, x: 284, y: 162, w: 172, h: 118 }, // 桥下紫色霓虹广场正中
+        { idx: 1, tier: 0, x: 16,  y: 268, w: 162, h: 114 }, // 左侧青色发光地块·上
+        { idx: 2, tier: 0, x: 562, y: 268, w: 162, h: 114 }, // 右侧粉色发光地块·上
+        { idx: 3, tier: 1, x: 14,  y: 382, w: 162, h: 114 }, // 左侧青色发光地块·下
+        { idx: 4, tier: 1, x: 564, y: 382, w: 162, h: 114 }, // 右侧粉色发光地块·下
+        { idx: 5, tier: 1, x: 76,  y: 528, w: 166, h: 116 }, // 左下角青光地块
+        { idx: 6, tier: 1, x: 498, y: 528, w: 166, h: 116 }  // 右下角粉光地块
       ],
-      // ③ 原宿潮玩大道：S形曲径游园会花园（错落有致的环形草坪游园排布，绝非笔直街道！）
+      // ③ 原宿潮玩大道：S形曲径游园会花园（精准落在圆形石砖花坛空地与曲径草坪旁）
       harajuku: [
-        { idx: 0, tier: 0, x: 484, y: 148, w: 168, h: 118 }, // 右上花廊入口
-        { idx: 1, tier: 0, x: 64,  y: 224, w: 166, h: 118 }, // 左上摩天轮草坪
-        { idx: 2, tier: 0, x: 288, y: 266, w: 170, h: 120 }, // 中央花心亭台
-        { idx: 3, tier: 1, x: 526, y: 332, w: 166, h: 116 }, // 右中曲径弯道
-        { idx: 4, tier: 1, x: 42,  y: 444, w: 166, h: 116 }, // 左下野餐草坪
-        { idx: 5, tier: 1, x: 282, y: 492, w: 170, h: 118 }, // 下方游园主广场
-        { idx: 6, tier: 1, x: 516, y: 498, w: 166, h: 116 }  // 右下甜品集市角
+        { idx: 0, tier: 0, x: 484, y: 148, w: 168, h: 118 },
+        { idx: 1, tier: 0, x: 112, y: 214, w: 168, h: 118 },
+        { idx: 2, tier: 0, x: 356, y: 268, w: 168, h: 118 },
+        { idx: 3, tier: 1, x: 536, y: 344, w: 164, h: 116 },
+        { idx: 4, tier: 1, x: 64,  y: 446, w: 166, h: 116 },
+        { idx: 5, tier: 1, x: 320, y: 492, w: 168, h: 118 },
+        { idx: 6, tier: 1, x: 528, y: 500, w: 164, h: 116 }
       ],
-      // ④ 星穹中央CBD：云端三悬浮空岛 + 中心皇冠主峰（菱形悬浮天桥星阵排布！）
+      // ④ 星穹中央CBD：云端大理石星阵露台（完整避开中央浑天仪金色喷泉！）
       skyline: [
-        { idx: 0, tier: 0, x: 284, y: 126, w: 174, h: 122 }, // 顶峰皇冠浮空主岛
-        { idx: 1, tier: 0, x: 38,  y: 254, w: 168, h: 118 }, // 左翼悬浮空岛·上
-        { idx: 2, tier: 0, x: 534, y: 254, w: 168, h: 118 }, // 右翼悬浮空岛·上
-        { idx: 3, tier: 1, x: 52,  y: 442, w: 166, h: 116 }, // 左翼悬浮空岛·下
-        { idx: 4, tier: 1, x: 522, y: 442, w: 166, h: 116 }, // 右翼悬浮空岛·下
-        { idx: 5, tier: 1, x: 196, y: 516, w: 164, h: 116 }, // 下方星港天桥·左
-        { idx: 6, tier: 1, x: 380, y: 516, w: 164, h: 116 }  // 下方星港天桥·右
+        { idx: 0, tier: 0, x: 284, y: 132, w: 174, h: 120 }, // 顶层中轴云端观景台
+        { idx: 1, tier: 0, x: 44,  y: 238, w: 168, h: 118 }, // 左翼大理石露台·上
+        { idx: 2, tier: 0, x: 528, y: 238, w: 168, h: 118 }, // 右翼大理石露台·上
+        { idx: 3, tier: 1, x: 32,  y: 388, w: 166, h: 116 }, // 左翼阶梯侧翼
+        { idx: 4, tier: 1, x: 542, y: 388, w: 166, h: 116 }, // 右翼阶梯侧翼
+        { idx: 5, tier: 1, x: 66,  y: 516, w: 168, h: 116 }, // 左下星港广场（喷泉左侧）
+        { idx: 6, tier: 1, x: 506, y: 516, w: 168, h: 116 }  // 右下星港广场（喷泉右侧）
       ]
     };
     function getSlots(distId) {
@@ -361,8 +361,22 @@
 
     function drawShopBuilding(sh, sst, r, catMap, nowSec, isNight, distUnlocked) {
       var cx = r.x + r.w / 2;
-      // 柔和接地投影，让建筑立绘自然“站”在石板路上
-      ctx.fillStyle = isNight ? 'rgba(10,12,32,0.42)' : 'rgba(92,54,84,0.24)';
+      // 柔和接地投影 + 街区环境光地面反光晕染（让建筑真正融入夜晚霓虹湿地 / 金色大理石 / 阳光花园！）
+      var distId = (getStateFn() && getStateFn().currentDistrict) || 'sakura';
+      if (distId === 'akiba' && sst.owned) {
+        var neonG = ctx.createRadialGradient(cx, r.y + r.h + 4, 12, cx, r.y + r.h + 4, r.w * 0.62);
+        neonG.addColorStop(0, r.idx % 2 === 0 ? 'rgba(56,189,248,0.34)' : 'rgba(244,114,182,0.34)');
+        neonG.addColorStop(1, 'rgba(56,189,248,0)');
+        ctx.fillStyle = neonG;
+        ctx.beginPath(); ctx.ellipse(cx, r.y + r.h + 4, r.w * 0.62, 18, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (distId === 'skyline' && sst.owned) {
+        var goldG = ctx.createRadialGradient(cx, r.y + r.h + 2, 10, cx, r.y + r.h + 2, r.w * 0.56);
+        goldG.addColorStop(0, 'rgba(251,191,36,0.28)');
+        goldG.addColorStop(1, 'rgba(251,191,36,0)');
+        ctx.fillStyle = goldG;
+        ctx.beginPath(); ctx.ellipse(cx, r.y + r.h + 2, r.w * 0.56, 15, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = isNight ? 'rgba(8,10,28,0.48)' : 'rgba(92,54,84,0.24)';
       ctx.beginPath();
       ctx.ellipse(cx, r.y + r.h + 2, r.w * 0.48, 10, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -391,6 +405,10 @@
       if (spRec && spRec.ok) {
         ctx.save();
         ctx.imageSmoothingEnabled = true;
+        // 建筑立绘自动匹配当前街区环境光色温（告别贴图发白违和感！）
+        if (distId === 'akiba') ctx.filter = 'brightness(0.86) contrast(1.08) saturate(1.14)';
+        else if (distId === 'skyline') ctx.filter = 'brightness(1.03) sepia(0.11) saturate(1.08)';
+        else if (distId === 'harajuku') ctx.filter = 'brightness(1.03) saturate(1.08)';
         ctx.drawImage(spRec.img, drawX, drawY, drawW, drawH);
         ctx.restore();
       } else {
