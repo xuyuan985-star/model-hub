@@ -203,22 +203,72 @@
   box-shadow: 0 2.5px 0 #be295a;
   color: #ffffff;
 }
+/* ==================== 四大街区完全差异化的专属 HUD 皮肤形态 ==================== */
+/* ② 秋叶霓虹街：暗黑赛博切角玻璃 + 青紫霓虹描边 HUD */
+#tycoonLayer[data-dist="akiba"] .ty-pill,
+#tycoonLayer[data-dist="akiba"] .ty-hud-speech,
+#tycoonLayer[data-dist="akiba"] .ty-dist-chip,
+#tycoonLayer[data-dist="akiba"] .ty-fev-pill,
+#tycoonLayer[data-dist="akiba"] .ty-rail-btn,
+#tycoonLayer[data-dist="akiba"] .ty-dock,
+#tycoonLayer[data-dist="akiba"] .ty-close-fab {
+  background: rgba(15, 20, 48, 0.88);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+  box-shadow: 0 3px 0 rgba(14, 116, 144, 0.65), 0 0 14px rgba(56, 189, 248, 0.22);
+}
+#tycoonLayer[data-dist="akiba"] .ty-pill,
+#tycoonLayer[data-dist="akiba"] .ty-dist-chip,
+#tycoonLayer[data-dist="akiba"] .ty-rail-btn,
+#tycoonLayer[data-dist="akiba"] .ty-dock { border-radius: 10px; }
+#tycoonLayer[data-dist="akiba"] .ty-dock-btn { color: #93c5fd; border-radius: 8px; }
+#tycoonLayer[data-dist="akiba"] .ty-pill.gold .ty-pill-val { color: #fde047; }
+#tycoonLayer[data-dist="akiba"] .ty-pill.dia .ty-pill-val { color: #38bdf8; }
+#tycoonLayer[data-dist="akiba"] .ty-fev-pill span { color: #f472b6; }
 #tycoonLayer[data-dist="akiba"] .ty-dist-chip.on,
 #tycoonLayer[data-dist="akiba"] .ty-dock-btn.primary {
   background: linear-gradient(135deg, #0ea5e9, #6366f1);
-  border-color: #0284c7;
-  box-shadow: 0 3px 0 #1d4ed8;
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #1d4ed8, 0 0 14px rgba(56, 189, 248, 0.55);
+}
+
+/* ③ 原宿潮玩大道：马卡龙波普贴纸风（虚线糖果边 + 梦幻淡紫奶油底） */
+#tycoonLayer[data-dist="harajuku"] .ty-pill,
+#tycoonLayer[data-dist="harajuku"] .ty-dock,
+#tycoonLayer[data-dist="harajuku"] .ty-rail-btn {
+  background: rgba(255, 250, 255, 0.94);
+  border: 2px dashed #d8b4fe;
+  box-shadow: 0 4px 0 #e9d5ff;
 }
 #tycoonLayer[data-dist="harajuku"] .ty-dist-chip.on,
 #tycoonLayer[data-dist="harajuku"] .ty-dock-btn.primary {
   background: linear-gradient(135deg, #c084fc, #f472b6);
-  border-color: #a855f7;
-  box-shadow: 0 3px 0 #9333ea;
+  border: 2px solid #9333ea;
+  box-shadow: 0 3px 0 #7e22ce;
+  color: #ffffff;
 }
+
+/* ④ 星穹中央CBD：云端黑金奢华大理石风（深蓝鎏金双线框 + 香槟金主色） */
+#tycoonLayer[data-dist="skyline"] .ty-pill,
+#tycoonLayer[data-dist="skyline"] .ty-hud-speech,
+#tycoonLayer[data-dist="skyline"] .ty-dist-chip,
+#tycoonLayer[data-dist="skyline"] .ty-fev-pill,
+#tycoonLayer[data-dist="skyline"] .ty-rail-btn,
+#tycoonLayer[data-dist="skyline"] .ty-dock,
+#tycoonLayer[data-dist="skyline"] .ty-close-fab {
+  background: rgba(24, 22, 36, 0.88);
+  border: 1.5px solid #f59e0b;
+  color: #fef3c7;
+  box-shadow: 0 3px 0 rgba(146, 64, 14, 0.65), 0 6px 18px rgba(0, 0, 0, 0.30);
+}
+#tycoonLayer[data-dist="skyline"] .ty-dock-btn { color: #fde68a; }
+#tycoonLayer[data-dist="skyline"] .ty-pill.gold .ty-pill-val { color: #fcd34d; }
+#tycoonLayer[data-dist="skyline"] .ty-pill.dia .ty-pill-val { color: #7dd3fc; }
 #tycoonLayer[data-dist="skyline"] .ty-dist-chip.on,
 #tycoonLayer[data-dist="skyline"] .ty-dock-btn.primary {
-  background: linear-gradient(135deg, #f59e0b, #fbbf24);
-  border-color: #d97706;
+  background: linear-gradient(135deg, #f59e0b, #fde047);
+  border-color: #fef08a;
   box-shadow: 0 3px 0 #b45309;
   color: #451a03;
 }

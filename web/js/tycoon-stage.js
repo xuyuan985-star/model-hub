@@ -213,18 +213,52 @@
     var canvas = null, ctx = null, raf = 0, lastMs = 0;
     // 宽景双层 2.5D 小镇画布：手机横滑探索 7 家店铺，纵深覆盖整个手机屏！
     var W = 740, H = 720;
-    // 7 个精品商铺位：上层景观露台 3 家旗舰大店 + 下层主步行街 4 家热闹临街铺
-    var slots = [
-      // 上层露台街（3家）
-      { idx: 0, tier: 0, x: 54,  y: 170, w: 174, h: 122 },
-      { idx: 1, tier: 0, x: 282, y: 170, w: 174, h: 122 },
-      { idx: 2, tier: 0, x: 510, y: 170, w: 174, h: 122 },
-      // 下层主步行街（4家）
-      { idx: 3, tier: 1, x: 24,  y: 446, w: 162, h: 118 },
-      { idx: 4, tier: 1, x: 202, y: 446, w: 162, h: 118 },
-      { idx: 5, tier: 1, x: 380, y: 446, w: 162, h: 118 },
-      { idx: 6, tier: 1, x: 558, y: 446, w: 162, h: 118 }
-    ];
+    // 四大街区完全独立的商铺空间排布（告别同一套 3+4 模板！）
+    var DISTRICT_SLOTS = {
+      // ① 樱花通学街：经典双层樱花台阶商业街（上3下4）
+      sakura: [
+        { idx: 0, tier: 0, x: 54,  y: 170, w: 174, h: 122 },
+        { idx: 1, tier: 0, x: 282, y: 170, w: 174, h: 122 },
+        { idx: 2, tier: 0, x: 510, y: 170, w: 174, h: 122 },
+        { idx: 3, tier: 1, x: 24,  y: 446, w: 162, h: 118 },
+        { idx: 4, tier: 1, x: 202, y: 446, w: 162, h: 118 },
+        { idx: 5, tier: 1, x: 380, y: 446, w: 162, h: 118 },
+        { idx: 6, tier: 1, x: 558, y: 446, w: 162, h: 118 }
+      ],
+      // ② 秋叶霓虹街：赛博斜向十字路口（中央留出超大霓虹斑马线广场，店铺环绕四象限+高架桥中枢！）
+      akiba: [
+        { idx: 0, tier: 0, x: 284, y: 138, w: 172, h: 118 }, // 顶部高架桥中枢旗舰
+        { idx: 1, tier: 0, x: 28,  y: 196, w: 164, h: 116 }, // 左上霓虹塔
+        { idx: 2, tier: 0, x: 548, y: 196, w: 164, h: 116 }, // 右上霓虹塔
+        { idx: 3, tier: 1, x: 24,  y: 386, w: 164, h: 116 }, // 左中街角铺
+        { idx: 4, tier: 1, x: 552, y: 386, w: 164, h: 116 }, // 右中街角铺
+        { idx: 5, tier: 1, x: 146, y: 516, w: 168, h: 116 }, // 左下十字路口铺
+        { idx: 6, tier: 1, x: 426, y: 516, w: 168, h: 116 }  // 右下十字路口铺
+      ],
+      // ③ 原宿潮玩大道：S形曲径游园会花园（错落有致的环形草坪游园排布，绝非笔直街道！）
+      harajuku: [
+        { idx: 0, tier: 0, x: 484, y: 148, w: 168, h: 118 }, // 右上花廊入口
+        { idx: 1, tier: 0, x: 64,  y: 224, w: 166, h: 118 }, // 左上摩天轮草坪
+        { idx: 2, tier: 0, x: 288, y: 266, w: 170, h: 120 }, // 中央花心亭台
+        { idx: 3, tier: 1, x: 526, y: 332, w: 166, h: 116 }, // 右中曲径弯道
+        { idx: 4, tier: 1, x: 42,  y: 444, w: 166, h: 116 }, // 左下野餐草坪
+        { idx: 5, tier: 1, x: 282, y: 492, w: 170, h: 118 }, // 下方游园主广场
+        { idx: 6, tier: 1, x: 516, y: 498, w: 166, h: 116 }  // 右下甜品集市角
+      ],
+      // ④ 星穹中央CBD：云端三悬浮空岛 + 中心皇冠主峰（菱形悬浮天桥星阵排布！）
+      skyline: [
+        { idx: 0, tier: 0, x: 284, y: 126, w: 174, h: 122 }, // 顶峰皇冠浮空主岛
+        { idx: 1, tier: 0, x: 38,  y: 254, w: 168, h: 118 }, // 左翼悬浮空岛·上
+        { idx: 2, tier: 0, x: 534, y: 254, w: 168, h: 118 }, // 右翼悬浮空岛·上
+        { idx: 3, tier: 1, x: 52,  y: 442, w: 166, h: 116 }, // 左翼悬浮空岛·下
+        { idx: 4, tier: 1, x: 522, y: 442, w: 166, h: 116 }, // 右翼悬浮空岛·下
+        { idx: 5, tier: 1, x: 196, y: 516, w: 164, h: 116 }, // 下方星港天桥·左
+        { idx: 6, tier: 1, x: 380, y: 516, w: 164, h: 116 }  // 下方星港天桥·右
+      ]
+    };
+    function getSlots(distId) {
+      return DISTRICT_SLOTS[distId] || DISTRICT_SLOTS.sakura;
+    }
 
     // 双层热闹行人（上层 5 人 + 下层 7 人）
     var walkers = [];
@@ -307,12 +341,13 @@
           return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
         }
       }
-      // 2. 命中商铺建筑或空地招租牌（直接弹出经营/建设抽屉！）
+      // 2. 命中商铺建筑或空地招租牌（按当前街区独立坐标判定！）
       var D = w.TycoonData;
       var dShops = D.SHOPS.filter(function (s) { return s.district === distId; });
-      for (i = 0; i < slots.length; i++) {
-        var r = slots[i];
-        if (cx >= r.x - 4 && cx <= r.x + r.w + 4 && cy >= r.y - 10 && cy <= r.y + r.h + 6 && dShops[i]) {
+      var curSlots = getSlots(distId);
+      for (i = curSlots.length - 1; i >= 0; i--) {
+        var r = curSlots[i];
+        if (cx >= r.x - 4 && cx <= r.x + r.w + 4 && cy >= r.y - 14 && cy <= r.y + r.h + 10 && dShops[i]) {
           return { type: 'shop', x: r.x, y: r.y, w: r.w, h: r.h, clientX: clientX, clientY: clientY, shop: dShops[i] };
         }
       }
@@ -480,6 +515,16 @@
         wk.phase += dt * 9 * spdMult * (wk.wish ? 0.6 : 1);
         if (wk.dir > 0 && wk.x > W + 26) wk.x = -26;
         if (wk.dir < 0 && wk.x < -26) wk.x = W + 26;
+        // 按四大街区地形自动贴合不同步行路径！（樱花双层直道 / 秋叶十字路口中央交汇 / 原宿S形曲径 / 星穹天桥弧线）
+        if (S.currentDistrict === 'akiba') {
+          wk.y = (wk.tier === 0 ? 355 : 445) + Math.sin(wk.x * 0.0085 + wk.idx) * 34;
+        } else if (S.currentDistrict === 'harajuku') {
+          wk.y = (wk.tier === 0 ? 375 : 595) + Math.sin(wk.x * 0.011) * 42;
+        } else if (S.currentDistrict === 'skyline') {
+          wk.y = (wk.tier === 0 ? 350 : 480) + Math.cos(wk.x * 0.009) * 28;
+        } else {
+          wk.y = wk.tier === 0 ? (316 + (wk.idx % 3) * 10) : (590 + (wk.idx % 3) * 12);
+        }
         if (wk.wish) {
           wk.wish.ttl -= dt;
           if (wk.wish.ttl <= 0) wk.wish = null;
@@ -524,7 +569,8 @@
         var ownedIdx = [];
         for (i = 0; i < dShops.length; i++) if (S.shops[dShops[i].id] && S.shops[dShops[i].id].owned) ownedIdx.push(i);
         if (ownedIdx.length) {
-          var pick = slots[ownedIdx[Math.floor(Math.random() * ownedIdx.length)]];
+          var curS = getSlots(S.currentDistrict);
+          var pick = curS[ownedIdx[Math.floor(Math.random() * ownedIdx.length)]] || curS[0];
           spawnFloater(pick.x + 40 + Math.random() * (pick.w - 80), pick.y + 34, fest ? '🎪祭典爆发!' : fever ? '🔥FEVER!' : '+🪙', fest ? '#ec4899' : '#f59e0b');
         }
       }
@@ -554,22 +600,29 @@
         ctx.fillRect(0, 0, W, H);
       }
 
-      // 2. 按纵深绘制上层 3 家手绘立绘店铺 → 上层行人 → 下层 4 家手绘立绘店铺 → 下层行人！
+      // 2. 按当前街区专属坐标与纵深 Y 排序绘制全部 7 家手绘立绘店铺 + 穿插双层行人！
       var catMap = {};
       if (w.Game && w.Game.catalog) {
         var cl = w.Game.catalog().list || [];
         for (i = 0; i < cl.length; i++) catMap[cl[i].key] = cl[i];
       }
       var distUnlocked = !!S.unlockedDist[S.currentDistrict];
-
-      for (i = 0; i < 3 && i < dShops.length; i++) {
-        drawShopBuilding(dShops[i], S.shops[dShops[i].id] || { owned: false, level: 0, staffIds: [] }, slots[i], catMap, nowSec, isNight, distUnlocked);
+      var curSlots = getSlots(S.currentDistrict);
+      var drawList = [];
+      for (i = 0; i < curSlots.length && i < dShops.length; i++) {
+        drawList.push({ sh: dShops[i], slot: curSlots[i], y: curSlots[i].y + curSlots[i].h });
       }
-      drawWalkers(0, nowSec);
+      drawList.sort(function (a, b) { return a.y - b.y; });
 
-      for (i = 3; i < 7 && i < dShops.length; i++) {
-        drawShopBuilding(dShops[i], S.shops[dShops[i].id] || { owned: false, level: 0, staffIds: [] }, slots[i], catMap, nowSec, isNight, distUnlocked);
+      var drewT0 = false;
+      for (i = 0; i < drawList.length; i++) {
+        if (!drewT0 && drawList[i].slot.tier === 1) {
+          drawWalkers(0, nowSec);
+          drewT0 = true;
+        }
+        drawShopBuilding(drawList[i].sh, S.shops[drawList[i].sh.id] || { owned: false, level: 0, staffIds: [] }, drawList[i].slot, catMap, nowSec, isNight, distUnlocked);
       }
+      if (!drewT0) drawWalkers(0, nowSec);
       drawWalkers(1, nowSec);
 
       // 5. 爆发粒子、旋转樱花瓣与飘字
