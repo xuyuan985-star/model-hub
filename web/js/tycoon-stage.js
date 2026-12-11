@@ -65,10 +65,10 @@
     var ctx = canvas.getContext('2d');
     var W = canvas.width, H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#11142b';
+    ctx.fillStyle = '#fffdf9';
     ctx.fillRect(0, 0, W, H);
 
-    ctx.strokeStyle = 'rgba(148, 163, 218, 0.12)';
+    ctx.strokeStyle = 'rgba(139, 92, 156, 0.12)';
     ctx.lineWidth = 1;
     var gy;
     for (gy = 24; gy < H; gy += 30) {
@@ -98,17 +98,17 @@
       ctx.save();
       ctx.setLineDash([4, 4]);
       var cy = my(st.avgCost);
-      ctx.strokeStyle = '#fbbf24';
+      ctx.strokeStyle = '#d97706';
       ctx.beginPath(); ctx.moveTo(8, cy); ctx.lineTo(W - 8, cy); ctx.stroke();
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = '10px sans-serif';
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 10px sans-serif';
       ctx.fillText('成本 ' + st.avgCost.toFixed(1), 12, Math.max(11, cy - 3));
 
       var ty = my(st.avgCost * (1 + th));
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = '#0284c7';
       ctx.beginPath(); ctx.moveTo(8, ty); ctx.lineTo(W - 8, ty); ctx.stroke();
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillText('💎+' + Math.round(th * 100) + '%产钻线', W - 92, Math.max(11, ty - 3));
+      ctx.fillStyle = '#0369a1';
+      ctx.fillText('💎+' + Math.round(th * 100) + '%产钻线', W - 96, Math.max(11, ty - 3));
       ctx.restore();
     }
 
@@ -412,27 +412,26 @@
         roundBox(ctx, li - 3.5 + sway, 41, 7, 10, 3, isRed ? '#ff6b9d' : '#fef08a', 'rgba(15,18,36,0.65)', 1);
       }
 
-      // 3. 精致石板步行街（带地平线高光、砖纹与商铺暖光倒影）
+      // 3. 暖阳和风石板步行街（奶油石砖 + 柔和路缘 + 阳光树影）
       var paveGrad = ctx.createLinearGradient(0, 162, 0, H);
       if (S.currentDistrict === 'akiba') {
-        paveGrad.addColorStop(0, '#1e223a');
-        paveGrad.addColorStop(1, '#121526');
+        paveGrad.addColorStop(0, '#312b4d');
+        paveGrad.addColorStop(1, '#211c38');
       } else {
-        paveGrad.addColorStop(0, '#333a56');
-        paveGrad.addColorStop(1, '#1c2138');
+        paveGrad.addColorStop(0, '#f8ede3');
+        paveGrad.addColorStop(1, '#ebd7c8');
       }
       ctx.fillStyle = paveGrad;
       ctx.fillRect(0, 162, W, H - 162);
-      ctx.fillStyle = S.currentDistrict === 'akiba' ? 'rgba(56,189,248,0.45)' : 'rgba(255,192,220,0.45)';
-      ctx.fillRect(0, 162, W, 1.5);
-      // 柔和地面透视石板线
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillStyle = S.currentDistrict === 'akiba' ? '#38bdf8' : '#e4c2b2';
+      ctx.fillRect(0, 162, W, 2);
+      ctx.strokeStyle = S.currentDistrict === 'akiba' ? 'rgba(255,255,255,0.08)' : 'rgba(180, 130, 110, 0.22)';
       ctx.lineWidth = 1;
-      for (var tx = 0; tx < W; tx += 48) {
-        ctx.beginPath(); ctx.moveTo(tx, 164); ctx.lineTo(tx - 16, H); ctx.stroke();
+      for (var tx = 0; tx < W; tx += 46) {
+        ctx.beginPath(); ctx.moveTo(tx, 164); ctx.lineTo(tx - 14, H); ctx.stroke();
       }
 
-      // 4. 绘制 5 家高质感二次元精品店铺（带环境阴影、暖光橱窗、日式暖帘与立体招牌）
+      // 4. 绘制 5 家和风斜屋顶精品店铺（梯形瓦屋顶 + 日式暖帘 + 玻璃反光橱窗 + 招租木栅栏）
       var catMap = {};
       if (w.Game && w.Game.catalog) {
         var cl = w.Game.catalog().list || [];
@@ -444,56 +443,72 @@
         var sst = S.shops[sh.id] || { owned: false, level: 0, staffIds: [] };
         var r = slots[i];
 
-        // 建筑落地投影
-        ctx.fillStyle = 'rgba(7, 9, 20, 0.42)';
-        roundBox(ctx, r.x + 2, r.y + r.h - 4, r.w - 4, 10, 5, 'rgba(7, 9, 20, 0.42)', null, 0);
+        // 柔和建筑接地影
+        roundBox(ctx, r.x + 2, r.y + r.h - 4, r.w - 4, 10, 5, 'rgba(92, 58, 86, 0.20)', null, 0);
 
         if (!sst.owned) {
-          roundBox(ctx, r.x + 6, r.y + 24, r.w - 12, r.h - 24, 12, 'rgba(18, 22, 42, 0.78)', 'rgba(255, 255, 255, 0.18)', 1.5);
-          roundBox(ctx, r.x + 15, r.y + 44, r.w - 30, 40, 10, 'rgba(255, 255, 255, 0.08)', 'rgba(253, 224, 71, 0.45)', 1.2);
-          ctx.fillStyle = '#f8fafc';
+          // 晴空木栅栏 + 日式招租木牌（彻底告别暗紫空框！）
+          roundBox(ctx, r.x + 8, r.y + 72, r.w - 16, 30, 6, '#f6e4d2', '#c09572', 1.6);
+          for (var fx = r.x + 18; fx < r.x + r.w - 14; fx += 18) {
+            ctx.fillStyle = '#d9b08c';
+            ctx.fillRect(fx, r.y + 68, 4, 34);
+          }
+          roundBox(ctx, r.x + 14, r.y + 38, r.w - 28, 38, 10, '#fffdf8', '#e6b89c', 2);
+          ctx.fillStyle = '#4a3250';
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(sh.name, r.x + r.w / 2, r.y + 61);
-          ctx.font = '10px sans-serif';
-          ctx.fillStyle = '#fde047';
-          ctx.fillText('✦ 待盘下开业', r.x + r.w / 2, r.y + 76);
+          ctx.fillText(sh.name, r.x + r.w / 2, r.y + 54);
+          ctx.font = 'bold 9.5px sans-serif';
+          ctx.fillStyle = '#db2777';
+          ctx.fillText('🌸 招租中 · 盘下开业', r.x + r.w / 2, r.y + 68);
           continue;
         }
 
-        // 商铺暖光倒影洒在石板路上
-        var floorGlow = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h + 4, 6, r.x + r.w / 2, r.y + r.h + 4, 64);
-        floorGlow.addColorStop(0, 'rgba(254, 240, 138, 0.24)');
-        floorGlow.addColorStop(1, 'rgba(254, 240, 138, 0)');
-        ctx.fillStyle = floorGlow;
-        ctx.fillRect(r.x - 10, r.y + r.h - 4, r.w + 20, 26);
+        // 奶油/米色和风店铺墙体
+        roundBox(ctx, r.x + 5, r.y + 22, r.w - 10, r.h - 22, 9, '#fffaf5', '#4a385c', 1.8);
 
-        // 建筑墙体 + 精致暗边高光
-        roundBox(ctx, r.x + 4, r.y + 18, r.w - 8, r.h - 18, 10, sh.wall, 'rgba(15,18,36,0.75)', 1.8);
-        // 顶部屋檐（渐变立体感）
-        roundBox(ctx, r.x, r.y + 8, r.w, 15, 7, sh.roof, 'rgba(15,18,36,0.75)', 1.8);
-        ctx.fillStyle = 'rgba(255,255,255,0.28)';
-        ctx.fillRect(r.x + 8, r.y + 10, r.w - 16, 2.5);
+        // 立体斜坡瓦屋顶（梯形屋檐，绝非扁平圆角框！）
+        ctx.beginPath();
+        ctx.moveTo(r.x + 10, r.y + 6);
+        ctx.lineTo(r.x + r.w - 10, r.y + 6);
+        ctx.lineTo(r.x + r.w + 2, r.y + 24);
+        ctx.lineTo(r.x - 2, r.y + 24);
+        ctx.closePath();
+        ctx.fillStyle = sh.roof;
+        ctx.fill();
+        ctx.strokeStyle = '#4a385c';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        // 屋顶瓦片亮线
+        ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+        ctx.lineWidth = 1.2;
+        for (var rx = r.x + 22; rx < r.x + r.w - 16; rx += 18) {
+          ctx.beginPath(); ctx.moveTo(rx, r.y + 8); ctx.lineTo(rx - 3, r.y + 22); ctx.stroke();
+        }
 
-        // 发光店名招牌
-        roundBox(ctx, r.x + 10, r.y + 27, r.w - 20, 21, 7, sh.sign, 'rgba(255,255,255,0.22)', 1.2);
+        // 木框手写风店名招牌
+        roundBox(ctx, r.x + 12, r.y + 28, r.w - 24, 20, 6, sh.sign, '#4a385c', 1.5);
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 10.5px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(sh.name, r.x + r.w / 2, r.y + 41);
+        ctx.fillText(sh.name, r.x + r.w / 2, r.y + 42);
 
-        // 日式条纹遮阳棚 + 暖帘质感
-        var sc = 6, sw = (r.w - 16) / sc, si;
+        // 三片式日式暖帘（Noren）
+        var sc = 4, sw = (r.w - 22) / sc, si;
         for (si = 0; si < sc; si++) {
-          roundBox(ctx, r.x + 8 + si * sw, r.y + 51, sw + 0.5, 9, 3, si % 2 === 0 ? sh.roof : '#fff7ed', 'rgba(15,18,36,0.45)', 1);
+          roundBox(ctx, r.x + 11 + si * sw, r.y + 51, sw - 2, 11, 3, si % 2 === 0 ? sh.roof : '#ffe4ef', '#4a385c', 1.1);
         }
 
-        // 暖光发光橱窗（径向暖光渐变）
-        var winGrad = ctx.createLinearGradient(0, r.y + 63, 0, r.y + 101);
+        // 阳光玻璃橱窗（带斜向白色反光条）
+        var winGrad = ctx.createLinearGradient(0, r.y + 64, 0, r.y + 101);
         winGrad.addColorStop(0, '#fffbeb');
-        winGrad.addColorStop(0.65, '#fde68a');
-        winGrad.addColorStop(1, '#f59e0b');
-        roundBox(ctx, r.x + 10, r.y + 63, r.w - 20, 38, 8, winGrad, 'rgba(15,18,36,0.55)', 1.5);
+        winGrad.addColorStop(1, '#fde68a');
+        roundBox(ctx, r.x + 11, r.y + 64, r.w - 22, 37, 7, winGrad, '#4a385c', 1.5);
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath();
+        ctx.moveTo(r.x + 18, r.y + 66); ctx.lineTo(r.x + 28, r.y + 66);
+        ctx.lineTo(r.x + 16, r.y + 98); ctx.lineTo(r.x + 12, r.y + 98);
+        ctx.closePath(); ctx.fill();
 
         // 驻店看板娘真实像素/二次元立绘站在店前！
         var staffKeys = (sst.staffIds || []).filter(Boolean);
@@ -515,25 +530,25 @@
           }
         }
 
-        // 等级玻璃角标 + 揽客状态标记
-        roundBox(ctx, r.x + r.w - 42, r.y - 2, 40, 16, 8, sst.level >= 10 ? '#ec4899' : 'rgba(15,19,36,0.88)', 'rgba(255,255,255,0.45)', 1.2);
-        ctx.fillStyle = '#fef08a';
+        // 等级角标 + 揽客状态标记
+        roundBox(ctx, r.x + r.w - 42, r.y - 3, 40, 16, 8, sst.level >= 10 ? '#ec4899' : '#2b2342', '#fff', 1.5);
+        ctx.fillStyle = '#fde047';
         ctx.font = 'bold 9.5px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Lv.' + sst.level, r.x + r.w - 22, r.y + 9.5);
+        ctx.fillText('Lv.' + sst.level, r.x + r.w - 22, r.y + 8.5);
 
         var hawkCd = (S.hawkCd && S.hawkCd[sh.id]) ? Math.ceil((S.hawkCd[sh.id] - Date.now()) / 1000) : 0;
         if (hawkCd > 0) {
-          roundBox(ctx, r.x + 2, r.y - 2, 44, 16, 8, 'rgba(15,23,42,0.82)', 'rgba(148,163,184,0.55)', 1);
-          ctx.fillStyle = '#cbd5e1';
-          ctx.font = '9px sans-serif';
-          ctx.fillText('📣' + hawkCd + 's', r.x + 24, r.y + 9.5);
+          roundBox(ctx, r.x + 2, r.y - 3, 44, 16, 8, 'rgba(255,255,255,0.88)', '#cbd5e1', 1.2);
+          ctx.fillStyle = '#64748b';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.fillText('📣' + hawkCd + 's', r.x + 24, r.y + 8.5);
         } else {
           var hBob = Math.sin(nowSec * 5 + i) * 1.5;
-          roundBox(ctx, r.x + 2, r.y - 2 + hBob, 46, 16, 8, '#ff4d8d', 'rgba(255,255,255,0.75)', 1.2);
+          roundBox(ctx, r.x + 2, r.y - 3 + hBob, 46, 16, 8, '#ff5c8d', '#fff', 1.5);
           ctx.fillStyle = '#fff';
           ctx.font = 'bold 9px sans-serif';
-          ctx.fillText('📣揽客', r.x + 25, r.y + 9.5 + hBob);
+          ctx.fillText('📣揽客', r.x + 25, r.y + 8.5 + hBob);
         }
       }
 
