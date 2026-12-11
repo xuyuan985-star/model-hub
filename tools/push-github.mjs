@@ -100,6 +100,8 @@ async function main() {
     'web/js/tycoon.js',
     'web/assets/tycoon/anime_sky_bg.jpg',
     'web/assets/tycoon/anime_gacha_banner.jpg',
+    'web/assets/tycoon/sakura_street_bg.jpg',
+    'web/assets/tycoon/akiba_neon_bg.jpg',
     'tools/build-apk-win.ps1',
     'tools/FixApkPaths.java',
     'tools/push-github.mjs',

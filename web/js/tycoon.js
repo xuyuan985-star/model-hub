@@ -57,10 +57,13 @@
         layer.appendChild(el);
         setTimeout(function () {
           if (el.parentNode) el.parentNode.removeChild(el);
-          if (idx === n - 1 && target.parentNode) {
-            target.parentNode.classList.remove('ty-pop');
-            void target.parentNode.offsetWidth;
-            target.parentNode.classList.add('ty-pop');
+          if (idx === n - 1) {
+            var pill = target.closest ? target.closest('.ty-pill') : target.parentNode;
+            if (pill) {
+              pill.classList.remove('ty-pop');
+              void pill.offsetWidth;
+              pill.classList.add('ty-pop');
+            }
           }
         }, 560 + idx * 38);
       })(i);
@@ -639,17 +642,16 @@
     layer.innerHTML =
       '<header class="ty-top">' +
         '<div class="ty-top-row1">' +
-          '<div class="ty-title-box"><span class="ty-logo-tag">商店街物語</span><span class="ty-title-txt">星樱商业街</span></div>' +
-          '<div style="display:flex;gap:6px;">' +
-            '<button class="ty-back-btn" data-ty="goto-gacha">🎴去撕包</button>' +
-            '<button class="ty-back-btn" data-ty="close">✕ 返回</button>' +
+          '<div class="ty-top-left">' +
+            '<button class="ty-icon-btn" data-ty="close" aria-label="返回">‹ 返回</button>' +
+            '<div class="ty-brand-chip"><span class="ty-logo-dot"></span><span class="ty-title-txt">星樱商业街</span><span class="ty-sub-badge">SAKURA</span></div>' +
           '</div>' +
+          '<button class="ty-icon-btn accent" data-ty="goto-gacha">🎴 抽卡台</button>' +
         '</div>' +
-        '<div class="ty-res-grid">' +
-          '<div class="ty-pill gold"><small>🪙 金币</small><b id="tyGold">0</b></div>' +
-          '<div class="ty-pill gps"><small>⚡ 每秒营收</small><b id="tyGps">+0/s</b></div>' +
-          '<div class="ty-pill dia"><small>💎 星钻(彩票/创投)</small><b id="tyDia">0</b></div>' +
-          '<div class="ty-pill fev"><small id="tyFevTxt">🔥 热力 0%</small><div class="ty-fev-bar"><div id="tyFevBar" class="ty-fev-fill"></div></div></div>' +
+        '<div class="ty-res-row">' +
+          '<div class="ty-pill gold"><span class="ty-pill-ic">🪙</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyGold">0</b><span class="ty-pill-sub" id="tyGps">+0/s</span></div></div>' +
+          '<div class="ty-pill dia"><span class="ty-pill-ic">💎</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyDia">0</b><span class="ty-pill-sub">星钻</span></div></div>' +
+          '<div class="ty-pill fev"><span class="ty-pill-ic">🔥</span><div class="ty-pill-col"><span class="ty-pill-sub" id="tyFevTxt" style="color:#fbcfe8;font-weight:700;">热力 0%</span><div class="ty-fev-bar"><div id="tyFevBar" class="ty-fev-fill"></div></div></div></div>' +
         '</div>' +
       '</header>' +
       '<div class="ty-scroll" id="tyScroll">' +
@@ -657,12 +659,12 @@
         '<div id="tyBodyArea"></div>' +
       '</div>' +
       '<nav class="ty-nav" id="tyNav">' +
-        '<button class="ty-nav-btn on" data-ty-tab="shops"><i>🏪</i><span>商业街</span></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="lottery"><i>🎟️</i><span>彩票屋</span></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="invest"><i>📈</i><span>创投所</span></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="exp"><i>🛵</i><span>远征奇物</span><em class="ty-dot" id="tyDotExp" hidden></em></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="agency"><i>✨</i><span>事务所</span><em class="ty-dot" id="tyDotAg" hidden></em></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="quests"><i>📋</i><span>委托室</span><em class="ty-dot" id="tyDotQu" hidden></em></button>' +
+        '<button class="ty-nav-btn on" data-ty-tab="shops"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M9 20v-5h6v5"/></svg></span><span>街区</span></button>' +
+        '<button class="ty-nav-btn" data-ty-tab="lottery"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M12 5v14" stroke-dasharray="2 2"/></svg></span><span>彩票</span></button>' +
+        '<button class="ty-nav-btn" data-ty-tab="invest"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span><span>创投</span></button>' +
+        '<button class="ty-nav-btn" data-ty-tab="exp"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16 8 14 14 8 16 10 10 16 8"/></svg></span><span>远征</span><em class="ty-dot" id="tyDotExp" hidden></em></button>' +
+        '<button class="ty-nav-btn" data-ty-tab="agency"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.4L20.5 9l-4.3 4.1 1 5.9L12 16.2 6.8 19l1-5.9L3.5 9l5.9-.6L12 3z"/></svg></span><span>事务所</span><em class="ty-dot" id="tyDotAg" hidden></em></button>' +
+        '<button class="ty-nav-btn" data-ty-tab="quests"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11l2 2 4-4"/><path d="M9 16h6"/></svg></span><span>委托</span><em class="ty-dot" id="tyDotQu" hidden></em></button>' +
       '</nav>' +
       '<div class="ty-modal-mask" id="tyModalMask" hidden><div class="ty-modal" id="tyModalBox"></div></div>';
     doc.body.appendChild(layer);
@@ -679,10 +681,10 @@
 
     var fTxt = doc.getElementById('tyFevTxt'), fBar = doc.getElementById('tyFevBar');
     if (S.feverUntil > now) {
-      fTxt.textContent = '🔥FEVER ' + Math.ceil((S.feverUntil - now) / 1000) + 's';
+      fTxt.textContent = 'FEVER ' + Math.ceil((S.feverUntil - now) / 1000) + 's';
       fBar.style.width = '100%';
     } else {
-      fTxt.textContent = '🔥 热力 ' + Math.floor(S.fever) + '%';
+      fTxt.textContent = '热力 ' + Math.floor(S.fever) + '%';
       fBar.style.width = Math.min(100, S.fever) + '%';
     }
 
@@ -708,6 +710,27 @@
   function renderHeader() {
     var box = doc.getElementById('tyHeaderArea');
     if (!box) return;
+    if (curTab !== 'shops') {
+      stage.unmount();
+      var heroMap = {
+        lottery: { cls: 'cyan', eye: 'STARLIGHT LOTTERY', title: '幸运彩票屋', sub: '星钻核心产区① · 九宫格雷达探宝 & 商业街徽章摇奖' },
+        invest:  { cls: 'cyan', eye: 'DIMENSION VENTURES', title: '次元创投交易所', sub: '星钻核心产区② · 实时波段止盈产钻 & 天使轮路演尽调' },
+        exp:     { cls: 'gold', eye: 'EXPEDITION & RELICS', title: '远征小队与奇物馆', sub: '派遣闲置看板娘远征寻宝，收集 12 件镇店奇物永久增幅' },
+        agency:  { cls: '',     eye: 'IDOL AGENCY × GACHA', title: '星樱看板娘事务所', sub: '抽卡等级概率 / 保底 / 奖励一键同步 · 星钻换卡包与特训升星' },
+        quests:  { cls: 'gold', eye: 'CHAMBER COMMISSIONS', title: '星樱商会委托室', sub: '完成经营里程碑，领取启动金币、探宝礼券与奇物盲盒' }
+      };
+      var hm = heroMap[curTab] || heroMap.agency;
+      box.innerHTML =
+        '<div class="ty-page-hero ' + hm.cls + '">' +
+          '<div style="min-width:0;">' +
+            '<div class="ty-page-hero-eyebrow">' + hm.eye + '</div>' +
+            '<div class="ty-page-hero-title">' + hm.title + '</div>' +
+            '<div class="ty-page-hero-sub">' + hm.sub + '</div>' +
+          '</div>' +
+        '</div>';
+      return;
+    }
+
     var cards = getOwnedCards();
     var sec = getSecretaryCard(cards);
     var fam = D.FAMILIES[sec.waifu.fam] || D.FAMILIES.Gemini;
@@ -716,31 +739,10 @@
     var now = Date.now();
     var fest = (S.activeFestival && S.activeFestival.endAt > now) ? S.activeFestival : null;
 
-    var secHtml =
-      '<div class="ty-sec-card">' +
-        '<div class="ty-sec-avatar-wrap rar-' + esc(sec.rarity) + '" data-ty="touch-sec" title="点击与秘书娘互动">' +
-          '<img src="' + esc(TS.pxUrl(sec.waifu.pxFile)) + '" alt="">' +
-          '<span class="ty-sec-heart">♥ Lv.' + S.secLv + '</span>' +
-        '</div>' +
-        '<div class="ty-sec-body">' +
-          '<div class="ty-sec-hd">' +
-            '<span class="ty-sec-name">[' + esc(sec.waifu.famTitle) + '] ' + esc(sec.waifu.skinName) + '</span>' +
-            '<span class="ty-tag">营收光环 +' + ((S.secLv - 1) * 6) + '%</span>' +
-          '</div>' +
-          '<div class="ty-bubble">' + esc(line) + '</div>' +
-          '<div class="ty-sec-btns">' +
-            '<button class="ty-btn sm pink" data-ty="touch-sec">💗 摸头互动</button>' +
-            '<button class="ty-btn sm gold" data-ty="gift-modal">🎁 赠礼</button>' +
-            (cards.length > 1 ? '<button class="ty-btn sm" data-ty="pick-sec">🔄 换秘书</button>' : '') +
-            (!cards.length && (pks.basic || 0) > 0 ? '<button class="ty-btn sm cyan" data-ty="quick-open3">✨ 拆3包免费新手卡!</button>' : '') +
-          '</div>' +
-        '</div>' +
-      '</div>';
-
     var distChips = D.DISTRICTS.map(function (d) {
       var ul = S.unlockedDist[d.id];
       return '<button class="ty-dist-chip' + (S.currentDistrict === d.id ? ' on' : '') + '" data-ty="sel-dist" data-id="' + d.id + '">' +
-        (ul ? '🌸 ' : '🔒 ') + esc(d.name) + '</button>';
+        (ul ? '✦ ' : '🔒 ') + esc(d.name) + '</button>';
     }).join('');
 
     var evHtml = S.streetEvent
@@ -751,24 +753,45 @@
     var festStrip = '';
     if (fest) {
       var fd = D.FESTIVALS.filter(function (x) { return x.id === fest.id; })[0];
-      festStrip = '<div class="ty-event-strip" style="background:linear-gradient(90deg,#db2777,#7c3aed);">' +
+      festStrip = '<div class="ty-event-strip" style="background:linear-gradient(90deg,rgba(219,39,119,0.92),rgba(124,58,237,0.92));">' +
         '<span>' + fd.icon + ' 祭典狂欢中 (' + Math.ceil((fest.endAt - now) / 1000) + 's) · 互动接待 ' + fest.clicks + '/' + fd.goalClicks + '</span>' +
-        '<span class="ty-tag">' + (fest.goalDone ? '🏆金奖已达成!' : '点顾客气泡/揽客!') + '</span></div>';
+        '<span class="ty-tag">' + (fest.goalDone ? '🏆金奖已达成!' : '点气泡/揽客!') + '</span></div>';
     }
 
     var comboOn = (S.combo > 1 && S.comboUntil > now);
     var stageHtml =
-      '<div class="ty-stage-card" style="margin-top:8px;">' +
-        '<div class="ty-dist-bar">' + distChips + '</div>' +
+      '<div class="ty-hero-stage">' +
+        '<div class="ty-stage-overlay-top"><div class="ty-dist-bar">' + distChips + '</div></div>' +
+        '<div class="ty-canvas-wrap"><canvas id="tyStreetCanvas" width="780" height="214"></canvas></div>' +
         evHtml + festStrip +
-        '<div class="ty-canvas-wrap"><canvas id="tyStreetCanvas" width="780" height="192"></canvas></div>' +
         '<div class="ty-stage-foot">' +
-          '<span>🍵 点街上<b>顾客心愿气泡</b>连击接待 · 点店铺<b>📣揽客</b>召唤客潮</span>' +
-          '<span>' + (comboOn ? ('<b style="color:#ff8fab;">🔥接客 ' + S.combo + ' 连击!</b> · ') : '') + '看板娘 ' + cards.length + ' 人</span>' +
+          '<span>🍵 点街上<b>心愿气泡</b>连击招待 · 点店铺<b>📣揽客</b>召唤客潮</span>' +
+          (comboOn ? '<span class="ty-combo-pill">🔥 ' + S.combo + ' 连击!</span>' : '<span class="ty-tag">看板娘 ' + cards.length + '人</span>') +
         '</div>' +
       '</div>';
 
-    box.innerHTML = secHtml + stageHtml;
+    var secHtml =
+      '<div class="ty-sec-wrap"><div class="ty-sec-card">' +
+        '<div class="ty-sec-avatar-wrap rar-' + esc(sec.rarity) + '" data-ty="touch-sec" title="点击与秘书娘互动">' +
+          '<img src="' + esc(TS.pxUrl(sec.waifu.pxFile)) + '" alt="">' +
+          '<span class="ty-sec-heart">♥ Lv.' + S.secLv + '</span>' +
+        '</div>' +
+        '<div class="ty-sec-body">' +
+          '<div class="ty-sec-hd">' +
+            '<span class="ty-sec-name">[' + esc(sec.waifu.famTitle) + '] ' + esc(sec.waifu.skinName) + '</span>' +
+            '<span class="ty-tag" style="color:#fda4af;">光环 +' + ((S.secLv - 1) * 6) + '%</span>' +
+          '</div>' +
+          '<div class="ty-bubble">' + esc(line) + '</div>' +
+          '<div class="ty-sec-btns">' +
+            '<button class="ty-btn sm pink" data-ty="touch-sec">💗 摸头互动</button>' +
+            '<button class="ty-btn sm tonal" data-ty="gift-modal">🎁 赠礼</button>' +
+            (cards.length > 1 ? '<button class="ty-btn sm tonal" data-ty="pick-sec">🔄 换秘书</button>' : '') +
+            (!cards.length && (pks.basic || 0) > 0 ? '<button class="ty-btn sm cyan" data-ty="quick-open3">✨ 拆3包免费卡</button>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div></div>';
+
+    box.innerHTML = stageHtml + secHtml;
     var cvs = doc.getElementById('tyStreetCanvas');
     if (cvs) {
       stage.mount(cvs, function () { return S; });
@@ -862,6 +885,11 @@
     }
     var switched = prevTab !== curTab;
     prevTab = curTab;
+    if (switched) {
+      renderHeader();
+      var scr = doc.getElementById('tyScroll');
+      if (scr) scr.scrollTop = 0;
+    }
     if (curTab === 'shops') area.innerHTML = htmlShops();
     else if (curTab === 'lottery') area.innerHTML = htmlLottery();
     else if (curTab === 'invest') {
@@ -890,27 +918,27 @@
     var ul = S.unlockedDist[dist.id];
     var now = Date.now();
 
-    var h = '<div class="ty-sec-title"><span>🎪 商业街主题祭典企划</span><span class="ty-tag">限时爆发 & 评委金奖</span></div>';
-    h += '<div class="ty-card"><div style="display:flex;gap:6px;overflow-x:auto;">';
+    var h = '<div class="ty-sec-title"><span>🎪 商业街主题祭典</span><span class="ty-tag">限时爆发 & 评委金奖</span></div>';
+    h += '<div class="ty-fest-strip">';
     var baseG = Math.max(5, getBaseGps());
     for (i = 0; i < D.FESTIVALS.length; i++) {
       var f = D.FESTIVALS[i];
       var cdLeft = Math.max(0, Math.ceil(((S.festCdUntil[f.id] || 0) - now) / 1000));
       var fCost = Math.max(180, Math.round(baseG * f.costGpsSec));
       var running = S.activeFestival && S.activeFestival.endAt > now;
-      h += '<div style="min-width:210px;background:#151833;border:1px solid #3f4880;border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:5px;">' +
-        '<b style="font-size:12.5px;">' + f.icon + ' ' + esc(f.name) + '</b>' +
-        '<small style="font-size:10.5px;color:#94a3b8;line-height:1.35;">' + esc(f.desc) + '</small>' +
-        '<button class="ty-btn sm pink" data-ty="start-fest" data-id="' + f.id + '"' + ((running || cdLeft > 0 || S.gold < fCost) ? ' disabled' : '') + '>' +
-          (running ? '祭典进行中' : cdLeft > 0 ? ('筹备冷却 ' + cdLeft + 's') : ('举办 (' + fmt(fCost) + '金)')) +
+      h += '<div class="ty-fest-item">' +
+        '<b style="font-size:12.5px;color:#fff;">' + f.icon + ' ' + esc(f.name) + '</b>' +
+        '<small style="font-size:10.5px;color:#94a3b8;line-height:1.38;">' + esc(f.desc) + '</small>' +
+        '<button class="ty-btn sm ' + ((running || cdLeft > 0 || S.gold < fCost) ? 'tonal' : 'pink') + '" data-ty="start-fest" data-id="' + f.id + '"' + ((running || cdLeft > 0 || S.gold < fCost) ? ' disabled' : '') + '>' +
+          (running ? '祭典进行中' : cdLeft > 0 ? ('冷却 ' + cdLeft + 's') : ('举办 · ' + fmt(fCost) + '金')) +
         '</button></div>';
     }
-    h += '</div></div>';
+    h += '</div>';
 
-    h += '<div class="ty-sec-title"><span>🏪 ' + esc(dist.name) + ' · 店铺列表</span>' +
+    h += '<div class="ty-sec-title"><span>🏪 ' + esc(dist.name) + ' · 精品商铺</span>' +
       '<div style="display:flex;gap:4px;">' +
         [1, 10, 'max'].map(function (m) {
-          return '<button class="ty-btn sm' + (S.upgMode === m ? ' gold' : '') + '" data-ty="upg-mode" data-m="' + m + '">' + (m === 'max' ? 'MAX' : '×' + m) + '</button>';
+          return '<button class="ty-btn sm' + (S.upgMode === m ? ' gold' : ' tonal') + '" data-ty="upg-mode" data-m="' + m + '">' + (m === 'max' ? 'MAX' : '×' + m) + '</button>';
         }).join('') +
       '</div></div>';
 
@@ -919,10 +947,10 @@
       var prevD = D.DISTRICTS[dIdx - 1];
       var prevCnt = D.SHOPS.filter(function (s) { return s.district === prevD.id && S.shops[s.id].owned; }).length;
       var canUl = prevCnt >= dist.reqPrev && S.gold >= dist.unlockCost;
-      h += '<div class="ty-card" style="text-align:center;border-color:#ff758f;padding:18px 12px;">' +
-        '<b>🔒 ' + esc(dist.name) + ' 尚未解锁</b>' +
-        '<small style="color:#cbd5e1;">需在【' + esc(prevD.name) + '】开业满 ' + dist.reqPrev + ' 家（当前 ' + prevCnt + ' 家）并投入 ' + fmt(dist.unlockCost) + ' 金币开发许可费</small>' +
-        '<button class="ty-btn pink" data-ty="unlock-dist" data-id="' + dist.id + '"' + (canUl ? '' : ' disabled') + '>🎊 开拓新商业街区 (' + fmt(dist.unlockCost) + '金)</button></div>';
+      h += '<div class="ty-card" style="text-align:center;border-color:rgba(255,107,157,0.45);padding:18px 14px;">' +
+        '<b style="font-size:14.5px;">🔒 ' + esc(dist.name) + ' 尚未解锁</b>' +
+        '<small style="color:#cbd5e1;line-height:1.45;">需在【' + esc(prevD.name) + '】开业满 ' + dist.reqPrev + ' 家（当前 ' + prevCnt + ' 家）并投入 ' + fmt(dist.unlockCost) + ' 金币开发许可费</small>' +
+        '<button class="ty-btn pink" data-ty="unlock-dist" data-id="' + dist.id + '"' + (canUl ? '' : ' disabled') + '>🎊 开拓新商业街区 · ' + fmt(dist.unlockCost) + '金</button></div>';
     }
 
     var dShops = D.SHOPS.filter(function (s) { return s.district === dist.id; });
@@ -932,27 +960,37 @@
       var plan = getUpgradePlan(sh, cmap);
       var nextMs = D.MILESTONES.filter(function (ms) { return st.level < ms.lv; })[0];
 
-      h += '<div class="ty-card">' +
+      h += '<div class="ty-card shop-card" style="--shop-accent:' + sh.roof + ';">' +
         '<div class="ty-shop-hd">' +
-          '<div class="ty-shop-ava" style="background:' + sh.roof + '33;border-color:' + sh.roof + '"><img src="' + esc(TS.pxUrl(sh.showcasePx)) + '" alt=""></div>' +
+          '<div class="ty-shop-ava" style="background:radial-gradient(circle at 50% 30%, ' + sh.roof + '44, rgba(12,15,28,0.85));">' +
+            '<img src="' + esc(TS.pxUrl(sh.showcasePx)) + '" alt="">' +
+            (st.owned ? '<span class="ty-shop-lv">Lv.' + st.level + '</span>' : '') +
+          '</div>' +
           '<div style="flex:1;min-width:0;">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-              '<b style="font-size:14px;">' + esc(sh.name) + '</b>' +
-              '<span class="ty-tag">' + (st.owned ? 'Lv.' + st.level : '待盘下') + ' · ' + esc(sh.catLabel) + '</span>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+              '<b style="font-size:14.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(sh.name) + '</b>' +
+              '<span class="ty-tag">' + esc(sh.catLabel) + '</span>' +
             '</div>' +
-            '<div style="font-size:11px;color:#94a3b8;margin:2px 0;">' + esc(sh.sub) + '</div>' +
-            '<div style="font-size:12.5px;color:#4ade80;font-weight:700;">' +
+            '<div style="font-size:11px;color:#94a3b8;margin:2px 0 4px;">' + esc(sh.sub) + '</div>' +
+            '<div style="font-size:13px;color:#4ade80;font-weight:800;font-family:var(--num);">' +
               (st.owned
-                ? '⚡ +' + fmt(bd.gps) + '/秒' + (bd.saveDisc > 0.01 ? ' <small style="color:#38bdf8;">(省钱-' + Math.round(bd.saveDisc * 100) + '%)</small>' : '')
-                : '<span style="color:#cbd5e1;font-weight:400;">基础 +' + fmt(sh.baseGps) + '/秒 · ' + sh.slots + '名看板娘槽</span>') +
+                ? '+' + fmt(bd.gps) + '/秒' + (bd.saveDisc > 0.01 ? ' <small style="color:#7dd3fc;font-weight:600;">(省钱 -' + Math.round(bd.saveDisc * 100) + '%)</small>' : '')
+                : '<span style="color:#cbd5e1;font-weight:500;font-size:11.5px;">基础 +' + fmt(sh.baseGps) + '/秒 · ' + sh.slots + '个看板娘席位</span>') +
             '</div>' +
           '</div>' +
         '</div>';
 
       if (st.owned) {
         if (nextMs) {
-          h += '<div style="font-size:11px;background:#141730;padding:4px 8px;border-radius:7px;display:flex;justify-content:space-between;color:#fde047;">' +
-            '<span>🎯 下档里程碑：Lv.' + nextMs.lv + ' ' + esc(nextMs.label) + '</span><span>' + st.level + '/' + nextMs.lv + '</span></div>';
+          var prevMsLv = 0;
+          for (var mi = 0; mi < D.MILESTONES.length; mi++) {
+            if (D.MILESTONES[mi].lv < nextMs.lv) prevMsLv = D.MILESTONES[mi].lv;
+          }
+          var pctMs = Math.max(4, Math.min(100, Math.round(((st.level - prevMsLv) / Math.max(1, nextMs.lv - prevMsLv)) * 100)));
+          h += '<div class="ty-ms-wrap">' +
+            '<div class="ty-ms-row"><span>🎯 下一里程碑 · Lv.' + nextMs.lv + ' ' + esc(nextMs.label) + '</span><b>' + st.level + ' / ' + nextMs.lv + '</b></div>' +
+            '<div class="ty-ms-track"><div class="ty-ms-fill" style="width:' + pctMs + '%;"></div></div>' +
+          '</div>';
         }
         // 招牌品研发 + 火候手调小游戏
         var chefLeft = Math.max(0, Math.ceil((((S.chefCd && S.chefCd[sh.id]) || 0) - now) / 1000));
@@ -961,13 +999,13 @@
           var pStar = (S.prodStars && S.prodStars[sh.id + ':' + p.id]) || 1;
           var canP = !done && st.level >= p.lv && S.gold >= p.cost;
           if (done) {
-            return '<button class="ty-btn sm ' + (pStar >= 3 ? 'gold' : 'green') + '" data-ty="recook-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' +
+            return '<button class="ty-btn sm ' + (pStar >= 3 ? 'gold' : 'tonal') + '" style="' + (pStar < 3 ? 'border-color:rgba(52,211,153,0.45);color:#6ee7b7;' : '') + '" data-ty="recook-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' +
               '🍳 ' + esc(p.name) + ' ' + '★'.repeat(pStar) + (pStar < 3 ? (chefLeft > 0 ? ' (' + chefLeft + 's)' : ' · 提品') : ' 极品') + '</button>';
           }
-          return '<button class="ty-btn sm cyan" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (!canP ? ' disabled' : '') + '>' +
-            '🍳 研制 ' + esc(p.name) + ' (Lv.' + p.lv + '·' + fmt(p.cost) + '金)</button>';
+          return '<button class="ty-btn sm tonal" style="' + (canP ? 'border-color:rgba(56,189,248,0.55);color:#7dd3fc;' : '') + '" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (!canP ? ' disabled' : '') + '>' +
+            '🍳 研制 ' + esc(p.name) + ' (Lv.' + p.lv + ' · ' + fmt(p.cost) + '金)</button>';
         }).join('') +
-        (st.prods.length ? '<button class="ty-btn sm pink" data-ty="chef-rush" data-sh="' + sh.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' + (chefLeft > 0 ? ('🔥特调冷却 ' + chefLeft + 's') : '🔥主厨特调秀') + '</button>' : '') +
+        (st.prods.length ? '<button class="ty-btn sm tonal" style="border-color:rgba(255,107,157,0.45);color:#fda4af;" data-ty="chef-rush" data-sh="' + sh.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' + (chefLeft > 0 ? ('🔥冷却 ' + chefLeft + 's') : '🔥主厨特调') + '</button>' : '') +
         '</div>';
 
         // 看板娘槽位

@@ -172,16 +172,16 @@
 
   function createStage() {
     var canvas = null, ctx = null, raf = 0, lastMs = 0;
-    var W = 780, H = 192;
+    var W = 780, H = 214;
     var slots = [0, 1, 2, 3, 4].map(function (i) {
-      return { idx: i, x: 18 + i * 150, y: 46, w: 136, h: 102 };
+      return { idx: i, x: 18 + i * 150, y: 58, w: 136, h: 108 };
     });
-      var walkers = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+    var walkers = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
       var dir = i % 2 === 0 ? 1 : -1;
       return {
         idx: i,
         x: i * 110 + 30,
-        y: 150 + (i % 3) * 5,
+        y: 170 + (i % 3) * 6,
         dir: dir,
         spd: 22 + (i * 5) % 18,
         px: WALKER_SPRITES[i % WALKER_SPRITES.length],
@@ -193,8 +193,16 @@
       };
     });
     var petals = [];
-    for (var pi = 0; pi < 22; pi++) {
-      petals.push({ x: Math.random() * W, y: Math.random() * H, vx: -14 - Math.random() * 14, vy: 14 + Math.random() * 16, sz: 2.5 + Math.random() * 3 });
+    for (var pi = 0; pi < 28; pi++) {
+      petals.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: -12 - Math.random() * 14,
+        vy: 12 + Math.random() * 14,
+        sz: 2.5 + Math.random() * 3.2,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 3.2
+      });
     }
     var floaters = [];
     var bursts = [];
@@ -303,6 +311,7 @@
         var pt = petals[i];
         pt.x += pt.vx * spdMult * dt;
         pt.y += pt.vy * spdMult * dt;
+        pt.rot += (pt.vrot || 1.5) * dt;
         if (pt.y > H + 8 || pt.x < -8) { pt.x = Math.random() * (W + 60); pt.y = -6; }
       }
       for (i = floaters.length - 1; i >= 0; i--) {
@@ -344,54 +353,86 @@
         }
       }
 
-      // 1. 背景天空图 + 街区滤镜
-      var bgRec = getImg('assets/tycoon/anime_sky_bg.jpg');
+      // 1. 高精二次元全景背景图（按街区切换） + 大气光晕滤镜
+      var bgFile = S.currentDistrict === 'akiba'
+        ? 'assets/tycoon/akiba_neon_bg.jpg'
+        : 'assets/tycoon/sakura_street_bg.jpg';
+      var bgRec = getImg(bgFile);
+      if (!bgRec || !bgRec.ok) bgRec = getImg('assets/tycoon/anime_sky_bg.jpg');
       if (bgRec && bgRec.ok) {
-        ctx.drawImage(bgRec.img, 0, 0, W, 152);
+        var iw = bgRec.img.naturalWidth || bgRec.img.width || 1600;
+        var ih = bgRec.img.naturalHeight || bgRec.img.height || 900;
+        var srcH = Math.min(ih, iw * (166 / W));
+        var srcY = Math.max(0, (ih - srcH) * 0.42);
+        ctx.drawImage(bgRec.img, 0, srcY, iw, srcH, 0, 0, W, 166);
       } else {
-        var gSky = ctx.createLinearGradient(0, 0, 0, 152);
-        gSky.addColorStop(0, '#3b82f6');
-        gSky.addColorStop(1, '#fbcfe8');
+        var gSky = ctx.createLinearGradient(0, 0, 0, 166);
+        gSky.addColorStop(0, '#1e3a8a');
+        gSky.addColorStop(0.65, '#f472b6');
+        gSky.addColorStop(1, '#fde68a');
         ctx.fillStyle = gSky;
-        ctx.fillRect(0, 0, W, 152);
+        ctx.fillRect(0, 0, W, 166);
       }
 
-      var tint = ctx.createLinearGradient(0, 0, 0, 152);
+      var tint = ctx.createLinearGradient(0, 0, 0, 166);
       if (S.currentDistrict === 'sakura') {
-        tint.addColorStop(0, 'rgba(59,130,246,0.10)');
-        tint.addColorStop(1, 'rgba(255,192,220,0.34)');
+        tint.addColorStop(0, 'rgba(13,16,28,0.28)');
+        tint.addColorStop(0.55, 'rgba(255,182,210,0.12)');
+        tint.addColorStop(1, 'rgba(13,16,28,0.42)');
       } else if (S.currentDistrict === 'akiba') {
-        tint.addColorStop(0, 'rgba(26,14,66,0.68)');
-        tint.addColorStop(1, 'rgba(236,72,153,0.40)');
+        tint.addColorStop(0, 'rgba(10,12,30,0.45)');
+        tint.addColorStop(0.6, 'rgba(236,72,153,0.16)');
+        tint.addColorStop(1, 'rgba(10,12,28,0.52)');
       } else {
-        tint.addColorStop(0, 'rgba(12,20,46,0.64)');
-        tint.addColorStop(1, 'rgba(245,158,11,0.36)');
+        tint.addColorStop(0, 'rgba(12,18,40,0.42)');
+        tint.addColorStop(0.6, 'rgba(245,158,11,0.18)');
+        tint.addColorStop(1, 'rgba(12,16,32,0.50)');
       }
       ctx.fillStyle = tint;
-      ctx.fillRect(0, 0, W, 152);
+      ctx.fillRect(0, 0, W, 166);
 
-      // 2. 日式商店街挂绳提灯装饰（浓厚二次元祭典氛围！）
-      ctx.strokeStyle = 'rgba(35,25,66,0.55)';
-      ctx.lineWidth = 1.5;
+      // 2. 柔和发光日式挂绳提灯（带暖色光晕，微风轻晃）
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       for (i = 0; i < 5; i++) {
         var lx0 = 18 + i * 150, lx1 = lx0 + 150;
-        ctx.moveTo(lx0, 18);
-        ctx.quadraticCurveTo((lx0 + lx1) / 2, 30, lx1, 18);
+        ctx.moveTo(lx0, 38);
+        ctx.quadraticCurveTo((lx0 + lx1) / 2, 48, lx1, 38);
       }
       ctx.stroke();
-      for (var li = 28; li < W - 20; li += 38) {
-        var isRed = (li / 38) % 2 === 0;
-        roundBox(ctx, li - 4, 20, 8, 11, 3, isRed ? '#ff4d8d' : '#fef08a', '#231942', 1.2);
+      for (var li = 34; li < W - 20; li += 42) {
+        var isRed = ((li / 42) | 0) % 2 === 0;
+        var sway = Math.sin(nowSec * 2.2 + li * 0.05) * 1.2;
+        var lGlow = ctx.createRadialGradient(li + sway, 46, 1, li + sway, 46, 14);
+        lGlow.addColorStop(0, isRed ? 'rgba(255,107,157,0.55)' : 'rgba(254,240,138,0.55)');
+        lGlow.addColorStop(1, 'rgba(255,107,157,0)');
+        ctx.fillStyle = lGlow;
+        ctx.beginPath(); ctx.arc(li + sway, 46, 14, 0, Math.PI * 2); ctx.fill();
+        roundBox(ctx, li - 3.5 + sway, 41, 7, 10, 3, isRed ? '#ff6b9d' : '#fef08a', 'rgba(15,18,36,0.65)', 1);
       }
 
-      // 3. 步行街石板路面
-      ctx.fillStyle = S.currentDistrict === 'akiba' ? '#262346' : '#f1f5f9';
-      ctx.fillRect(0, 146, W, 46);
-      ctx.fillStyle = S.currentDistrict === 'akiba' ? '#38bdf8' : '#cbd5e1';
-      ctx.fillRect(0, 146, W, 2);
+      // 3. 精致石板步行街（带地平线高光、砖纹与商铺暖光倒影）
+      var paveGrad = ctx.createLinearGradient(0, 162, 0, H);
+      if (S.currentDistrict === 'akiba') {
+        paveGrad.addColorStop(0, '#1e223a');
+        paveGrad.addColorStop(1, '#121526');
+      } else {
+        paveGrad.addColorStop(0, '#333a56');
+        paveGrad.addColorStop(1, '#1c2138');
+      }
+      ctx.fillStyle = paveGrad;
+      ctx.fillRect(0, 162, W, H - 162);
+      ctx.fillStyle = S.currentDistrict === 'akiba' ? 'rgba(56,189,248,0.45)' : 'rgba(255,192,220,0.45)';
+      ctx.fillRect(0, 162, W, 1.5);
+      // 柔和地面透视石板线
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      for (var tx = 0; tx < W; tx += 48) {
+        ctx.beginPath(); ctx.moveTo(tx, 164); ctx.lineTo(tx - 16, H); ctx.stroke();
+      }
 
-      // 4. 绘制5家二次元店铺 + 真实 assets/px/*.png 驻店看板娘立绘！
+      // 4. 绘制 5 家高质感二次元精品店铺（带环境阴影、暖光橱窗、日式暖帘与立体招牌）
       var catMap = {};
       if (w.Game && w.Game.catalog) {
         var cl = w.Game.catalog().list || [];
@@ -403,36 +444,56 @@
         var sst = S.shops[sh.id] || { owned: false, level: 0, staffIds: [] };
         var r = slots[i];
 
+        // 建筑落地投影
+        ctx.fillStyle = 'rgba(7, 9, 20, 0.42)';
+        roundBox(ctx, r.x + 2, r.y + r.h - 4, r.w - 4, 10, 5, 'rgba(7, 9, 20, 0.42)', null, 0);
+
         if (!sst.owned) {
-          roundBox(ctx, r.x + 4, r.y + 22, r.w - 8, r.h - 22, 10, 'rgba(30,35,68,0.84)', '#6366f1', 1.8);
-          roundBox(ctx, r.x + 14, r.y + 42, r.w - 28, 36, 8, '#fde047', '#231942', 2);
-          ctx.fillStyle = '#231942';
+          roundBox(ctx, r.x + 6, r.y + 24, r.w - 12, r.h - 24, 12, 'rgba(18, 22, 42, 0.78)', 'rgba(255, 255, 255, 0.18)', 1.5);
+          roundBox(ctx, r.x + 15, r.y + 44, r.w - 30, 40, 10, 'rgba(255, 255, 255, 0.08)', 'rgba(253, 224, 71, 0.45)', 1.2);
+          ctx.fillStyle = '#f8fafc';
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(sh.name, r.x + r.w / 2, r.y + 58);
+          ctx.fillText(sh.name, r.x + r.w / 2, r.y + 61);
           ctx.font = '10px sans-serif';
-          ctx.fillStyle = '#7c2d12';
-          ctx.fillText('🌸 点击盘下旺铺', r.x + r.w / 2, r.y + 72);
+          ctx.fillStyle = '#fde047';
+          ctx.fillText('✦ 待盘下开业', r.x + r.w / 2, r.y + 76);
           continue;
         }
 
-        // 已开业二次元洋房/霓虹店面
-        roundBox(ctx, r.x + 3, r.y + 18, r.w - 6, r.h - 18, 9, sh.wall, '#231942', 2.2);
-        roundBox(ctx, r.x, r.y + 8, r.w, 16, 7, sh.roof, '#231942', 2.2);
-        roundBox(ctx, r.x + 10, r.y + 27, r.w - 20, 20, 6, sh.sign, '#231942', 1.8);
+        // 商铺暖光倒影洒在石板路上
+        var floorGlow = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h + 4, 6, r.x + r.w / 2, r.y + r.h + 4, 64);
+        floorGlow.addColorStop(0, 'rgba(254, 240, 138, 0.24)');
+        floorGlow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = floorGlow;
+        ctx.fillRect(r.x - 10, r.y + r.h - 4, r.w + 20, 26);
+
+        // 建筑墙体 + 精致暗边高光
+        roundBox(ctx, r.x + 4, r.y + 18, r.w - 8, r.h - 18, 10, sh.wall, 'rgba(15,18,36,0.75)', 1.8);
+        // 顶部屋檐（渐变立体感）
+        roundBox(ctx, r.x, r.y + 8, r.w, 15, 7, sh.roof, 'rgba(15,18,36,0.75)', 1.8);
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.fillRect(r.x + 8, r.y + 10, r.w - 16, 2.5);
+
+        // 发光店名招牌
+        roundBox(ctx, r.x + 10, r.y + 27, r.w - 20, 21, 7, sh.sign, 'rgba(255,255,255,0.22)', 1.2);
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 10.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(sh.name, r.x + r.w / 2, r.y + 41);
 
-        // 条纹遮阳棚
-        var sc = 6, sw = (r.w - 14) / sc, si;
+        // 日式条纹遮阳棚 + 暖帘质感
+        var sc = 6, sw = (r.w - 16) / sc, si;
         for (si = 0; si < sc; si++) {
-          roundBox(ctx, r.x + 7 + si * sw, r.y + 50, sw + 0.5, 10, 3, si % 2 === 0 ? sh.roof : '#ffffff', '#231942', 1.2);
+          roundBox(ctx, r.x + 8 + si * sw, r.y + 51, sw + 0.5, 9, 3, si % 2 === 0 ? sh.roof : '#fff7ed', 'rgba(15,18,36,0.45)', 1);
         }
 
-        // 暖光橱窗
-        roundBox(ctx, r.x + 10, r.y + 64, r.w - 20, 34, 6, '#fef3c7', '#231942', 1.6);
+        // 暖光发光橱窗（径向暖光渐变）
+        var winGrad = ctx.createLinearGradient(0, r.y + 63, 0, r.y + 101);
+        winGrad.addColorStop(0, '#fffbeb');
+        winGrad.addColorStop(0.65, '#fde68a');
+        winGrad.addColorStop(1, '#f59e0b');
+        roundBox(ctx, r.x + 10, r.y + 63, r.w - 20, 38, 8, winGrad, 'rgba(15,18,36,0.55)', 1.5);
 
         // 驻店看板娘真实像素/二次元立绘站在店前！
         var staffKeys = (sst.staffIds || []).filter(Boolean);
@@ -446,33 +507,33 @@
         for (var di = 0; di < drawPxs.length; di++) {
           var sRec = getImg(pxUrl(drawPxs[di]));
           if (sRec && sRec.ok) {
-            var bob = Math.sin(nowSec * 4 + di + i) * 2;
+            var bob = Math.sin(nowSec * 3.8 + di + i) * 2;
             ctx.save();
             ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(sRec.img, r.x + 22 + di * 44, r.y + 58 + bob, 42, 42);
+            ctx.drawImage(sRec.img, r.x + 22 + di * 44, r.y + 61 + bob, 44, 44);
             ctx.restore();
           }
         }
 
-        // 等级角标 + 揽客状态标记
-        roundBox(ctx, r.x + r.w - 42, r.y - 1, 40, 15, 7, sst.level >= 10 ? '#ec4899' : '#231942', '#fff', 1.4);
-        ctx.fillStyle = '#fde047';
+        // 等级玻璃角标 + 揽客状态标记
+        roundBox(ctx, r.x + r.w - 42, r.y - 2, 40, 16, 8, sst.level >= 10 ? '#ec4899' : 'rgba(15,19,36,0.88)', 'rgba(255,255,255,0.45)', 1.2);
+        ctx.fillStyle = '#fef08a';
         ctx.font = 'bold 9.5px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Lv.' + sst.level, r.x + r.w - 22, r.y + 10);
+        ctx.fillText('Lv.' + sst.level, r.x + r.w - 22, r.y + 9.5);
 
         var hawkCd = (S.hawkCd && S.hawkCd[sh.id]) ? Math.ceil((S.hawkCd[sh.id] - Date.now()) / 1000) : 0;
         if (hawkCd > 0) {
-          roundBox(ctx, r.x + 2, r.y - 1, 44, 15, 7, 'rgba(15,23,42,0.82)', '#94a3b8', 1);
+          roundBox(ctx, r.x + 2, r.y - 2, 44, 16, 8, 'rgba(15,23,42,0.82)', 'rgba(148,163,184,0.55)', 1);
           ctx.fillStyle = '#cbd5e1';
           ctx.font = '9px sans-serif';
-          ctx.fillText('📣' + hawkCd + 's', r.x + 24, r.y + 10);
+          ctx.fillText('📣' + hawkCd + 's', r.x + 24, r.y + 9.5);
         } else {
           var hBob = Math.sin(nowSec * 5 + i) * 1.5;
-          roundBox(ctx, r.x + 2, r.y - 1 + hBob, 46, 15, 7, '#ff4d8d', '#fff', 1.2);
+          roundBox(ctx, r.x + 2, r.y - 2 + hBob, 46, 16, 8, '#ff4d8d', 'rgba(255,255,255,0.75)', 1.2);
           ctx.fillStyle = '#fff';
           ctx.font = 'bold 9px sans-serif';
-          ctx.fillText('📣揽客', r.x + 25, r.y + 10 + hBob);
+          ctx.fillText('📣揽客', r.x + 25, r.y + 9.5 + hBob);
         }
       }
 
@@ -535,10 +596,14 @@
       }
       for (i = 0; i < petals.length; i++) {
         var p = petals[i];
-        ctx.fillStyle = (fever || fest) ? '#fde047' : (S.currentDistrict === 'akiba' ? '#38bdf8' : '#ff8fab');
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillStyle = (fever || fest) ? 'rgba(253,224,71,0.9)' : (S.currentDistrict === 'akiba' ? 'rgba(56,189,248,0.82)' : 'rgba(255,158,192,0.88)');
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.sz * 0.7, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, p.sz * 1.05, p.sz * 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
       for (i = 0; i < floaters.length; i++) {
         var fl = floaters[i];
