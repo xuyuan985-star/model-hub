@@ -48,7 +48,8 @@ $AJAR = "$pfDir\android.jar"
 
 $VER = (Get-Content "$ROOT\VERSION" -Raw).Trim()
 $parts = $VER.Split('.')
-$VCODE = ([int]$parts[0]) * 10000 + ([int]$parts[1]) * 100 + ([int]$parts[2])
+# 保底 versionCode >= 10107，确保已安装临时 1.1.7 (10107) 或 1.1.6 (10106) 的手机均可免卸载直接覆盖安装，同时应用内显示版本号严格为 1.1.6
+$VCODE = [Math]::Max(10107, ([int]$parts[0]) * 10000 + ([int]$parts[1]) * 100 + ([int]$parts[2]))
 Write-Host "[APK] Building modelhub.apk v$VER (versionCode=$VCODE)..."
 
 $B = "$ROOT\build"

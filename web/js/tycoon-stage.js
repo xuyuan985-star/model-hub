@@ -149,6 +149,14 @@
     'chatgpt-R-03', 'qwen-R-01', 'gpt-R-01', 'gemini-SR-03'
   ];
   var WALKER_CHATS = ['限定吧唧♡', '好香呀♪', '圣地巡礼!', '尊い!!', '再来一杯~', '冲鸭★'];
+  var WISH_POOL = [
+    { kind: 'order', icon: '🍵', label: '点单!', mult: 1.0, fev: 4, col: '#fde047' },
+    { kind: 'order', icon: '🍰', label: '甜品!', mult: 1.15, fev: 5, col: '#fbcfe8' },
+    { kind: 'order', icon: '🍜', label: '加面!', mult: 1.2, fev: 5, col: '#fdba74' },
+    { kind: 'photo', icon: '📸', label: '打卡!', mult: 1.35, fev: 7, col: '#7dd3fc' },
+    { kind: 'cat', icon: '🐾', label: '喵呜♡', mult: 1.5, fev: 8, col: '#f9a8d4' },
+    { kind: 'vip', icon: '👑', label: 'VIP品鉴', mult: 2.2, fev: 12, col: '#f59e0b' }
+  ];
 
   function roundBox(ctx, x, y, w, h, r, fill, stroke, lw) {
     ctx.beginPath();
@@ -168,9 +176,10 @@
     var slots = [0, 1, 2, 3, 4].map(function (i) {
       return { idx: i, x: 18 + i * 150, y: 46, w: 136, h: 102 };
     });
-    var walkers = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+      var walkers = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
       var dir = i % 2 === 0 ? 1 : -1;
       return {
+        idx: i,
         x: i * 110 + 30,
         y: 150 + (i % 3) * 5,
         dir: dir,
@@ -178,7 +187,9 @@
         px: WALKER_SPRITES[i % WALKER_SPRITES.length],
         isPet: i === 3,
         phase: i * 1.1,
-        chat: i % 2 === 0 ? WALKER_CHATS[i % WALKER_CHATS.length] : ''
+        chat: i % 2 === 0 ? WALKER_CHATS[i % WALKER_CHATS.length] : '',
+        wish: null, // { kind, icon, label, mult, fev, col, ttl, maxTtl }
+        happyUntil: 0
       };
     });
     var petals = [];
@@ -186,27 +197,77 @@
       petals.push({ x: Math.random() * W, y: Math.random() * H, vx: -14 - Math.random() * 14, vy: 14 + Math.random() * 16, sz: 2.5 + Math.random() * 3 });
     }
     var floaters = [];
+    var bursts = [];
     var getStateFn = null;
     var lastBubbleAt = 0;
+    var nextWishAt = 1.2;
 
     function spawnFloater(x, y, txt, col) {
-      floaters.push({ x: x, y: y, txt: txt, col: col || '#fde047', life: 1.2 });
+      floaters.push({ x: x, y: y, txt: txt, col: col || '#fde047', life: 1.25 });
     }
 
-    function hitShop(clientX, clientY, distId) {
+    function spawnBurst(x, y, col) {
+      for (var bi = 0; bi < 8; bi++) {
+        var ang = (Math.PI * 2 * bi) / 8 + Math.random() * 0.35;
+        var sp = 28 + Math.random() * 38;
+        bursts.push({
+          x: x, y: y,
+          vx: Math.cos(ang) * sp,
+          vy: Math.sin(ang) * sp - 18,
+          col: col || '#fde047',
+          life: 0.65
+        });
+      }
+    }
+
+    function summonCustomers(count) {
+      var n = count || 2, spawned = 0;
+      for (var i = 0; i < walkers.length && spawned < n; i++) {
+        var wk = walkers[(i + Math.floor(Math.random() * walkers.length)) % walkers.length];
+        if (!wk.wish) {
+          var tpl = wk.isPet ? WISH_POOL[4] : WISH_POOL[Math.floor(Math.random() * WISH_POOL.length)];
+          wk.wish = { kind: tpl.kind, icon: tpl.icon, label: tpl.label, mult: tpl.mult, fev: tpl.fev, col: tpl.col, ttl: 9.5, maxTtl: 9.5 };
+          if (wk.x < 36 || wk.x > W - 36) wk.x = 90 + Math.random() * (W - 180);
+          spawned++;
+        }
+      }
+      return spawned;
+    }
+
+    function hitInteractive(clientX, clientY, distId) {
       if (!canvas) return null;
       var rect = canvas.getBoundingClientRect();
       var cx = ((clientX - rect.left) / rect.width) * W;
       var cy = ((clientY - rect.top) / rect.height) * H;
+      var i;
+      // 1. 优先命中顾客头顶的心愿点单气泡与顾客本体（大热区方便手机触控）
+      for (i = walkers.length - 1; i >= 0; i--) {
+        var wk = walkers[i];
+        if (!wk.wish) continue;
+        var bx = wk.x, by = wk.y - 38;
+        if (Math.abs(cx - bx) <= 38 && cy >= by - 22 && cy <= wk.y + 16) {
+          var wsh = wk.wish;
+          wk.wish = null;
+          wk.happyUntil = performance.now() / 1000 + 1.4;
+          spawnBurst(bx, by, wsh.col);
+          return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
+        }
+      }
+      // 2. 命中商铺建筑
       var D = w.TycoonData;
       var dShops = D.SHOPS.filter(function (s) { return s.district === distId; });
-      for (var i = 0; i < slots.length; i++) {
+      for (i = 0; i < slots.length; i++) {
         var r = slots[i];
         if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h && dShops[i]) {
-          return { x: r.x, y: r.y, w: r.w, h: r.h, shop: dShops[i] };
+          return { type: 'shop', x: r.x, y: r.y, w: r.w, h: r.h, clientX: clientX, clientY: clientY, shop: dShops[i] };
         }
       }
       return null;
+    }
+
+    function hitShop(clientX, clientY, distId) {
+      var h = hitInteractive(clientX, clientY, distId);
+      return (h && h.type === 'shop') ? h : null;
     }
 
     function frame(nowMs) {
@@ -223,12 +284,20 @@
       var spdMult = (fever || fest) ? 1.8 : 1;
 
       var i;
+      var activeWishes = 0;
       for (i = 0; i < walkers.length; i++) {
         var wk = walkers[i];
-        wk.x += wk.dir * wk.spd * spdMult * dt;
-        wk.phase += dt * 9 * spdMult;
+        // 有点单气泡时放慢脚步驻足等待店长接待
+        var wMult = wk.wish ? 0.18 : (wk.happyUntil > nowSec ? 1.6 : 1);
+        wk.x += wk.dir * wk.spd * spdMult * wMult * dt;
+        wk.phase += dt * 9 * spdMult * (wk.wish ? 0.6 : 1);
         if (wk.dir > 0 && wk.x > W + 24) wk.x = -24;
         if (wk.dir < 0 && wk.x < -24) wk.x = W + 24;
+        if (wk.wish) {
+          wk.wish.ttl -= dt;
+          if (wk.wish.ttl <= 0) wk.wish = null;
+          else activeWishes++;
+        }
       }
       for (i = 0; i < petals.length; i++) {
         var pt = petals[i];
@@ -241,8 +310,28 @@
         floaters[i].life -= dt;
         if (floaters[i].life <= 0) floaters.splice(i, 1);
       }
+      for (i = bursts.length - 1; i >= 0; i--) {
+        bursts[i].x += bursts[i].vx * dt;
+        bursts[i].y += bursts[i].vy * dt;
+        bursts[i].vy += 90 * dt;
+        bursts[i].life -= dt;
+        if (bursts[i].life <= 0) bursts.splice(i, 1);
+      }
 
       var dShops = D.SHOPS.filter(function (s) { return s.district === S.currentDistrict; });
+      var ownedCount = 0;
+      for (i = 0; i < dShops.length; i++) if (S.shops[dShops[i].id] && S.shops[dShops[i].id].owned) ownedCount++;
+
+      // 自然节奏生成可点击的顾客点单/打卡/撸猫心愿气泡（有店铺开业时触发）
+      if (ownedCount > 0 && activeWishes < (fever || fest ? 4 : 3) && nowSec >= nextWishAt) {
+        nextWishAt = nowSec + ((fever || fest) ? 1.8 : 3.2) + Math.random() * 1.8;
+        var cands = walkers.filter(function (w1) { return !w1.wish && w1.x > 45 && w1.x < W - 45; });
+        if (cands.length) {
+          var pickW = cands[Math.floor(Math.random() * cands.length)];
+          var tpl2 = pickW.isPet ? WISH_POOL[4] : WISH_POOL[Math.floor(Math.random() * WISH_POOL.length)];
+          pickW.wish = { kind: tpl2.kind, icon: tpl2.icon, label: tpl2.label, mult: tpl2.mult, fev: tpl2.fev, col: tpl2.col, ttl: 9.0, maxTtl: 9.0 };
+        }
+      }
       if (nowSec - lastBubbleAt > ((fever || fest) ? 0.55 : 1.3)) {
         lastBubbleAt = nowSec;
         var ownedIdx = [];
@@ -365,18 +454,33 @@
           }
         }
 
-        // 等级角标
+        // 等级角标 + 揽客状态标记
         roundBox(ctx, r.x + r.w - 42, r.y - 1, 40, 15, 7, sst.level >= 10 ? '#ec4899' : '#231942', '#fff', 1.4);
         ctx.fillStyle = '#fde047';
         ctx.font = 'bold 9.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('Lv.' + sst.level, r.x + r.w - 22, r.y + 10);
+
+        var hawkCd = (S.hawkCd && S.hawkCd[sh.id]) ? Math.ceil((S.hawkCd[sh.id] - Date.now()) / 1000) : 0;
+        if (hawkCd > 0) {
+          roundBox(ctx, r.x + 2, r.y - 1, 44, 15, 7, 'rgba(15,23,42,0.82)', '#94a3b8', 1);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '9px sans-serif';
+          ctx.fillText('📣' + hawkCd + 's', r.x + 24, r.y + 10);
+        } else {
+          var hBob = Math.sin(nowSec * 5 + i) * 1.5;
+          roundBox(ctx, r.x + 2, r.y - 1 + hBob, 46, 15, 7, '#ff4d8d', '#fff', 1.2);
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.fillText('📣揽客', r.x + 25, r.y + 10 + hBob);
+        }
       }
 
-      // 5. 逛街的二次元角色与桌宠精灵！
+      // 5. 逛街的二次元角色、桌宠精灵 & 可点击点单心愿气泡！
       for (i = 0; i < walkers.length; i++) {
         var wlk = walkers[i];
-        var hop = Math.abs(Math.sin(wlk.phase)) * 2.5;
+        var happy = wlk.happyUntil > nowSec;
+        var hop = happy ? Math.abs(Math.sin(nowSec * 18)) * 7 : Math.abs(Math.sin(wlk.phase)) * 2.5;
         var imRec = getImg(wlk.isPet ? 'assets/pets/pet-walk.webp' : pxUrl(wlk.px));
         if (imRec && imRec.ok) {
           ctx.save();
@@ -386,7 +490,30 @@
           ctx.drawImage(imRec.img, -16, -16, 32, 32);
           ctx.restore();
         }
-        if (wlk.chat) {
+        if (wlk.wish) {
+          var wb = wlk.wish;
+          var pulse = 1 + Math.sin(nowSec * 8 + i) * 0.06;
+          var by = wlk.y - 36 - hop;
+          ctx.save();
+          ctx.translate(wlk.x, by);
+          ctx.scale(pulse, pulse);
+          roundBox(ctx, -31, -12, 62, 22, 11, wb.kind === 'vip' ? '#fef3c7' : '#ffffff', wb.col, 2.2);
+          // 气泡底部小尖角与剩余时间条
+          var ratio = Math.max(0, Math.min(1, wb.ttl / wb.maxTtl));
+          ctx.fillStyle = wb.col;
+          ctx.fillRect(-23, 6, 46 * ratio, 2.5);
+          ctx.fillStyle = '#1e1b4b';
+          ctx.font = 'bold 10.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(wb.icon + wb.label, 0, 3);
+          ctx.restore();
+        } else if (happy) {
+          roundBox(ctx, wlk.x - 22, wlk.y - 34 - hop, 44, 14, 7, '#fdf2f8', '#ec4899', 1.4);
+          ctx.fillStyle = '#be185d';
+          ctx.font = 'bold 9.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('大满足♡', wlk.x, wlk.y - 24 - hop);
+        } else if (wlk.chat) {
           roundBox(ctx, wlk.x - 22, wlk.y - 31 - hop, 44, 13, 5, 'rgba(255,255,255,0.92)', '#231942', 1);
           ctx.fillStyle = '#231942';
           ctx.font = '9px sans-serif';
@@ -395,7 +522,17 @@
         }
       }
 
-      // 6. 樱花瓣 / 霓虹粒子 & 飘字
+      // 6. 樱花瓣 / 爆发星屑 / 飘字
+      for (i = 0; i < bursts.length; i++) {
+        var bp = bursts[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, bp.life / 0.65);
+        ctx.fillStyle = bp.col;
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       for (i = 0; i < petals.length; i++) {
         var p = petals[i];
         ctx.fillStyle = (fever || fest) ? '#fde047' : (S.currentDistrict === 'akiba' ? '#38bdf8' : '#ff8fab');
@@ -432,6 +569,9 @@
         canvas = null; ctx = null;
       },
       hitShop: hitShop,
+      hitInteractive: hitInteractive,
+      summonCustomers: summonCustomers,
+      spawnBurst: spawnBurst,
       spawnFloater: spawnFloater
     };
   }

@@ -115,12 +115,35 @@
 
   // ==================== 2. 抽卡角色 → 驻店店员数值换算规则 ====================
   // 基础稀有度驻店加成 + 智能分(0~100)系数 + 专精契合加成 + 特训升星倍率
+  // 数值设计原则（v1.1.6 平衡修订）：
+  //  1) 所有加成（店员/招牌品/羁绊/奇物/秘书）在同一个【加成池】里【相加】，只与等级线性、里程碑翻倍相乘，杜绝多层连乘滚雪球；
+  //  2) 单店店员加成总和走软上限曲线 softCap(sum, 3.0)：堆再多角色也最多约 +300%；
+  //  3) 热力/祭典是限时临时加成，与加成池分开且上限固定。
   var CARD_BALANCE = {
-    rarityBase: { R: 0.22, SR: 0.60, SSR: 1.50, UR: 3.60 },
-    scoreSlope: { R: 0.0035, SR: 0.0075, SSR: 0.015, UR: 0.030 },
-    specialtyBonus: 0.50, // 家族业态对口额外 +50% 营收
-    starMultStep: 0.28,   // 特训每升1星（最高5★），该卡总加成额外 ×(1 + 0.28*(star-1))
+    rarityBase: { R: 0.06, SR: 0.14, SSR: 0.30, UR: 0.55 },       // 单卡驻店基础加成
+    scoreSlope: { R: 0.0008, SR: 0.0016, SSR: 0.0030, UR: 0.0050 }, // 每点模型智能分额外加成
+    matchBonus: { R: 0.06, SR: 0.10, SSR: 0.18, UR: 0.30 },        // 家族业态对口额外加成
+    starMultStep: 0.12,   // 特训每升1星（最高5★），该卡总加成 ×(1 + 0.12*(star-1))，5★ = ×1.48
+    staffSoftCap: 3.0,    // 单店店员加成总和软上限（+300%）
+    saveDiscPerCard: 0.06, // 单卡「省钱」轴最高可减免升级费 6%
+    saveDiscCap: 0.35,     // 升级费减免总上限（含奇物）
     starCosts: [0, 18, 42, 95, 210] // 1->2★: 18钻, 2->3★: 42钻, 3->4★: 95钻, 4->5★: 210钻
+  };
+
+  // 纯函数公式：游戏与离线测算脚本共用，避免两边数值不一致
+  var CALC = {
+    cardBonus: function (rarity, score, stars, matched) {
+      var cb = CARD_BALANCE, r = cb.rarityBase[rarity] != null ? rarity : 'R';
+      var base = cb.rarityBase[r] + Math.max(0, Math.min(100, score || 0)) * cb.scoreSlope[r];
+      if (matched) base += cb.matchBonus[r];
+      return base * (1 + (Math.max(1, stars || 1) - 1) * cb.starMultStep);
+    },
+    softCap: function (x, cap) { return cap * (1 - Math.exp(-Math.max(0, x) / cap)); },
+    levelScale: function (lv) { return 1 + (lv - 1) * 0.28; },
+    // pool = 招牌品 + 软封顶后的店员 + 羁绊 + 奇物(全局/业态) + 秘书；temp = 热力/祭典临时加成
+    shopGps: function (baseGps, lv, msMult, pool, temp) {
+      return baseGps * CALC.levelScale(lv) * msMult * (1 + pool) * (1 + temp);
+    }
   };
 
   // 星钻兑换 model-hub 原生抽卡包价格表（打通 game.js 的 S.packs！）
@@ -131,17 +154,17 @@
     { id: 'v_openai', name: 'OpenAI 白金龙娘包 ×1', desc: '定向抽取科技旗舰专精看板娘', costDia: 32, give: { v: { OpenAI: 1 } }, badge: '定向', color: '#34d399', openKey: 'v', vendor: 'OpenAI' },
     { id: 'v_anthropic', name: 'Anthropic 赭墨书灵包 ×1', desc: '定向抽取文创书咖专精看板娘', costDia: 32, give: { v: { Anthropic: 1 } }, badge: '定向', color: '#c084fc', openKey: 'v', vendor: 'Anthropic' },
     { id: 'sr_1', name: 'SR 精英保底卡包 ×1', desc: '必出 SR 及以上高加成主力店长！', costDia: 68, give: { sr: 1 }, badge: '保底SR', color: '#3b82f6', openKey: 'sr' },
-    { id: 'ssr_1', name: 'SSR 璀璨保底卡包 ×1', desc: '必出 SSR/UR 王牌主理人（驻店+150%起）！', costDia: 188, give: { ssr: 1 }, badge: '王牌SSR', color: '#f59e0b', openKey: 'ssr' },
-    { id: 'ur_1', name: 'UR 神谕传说卡包 ×1', desc: '原卡池0.001%神卡直通！驻店营收+360%起！', costDia: 460, give: { ur: 1 }, badge: '传说UR', color: '#ec4899', openKey: 'ur' }
+    { id: 'ssr_1', name: 'SSR 璀璨保底卡包 ×1', desc: '必出 SSR/UR 王牌主理人（单卡驻店 +30% 起）！', costDia: 188, give: { ssr: 1 }, badge: '王牌SSR', color: '#f59e0b', openKey: 'ssr' },
+    { id: 'ur_1', name: 'UR 神谕传说卡包 ×1', desc: '稀有度最高的 UR 神卡直通！单卡驻店 +55% 起！', costDia: 460, give: { ur: 1 }, badge: '传说UR', color: '#ec4899', openKey: 'ur' }
   ];
 
   // 七大家族集结共鸣（抽卡收集满指定家族人数自动激活商业街永久光环！）
   var FAMILY_BONDS = [
-    { id: 'fb_food', name: '🍰 蜜糖烟火料理盟', fams: ['Doubao', 'DeepSeek'], needEach: 1, bonusPct: 0.25, desc: '拥有至少1名番茄小厨与1名鲸语系角色：全街营收 +25%' },
-    { id: 'fb_acg', name: '🎤 秋叶原偶像书咖组', fams: ['Gemini', 'Claude'], needEach: 1, bonusPct: 0.30, desc: '拥有至少1名星语猫姬与1名赭墨书灵系角色：全街营收 +30%' },
-    { id: 'fb_cyber', name: '⚡ 翡翠白金双子塔', fams: ['ChatGPT', 'GPT', 'Qwen'], needEach: 1, bonusPct: 0.45, desc: '集齐白金龙娘、翡翠织思、紫云灵各1名：全街营收 +45%' },
-    { id: 'fb_ssr3', name: '👑 璀璨看板娘天团', minSSRPlus: 3, bonusPct: 0.60, desc: '图鉴拥有至少 3 张 SSR/UR 角色：全街营收 +60%' },
-    { id: 'fb_ur1', name: '🌈 神谕降临商业帝国', minUR: 1, bonusPct: 1.00, desc: '图鉴拥有至少 1 张 UR 传说角色：全街总营收翻倍 (+100%)！' }
+    { id: 'fb_food', name: '🍰 蜜糖烟火料理盟', fams: ['Doubao', 'DeepSeek'], needEach: 1, bonusPct: 0.10, desc: '拥有至少1名番茄小厨与1名鲸语系角色：全街营收 +10%' },
+    { id: 'fb_acg', name: '🎤 秋叶原偶像书咖组', fams: ['Gemini', 'Claude'], needEach: 1, bonusPct: 0.12, desc: '拥有至少1名星语猫姬与1名赭墨书灵系角色：全街营收 +12%' },
+    { id: 'fb_cyber', name: '⚡ 翡翠白金双子塔', fams: ['ChatGPT', 'GPT', 'Qwen'], needEach: 1, bonusPct: 0.18, desc: '集齐白金龙娘、翡翠织思、紫云灵各1名：全街营收 +18%' },
+    { id: 'fb_ssr3', name: '👑 璀璨看板娘天团', minSSRPlus: 3, bonusPct: 0.25, desc: '图鉴拥有至少 3 张 SSR/UR 角色：全街营收 +25%' },
+    { id: 'fb_ur1', name: '🌈 神谕降临商业帝国', minUR: 1, bonusPct: 0.40, desc: '图鉴拥有至少 1 张 UR 传说角色：全街营收 +40%' }
   ];
 
   // ==================== 3. 三大街区 × 15 家二次元商铺 ====================
@@ -152,10 +175,10 @@
   ];
 
   var MILESTONES = [
-    { lv: 10, mult: 1.8, label: '萌系扩建 ×1.8' },
-    { lv: 25, mult: 2.3, label: '圣地巡礼打卡点 ×2.3' },
-    { lv: 50, mult: 3.2, label: '都市传说旗舰 ×3.2' },
-    { lv: 100, mult: 5.0, label: '次元商业奇迹 ×5.0' }
+    { lv: 10, mult: 1.5, label: '萌系扩建 ×1.5' },
+    { lv: 25, mult: 1.8, label: '圣地巡礼打卡点 ×1.8' },
+    { lv: 50, mult: 2.2, label: '都市传说旗舰 ×2.2' },
+    { lv: 100, mult: 3.0, label: '次元商业奇迹 ×3.0' }
   ];
 
   var SHOPS = [
@@ -195,6 +218,12 @@
     { id: 's_tower', district: 'skyline', cat: 'tech', catLabel: '科技旗舰', name: '白金龙冕商业双子塔', sub: '跨次元商业帝国最高中枢', buyCost: 1650000000000, baseGps: 5000000000, upgBase: 740000000000, upgGrow: 1.30, slots: 5, roof: '#f59e0b', wall: '#fffbeb', sign: '#451a03', showcasePx: 'chatgpt-UR-01',
       products: [{ id: 'p1', name: '空中浮岛免税名品长廊', lv: 5, cost: 7800000000000, mult: 0.88 }, { id: 'p2', name: '次元商业联合交易所总部', lv: 15, cost: 60000000000000, mult: 1.60 }] }
   ];
+
+  // ★ 资产回本节奏：每店基础营收 = 开店价 ÷ 回本秒数，回本秒数随店铺序号按等比拉长（统一调节，调这两个参数即可整体拉长/压缩全程时长）
+  var PAYBACK_BASE_SEC = 60, PAYBACK_GROW = 1.62;
+  SHOPS.forEach(function (s, i) {
+    s.baseGps = Math.max(0.5, Math.round(s.buyCost / (PAYBACK_BASE_SEC * Math.pow(PAYBACK_GROW, i)) * 100) / 100);
+  });
 
   // ==================== 4. 彩票系统（星钻来源①） ====================
   var SCRATCH_CFG = {
@@ -278,9 +307,9 @@
 
   // ==================== 8. 新增玩法：主题商业祭典 & 秘书好感礼物 ====================
   var FESTIVALS = [
-    { id: 'f_sweet', icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'], mult: 3.0, durSec: 45, cdSec: 90, costGpsSec: 25, judge: '大胃王偶像·小春', goalClicks: 10, desc: '45秒内【美食/女仆茶饮】商铺营收 ×3.0！期间巡店点击满10次可获评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
-    { id: 'f_acg', icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 3.2, durSec: 45, cdSec: 95, costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 12, desc: '45秒内【文创/潮玩演艺】商铺营收 ×3.2！期间巡店点击满12次赢取评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
-    { id: 'f_cyber', icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 3.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜', goalClicks: 14, desc: '45秒内【科技/音像高定】商铺营收 ×3.5！期间巡店点击满14次赢取评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
+    { id: 'f_sweet', icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'], mult: 2.2, durSec: 45, cdSec: 90, costGpsSec: 25, judge: '大胃王偶像·小春', goalClicks: 8, desc: '45秒内【美食/女仆茶饮】营收 +120%！期间接待心愿顾客或店前揽客满8次获评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
+    { id: 'f_acg', icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 2.3, durSec: 45, cdSec: 95, costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 10, desc: '45秒内【文创/潮玩演艺】营收 +130%！期间接待心愿顾客或店前揽客满10次赢评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
+    { id: 'f_cyber', icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜', goalClicks: 12, desc: '45秒内【科技/音像高定】营收 +150%！期间接待心愿顾客或店前揽客满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
   ];
 
   var GIFTS = [
@@ -318,9 +347,22 @@
       b: { txt: '腾出广场空地支持演出（零消耗）', costSec: 0, gainSec: 14, fever: 28, res: '悠扬的乐声留住了晚归行人的脚步，夜宵档营业额上涨！' } }
   ];
 
+  var EXP_EVENTS = [
+    { title: '旧货摊里的蒙尘八音盒', icon: '🎶', desc: '远征小队在街角旧货摊发现一只刻着星樱纹章的古董八音盒，摊主正愁没人识货。',
+      a: { txt: '看板娘专业鉴宝盘下', relicBox: 1, goldMult: 0.25, res: '成功淘到真品珍藏！额外带回 1 个奇物盲盒！' },
+      b: { txt: '帮摊主招揽路人换谢礼', voucher: 1, goldMult: 0.45, res: '摊位人气大涨，摊主豪爽赠予丰厚赏金与 1 张刮刮乐礼券！' } },
+    { title: '迷路的双子偶像练习生', icon: '🎤', desc: '小队偶遇赶往公演却迷路的练习生少女，距离开场只剩最后十五分钟！',
+      a: { txt: '骑小电驴抄近道护送', giftId: 'g_ribbon', goldMult: 0.30, res: '准时赶上舞台！事务所寄来哥特丝绒发带与感谢金！' },
+      b: { txt: '顺路联合派发商业街传单', intel: 1, goldMult: 0.40, res: '公演现场顺带宣传了星樱商业街，还拿到了 1 张创投尽调情报卡！' } },
+    { title: '深夜牧场的流星甜牛乳', icon: '🌠', desc: '返程夜空划过流星雨，牧场主人邀请远征小队品尝刚挤出的特浓热牛乳。',
+      a: { txt: '打包特级乳源带回商业街', fever: 45, goldMult: 0.50, res: '全街甜品店香气四溢，商业街热力大幅飙升！' },
+      b: { txt: '制作草莓大福犒劳秘书娘', giftId: 'g_daifuku', relicBox: 1, goldMult: 0.20, res: '手工伴手礼大成功！获得草莓雪媚娘大福与奇物盲盒！' } }
+  ];
+
   w.TycoonData = {
     FAMILIES: FAMILIES,
     CARD_BALANCE: CARD_BALANCE,
+    CALC: CALC,
     PACK_SHOP: PACK_SHOP,
     FAMILY_BONDS: FAMILY_BONDS,
     DISTRICTS: DISTRICTS,
@@ -333,6 +375,7 @@
     STOCK_NEWS: STOCK_NEWS,
     PITCHES: PITCHES,
     EXPEDITIONS: EXPEDITIONS,
+    EXP_EVENTS: EXP_EVENTS,
     RELICS: RELICS,
     FESTIVALS: FESTIVALS,
     GIFTS: GIFTS,

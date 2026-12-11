@@ -12,10 +12,15 @@
   color: #f8f9ff;
   font-family: var(--sans);
   overflow: hidden;
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  animation: tyLayerIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #tycoonLayer[hidden] { display: none !important; }
-#tycoonLayer.out { opacity: 0; transform: translateY(10px); }
+#tycoonLayer.out { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.985); }
+@keyframes tyLayerIn {
+  from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
 
 /* 顶部状态顶栏（适配刘海屏 safe-area） */
 .ty-top {
@@ -310,9 +315,25 @@
   line-height: 1.1;
 }
 .ty-nav-btn.on {
-  background: linear-gradient(135deg, rgba(255, 93, 143, 0.26), rgba(168, 85, 247, 0.28));
+  background: linear-gradient(135deg, rgba(255, 93, 143, 0.28), rgba(168, 85, 247, 0.32));
   color: #fff;
-  border: 1px solid rgba(255, 143, 179, 0.6);
+  border: 1px solid rgba(255, 143, 179, 0.65);
+}
+.ty-nav-btn.on i {
+  animation: tyNavBounce 0.32s cubic-bezier(0.2, 1.35, 0.4, 1) both;
+}
+@keyframes tyNavBounce {
+  0% { transform: scale(0.8) translateY(3px); }
+  60% { transform: scale(1.18) translateY(-2px); }
+  100% { transform: none; }
+}
+/* 子页切换滑入动效 */
+#tyBodyArea.ty-tab-in {
+  animation: tyTabSlide 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes tyTabSlide {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: none; }
 }
 .ty-dot {
   position: absolute;
@@ -489,7 +510,7 @@
   .ty-relic-grid { grid-template-columns: repeat(3, 1fr); }
 }
 
-/* 内部模态弹窗 */
+/* 内部模态弹窗 + 飞入金币粒子 + 招牌菜火候手调仪 */
 .ty-modal-mask {
   position: fixed;
   inset: 0;
@@ -498,6 +519,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  animation: tyMaskFade 0.2s ease-out both;
 }
 .ty-modal-mask[hidden] { display: none !important; }
 .ty-modal {
@@ -512,7 +534,88 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.55);
+  animation: tyModalPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+@keyframes tyMaskFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tyModalPop { from { opacity: 0; transform: translate3d(0, 36px, 0) scale(0.97); } to { opacity: 1; transform: none; } }
+
+.ty-fly-coin {
+  position: fixed;
+  z-index: 60;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fffbeb, #fde047 45%, #d97706 100%);
+  border: 1.5px solid #78350f;
+  box-shadow: 0 0 10px rgba(253, 224, 71, 0.85);
+  pointer-events: none;
+  animation: tyCoinArc 0.54s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes tyCoinArc {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(0.75); }
+  35% { opacity: 1; transform: translate3d(calc(var(--dx, 0px) * 0.35), calc(var(--dy, -80px) * 0.35 - 22px), 0) scale(1.15); }
+  100% { opacity: 0.15; transform: translate3d(var(--dx, 0px), var(--dy, -120px), 0) scale(0.6); }
+}
+.ty-pill.ty-pop {
+  animation: tyPillBounce 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes tyPillBounce {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.09); border-color: #fde047; }
+  100% { transform: scale(1); }
+}
+
+.ty-cook-gauge {
+  position: relative;
+  height: 36px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #334155 0%, #475569 28%, #be185d 28%, #be185d 72%, #475569 72%, #334155 100%);
+  border: 2px solid #f9a8d4;
+  overflow: hidden;
+  margin: 6px 0 2px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+.ty-cook-zone.great {
+  position: absolute;
+  left: 28%;
+  width: 44%;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(244, 114, 182, 0.35), rgba(244, 114, 182, 0.55), rgba(244, 114, 182, 0.35));
+}
+.ty-cook-zone.perf {
+  position: absolute;
+  left: 43%;
+  width: 14%;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, #fef08a, #f59e0b);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ty-cook-zone.perf span {
+  font-size: 9px;
+  font-weight: 900;
+  color: #451a03;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ty-cook-pin {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px #0f172a, 0 0 12px #38bdf8;
+  pointer-events: none;
+}
+
 @media (min-width: 640px) {
   .ty-modal-mask { align-items: center; padding: 16px; }
   .ty-modal { border: 2px solid #ff758f; border-radius: 18px; }

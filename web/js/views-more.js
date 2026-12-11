@@ -413,15 +413,19 @@
       page.innerHTML = '<div class="sec" style="padding-top:6px">额度账号</div>' + usageHtml() +
         '<div class="sec">常用</div>' +
         '<div class="list boxed">' +
+        '<button class="un-row hot" id="tycoonOpen"><span class="ur-l"><b>🌸 星樱商业街</b><small>二次元模拟经营挂机 · 抽到的模型卡化身看板娘驻店打工</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="chatOpen"><span class="ur-l"><b>AI 对话</b><small>填好 API Key 就能在应用内聊，不用跳浏览器</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="bookOpen"><span class="ur-l"><b>模型图鉴</b><small>抽到的卡都收在这里</small></span><span class="ar">›</span></button>' +
-        '<button class="un-row hot" id="tycoonOpen"><span class="ur-l"><b>星樱商业街</b><small>二次元挂机经营 · 抽到的模型看板娘都能入驻打工</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="duelOpen"><span class="ur-l"><b>模型对决</b><small>用榜单上的模型卡打一局七圣召唤式对战</small></span><span class="ar">›</span></button></div>' +
         '<div class="sec">更多</div>' +
         '<div class="list boxed">' +
         '<button class="un-row" id="wsOpen"><span>插件工坊</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div>';
       bindUsage(page);
+      $('#tycoonOpen').onclick = function () {
+        if (w.Tycoon && w.Tycoon.open) { w.Tycoon.open(); return; }
+        toast('商业街模块还没加载');
+      };
       $('#bookOpen').onclick = function () { go('game', 'book'); };
       $('#wsOpen').onclick = function () { go('workshop'); };
       // AI 对话：模块没加载也只提示，不报错（chat.js 由 index.html 引入）
@@ -435,11 +439,6 @@
         var D = w.Duel;
         if (D && D.open) { D.open(); return; }
         toast('对决模块还没加载');
-      };
-      $('#tycoonOpen').onclick = function () {
-        var T = w.Tycoon;
-        if (T && T.open) { T.open(); return; }
-        toast('商业街模块还没加载');
       };
       $('#miscOpen').onclick = function () { go('misc'); };
     }

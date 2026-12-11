@@ -32,6 +32,41 @@
     toast._t = setTimeout(function () { el.hidden = true; }, 2400);
   }
 
+  function playSfx(kind, tier) {
+    try { if (w.GameSound && w.GameSound.sfx) w.GameSound.sfx(kind, tier); } catch (e) {}
+  }
+
+  function flyCoins(fromX, fromY, count) {
+    if (!layer || !fromX || !fromY) return;
+    var target = doc.getElementById('tyGold');
+    if (!target || !target.getBoundingClientRect) return;
+    var tr = target.getBoundingClientRect();
+    var tx = tr.left + tr.width * 0.5, ty = tr.top + tr.height * 0.5;
+    var n = Math.min(7, Math.max(2, count || 3));
+    for (var i = 0; i < n; i++) {
+      (function (idx) {
+        var el = doc.createElement('i');
+        el.className = 'ty-fly-coin';
+        var sx = fromX + (Math.random() - 0.5) * 28;
+        var sy = fromY + (Math.random() - 0.5) * 18;
+        el.style.left = sx + 'px';
+        el.style.top = sy + 'px';
+        el.style.setProperty('--dx', (tx - sx).toFixed(1) + 'px');
+        el.style.setProperty('--dy', (ty - sy).toFixed(1) + 'px');
+        el.style.animationDelay = (idx * 38) + 'ms';
+        layer.appendChild(el);
+        setTimeout(function () {
+          if (el.parentNode) el.parentNode.removeChild(el);
+          if (idx === n - 1 && target.parentNode) {
+            target.parentNode.classList.remove('ty-pop');
+            void target.parentNode.offsetWidth;
+            target.parentNode.classList.add('ty-pop');
+          }
+        }, 560 + idx * 38);
+      })(i);
+    }
+  }
+
   // ==================== 状态初始化与存档 ====================
   function mkPitch(gps) {
     var tpl = D.PITCHES[Math.floor(Math.random() * D.PITCHES.length)];
@@ -82,6 +117,11 @@
       upgMode: 1,
       shops: shops,
       cardStars: {}, // modelKey -> 特训星级 (1~5)
+      prodStars: {}, // shopId:prodId -> 火候品级 (1~3)
+      hawkCd: {},    // shopId -> 店前揽客冷却截止时间戳
+      chefCd: {},    // shopId -> 主厨特调冷却截止时间戳
+      combo: 0,
+      comboUntil: 0,
 
       // 首席秘书娘互动与好感
       secKey: '',
@@ -163,6 +203,7 @@
 
   function getOwnedCards() {
     var col = (w.Game && w.Game.collectedMap) ? w.Game.collectedMap() : {};
+    var dupes = (w.Game && w.Game.dupeMap) ? w.Game.dupeMap() : {};
     var cat = getCatalogMap().map;
     var out = [], k;
     var rarRank = { UR: 4, SSR: 3, SR: 2, R: 1 };
@@ -172,6 +213,11 @@
         m = { key: k, name: k, creator: col[k] || 'OpenAI', rarity: 'R', score: 30, axes: [40, 50, 50, 50, 40, 50] };
       }
       var wf = TS.resolveCardWaifu(m);
+      var dupCnt = dupes[m.key] || 0;
+      var trained = S.cardStars[m.key] || 1;
+      // 抽卡重复卡联动：每抽到 2 张同款重复卡自动解锁 +1★ 潜能突破（最多直升 +2★），与星钻特训叠加封顶 5★
+      var freeBonus = Math.min(2, Math.floor(dupCnt / 2));
+      var effStars = Math.min(5, trained + freeBonus);
       out.push({
         key: m.key,
         name: m.name,
@@ -180,7 +226,9 @@
         score: typeof m.score === 'number' ? m.score : 35,
         axes: m.axes || [50, 50, 50, 50, 50, 50],
         waifu: wf,
-        stars: S.cardStars[m.key] || 1
+        dupes: dupCnt,
+        trainedStars: trained,
+        stars: effStars
       });
     }
     out.sort(function (a, b) {
@@ -239,19 +287,17 @@
     return { bonus: bonus, activeIds: activeIds };
   }
 
-  // 计算单张模型卡对指定商铺的营收加成与省钱折扣
+  // 计算单张模型卡对指定商铺的营收加成与省钱折扣（严格走 D.CALC 线性加法池，杜绝指数膨胀）
   function calcCardShopEffect(card, shopDef) {
     if (!card) return { bonus: 0, matched: false, saveDisc: 0 };
     var cb = D.CARD_BALANCE;
     var rar = card.rarity || 'R';
-    var base = (cb.rarityBase[rar] || 0.22) + (card.score || 30) * (cb.scoreSlope[rar] || 0.0035);
     var famCfg = D.FAMILIES[card.waifu.fam];
     var matched = !!(famCfg && shopDef && famCfg.specialty === shopDef.cat);
-    if (matched) base += cb.specialtyBonus;
-    var starMult = 1 + ((card.stars || 1) - 1) * cb.starMultStep;
+    var bonus = D.CALC.cardBonus(rar, card.score || 30, card.stars || 1, matched);
     var saveAxis = (card.axes && typeof card.axes[3] === 'number') ? card.axes[3] : 50;
-    var saveDisc = Math.min(0.14, (saveAxis / 100) * 0.12); // 每名高省钱轴店员可减免最高 12% 升级费
-    return { bonus: base * starMult, matched: matched, saveDisc: saveDisc };
+    var saveDisc = Math.min(cb.saveDiscPerCard, (saveAxis / 100) * cb.saveDiscPerCard);
+    return { bonus: bonus, matched: matched, saveDisc: saveDisc };
   }
 
   function shopMilestoneMult(lv) {
@@ -262,41 +308,50 @@
     return m;
   }
 
+  function prodQualityMult(shopId, prodId) {
+    var st = (S.prodStars && S.prodStars[shopId + ':' + prodId]) || 1;
+    return st >= 3 ? 1.25 : st === 2 ? 1.12 : 1.0;
+  }
+
   function getShopBreakdown(shopDef, ownedMap, bondBonus, now) {
     var st = S.shops[shopDef.id];
-    if (!st || !st.owned) return { gps: 0, staffRate: 0, saveDisc: 0, msMult: 1 };
-    var lvScale = 1 + (st.level - 1) * 0.28;
+    if (!st || !st.owned) return { gps: 0, baseGpsNow: 0, staffRate: 0, rawStaffRate: 0, saveDisc: 0, msMult: 1 };
     var msMult = shopMilestoneMult(st.level);
     var prodMult = 0, i;
     for (i = 0; i < shopDef.products.length; i++) {
-      if (st.prods.indexOf(shopDef.products[i].id) >= 0) prodMult += shopDef.products[i].mult;
+      var pd = shopDef.products[i];
+      if (st.prods.indexOf(pd.id) >= 0) prodMult += pd.mult * prodQualityMult(shopDef.id, pd.id);
     }
-    var staffRate = 0, saveDisc = relicBonus('upg_discount');
+    var rawStaffRate = 0, saveDisc = relicBonus('upg_discount');
     for (i = 0; i < st.staffIds.length; i++) {
       var ck = st.staffIds[i];
       if (ck && ownedMap[ck]) {
         var ef = calcCardShopEffect(ownedMap[ck], shopDef);
-        staffRate += ef.bonus;
+        rawStaffRate += ef.bonus;
         saveDisc += ef.saveDisc;
       }
     }
-    saveDisc = Math.min(0.45, saveDisc);
+    // 店员总加成走软上限曲线（最高逼近 +300%），所有常驻加成进入同一加法池
+    var staffRate = D.CALC.softCap(rawStaffRate, D.CARD_BALANCE.staffSoftCap);
+    saveDisc = Math.min(D.CARD_BALANCE.saveDiscCap || 0.35, saveDisc);
 
     var catRelic = relicBonus('cat_' + shopDef.cat);
     var globalRelic = relicBonus('global_gps');
-    var secBonus = (S.secLv - 1) * 0.08;
-    var feverMult = (S.feverUntil > now) ? 2.5 : 1;
-    var festMult = 1;
+    var secBonus = (S.secLv - 1) * 0.06;
+    var pool = prodMult + staffRate + bondBonus + globalRelic + catRelic + secBonus;
+
+    var temp = 0;
+    if (S.feverUntil > now) temp += 0.85;
     if (S.activeFestival && S.activeFestival.endAt > now) {
       var fd = D.FESTIVALS.filter(function (f) { return f.id === S.activeFestival.id; })[0];
       if (fd && fd.targetCats.indexOf(shopDef.cat) >= 0) {
-        festMult = fd.mult + relicBonus('fest_mult');
+        temp += Math.max(0.5, (fd.mult - 1) + relicBonus('fest_mult') * 0.5);
       }
     }
 
-    var gps = shopDef.baseGps * lvScale * msMult * (1 + prodMult) * (1 + staffRate) *
-      (1 + bondBonus + globalRelic + catRelic + secBonus) * feverMult * festMult;
-    return { gps: gps, staffRate: staffRate, saveDisc: saveDisc, msMult: msMult };
+    var baseGpsNow = D.CALC.shopGps(shopDef.baseGps, st.level, msMult, pool, 0);
+    var gps = D.CALC.shopGps(shopDef.baseGps, st.level, msMult, pool, temp);
+    return { gps: gps, baseGpsNow: baseGpsNow, staffRate: staffRate, rawStaffRate: rawStaffRate, saveDisc: saveDisc, msMult: msMult };
   }
 
   function getTotalGps(now) {
@@ -307,6 +362,18 @@
     var sum = 0;
     for (i = 0; i < D.SHOPS.length; i++) {
       sum += getShopBreakdown(D.SHOPS[i], cmap, bb, now).gps;
+    }
+    return sum;
+  }
+
+  // 无临时爆发倍率（排除 FEVER / 祭典）的稳态基准秒产：所有事件/远征/彩票/互动收益一律以此为基准，彻底斩断倍率套娃！
+  function getBaseGps() {
+    var cards = getOwnedCards(), cmap = {}, i;
+    for (i = 0; i < cards.length; i++) cmap[cards[i].key] = cards[i];
+    var bb = activeFamilyBondBonus(cards).bonus;
+    var sum = 0;
+    for (i = 0; i < D.SHOPS.length; i++) {
+      sum += getShopBreakdown(D.SHOPS[i], cmap, bb, 0).baseGpsNow;
     }
     return sum;
   }
@@ -368,11 +435,11 @@
     var maxHours = 24 + watchLv * 12;
     var awaySec = Math.min(maxHours * 3600, rawSec);
 
-    var gps = getTotalGps(now);
+    var gps = getBaseGps();
     var eff = 1.0 + relicBonus('offline_cap'); // 基础即 100% 满速无折损！
     var offGold = Math.round(gps * awaySec * eff);
     if (S.secLv >= 3 && gps > 0) {
-      offGold += Math.round(Math.floor(awaySec / 10) * gps * 1.5);
+      offGold += Math.round(Math.floor(awaySec / 14) * gps * 1.1);
     }
     if (offGold > 0) S.gold += offGold;
 
@@ -449,13 +516,13 @@
     var dt = Math.max(0, (now - S.lastTickAt) / 1000);
     S.lastTickAt = now;
 
-    var gps = getTotalGps(now);
+    var gps = getTotalGps(now), baseGps = getBaseGps();
     if (gps > 0 && dt > 0) S.gold += gps * dt;
 
-    // 首席秘书 Lv.3+ 特权：每 10 秒自动巡店收一次小费！
-    if (S.secLv >= 3 && gps > 0 && now - (S.lastAutoTipAt || 0) >= 10000) {
+    // 首席秘书 Lv.3+ 特权：每 14 秒自动接待一次街区顾客！
+    if (S.secLv >= 3 && baseGps > 0 && now - (S.lastAutoTipAt || 0) >= 14000) {
       S.lastAutoTipAt = now;
-      S.gold += gps * 1.5;
+      S.gold += baseGps * 1.1;
     }
 
     // 刮刮乐补货
@@ -625,10 +692,13 @@
     var dExp = doc.getElementById('tyDotExp');
     if (dExp) { dExp.hidden = !(expReady > 0 || S.relicBoxes > 0); dExp.textContent = expReady + S.relicBoxes; }
 
-    var pks = (w.Game && w.Game.packCounts) ? w.Game.packCounts() : { basic: 0 };
-    var totPacks = (pks.basic || 0) + (pks.sr || 0) + (pks.ssr || 0) + (pks.ur || 0);
+    var pks = (w.Game && w.Game.packCounts) ? w.Game.packCounts() : { basic: 0, v: {} };
+    var vPacks = 0;
+    if (pks.v) Object.keys(pks.v).forEach(function (vk) { vPacks += pks.v[vk] || 0; });
+    var rwSum = (w.Game && w.Game.rewardSummary) ? w.Game.rewardSummary().totalCount : 0;
+    var totAgBadge = (pks.basic || 0) + (pks.sr || 0) + (pks.ssr || 0) + (pks.ur || 0) + vPacks + rwSum;
     var dAg = doc.getElementById('tyDotAg');
-    if (dAg) { dAg.hidden = !(totPacks > 0); dAg.textContent = totPacks > 99 ? '99+' : totPacks; }
+    if (dAg) { dAg.hidden = !(totAgBadge > 0); dAg.textContent = totAgBadge > 99 ? '99+' : totAgBadge; }
 
     var qReady = D.QUESTS.filter(function (q) { return !S.claimedQuests[q.id] && questProg(q) >= q.need; }).length;
     var dQu = doc.getElementById('tyDotQu');
@@ -655,7 +725,7 @@
         '<div class="ty-sec-body">' +
           '<div class="ty-sec-hd">' +
             '<span class="ty-sec-name">[' + esc(sec.waifu.famTitle) + '] ' + esc(sec.waifu.skinName) + '</span>' +
-            '<span class="ty-tag">营收光环 +' + ((S.secLv - 1) * 8) + '%</span>' +
+            '<span class="ty-tag">营收光环 +' + ((S.secLv - 1) * 6) + '%</span>' +
           '</div>' +
           '<div class="ty-bubble">' + esc(line) + '</div>' +
           '<div class="ty-sec-btns">' +
@@ -682,18 +752,19 @@
     if (fest) {
       var fd = D.FESTIVALS.filter(function (x) { return x.id === fest.id; })[0];
       festStrip = '<div class="ty-event-strip" style="background:linear-gradient(90deg,#db2777,#7c3aed);">' +
-        '<span>' + fd.icon + ' 祭典狂欢中 (' + Math.ceil((fest.endAt - now) / 1000) + 's) · 评委考核点击 ' + fest.clicks + '/' + fd.goalClicks + '</span>' +
-        '<span class="ty-tag">' + (fest.goalDone ? '🏆金奖已达成!' : '猛戳街景商铺!') + '</span></div>';
+        '<span>' + fd.icon + ' 祭典狂欢中 (' + Math.ceil((fest.endAt - now) / 1000) + 's) · 互动接待 ' + fest.clicks + '/' + fd.goalClicks + '</span>' +
+        '<span class="ty-tag">' + (fest.goalDone ? '🏆金奖已达成!' : '点顾客气泡/揽客!') + '</span></div>';
     }
 
+    var comboOn = (S.combo > 1 && S.comboUntil > now);
     var stageHtml =
       '<div class="ty-stage-card" style="margin-top:8px;">' +
         '<div class="ty-dist-bar">' + distChips + '</div>' +
         evHtml + festStrip +
         '<div class="ty-canvas-wrap"><canvas id="tyStreetCanvas" width="780" height="192"></canvas></div>' +
         '<div class="ty-stage-foot">' +
-          '<span>🌙 支持切后台/锁屏/关App 100%满速挂机 · 点店铺收小费</span>' +
-          '<span>看板娘：' + cards.length + ' 人</span>' +
+          '<span>🍵 点街上<b>顾客心愿气泡</b>连击接待 · 点店铺<b>📣揽客</b>召唤客潮</span>' +
+          '<span>' + (comboOn ? ('<b style="color:#ff8fab;">🔥接客 ' + S.combo + ' 连击!</b> · ') : '') + '看板娘 ' + cards.length + ' 人</span>' +
         '</div>' +
       '</div>';
 
@@ -705,24 +776,7 @@
     }
   }
 
-  function onCanvasTap(e) {
-    var hit = stage.hitShop(e.clientX, e.clientY, S.currentDistrict);
-    if (!hit) return;
-    var sh = hit.shop, st = S.shops[sh.id];
-    if (!st.owned) {
-      toast('【' + sh.name + '】待开业，需 ' + fmt(sh.buyCost) + ' 金币');
-      return;
-    }
-    var gps = Math.max(2, getTotalGps(Date.now()));
-    var tipMult = 0.38 * (1 + relicBonus('tip_mult'));
-    var crit = Math.random() < 0.18;
-    var gain = Math.max(2, Math.round(gps * tipMult * (crit ? 2.5 : 1)));
-    S.gold += gain;
-    var fevOn = addFever(2.5);
-    stage.spawnFloater(hit.x + hit.w / 2, hit.y + 28, (crit ? '暴击! +' : '+') + fmt(gain) + '🪙', crit ? '#f472b6' : '#fde047');
-
-    // 祭典评委考核计数
-    var now = Date.now();
+  function bumpFestProgress(now) {
     if (S.activeFestival && S.activeFestival.endAt > now && !S.activeFestival.goalDone) {
       S.activeFestival.clicks += 1;
       var fd = D.FESTIVALS.filter(function (x) { return x.id === S.activeFestival.id; })[0];
@@ -733,15 +787,72 @@
         S.gifts.g_daifuku = (S.gifts.g_daifuku || 0) + 1;
         if (fd.id === 'f_acg') S.vouchers += 1;
         if (fd.id === 'f_cyber') S.intelCards += 1;
+        playSfx('levelUp');
         toast('🏆 达成评委【' + fd.judge + '】考核！荣获奇物盲盒与好感伴手礼！');
       }
       renderHeader();
     }
-    if (fevOn) toast('🔥 全街热力满100%！开启 ×2.5倍 FEVER 狂欢时刻！');
+  }
+
+  function onCanvasTap(e) {
+    var now = Date.now();
+    var hit = stage.hitInteractive ? stage.hitInteractive(e.clientX, e.clientY, S.currentDistrict) : stage.hitShop(e.clientX, e.clientY, S.currentDistrict);
+    if (!hit) return;
+    var baseGps = Math.max(2, getBaseGps());
+    var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
+
+    // 1) 命中逛街顾客的点单心愿气泡（有节奏连击与声效，告别无脑狂点建筑）
+    if (hit.type === 'wish') {
+      var wsh = hit.wish;
+      S.combo = (S.comboUntil > now) ? Math.min(10, (S.combo || 0) + 1) : 1;
+      S.comboUntil = now + 5500;
+      var comboMult = 1 + (S.combo - 1) * 0.06; // 最高 1.54x，绝不指数失控
+      var gain = Math.max(3, Math.round(baseGps * 1.45 * wsh.mult * comboMult * tipRelic));
+      S.gold += gain;
+      var fevOn = addFever(wsh.fev || 5);
+      playSfx(wsh.kind === 'vip' ? 'fav' : 'cell', S.combo);
+      flyCoins(e.clientX, e.clientY, wsh.kind === 'vip' ? 6 : 3);
+      stage.spawnFloater(hit.x, hit.y, (S.combo > 1 ? S.combo + '连击! ' : '') + wsh.icon + ' +' + fmt(gain) + '🪙', wsh.col);
+      bumpFestProgress(now);
+      if (fevOn) { playSfx('levelUp'); toast('🔥 全街热力满100%！开启 +85% FEVER 狂欢时刻！'); }
+      patchTop();
+      return;
+    }
+
+    // 2) 命中商铺建筑：触发带冷却的【📣 看板娘店前揽客】（召唤心愿顾客潮，不再支持无限连点刷钱漏洞！）
+    var sh = hit.shop, st = S.shops[sh.id];
+    if (!st.owned) {
+      playSfx('tick');
+      if (S.unlockedDist[sh.district] && S.gold >= sh.buyCost) {
+        toast('💡 资金已够！在下方列表即可盘下【' + sh.name + '】开业');
+      } else {
+        toast('【' + sh.name + '】待开业，需 ' + fmt(sh.buyCost) + ' 金币');
+      }
+      return;
+    }
+    S.hawkCd = S.hawkCd || {};
+    var cdLeft = Math.ceil(((S.hawkCd[sh.id] || 0) - now) / 1000);
+    if (cdLeft > 0) {
+      playSfx('tick');
+      stage.spawnFloater(hit.x + hit.w / 2, hit.y + 24, '📣揽客准备中 ' + cdLeft + 's · 快点街上顾客气泡!', '#94a3b8');
+      return;
+    }
+    S.hawkCd[sh.id] = now + 12000; // 每店 12 秒揽客冷却
+    var summoned = stage.summonCustomers ? stage.summonCustomers(2) : 0;
+    var hawkGain = Math.max(3, Math.round(baseGps * 1.2 * tipRelic));
+    S.gold += hawkGain;
+    var fevOn2 = addFever(6);
+    playSfx('claim');
+    flyCoins(e.clientX, e.clientY, 4);
+    if (stage.spawnBurst) stage.spawnBurst(hit.x + hit.w / 2, hit.y + 38, '#ff8fab');
+    stage.spawnFloater(hit.x + hit.w / 2, hit.y + 24, '📣元气揽客! +' + fmt(hawkGain) + '🪙' + (summoned ? ' (客潮+' + summoned + ')' : ''), '#ff8fab');
+    bumpFestProgress(now);
+    if (fevOn2) { playSfx('levelUp'); toast('🔥 全街热力满100%！开启 +85% FEVER 狂欢时刻！'); }
     patchTop();
   }
 
   // ==================== 六大子页面内容渲染 ====================
+  var prevTab = 'shops';
   function renderBody() {
     var area = doc.getElementById('tyBodyArea');
     if (!area) return;
@@ -749,6 +860,8 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('on', btns[i].getAttribute('data-ty-tab') === curTab);
     }
+    var switched = prevTab !== curTab;
+    prevTab = curTab;
     if (curTab === 'shops') area.innerHTML = htmlShops();
     else if (curTab === 'lottery') area.innerHTML = htmlLottery();
     else if (curTab === 'invest') {
@@ -760,6 +873,11 @@
     else if (curTab === 'exp') area.innerHTML = htmlExpRelics();
     else if (curTab === 'agency') area.innerHTML = htmlAgency();
     else if (curTab === 'quests') area.innerHTML = htmlQuests();
+    if (switched) {
+      area.classList.remove('ty-tab-in');
+      void area.offsetWidth;
+      area.classList.add('ty-tab-in');
+    }
     patchTop();
   }
 
@@ -772,12 +890,13 @@
     var ul = S.unlockedDist[dist.id];
     var now = Date.now();
 
-    var h = '<div class="ty-sec-title"><span>🎪 商业街主题祭典企划</span><span class="ty-tag">限时×3爆发 & 评委金奖</span></div>';
+    var h = '<div class="ty-sec-title"><span>🎪 商业街主题祭典企划</span><span class="ty-tag">限时爆发 & 评委金奖</span></div>';
     h += '<div class="ty-card"><div style="display:flex;gap:6px;overflow-x:auto;">';
+    var baseG = Math.max(5, getBaseGps());
     for (i = 0; i < D.FESTIVALS.length; i++) {
       var f = D.FESTIVALS[i];
       var cdLeft = Math.max(0, Math.ceil(((S.festCdUntil[f.id] || 0) - now) / 1000));
-      var fCost = Math.max(180, Math.round(Math.max(5, getTotalGps(now)) * f.costGpsSec));
+      var fCost = Math.max(180, Math.round(baseG * f.costGpsSec));
       var running = S.activeFestival && S.activeFestival.endAt > now;
       h += '<div style="min-width:210px;background:#151833;border:1px solid #3f4880;border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:5px;">' +
         '<b style="font-size:12.5px;">' + f.icon + ' ' + esc(f.name) + '</b>' +
@@ -835,13 +954,21 @@
           h += '<div style="font-size:11px;background:#141730;padding:4px 8px;border-radius:7px;display:flex;justify-content:space-between;color:#fde047;">' +
             '<span>🎯 下档里程碑：Lv.' + nextMs.lv + ' ' + esc(nextMs.label) + '</span><span>' + st.level + '/' + nextMs.lv + '</span></div>';
         }
-        // 招牌品研发
-        h += '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + sh.products.map(function (p) {
+        // 招牌品研发 + 火候手调小游戏
+        var chefLeft = Math.max(0, Math.ceil((((S.chefCd && S.chefCd[sh.id]) || 0) - now) / 1000));
+        h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' + sh.products.map(function (p) {
           var done = st.prods.indexOf(p.id) >= 0;
+          var pStar = (S.prodStars && S.prodStars[sh.id + ':' + p.id]) || 1;
           var canP = !done && st.level >= p.lv && S.gold >= p.cost;
-          return '<button class="ty-btn sm' + (done ? ' green' : '') + '" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (done || !canP ? ' disabled' : '') + '>' +
-            (done ? '✅ ' + esc(p.name) : '🍽️ ' + esc(p.name) + '(Lv.' + p.lv + '·' + fmt(p.cost) + '金)') + '</button>';
-        }).join('') + '</div>';
+          if (done) {
+            return '<button class="ty-btn sm ' + (pStar >= 3 ? 'gold' : 'green') + '" data-ty="recook-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' +
+              '🍳 ' + esc(p.name) + ' ' + '★'.repeat(pStar) + (pStar < 3 ? (chefLeft > 0 ? ' (' + chefLeft + 's)' : ' · 提品') : ' 极品') + '</button>';
+          }
+          return '<button class="ty-btn sm cyan" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (!canP ? ' disabled' : '') + '>' +
+            '🍳 研制 ' + esc(p.name) + ' (Lv.' + p.lv + '·' + fmt(p.cost) + '金)</button>';
+        }).join('') +
+        (st.prods.length ? '<button class="ty-btn sm pink" data-ty="chef-rush" data-sh="' + sh.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' + (chefLeft > 0 ? ('🔥特调冷却 ' + chefLeft + 's') : '🔥主厨特调秀') + '</button>' : '') +
+        '</div>';
 
         // 看板娘槽位
         h += '<div class="ty-slots">' + st.staffIds.map(function (ck, sIdx) {
@@ -871,7 +998,7 @@
   // 2) 幸运彩票屋（星钻来源①）
   function htmlLottery() {
     var now = Date.now();
-    var rawGps = Math.max(4, getTotalGps(now) / (S.feverUntil > now ? 2.5 : 1));
+    var rawGps = Math.max(4, getBaseGps());
     var tCost = Math.max(D.SCRATCH_CFG.baseCost, Math.round(rawGps * D.SCRATCH_CFG.gpsCostMult));
     var rLeft = Math.max(0, Math.ceil((S.nextScratchAt - now) / 1000));
     var sc = S.scratch;
@@ -1044,30 +1171,77 @@
     return h;
   }
 
-  // 5) 看板娘事务所（深度联动 model-hub 原有抽卡包 + 特训升星 + 家族共鸣）
+  // 5) 看板娘事务所（100% 深度打通 model-hub 抽卡等级概率 / 保底 / 成就冷却奖励一键领 / 星辰商店 / 特训升星）
+  function fmtPct(v) {
+    var n = Number(v) || 0;
+    return n >= 10 ? n.toFixed(1) + '%' : n.toFixed(2) + '%';
+  }
+
   function htmlAgency() {
     var cards = getOwnedCards();
     var pks = (w.Game && w.Game.packCounts) ? w.Game.packCounts() : { basic: 0, sr: 0, ssr: 0, ur: 0, v: {} };
+    var gst = (w.Game && w.Game.status) ? w.Game.status() : { level: 1, cells: 0, stardust: 0, rates: { R: 87.65, SR: 10.5, SSR: 1.6, UR: 0.25 }, pityLeft: { SR: 10, SSR: 45, UR: 80 }, shop: [] };
+    var rws = (w.Game && w.Game.rewardSummary) ? w.Game.rewardSummary() : { totalCount: 0, items: [], timeNextSec: 0 };
     var fb = activeFamilyBondBonus(cards);
+    var vKeys = Object.keys(pks.v || {}).filter(function (vk) { return (pks.v[vk] || 0) > 0; });
 
-    var h = '<div class="ty-card" style="background:linear-gradient(120deg,rgba(24,22,54,0.92),rgba(66,24,78,0.82)),url(assets/tycoon/anime_gacha_banner.jpg) center/cover;border-color:#ff8fab;">' +
-      '<b style="font-size:15px;">✨ 星樱事务所 × 模型抽卡联动补给站</b>' +
-      '<small style="color:#f1f5f9;font-size:11.5px;line-height:1.45;">商业街赚到的【💎星钻】可直接兑换本软件<b>原生模型补充包（最高直兑 UR 传说包！）</b>。所有抽到的模型看板娘实时同步至此，可驻店、可当秘书、可远征！</small>' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">' +
-        '<span class="ty-tag">持有基础包:' + (pks.basic || 0) + '</span>' +
+    // ① 抽卡等级 × 实时概率 × 保底进度 × 一键领完抽卡成就/冷却奖励（无需退出商业街！）
+    var h = '<div class="ty-card" style="background:linear-gradient(125deg,rgba(24,22,54,0.95),rgba(66,24,78,0.86)),url(assets/tycoon/anime_gacha_banner.jpg) center/cover;border-color:#ff8fab;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+        '<b style="font-size:14.5px;">✨ 星樱事务所 × 模型抽卡总控台</b>' +
+        '<span class="ty-tag" style="background:#3b0764;border-color:#f472b6;color:#fde047;">抽卡 Lv.' + gst.level + ' (' + gst.cells + '/10格) · ✨星辰 ' + gst.stardust + '</span>' +
+      '</div>' +
+      '<div style="background:rgba(12,14,32,0.78);border:1px solid rgba(244,114,182,0.35);border-radius:10px;padding:7px 9px;font-size:11px;display:flex;flex-direction:column;gap:4px;">' +
+        '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">' +
+          '<span>📈 <b>当前等级概率</b> (随Lv平滑上升)：</span>' +
+          '<span>R <b>' + fmtPct(gst.rates.R) + '</b> · <span style="color:#60a5fa">SR <b>' + fmtPct(gst.rates.SR) + '</b></span> · <span style="color:#fbbf24">SSR <b>' + fmtPct(gst.rates.SSR) + '</b></span> · <span style="color:#f472b6">UR <b>' + fmtPct(gst.rates.UR) + '</b></span></span>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:space-between;color:#cbd5e1;flex-wrap:wrap;gap:4px;">' +
+          '<span>🛡️ 保底：SR <b>' + gst.pityLeft.SR + '</b>包 · SSR <b>' + gst.pityLeft.SSR + '</b>包 · UR <b>' + gst.pityLeft.UR + '</b>包内必出</span>' +
+          '<span>⏱️ 冷却包：' + (rws.timePending > 0 ? ('<b style="color:#4ade80;">待领 ' + rws.timePending + ' 包!</b>') : ('下份 ' + Math.floor((rws.timeNextSec || 0) / 60) + '分' + ((rws.timeNextSec || 0) % 60) + '秒')) + '</span>' +
+        '</div>' +
+      '</div>';
+
+    if (rws.totalCount > 0) {
+      var previewNames = rws.items.slice(0, 3).map(function (it) { return it.name + '(' + it.giveText + ')'; }).join('、');
+      if (rws.items.length > 3) previewNames += ' 等 ' + rws.items.length + ' 项';
+      h += '<div style="background:linear-gradient(90deg,rgba(22,163,74,0.28),rgba(234,179,8,0.25));border:1.5px solid #4ade80;border-radius:10px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+        '<div style="min-width:0;flex:1;"><b style="font-size:12.5px;color:#86efac;">🎁 抽卡成就与补给可领 (' + rws.totalCount + '项)</b>' +
+        '<div style="font-size:10.5px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(previewNames) + '</div></div>' +
+        '<button class="ty-btn sm green" data-ty="claim-gacha-all">一键全领</button></div>';
+    } else {
+      h += '<div style="font-size:11px;color:#cbd5e1;background:rgba(15,18,38,0.55);padding:5px 9px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;">' +
+        '<span>✅ 抽卡成就、每日登录、升级礼与冷却包均已同步领完（无需退出游戏）</span>' +
+        '<span style="color:#fde047;">实时互通</span></div>';
+    }
+
+    h += '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+        '<span class="ty-tag">基础包:' + (pks.basic || 0) + '</span>' +
         '<span class="ty-tag">SR包:' + (pks.sr || 0) + '</span>' +
         '<span class="ty-tag">SSR包:' + (pks.ssr || 0) + '</span>' +
         '<span class="ty-tag">UR包:' + (pks.ur || 0) + '</span>' +
+        vKeys.map(function (vk) { return '<span class="ty-tag" style="color:#5eead4;">' + esc(vk) + '包:' + pks.v[vk] + '</span>'; }).join('') +
       '</div>' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">' +
-        ((pks.basic || 0) > 0 ? '<button class="ty-btn cyan" style="flex:1;" data-ty="quick-open" data-t="basic">⚡ 现场拆基础包 (×' + pks.basic + ')</button>' : '') +
-        ((pks.sr || 0) > 0 ? '<button class="ty-btn cyan" style="flex:1;" data-ty="quick-open" data-t="sr">⚡ 拆SR包 (×' + pks.sr + ')</button>' : '') +
-        ((pks.ssr || 0) > 0 ? '<button class="ty-btn gold" style="flex:1;" data-ty="quick-open" data-t="ssr">⚡ 拆SSR包 (×' + pks.ssr + ')</button>' : '') +
-        ((pks.ur || 0) > 0 ? '<button class="ty-btn pink" style="flex:1;" data-ty="quick-open" data-t="ur">⚡ 拆UR传说包! (×' + pks.ur + ')</button>' : '') +
-        '<button class="ty-btn sm" data-ty="goto-gacha">🎴 去抽卡页手撕封条 ›</button>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        ((pks.basic || 0) > 0 ? '<button class="ty-btn cyan" style="flex:1;" data-ty="quick-open" data-t="basic" data-n="1">⚡ 拆基础包 (×' + pks.basic + ')</button>' : '') +
+        ((pks.basic || 0) >= 2 ? '<button class="ty-btn gold" style="flex:1;" data-ty="quick-open" data-t="basic" data-n="' + Math.min(10, pks.basic) + '">🔥 连拆' + Math.min(10, pks.basic) + '包!</button>' : '') +
+        ((pks.sr || 0) > 0 ? '<button class="ty-btn cyan" style="flex:1;" data-ty="quick-open" data-t="sr" data-n="1">⚡ 拆SR包 (×' + pks.sr + ')</button>' : '') +
+        ((pks.ssr || 0) > 0 ? '<button class="ty-btn gold" style="flex:1;" data-ty="quick-open" data-t="ssr" data-n="1">⚡ 拆SSR包 (×' + pks.ssr + ')</button>' : '') +
+        ((pks.ur || 0) > 0 ? '<button class="ty-btn pink" style="flex:1;" data-ty="quick-open" data-t="ur" data-n="1">🌈 拆UR传说包! (×' + pks.ur + ')</button>' : '') +
+        vKeys.map(function (vk) {
+          return '<button class="ty-btn sm cyan" data-ty="quick-open-v" data-v="' + esc(vk) + '">🎯 拆' + esc(vk) + '包(×' + pks.v[vk] + ')</button>';
+        }).join('') +
+        '<button class="ty-btn sm" data-ty="goto-gacha">🎴 进3D手撕抽卡台 ›</button>' +
       '</div></div>';
 
-    // 星钻兑换卡包货架
+    if (gst.shop && gst.shop.length) {
+      h += '<div class="ty-sec-title"><span>✨ 重复卡星辰直兑站</span><span class="ty-tag">持有 ' + gst.stardust + ' 星辰</span></div>';
+      h += '<div class="ty-card"><div style="display:flex;gap:6px;overflow-x:auto;">' + gst.shop.map(function (sit) {
+        return '<button class="ty-btn sm' + (gst.stardust >= sit.price ? ' pink' : '') + '" style="flex:none;" data-ty="buy-stardust" data-id="' + esc(sit.id) + '"' + (gst.stardust >= sit.price ? '' : ' disabled') + '>' +
+          esc(sit.name) + ' (' + sit.price + '✨)</button>';
+      }).join('') + '</div></div>';
+    }
+
     h += '<div class="ty-sec-title"><span>💎 星钻兑换原生抽卡包</span><span class="ty-tag">持有 ' + S.diamonds + ' 💎</span></div>';
     h += '<div class="ty-relic-grid">' + D.PACK_SHOP.map(function (it) {
       return '<div class="ty-card" style="padding:9px;border-color:' + it.color + '88;">' +
@@ -1079,7 +1253,6 @@
         '<button class="ty-btn sm cyan" data-ty="buy-pack" data-id="' + it.id + '"' + (S.diamonds >= it.costDia ? '' : ' disabled') + '>💎 ' + it.costDia + ' 星钻兑换并拆包</button></div>';
     }).join('') + '</div>';
 
-    // 七大家族共鸣羁绊
     h += '<div class="ty-sec-title"><span>💞 七大二次元家族共鸣光环</span><span class="ty-tag">总增益 +' + Math.round(fb.bonus * 100) + '%</span></div>';
     h += '<div class="ty-card" style="gap:6px;">' + D.FAMILY_BONDS.map(function (b) {
       var on = !!fb.activeIds[b.id];
@@ -1088,32 +1261,34 @@
         '<span style="color:' + (on ? '#4ade80' : '#64748b') + ';font-weight:700;white-space:nowrap;margin-left:6px;">' + (on ? '✔生效' : '未达成') + '</span></div>';
     }).join('') + '</div>';
 
-    // 看板娘名册与特训升星
-    h += '<div class="ty-sec-title"><span>👥 已签约看板娘名册 (' + cards.length + '人)</span><span class="ty-tag">支持星钻特训升5★</span></div>';
+    h += '<div class="ty-sec-title"><span>👥 已签约看板娘名册 (' + cards.length + '人)</span><span class="ty-tag">重复卡自动突破 / 星钻升5★</span></div>';
     if (!cards.length) {
-      h += '<div class="ty-card" style="text-align:center;padding:22px;color:#94a3b8;">还没有已收集的角色卡，快点上方「现场拆基础包」召唤你的第一批看板娘吧！</div>';
+      h += '<div class="ty-card" style="text-align:center;padding:22px;color:#94a3b8;">还没有已收集的角色卡，快点上方「拆基础包」召唤你的第一批看板娘吧！</div>';
     } else {
       h += '<div class="ty-relic-grid">' + cards.slice(0, 36).map(function (c) {
         var famCfg = D.FAMILIES[c.waifu.fam] || D.FAMILIES.Gemini;
         var ef = calcCardShopEffect(c, null);
+        var matchAdd = Math.round(((D.CARD_BALANCE.matchBonus && D.CARD_BALANCE.matchBonus[c.rarity]) || 0.1) * (1 + (c.stars - 1) * D.CARD_BALANCE.starMultStep) * 100);
         var asg = findCardAssignment(c.key);
-        var nextStarCost = c.stars < 5 ? D.CARD_BALANCE.starCosts[c.stars] : 0;
+        var rawCost = c.stars < 5 ? D.CARD_BALANCE.starCosts[c.trainedStars] : 0;
+        var oddDupeDisc = (c.dupes % 2 === 1) ? 0.75 : 1;
+        var nextStarCost = Math.max(8, Math.round(rawCost * oddDupeDisc));
         return '<div class="ty-card" style="padding:9px;">' +
           '<div style="display:flex;gap:8px;align-items:center;">' +
             '<img src="' + esc(TS.pxUrl(c.waifu.pxFile)) + '" style="width:46px;height:46px;image-rendering:pixelated;border-radius:10px;background:#131630;border:1.5px solid ' + famCfg.color + ';" alt="">' +
             '<div style="flex:1;min-width:0;">' +
               '<div style="font-weight:800;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><span class="ty-rar ' + c.rarity + '">' + c.rarity + '</span> ' + esc(c.waifu.skinName) + '</div>' +
-              '<div style="font-size:10.5px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">原型:' + esc(c.name) + '</div>' +
+              '<div style="font-size:10.5px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">原型:' + esc(c.name) + (c.dupes > 0 ? (' · 重复×' + c.dupes) : '') + '</div>' +
               '<div style="font-size:10.5px;color:#fde047;">' + '★'.repeat(c.stars) + ' · ' + esc(famCfg.specName) + '</div>' +
             '</div>' +
           '</div>' +
           '<div style="font-size:11px;color:#4ade80;display:flex;justify-content:space-between;">' +
-            '<span>驻店 +' + Math.round(ef.bonus * 100) + '% (对口再+50%)</span>' +
+            '<span>驻店 +' + Math.round(ef.bonus * 100) + '% (对口+' + matchAdd + '%)</span>' +
             '<span style="color:#94a3b8;">' + (asg ? esc(asg.label) : '空闲') + '</span>' +
           '</div>' +
           (c.stars < 5
-            ? '<button class="ty-btn sm gold" data-ty="train-star" data-k="' + esc(c.key) + '"' + (S.diamonds >= nextStarCost ? '' : ' disabled') + '>★ 特训升' + (c.stars + 1) + '星 (' + nextStarCost + '💎)</button>'
-            : '<span class="ty-tag" style="text-align:center;">🌟 已达最高 5★ 传说店长</span>') +
+            ? '<button class="ty-btn sm gold" data-ty="train-star" data-k="' + esc(c.key) + '"' + (S.diamonds >= nextStarCost ? '' : ' disabled') + '>★ 特训升' + (c.stars + 1) + '星 (' + nextStarCost + '💎' + (oddDupeDisc < 1 ? '·共鸣折' : '') + ')</button>'
+            : '<span class="ty-tag" style="text-align:center;">🌟 已达最高 5★ 王牌主理人</span>') +
         '</div>';
       }).join('') + '</div>';
     }
@@ -1166,10 +1341,47 @@
     mask.hidden = false;
     modalOpen = true;
   }
+  var cookGame = null;
+  function stopCookRaf() {
+    if (cookGame && cookGame.raf) { cancelAnimationFrame(cookGame.raf); cookGame.raf = 0; }
+  }
   function hideModal() {
+    stopCookRaf();
+    cookGame = null;
     var mask = doc.getElementById('tyModalMask');
     if (mask) mask.hidden = true;
     modalOpen = false;
+  }
+
+  function openCookMiniGame(shopDef, prodDef, mode) {
+    stopCookRaf();
+    cookGame = { shop: shopDef, prod: prodDef, mode: mode, pos: 12, dir: 1, spd: 118, raf: 0, last: 0 };
+    var title = mode === 'buy' ? ('🍳 招牌新品研制 · ' + prodDef.name) : mode === 'recook' ? ('🍳 火候提品挑战 · ' + prodDef.name) : ('🔥 主厨特调表演 · ' + shopDef.name);
+    var html =
+      '<div class="ty-sec-title"><span>' + esc(title) + '</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+      '<p style="margin:0;font-size:12px;color:#cbd5e1;line-height:1.45;">看准游标滑入中央 <b>🌟黄金绝味区 (PERFECT)</b> 的瞬间按下定格！品级越高，该招牌菜永久加成越高，并当场吸引街区心愿顾客！</p>' +
+      '<div class="ty-cook-gauge">' +
+        '<div class="ty-cook-zone great"></div>' +
+        '<div class="ty-cook-zone perf"><span>★PERFECT★</span></div>' +
+        '<i class="ty-cook-pin" id="tyCookPin" style="left:12%"></i>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;">' +
+        '<span>标准 ★ (×1.0)</span><span style="color:#f9a8d4;">绝赞 ★★ (×1.12)</span><span style="color:#fde047;font-weight:800;">神品 ★★★ (×1.25)</span>' +
+      '</div>' +
+      '<button class="ty-btn pink" style="min-height:46px;font-size:14px;" data-ty="cook-hit">🔥 把握火候 · 定格出锅！</button>';
+    showModal(html);
+    function step(ts) {
+      if (!cookGame || !modalOpen) return;
+      var dt = cookGame.last ? Math.min(0.05, (ts - cookGame.last) / 1000) : 0.016;
+      cookGame.last = ts;
+      cookGame.pos += cookGame.dir * cookGame.spd * dt;
+      if (cookGame.pos >= 96) { cookGame.pos = 96; cookGame.dir = -1; }
+      else if (cookGame.pos <= 4) { cookGame.pos = 4; cookGame.dir = 1; }
+      var pin = doc.getElementById('tyCookPin');
+      if (pin) pin.style.left = cookGame.pos.toFixed(1) + '%';
+      cookGame.raf = requestAnimationFrame(step);
+    }
+    cookGame.raf = requestAnimationFrame(step);
   }
 
   function openAssignModal(shopId, slotIdx) {
@@ -1210,7 +1422,7 @@
   function openGiftModal() {
     var needExp = S.secLv * 60;
     var h = '<div class="ty-sec-title"><span>🎁 秘书看板娘好感赠礼 (Lv.' + S.secLv + ')</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
-      '<small style="color:#cbd5e1;">当前好感进度：' + S.secExp + ' / ' + needExp + '（每升1级全街营收永久+8%，Lv.3解锁自动代收巡店小费！）</small>' +
+      '<small style="color:#cbd5e1;">当前好感进度：' + S.secExp + ' / ' + needExp + '（每升1级全街营收永久+6%，Lv.3解锁自动接待街区顾客！）</small>' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' + D.GIFTS.map(function (g) {
         var cnt = (S.gifts && S.gifts[g.id]) || 0;
         return '<div class="ty-card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:9px;">' +
@@ -1222,11 +1434,26 @@
 
   function showPackRevealModal(res) {
     if (!res || !res.cards || !res.cards.length) return;
-    var h = '<div class="ty-sec-title"><span>🎉 新看板娘签约报到！</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
-      '<div class="ty-relic-grid">' + res.cards.map(function (m) {
+    var bestTier = 0;
+    res.cards.forEach(function (m) {
+      var t = m.rarity === 'UR' ? 4 : m.rarity === 'SSR' ? 2 : m.rarity === 'SR' ? 1 : 0;
+      if (t > bestTier) bestTier = t;
+    });
+    playSfx('reveal', bestTier);
+    if (bestTier >= 2 && w.GamePolish && w.GamePolish.particles) {
+      try { w.GamePolish.particles(bestTier >= 4 ? 'petal' : 'star', bestTier >= 4 ? 32 : 16); } catch (e) {}
+    }
+    var sumBadges = '';
+    if (res.ups && res.ups.length) sumBadges += '<span class="ty-tag" style="color:#4ade80;">🎉 抽卡升至 Lv.' + res.ups[res.ups.length - 1] + ' (概率UP!)</span> ';
+    if (res.sdTotal > 0) sumBadges += '<span class="ty-tag" style="color:#c4b5fd;">✨ 重复折算 +' + res.sdTotal + ' 星辰 & 潜能累计</span>';
+    var h = '<div class="ty-sec-title"><span>🎉 看板娘签约报到 (×' + res.cards.length + ')</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+      (sumBadges ? '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + sumBadges + '</div>' : '') +
+      '<div class="ty-relic-grid">' + res.cards.map(function (m, idx) {
         var wf = TS.resolveCardWaifu(m);
-        return '<div class="ty-card" style="align-items:center;text-align:center;padding:10px;">' +
-          '<span class="ty-rar ' + m.rarity + '">' + m.rarity + '</span>' +
+        var isNew = res.fresh && res.fresh[idx];
+        return '<div class="ty-card" style="align-items:center;text-align:center;padding:10px;border-color:' + (m.rarity === 'UR' ? '#ec4899' : m.rarity === 'SSR' ? '#f59e0b' : m.rarity === 'SR' ? '#3b82f6' : 'rgba(129,140,248,0.3)') + ';">' +
+          '<div style="display:flex;gap:4px;align-items:center;"><span class="ty-rar ' + m.rarity + '">' + m.rarity + '</span>' +
+          (isNew ? '<span class="ty-tag" style="color:#4ade80;">NEW</span>' : '<span class="ty-tag" style="color:#c4b5fd;">潜能+</span>') + '</div>' +
           '<img src="' + esc(TS.pxUrl(wf.pxFile)) + '" style="width:64px;height:64px;image-rendering:pixelated;" alt="">' +
           '<b style="font-size:13px;">' + esc(wf.skinName) + '</b>' +
           '<small style="font-size:10.5px;color:#94a3b8;">[' + esc(wf.famTitle) + '] ' + esc(m.name) + '</small></div>';
@@ -1303,14 +1530,40 @@
       return;
     }
 
-    if (act === 'quick-open3' || act === 'quick-open') {
-      var pType = act === 'quick-open3' ? 'basic' : b.getAttribute('data-t');
-      var cnt = act === 'quick-open3' ? 3 : 1;
+    if (act === 'quick-open3' || act === 'quick-open' || act === 'quick-open-v') {
+      var isV = act === 'quick-open-v';
+      var pType = act === 'quick-open3' ? 'basic' : isV ? 'basic' : b.getAttribute('data-t');
+      var pVend = isV ? b.getAttribute('data-v') : null;
+      var cnt = act === 'quick-open3' ? 3 : Math.max(1, Number(b.getAttribute('data-n')) || 1);
       if (w.Game && w.Game.quickOpenPack) {
-        var r = w.Game.quickOpenPack(pType, null, cnt);
+        var r = w.Game.quickOpenPack(pType, pVend, cnt);
         if (r) {
           save(); renderHeader(); renderBody();
           showPackRevealModal(r);
+        }
+      }
+      return;
+    }
+    if (act === 'claim-gacha-all') {
+      if (w.Game && w.Game.claimAllRewards) {
+        var cr = w.Game.claimAllRewards();
+        save(); renderHeader(); renderBody();
+        if (cr && cr.count > 0) {
+          toast('🎁 一键领完 ' + cr.count + ' 项抽卡奖励：' + cr.text + '！');
+        } else {
+          toast('当前暂无待领的抽卡奖励');
+        }
+      }
+      return;
+    }
+    if (act === 'buy-stardust') {
+      if (w.Game && w.Game.buyStardust) {
+        var sr = w.Game.buyStardust(b.getAttribute('data-id'));
+        if (sr && sr.ok) {
+          save(); renderHeader(); renderBody();
+          toast('✨ 星辰兑换成功：获得 ' + sr.text + '！');
+        } else if (sr) {
+          toast(sr.error || '兑换失败');
         }
       }
       return;
@@ -1360,11 +1613,48 @@
       var sh3 = D.SHOPS.filter(function (x) { return x.id === b.getAttribute('data-sh'); })[0];
       var pid = b.getAttribute('data-p');
       var pr = sh3 && sh3.products.filter(function (x) { return x.id === pid; })[0];
-      if (pr && S.gold >= pr.cost && S.shops[sh3.id].level >= pr.lv) {
+      if (pr && S.gold >= pr.cost && S.shops[sh3.id].level >= pr.lv && S.shops[sh3.id].prods.indexOf(pid) < 0) {
         S.gold -= pr.cost; S.shops[sh3.id].prods.push(pid);
-        addFever(15); save(); renderBody();
-        toast('🍽️ 招牌爆品【' + pr.name + '】研发成功！');
+        S.prodStars = S.prodStars || {};
+        S.prodStars[sh3.id + ':' + pid] = 1;
+        save(); renderBody();
+        openCookMiniGame(sh3, pr, 'buy');
       }
+      return;
+    }
+    if (act === 'recook-prod' || act === 'chef-rush') {
+      var shC = D.SHOPS.filter(function (x) { return x.id === b.getAttribute('data-sh'); })[0];
+      if (!shC) return;
+      S.chefCd = S.chefCd || {};
+      if ((S.chefCd[shC.id] || 0) > Date.now()) return;
+      var pidC = b.getAttribute('data-p') || S.shops[shC.id].prods[0];
+      var prC = shC.products.filter(function (x) { return x.id === pidC; })[0] || shC.products[0];
+      openCookMiniGame(shC, prC, act === 'recook-prod' ? 'recook' : 'rush');
+      return;
+    }
+    if (act === 'cook-hit' && cookGame) {
+      var cg = cookGame;
+      stopCookRaf();
+      cookGame = null;
+      var pos = cg.pos;
+      var grade = (pos >= 43 && pos <= 57) ? 3 : (pos >= 28 && pos <= 72) ? 2 : 1;
+      var keyP = cg.shop.id + ':' + cg.prod.id;
+      S.prodStars = S.prodStars || {};
+      var prevStar = S.prodStars[keyP] || 1;
+      if (grade > prevStar) S.prodStars[keyP] = grade;
+      if (cg.mode !== 'buy') {
+        S.chefCd = S.chefCd || {};
+        S.chefCd[cg.shop.id] = Date.now() + 38000;
+      }
+      var baseG2 = Math.max(4, getBaseGps());
+      var rushBonus = Math.round(baseG2 * (grade === 3 ? 6.5 : grade === 2 ? 3.8 : 2.0));
+      S.gold += rushBonus;
+      var fevHit = addFever(grade === 3 ? 34 : grade === 2 ? 22 : 14);
+      if (stage.summonCustomers) stage.summonCustomers(grade);
+      playSfx(grade === 3 ? 'levelUp' : grade === 2 ? 'claim' : 'cell', grade);
+      hideModal(); save(); renderHeader(); renderBody();
+      var gTxt = grade === 3 ? '🌟 PERFECT 神级火候 (★★★)！' : grade === 2 ? '✨ GREAT 绝赞火候 (★★)！' : '🍽️ GOOD 标准出锅 (★)！';
+      toast(gTxt + ' 特调营收 +' + fmt(rushBonus) + '金，吸引 ' + grade + ' 位心愿顾客！' + (fevHit ? ' 🔥FEVER开启!' : ''));
       return;
     }
     if (act === 'assign-modal') { openAssignModal(b.getAttribute('data-sh'), Number(b.getAttribute('data-sl'))); return; }
@@ -1383,13 +1673,15 @@
     // 商业祭典
     if (act === 'start-fest') {
       var fd = D.FESTIVALS.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
-      var now = Date.now(), fCost = Math.max(180, Math.round(Math.max(5, getTotalGps(now)) * fd.costGpsSec));
+      var now = Date.now(), fCost = Math.max(180, Math.round(Math.max(5, getBaseGps()) * fd.costGpsSec));
       if (fd && S.gold >= fCost) {
         S.gold -= fCost;
         S.activeFestival = { id: fd.id, endAt: now + fd.durSec * 1000, clicks: 0, goalDone: false };
         S.festCdUntil[fd.id] = now + (fd.durSec + fd.cdSec) * 1000;
+        if (stage.summonCustomers) stage.summonCustomers(3);
+        playSfx('levelUp');
         save(); renderHeader(); renderBody();
-        toast(fd.icon + ' 【' + fd.name + '】开幕！快猛戳街景商铺完成评委考核！');
+        toast(fd.icon + ' 【' + fd.name + '】开幕！快点街上顾客心愿气泡完成评委考核！');
       }
       return;
     }
@@ -1397,7 +1689,7 @@
     // 九宫格彩票与徽章摇奖
     if (act === 'new-scratch') {
       var useV = b.getAttribute('data-v') === '1';
-      var rawG = Math.max(4, getTotalGps(Date.now()));
+      var rawG = Math.max(4, getBaseGps());
       var tc = Math.max(D.SCRATCH_CFG.baseCost, Math.round(rawG * D.SCRATCH_CFG.gpsCostMult));
       if (useV) { if (S.vouchers <= 0) return; S.vouchers -= 1; }
       else { if (S.scratchStock <= 0 || S.gold < tc) return; S.gold -= tc; S.scratchStock -= 1; }
@@ -1447,9 +1739,10 @@
       S.lottoDraft = dr; renderBody(); return;
     }
     if (act === 'bet-lotto') {
-      var lc = Math.max(D.LOTTO_CFG.baseCost, Math.round(Math.max(4, getTotalGps(Date.now())) * D.LOTTO_CFG.gpsCostMult));
+      var lc = Math.max(D.LOTTO_CFG.baseCost, Math.round(Math.max(4, getBaseGps()) * D.LOTTO_CFG.gpsCostMult));
       if (S.lottoDraft.length === 3 && S.gold >= lc) {
         S.gold -= lc; S.lottoPicked = S.lottoDraft.slice(); S.lottoBet = lc;
+        playSfx('claim');
         save(); renderBody(); toast('🎰 已锁定本期徽章注单！');
       }
       return;
@@ -1474,7 +1767,7 @@
       var pf = rev - cb, pp = cb > 0 ? pf / cb : 0;
       var th = stockProfitThreshold();
       var dGain = 0;
-      if (pp >= th && cb >= Math.max(80, getTotalGps(Date.now()) * 2.5)) {
+      if (pp >= th && cb >= Math.max(80, getBaseGps() * 2.5)) {
         dGain = pp >= 0.25 ? randInt(12, 19) : pp >= 0.14 ? randInt(6, 11) : randInt(3, 6);
       }
       S.gold += rev; S.diamonds += dGain;
@@ -1491,12 +1784,12 @@
       else { toast('金币不足支付尽调费'); return; }
       S.pitch.inspected = true; save(); renderBody(); return;
     }
-    if (act === 'next-pitch') { S.pitch = mkPitch(getTotalGps(Date.now())); renderBody(); return; }
+    if (act === 'next-pitch') { S.pitch = mkPitch(getBaseGps()); renderBody(); return; }
     if (act === 'go-pitch') {
       if (!S.activePitch && S.pitch && S.gold >= S.pitch.cost) {
         S.gold -= S.pitch.cost;
         S.activePitch = { pitch: S.pitch, startAt: Date.now(), endAt: Date.now() + S.pitch.sec * 1000 };
-        S.pitch = mkPitch(getTotalGps(Date.now()));
+        S.pitch = mkPitch(getBaseGps());
         save(); renderBody(); toast('🤝 已签署路演投资，进入商业孵化期！');
       }
       return;
@@ -1538,7 +1831,7 @@
       if (!run2 || Date.now() < run2.endAt) return;
       delete S.activeExps[eid2];
       S.expDoneCount = (S.expDoneCount || 0) + 1;
-      var gGain = Math.max(180, Math.round(Math.max(6, getTotalGps(Date.now())) * exd2.goldGpsMult));
+      var gGain = Math.max(180, Math.round(Math.max(6, getBaseGps()) * exd2.goldGpsMult));
       S.gold += gGain;
       var drops = ['+' + fmt(gGain) + '金'];
       if (Math.random() < exd2.relicChance) { S.relicBoxes += 1; drops.push('🏺奇物盲盒×1'); }
@@ -1549,7 +1842,36 @@
       }
       if (Math.random() < (exd2.voucherChance || 0)) { S.vouchers += 1; drops.push('🎟️礼券×1'); }
       if (Math.random() < (exd2.intelChance || 0)) { S.intelCards += 1; drops.push('🕵️尽调卡×1'); }
-      save(); renderBody(); toast('🎒 远征大丰收：' + drops.join(' · '));
+      playSfx('claim');
+      save(); renderBody();
+      if (D.EXP_EVENTS && D.EXP_EVENTS.length && Math.random() < 0.65) {
+        var eev = D.EXP_EVENTS[Math.floor(Math.random() * D.EXP_EVENTS.length)];
+        S._pendingExpEv = { ev: eev, baseGold: gGain };
+        showModal(
+          '<div class="ty-sec-title"><span>' + eev.icon + ' 远征奇遇：' + esc(eev.title) + '</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+          '<div style="font-size:11.5px;color:#4ade80;background:#131630;padding:6px 9px;border-radius:8px;">🎒 基础战利品已入账：' + esc(drops.join(' · ')) + '</div>' +
+          '<p style="margin:0;font-size:12.5px;color:#e2e8f0;line-height:1.5;">' + esc(eev.desc) + '</p>' +
+          '<button class="ty-btn pink" data-ty="do-exp-ev" data-c="a">🌟 ' + esc(eev.a.txt) + '</button>' +
+          '<button class="ty-btn cyan" data-ty="do-exp-ev" data-c="b">🍀 ' + esc(eev.b.txt) + '</button>'
+        );
+      } else {
+        toast('🎒 远征大丰收：' + drops.join(' · '));
+      }
+      return;
+    }
+    if (act === 'do-exp-ev' && S._pendingExpEv) {
+      var pev = S._pendingExpEv.ev, optE = b.getAttribute('data-c') === 'a' ? pev.a : pev.b;
+      var exG = Math.round(S._pendingExpEv.baseGold * (optE.goldMult || 0.25));
+      S.gold += exG;
+      if (optE.relicBox) S.relicBoxes += optE.relicBox;
+      if (optE.voucher) S.vouchers += optE.voucher;
+      if (optE.intel) S.intelCards += optE.intel;
+      if (optE.giftId) S.gifts[optE.giftId] = (S.gifts[optE.giftId] || 0) + 1;
+      if (optE.fever) addFever(optE.fever);
+      S._pendingExpEv = null;
+      playSfx('fav');
+      hideModal(); save(); renderHeader(); renderBody();
+      toast(pev.icon + ' ' + optE.res + ' (+' + fmt(exG) + '金)');
       return;
     }
     if (act === 'open-relic') {
@@ -1577,11 +1899,17 @@
       return;
     }
     if (act === 'train-star') {
-      var tk = b.getAttribute('data-k'), curS = S.cardStars[tk] || 1;
-      var sCost = D.CARD_BALANCE.starCosts[curS];
-      if (curS < 5 && S.diamonds >= sCost) {
-        S.diamonds -= sCost; S.cardStars[tk] = curS + 1;
-        save(); renderBody(); toast('🌟 特训成功！看板娘晋升至 ' + (curS + 1) + '★！');
+      var tk = b.getAttribute('data-k');
+      var cardObj = getOwnedCards().filter(function (x) { return x.key === tk; })[0];
+      var curTrained = S.cardStars[tk] || 1;
+      var effS = cardObj ? cardObj.stars : curTrained;
+      var rawSCost = D.CARD_BALANCE.starCosts[curTrained] || 210;
+      var discMult = (cardObj && (cardObj.dupes % 2 === 1)) ? 0.75 : 1;
+      var sCost = Math.max(8, Math.round(rawSCost * discMult));
+      if (effS < 5 && S.diamonds >= sCost) {
+        S.diamonds -= sCost; S.cardStars[tk] = curTrained + 1;
+        playSfx('levelUp');
+        save(); renderBody(); toast('🌟 特训成功！看板娘晋升至 ' + (effS + 1) + '★！');
       }
       return;
     }
@@ -1603,7 +1931,7 @@
       return;
     }
     if (act === 'event-modal' && S.streetEvent) {
-      var ev = S.streetEvent, rgps = Math.max(5, getTotalGps(Date.now()));
+      var ev = S.streetEvent, rgps = Math.max(5, getBaseGps());
       var ca = Math.round(rgps * ev.a.costSec);
       showModal('<div class="ty-sec-title"><span>' + ev.icon + ' ' + esc(ev.title) + '</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
         '<p style="margin:0;font-size:13px;color:#e2e8f0;line-height:1.5;">' + esc(ev.desc) + '</p>' +
@@ -1613,7 +1941,7 @@
     }
     if (act === 'do-ev' && S.streetEvent) {
       var ev2 = S.streetEvent, ch = b.getAttribute('data-c') === 'a' ? ev2.a : ev2.b;
-      var rg2 = Math.max(5, getTotalGps(Date.now())), cost2 = Math.round(rg2 * (ch.costSec || 0));
+      var rg2 = Math.max(5, getBaseGps()), cost2 = Math.round(rg2 * (ch.costSec || 0));
       if (S.gold < cost2) return;
       S.gold = S.gold - cost2 + Math.round(rg2 * ch.gainSec);
       S.vouchers += ch.voucher || 0;

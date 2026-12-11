@@ -49,13 +49,11 @@ async function ghJson(url, opts = {}) {
   return data;
 }
 
-const RELEASE_NOTES = `模型行情 v1.1.7 · 后台满速离线挂机升级版
+const RELEASE_NOTES = `模型行情 v1.1.6 · 星樱商业街 × 新版抽卡整合版
 
-**重点优化：真正支持切后台 / 锁屏 / 关 App 100% 满速挂机！**
-- 无需亮屏死守：退出商业街、切去别的应用、锁屏或直接关闭 App，再次回来都会按真实离线时长 **100% 满速全额结算金币**（基础最长支持连续离线 24 小时，升级奇物【女仆长的银怀表】最高可扩展至 84 小时并突破 100% 收益倍率）。
-- 后台同步推进：离线期间刮刮乐报刊亭自动补满库存、远征小队与创投路演倒计时照常完成、盈利持股照常累计股东星钻分红，回归时由秘书娘端出完整收益账本一键查收！
-
-**已包含 v1.1.6 星樱商业街全部内容**：抽卡角色 632 张二次元立绘联动、星钻换原生基础/定向/SR/SSR/UR卡包、三大街区 15 店铺、秘书好感互动、九宫雷达彩票、实时K线炒股、次元远征团、12 件镇店奇物与主题商业祭典。`;
+- **合并 dev 新版抽卡演出**：3D 卡包撕裂、WebAudio 五声音阶合成音效、SSR 破晓/UR 专属横幅特写、叠卡飞滑、星尘商店与保底继承（10抽必SR / 45抽必SSR / 80抽必UR），抽卡概率随等级平滑成长（Lv.1→满级：UR 0.25%→1.80%，SSR 1.60%→8.00%，SR 10.5%→27.0%）。
+- **星樱商业街深度联动与数值重平衡**：加法收益池与店员软上限彻底告别数值崩坏；事务所内置「模型抽卡总控台」，无需退出游戏即可一键全领抽卡成就/每日首登/等级礼与冷却卡包、星尘兑换、十连开包，重复卡自动折算潜能星级；新增街景顾客心愿气泡连击、店头揽客与「火候手调仪」招牌菜精制小游戏，并支持 100% 满速后台离线挂机。
+- **体验修复与动效升级**：移除快讯列表外层多余三点按钮；修复 AI 对话密钥同步、自定义接口 /v1 补全、流式兼容与弹窗交互；全局页面切换、抽卡蓄力光环与飞币粒子升级 60fps 流畅动效。`;
 
 async function main() {
   const ver = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
@@ -80,18 +78,26 @@ async function main() {
     console.log(`✅ 已更新 latest.json (${tag}, ${(apkBuf.length / 1048576).toFixed(2)} MB, sha256=${sha256.slice(0, 12)}...)`);
   }
 
-  // 待提交推送的文件清单（不含临时与构建产物）
+  // 待提交推送的文件清单（包含 dev 合并文件与全部修复，不含临时与构建产物）
   const filesToPush = [
     'VERSION',
     'latest.json',
     'web/index.html',
+    'web/css/app.css',
+    'web/css/game-polish.css',
+    'web/css/game-polish2.css',
+    'web/css/game-polish3.css',
     'web/css/tycoon.css',
+    'web/js/app.js',
+    'web/js/chat.js',
+    'web/js/news.js',
+    'web/js/game.js',
+    'web/js/game-polish.js',
+    'web/js/game-sound.js',
+    'web/js/views-more.js',
     'web/js/tycoon-data.js',
     'web/js/tycoon-stage.js',
     'web/js/tycoon.js',
-    'web/js/game.js',
-    'web/js/views-more.js',
-    'web/js/app.js',
     'web/assets/tycoon/anime_sky_bg.jpg',
     'web/assets/tycoon/anime_gacha_banner.jpg',
     'tools/build-apk-win.ps1',
@@ -133,7 +139,7 @@ async function main() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        message: `feat(tycoon): 内嵌《星樱商业街》二次元挂机经营并与模型抽卡深度联动 (${tag})`,
+        message: `chore: 合并 dev 抽卡优化、修复体验与数值平衡并回退整合至 ${tag}`,
         tree: newTree.sha,
         parents: [parentSha],
       }),
@@ -158,12 +164,47 @@ async function main() {
   }
   console.log(`🎉 代码已推送至 https://github.com/${OWNER}/${REPO}/commit/${pushedSha}`);
 
+  // 清理多余的临时 v1.1.7 Release 与 Tag（回退合并至 v1.1.6）
+  if (tag === 'v1.1.6') {
+    try {
+      const oldRel = await ghJson(`${API}/releases/tags/v1.1.7`);
+      if (oldRel && oldRel.id) {
+        await fetch(`${API}/releases/${oldRel.id}`, { method: 'DELETE', headers: HEADERS });
+        console.log('🧹 已移除临时 Release v1.1.7');
+      }
+    } catch (e) {
+      if (e.status !== 404) console.warn('清理 v1.1.7 Release 提示:', e.message);
+    }
+    try {
+      await fetch(`${API}/git/refs/tags/v1.1.7`, { method: 'DELETE', headers: HEADERS });
+      console.log('🧹 已移除临时 Tag v1.1.7');
+    } catch (e) {}
+    try {
+      await fetch(`${API}/git/refs/tags/${tag}`, {
+        method: 'PATCH',
+        headers: { ...HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sha: pushedSha, force: true }),
+      });
+      console.log(`🔖 已将 Tag ${tag} 同步至最新合并提交 ${pushedSha.slice(0, 8)}`);
+    } catch (e) {}
+  }
+
   // 上传编译好的 modelhub.apk 到 GitHub Release
   if (hasApk) {
-    console.log(`📦 正在发布 GitHub Release ${tag} 并上传 modelhub.apk...`);
+    console.log(`📦 正在更新 GitHub Release ${tag} 并上传 modelhub.apk...`);
     let rel;
     try {
       rel = await ghJson(`${API}/releases/tags/${tag}`);
+      rel = await ghJson(`${API}/releases/${rel.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `模型行情 ${tag} · 星樱商业街整合版`,
+          body: RELEASE_NOTES,
+          draft: false,
+          prerelease: false,
+        }),
+      });
     } catch (e) {
       if (e.status === 404) {
         rel = await ghJson(`${API}/releases`, {
@@ -172,7 +213,7 @@ async function main() {
           body: JSON.stringify({
             tag_name: tag,
             target_commitish: BRANCH,
-            name: `模型行情 ${tag} · 星樱商业街特别版`,
+            name: `模型行情 ${tag} · 星樱商业街整合版`,
             body: RELEASE_NOTES,
             draft: false,
             prerelease: false,

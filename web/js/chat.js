@@ -58,15 +58,30 @@
     if (ac) {
       try { if (N.hasSecret(ac.id)) return ac.id; } catch (e) {}
     }
+    try { if (N.hasSecret(SECRET_ID)) return SECRET_ID; } catch (e2) {}
+    var U = w.Usage;
+    if (U && Array.isArray(U.accounts)) {
+      for (var i = 0; i < U.accounts.length; i++) {
+        try { if (N.hasSecret(U.accounts[i].id)) return U.accounts[i].id; } catch (e3) {}
+      }
+    }
     return SECRET_ID;
   }
-  /** 兼容两处入口：若用户在「我的」记过额度账号而 Chat 尚未单独设过 key，自动同步激活第一个账号 */
+  /** 兼容两处入口：若用户在「我的」记过额度账号而 Chat 尚未单独设过 key（或原关联账号已被删），自动同步激活第一个有效账号 */
   function syncFromUsageIfNeeded() {
     var U = w.Usage;
     if (!U || !Array.isArray(U.accounts) || !U.accounts.length) return;
-    if (!hasKey() && !cfg.activeAccountId) {
-      var first = U.accounts[0];
-      useUsageAccount(first.id, true);
+    var hasOwn = false;
+    try { hasOwn = !!N.hasSecret(SECRET_ID); } catch (e) {}
+    var curAc = activeUsageAccount();
+    var curValid = false;
+    if (curAc) { try { curValid = !!N.hasSecret(curAc.id); } catch (e2) {} }
+    if (!curValid && !hasOwn) {
+      for (var i = 0; i < U.accounts.length; i++) {
+        var ok = false;
+        try { ok = !!N.hasSecret(U.accounts[i].id); } catch (e3) {}
+        if (ok) { useUsageAccount(U.accounts[i].id, true); break; }
+      }
     }
   }
   function useUsageAccount(id, silent) {
@@ -173,7 +188,7 @@
       return !!N.hasSecret(SECRET_ID);
     } catch (e) { return false; }
   }
-  function isReady() { return hasKey() && !!cfg.verified && !!baseUrl(); }
+  function isReady() { return hasKey() && !!baseUrl(); }
 
   // ---------- 预设 ----------
   var PRESETS = [
@@ -195,7 +210,9 @@
     var b = baseUrl();
     if (!b) return '';
     // 用户把 /chat/completions 或 /models 也粘进来了就剥掉，避免拼两遍
-    b = b.replace(/\/(chat\/completions|models)$/, '');
+    b = b.replace(/\/(chat\/completions|models)$/i, '').replace(/\/+$/, '');
+    if (/openrouter\.ai$/i.test(b)) b += '/api/v1';
+    else if (/^https?:\/\/[^\/]+$/i.test(b) && !/api\.deepseek\.com$/i.test(b)) b += '/v1';
     return b + path;
   }
   function authHeaders() {
@@ -234,13 +251,36 @@
       if (r && r.status === 0 && r.error && /重定向/.test(r.error)) {
         return { status: 0, error: r.error, body: '', redirect: true };
       }
+      // 若自定义域名未带 /v1 返回 404 或网页 HTML，自动补 /v1 重试一次
+      if (r && (r.status === 404 || (r.status === 200 && /^\s*</.test(r.body || ''))) && url.indexOf('/v1' + path) < 0) {
+        var altUrl = url.slice(0, url.length - path.length) + '/v1' + path;
+        return C.net(altUrl, { method: 'POST', headers: authHeaders(), body: payload, timeoutMs: timeoutMs || 60000 });
+      }
       return r;
     });
   }
   function get(path) {
     var url = apiUrl(path);
     if (!url) return Promise.resolve({ status: 0, error: '还没填网址' });
-    return C.net(url, { method: 'GET', headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + secretRef(activeSecretId()) }, timeoutMs: 20000 });
+    var hdr = { 'Accept': 'application/json', 'Authorization': 'Bearer ' + secretRef(activeSecretId()) };
+    return C.net(url, { method: 'GET', headers: hdr, timeoutMs: 20000 }).then(function (r) {
+      if (r && r.status === 404 && url.indexOf('/v1' + path) < 0) {
+        var altUrl = url.slice(0, url.length - path.length) + '/v1' + path;
+        return C.net(altUrl, { method: 'GET', headers: hdr, timeoutMs: 20000 });
+      }
+      return r;
+    });
+  }
+
+  /** 拆分模型正文里内嵌的 <think>...</think> 思考标签，兼容各类 R1 / QwQ 中转接口 */
+  function splitThinkTag(text, reason) {
+    var t = String(text == null ? '' : text), rs = String(reason == null ? '' : reason);
+    var m = t.match(/^\s*<think>([\s\S]*?)<\/think>\s*/i);
+    if (m) {
+      rs = rs ? (rs + '\n' + m[1].trim()) : m[1].trim();
+      t = t.slice(m[0].length);
+    }
+    return { text: t, reason: rs };
   }
 
   /** 从各种形状的返回里挖出文本 */
@@ -280,12 +320,14 @@
         var t = digText(j); if (t) text += t;
       }
     }
-    return { text: text, reason: reason, usage: usage };
+    var sp = splitThinkTag(text, reason);
+    return { text: sp.text, reason: sp.reason, usage: usage };
   }
 
   /** 发一轮对话。messages = [{role, content}]。返回 {ok, text, reason, error, ms, usage} */
   function send(messages, opt) {
     opt = opt || {};
+    syncFromUsageIfNeeded();
     if (!baseUrl()) return Promise.resolve({ ok: false, text: '', error: '还没填接口网址' });
     if (!hasKey()) return Promise.resolve({ ok: false, text: '', error: '还没填 API Key' });
     var payload = { model: opt.model || cfg.model, messages: messages, stream: false };
@@ -296,23 +338,32 @@
       var ms = Date.now() - t0;
       if (!r.status || r.status >= 400) return { ok: false, text: '', error: translate(r, payload.model), ms: ms };
       var j; try { j = JSON.parse(r.body); } catch (e) { return { ok: false, text: '', error: '返回的不是 JSON，可能网址填到了网页地址', ms: ms }; }
-      var text = digText(j);
-      if (!text) return { ok: false, text: '', error: '接口没有返回内容：' + (serverMsg(j) || '返回体里没有 choices[0].message.content'), ms: ms };
-      return { ok: true, text: text, reason: digReason(j), error: '', ms: ms, ttftMs: ms, usage: ensureUsage(j.usage, messages, text) };
+      var sp = splitThinkTag(digText(j), digReason(j));
+      var text = sp.text, reason = sp.reason;
+      if (!text && !reason) return { ok: false, text: '', error: '接口没有返回内容：' + (serverMsg(j) || '返回体里没有 choices[0].message.content'), ms: ms };
+      if (!text && reason) text = '（思考已完成，模型未输出额外正文）';
+      if (!cfg.verified) { cfg.verified = true; save(); }
+      return { ok: true, text: text, reason: reason, error: '', ms: ms, ttftMs: ms, usage: ensureUsage(j.usage, messages, text + (reason ? '\n' + reason : '')) };
     });
   }
 
-  /** 流式（可选）：失败自动退回非流式 */
+  /** 流式（可选）：不带非标 stream_options 以免部分中转站/方舟报 400，失败自动退回非流式 */
   function sendStream(messages, opt, onDelta) {
     opt = opt || {};
-    var payload = { model: opt.model || cfg.model, messages: messages, stream: true, stream_options: { include_usage: true } };
+    syncFromUsageIfNeeded();
+    var payload = { model: opt.model || cfg.model, messages: messages, stream: true };
     if (opt.maxTokens) payload.max_tokens = opt.maxTokens;
     var t0 = Date.now();
     return post('/chat/completions', payload, opt.timeoutMs || 90000).then(function (r) {
       var ms = Date.now() - t0;
       if (r && r.status === 200 && /data:/.test(r.body || '')) {
         var out = parseSse(r.body);
-        if (out.text) { if (onDelta) onDelta(out.text); return { ok: true, text: out.text, reason: out.reason, error: '', ms: ms, ttftMs: ms, streamed: true, usage: ensureUsage(out.usage, messages, out.text) }; }
+        if (out.text || out.reason) {
+          var finalTxt = out.text || '（思考已完成，模型未输出额外正文）';
+          if (onDelta) onDelta(finalTxt);
+          if (!cfg.verified) { cfg.verified = true; save(); }
+          return { ok: true, text: finalTxt, reason: out.reason, error: '', ms: ms, ttftMs: ms, streamed: true, usage: ensureUsage(out.usage, messages, finalTxt + (out.reason ? '\n' + out.reason : '')) };
+        }
       }
       // 退回非流式
       return send(messages, opt).then(function (res) { res.ms = Date.now() - t0; return res; });
@@ -708,6 +759,16 @@
     // 刚长按触发过：吞掉随之而来的 click，避免「长按开菜单」又顺带切了会话
     if (lpHit && Date.now() - lpHit < 800) { lpHit = 0; return; }
     if (popOpen && !t.closest('.ch-pop') && !t.closest('[data-chact="pop"]')) hidePop();
+    var mdLink = t.closest('.ch-md a[href]');
+    if (mdLink) {
+      var href = mdLink.getAttribute('href') || '';
+      if (/^https?:\/\//i.test(href)) {
+        e.preventDefault();
+        if (w.Viewer && w.Viewer.openArticle) w.Viewer.openArticle({ title: mdLink.textContent || href, url: href, src: 'AI 对话引用' });
+        else if (N && N.openUrl) N.openUrl(href);
+        return;
+      }
+    }
     var cp = t.closest('[data-chcopy]');
     if (cp) {
       // 气泡上的「复制」：整条消息原文（含失败提示）
@@ -744,7 +805,12 @@
       else if (k === 'personas') showPersonas();
       else if (k === 'local') showLocalSuite();
       else if (k === 'agents') showAgents();
-      else if (k === 'close') { if (personaOpen) hidePersonas(); else if (settingsOpen) hideSettings(); else hideSub(); }
+      else if (k === 'close') {
+        if (personaEditOpen) { showPersonas(); }
+        else if (personaOpen) { hidePersonas(); if (returnToSettings) { returnToSettings = false; showSettings(); } }
+        else if (settingsOpen) { hideSettings(); }
+        else { hideSub(); }
+      }
       return;
     }
     var sd = t.closest('[data-chside]');
@@ -971,9 +1037,11 @@
   }
   /** 独立「用量统计」全屏页面：支持时间段筛选、各维度明细、各厂商/余额汇总 */
   function showUsagePage() {
+    if (settingsOpen) returnToSettings = true;
     hideSub();
     settingsOpen = false;
     personaOpen = true;
+    personaEditOpen = false;
     var b = rangeBounds(), t = usageStats(b);
     var sp = modelSpecOf(cfg.model), capStr = (sp && sp.ctx) ? Math.round(sp.ctx / 1000) + 'K' : '128K';
     var kv = function (k, v) { return '<div class="ch-urow"><span>' + k + '</span><b>' + v + '</b></div>'; };
@@ -1323,14 +1391,29 @@
       '<button class="ch-btn" type="button" data-chpick="del" data-chpv="' + esc(s.id) + '">删除</button>' +
       '<button class="ch-btn" type="button" data-chact="close">取消</button></div>');
   }
+  var personaEditOpen = false, returnToSettings = false, confirmCb = null;
+  function confirmSub(title, desc, okText, onOk) {
+    confirmCb = onOk;
+    showSub('confirm', '<h2>' + esc(title) + '</h2>' +
+      (desc ? '<p class="mut" style="margin:-4px 0 12px">' + esc(desc) + '</p>' : '') +
+      '<div class="ch-btns"><button class="ch-btn main" type="button" id="chConfirmOk">' + esc(okText || '确定') + '</button>' +
+      '<button class="ch-btn" type="button" data-chact="close">取消</button></div>');
+    var okB = $('#chConfirmOk', subEl);
+    if (okB) okB.onclick = function () {
+      var fn = confirmCb; confirmCb = null;
+      hideSub();
+      if (fn) fn();
+    };
+  }
   function clearAllSessions() {
-    var ok = w.confirm ? w.confirm('清空全部会话？所有聊天记录都会删掉，不能恢复') : true;
-    if (!ok) return;
-    sessions = []; curId = '';
-    newSession('新对话');
-    save(); hideSub(); closeSide();
-    forceStick = true; render();
-    toast('已清空全部会话');
+    closeSide();
+    confirmSub('清空全部会话？', '所有聊天记录都会从本机删除，且无法恢复。', '确认清空', function () {
+      sessions = []; curId = '';
+      newSession('新对话');
+      save(); hideSub();
+      forceStick = true; render();
+      toast('已清空全部会话');
+    });
   }
 
   // ---------- 子面板 ----------
@@ -1443,9 +1526,11 @@
 
   /** 本地化中心（融合 dsh-go 本地规则引擎 / Local Dream 梦境记忆沉淀 / Nightmare 离线压测与提示词实验室） */
   function showLocalSuite() {
+    if (settingsOpen) returnToSettings = true;
     hideSub();
     settingsOpen = false;
     personaOpen = true;
+    personaEditOpen = false;
     var stats = usageStats();
     var rulesHtml = (cfg.localRules || []).map(function (r, idx) {
       return '<div class="ch-item">' +
@@ -1503,9 +1588,11 @@
     return '';
   }
   function showAgents() {
+    if (settingsOpen) returnToSettings = true;
     hideSub();
     settingsOpen = false;
     personaOpen = true;
+    personaEditOpen = false;
     var r = {};
     try { if (N && N.listAgents) r = JSON.parse(N.listAgents() || '{}'); } catch (e) {}
     var arr = (r && r.agents) || [];
@@ -1623,17 +1710,21 @@
   }
   function hideSettings() {
     settingsOpen = false;
+    returnToSettings = false;
     if (!personaOpen) hidePagePanel();
   }
   function hidePersonas() {
     personaOpen = false;
+    personaEditOpen = false;
     personaEditId = '';
     if (!settingsOpen) hidePagePanel();
   }
   function showPersonas() {
+    if (settingsOpen) returnToSettings = true;
     hideSub();
     settingsOpen = false;
     personaOpen = true;
+    personaEditOpen = false;
     personaEditId = '';
     var s = cur(), activeP = sessionPersona(s), activeId = activeP ? activeP.id : '';
     var cardsHtml = cfg.personas.map(function (p) {
@@ -1669,6 +1760,7 @@
     hideSub();
     settingsOpen = false;
     personaOpen = true;
+    personaEditOpen = true;
     personaEditId = id || '';
     var p = id ? personaById(id) : null;
     var isDef = p ? (p.id === cfg.defaultPersonaId) : !cfg.personas.length;
@@ -1717,13 +1809,13 @@
   }
   function deletePersona(id) {
     var p = personaById(id); if (!p) return;
-    var ok = w.confirm ? w.confirm('删除人格卡「' + p.name + '」？') : true;
-    if (!ok) return;
-    cfg.personas = cfg.personas.filter(function (x) { return x.id !== id; });
-    if (cfg.defaultPersonaId === id) cfg.defaultPersonaId = '';
-    sessions.forEach(function (s) { if (s.personaId === id) s.personaId = ''; });
-    save(); render(); toast('已删除人格卡');
-    showPersonas();
+    confirmSub('删除人格卡「' + p.name + '」？', '删除后使用该人格卡的话题将恢复为默认提示词。', '删除', function () {
+      cfg.personas = cfg.personas.filter(function (x) { return x.id !== id; });
+      if (cfg.defaultPersonaId === id) cfg.defaultPersonaId = '';
+      sessions.forEach(function (s) { if (s.personaId === id) s.personaId = ''; });
+      save(); render(); toast('已删除人格卡');
+      showPersonas();
+    });
   }
   function applyPersonaToSession(id) {
     var s = cur(), activeP = sessionPersona(s);
@@ -1774,18 +1866,34 @@
   }
   function renameSession(id) {
     var s = byId(id); if (!s) return;
-    var v = w.prompt ? w.prompt('新名字', titleOf(s)) : null;
-    if (v == null) return;
-    v = String(v).trim(); if (!v) return;
-    s.title = v.slice(0, 40); s.manual = true; save(); refreshSessions();
+    var prevKind = subKind;
+    showSub('rename', '<h2>修改会话名称</h2>' +
+      '<label class="ch-fld"><span>会话标题</span><input id="chRenameIn" value="' + esc(titleOf(s)) + '" maxlength="40" autocomplete="off"></label>' +
+      '<div class="ch-btns"><button class="ch-btn main" type="button" id="chRenameOk">保存</button>' +
+      '<button class="ch-btn" type="button" data-chact="close">取消</button></div>');
+    var inp = $('#chRenameIn', subEl), okB = $('#chRenameOk', subEl);
+    if (inp) { try { inp.focus(); inp.select(); } catch (e) {} }
+    if (okB) okB.onclick = function () {
+      var v = String((inp && inp.value) || '').trim();
+      if (!v) { toast('名称不能为空'); return; }
+      s.title = v.slice(0, 40); s.manual = true; save();
+      if (prevKind === 'sessions') showSessions();
+      else { hideSub(); render(); }
+      toast('已修改名称');
+    };
   }
   function delSession(id) {
-    var ok = w.confirm ? w.confirm('删除这个会话？聊天记录会一起删掉') : true;
-    if (!ok) return;
-    sessions = sessions.filter(function (x) { return x.id !== id; });
-    if (curId === id) curId = sessions[0] ? sessions[0].id : '';
-    if (!sessions.length) newSession('新对话');
-    save(); refreshSessions();
+    var s = byId(id); if (!s) return;
+    var prevKind = subKind;
+    confirmSub('删除这个会话？', '「' + titleOf(s) + '」中的聊天记录会一并删除。', '删除', function () {
+      sessions = sessions.filter(function (x) { return x.id !== id; });
+      if (curId === id) curId = sessions[0] ? sessions[0].id : '';
+      if (!sessions.length) newSession('新对话');
+      save();
+      if (prevKind === 'sessions') showSessions();
+      else render();
+      toast('已删除会话');
+    });
   }
 
   function applyPreset(id) {
@@ -1815,7 +1923,7 @@
       }).join('') + '</div>') : '';
     var h = '<div class="ch-page-hd"><button class="ch-page-back" type="button" data-chact="close" aria-label="返回">‹</button><h2>接口设置</h2></div>' +
       '<div class="ch-page-body">' +
-      '<p class="mut">状态：' + (st ? '<b class="good">已配置，可用</b>' : (hk ? '<b class="bad">密钥已存，但没通过测试连接</b>' : '<b class="bad">未配置</b>')) +
+      '<p class="mut">状态：' + (st ? ('<b class="good">已配置，可直接对话' + (cfg.verified ? '（已验证连接）' : '') + '</b>') : '<b class="bad">未配置 API Key</b>') +
       ' · 与「我的 → 额度账号」双向互通，密钥只存在本机硬件加密存储里。</p>' +
       acctBlock +
       '<div class="ch-chips">' + PRESETS.map(function (p) {
@@ -1911,10 +2019,11 @@
       .then(function (ok) { render(); return ok; });
   }
   function clearKey() {
-    var ok = w.confirm ? w.confirm('删除本机保存的 API Key？') : true;
-    if (!ok) return;
-    try { N.deleteSecret(activeSecretId()); N.deleteSecret(SECRET_ID); } catch (e) {}
-    cfg.verified = false; save(); showSettings(); render(); toast('已删除密钥');
+    confirmSub('删除本机保存的 API Key？', '删除后需重新填写密钥或切换「我的」中的额度账号才能对话。', '删除密钥', function () {
+      try { N.deleteSecret(activeSecretId()); N.deleteSecret(SECRET_ID); } catch (e) {}
+      cfg.activeAccountId = '';
+      cfg.verified = false; save(); showSettings(); render(); toast('已删除密钥');
+    });
   }
   function fetchModelsInto() {
     if (settingsOpen && pageEl) readForm();
@@ -1949,16 +2058,16 @@
     forceCloseSide();
     if (opts.model) cfg.model = opts.model;
     if (!sessions.length) newSession('新对话');
+    syncFromUsageIfNeeded();
     forceStick = true; stick = true;
     render();
-    if (opts.prompt) { inputEl.value = String(opts.prompt); autoGrow(); }
+    if (opts.prompt) { inputEl.value = String(opts.prompt); autoGrow(); syncActionBtn(); }
     if (N && N.info) {
       try {
         var inf = JSON.parse(N.info() || '{}');
         if (inf.device) cfg.deviceLabel = inf.device + ' · Android ' + (inf.sdk || '');
       } catch (e) {}
     }
-    syncFromUsageIfNeeded();
     return Chat;
   }
   function close() {
@@ -1980,9 +2089,14 @@
     if (!opened) return false;
     if (sideOpen) { closeSide(); return true; }
     if (popOpen) { hidePop(); return true; }
-    if (personaOpen) { hidePersonas(); return true; }
-    if (settingsOpen) { hideSettings(); return true; }
     if (subKind) { hideSub(); return true; }
+    if (personaEditOpen) { showPersonas(); return true; }
+    if (personaOpen) {
+      hidePersonas();
+      if (returnToSettings) { returnToSettings = false; showSettings(); }
+      return true;
+    }
+    if (settingsOpen) { hideSettings(); return true; }
     close(); return true;
   }
 
