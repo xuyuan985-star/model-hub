@@ -116,7 +116,7 @@
       feverUntil: 0,
 
       currentDistrict: 'sakura',
-      unlockedDist: { sakura: true, akiba: false, skyline: false },
+      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false },
       upgMode: 1,
       shops: shops,
       cardStars: {}, // modelKey -> 特训星级 (1~5)
@@ -177,6 +177,7 @@
     var k;
     for (k in f) if (raw[k] === undefined) raw[k] = f[k];
     raw.shops = Object.assign({}, f.shops, raw.shops || {});
+    raw.unlockedDist = Object.assign({}, f.unlockedDist, raw.unlockedDist || {});
     for (var i = 0; i < D.SHOPS.length; i++) {
       var sh = D.SHOPS[i], st = raw.shops[sh.id];
       if (!st || !Array.isArray(st.staffIds) || st.staffIds.length !== sh.slots) {
@@ -590,13 +591,13 @@
           }
         }
       }
-      if (opened && curTab === 'invest') renderBody();
+      if (opened && activeDrawer === 'invest') renderBody();
     }
 
     if (now >= S.nextNewsAt) {
       S.nextNewsAt = now + randInt(17, 25) * 1000;
       S.news = D.STOCK_NEWS[Math.floor(Math.random() * D.STOCK_NEWS.length)];
-      if (opened && curTab === 'invest') renderBody();
+      if (opened && activeDrawer === 'invest') renderBody();
     }
 
     // 随机街区事件
@@ -612,8 +613,8 @@
   setInterval(tick, 300);
   setInterval(function () { if (opened) save(); }, 7000);
 
-  // ==================== UI 图层与渲染 ====================
-  var opened = false, layer = null, modalOpen = false, curTab = 'shops';
+  // ==================== UI 图层与全屏小镇渲染 ====================
+  var opened = false, layer = null, modalOpen = false, curTab = 'shops', activeDrawer = null;
   var stage = TS.createStage();
   var expDraftTeam = []; // 远征选人暂存
 
@@ -640,36 +641,42 @@
     layer.id = 'tycoonLayer';
     layer.hidden = true;
     layer.innerHTML =
-      '<header class="ty-top">' +
-        '<div class="ty-top-row1">' +
-          '<div class="ty-top-left">' +
-            '<button class="ty-icon-btn" data-ty="close" aria-label="返回">‹ 返回</button>' +
-            '<div class="ty-brand-chip"><span class="ty-logo-dot"></span><span class="ty-title-txt">星樱商业街</span><span class="ty-sub-badge">SAKURA</span></div>' +
-          '</div>' +
-          '<button class="ty-icon-btn accent" data-ty="goto-gacha">🎴 抽卡台</button>' +
-        '</div>' +
-        '<div class="ty-res-row">' +
-          '<div class="ty-pill gold"><span class="ty-pill-ic">🪙</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyGold">0</b><span class="ty-pill-sub" id="tyGps">+0/s</span></div></div>' +
-          '<div class="ty-pill dia"><span class="ty-pill-ic">💎</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyDia">0</b><span class="ty-pill-sub">星钻</span></div></div>' +
-          '<div class="ty-pill fev"><span class="ty-pill-ic">🔥</span><div class="ty-pill-col"><span class="ty-pill-sub" id="tyFevTxt" style="color:#db2777;font-weight:800;">热力 0%</span><div class="ty-fev-bar"><div id="tyFevBar" class="ty-fev-fill"></div></div></div></div>' +
-        '</div>' +
-      '</header>' +
-      '<div id="tyStagePinned"></div>' +
-      '<div class="ty-scroll" id="tyScroll">' +
-        '<div id="tyHeaderArea"></div>' +
-        '<div id="tyBodyArea"></div>' +
+      '<div class="ty-world-viewport" id="tyWorldViewport">' +
+        '<canvas id="tyStreetCanvas" width="740" height="720"></canvas>' +
       '</div>' +
-      '<nav class="ty-nav" id="tyNav">' +
-        '<button class="ty-nav-btn on" data-ty-tab="shops"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M9 20v-5h6v5"/></svg></span><span>街区</span></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="lottery"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M12 5v14" stroke-dasharray="2 2"/></svg></span><span>彩票</span></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="invest"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span><span>创投</span></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="exp"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16 8 14 14 8 16 10 10 16 8"/></svg></span><span>远征</span><em class="ty-dot" id="tyDotExp" hidden></em></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="agency"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.4L20.5 9l-4.3 4.1 1 5.9L12 16.2 6.8 19l1-5.9L3.5 9l5.9-.6L12 3z"/></svg></span><span>事务所</span><em class="ty-dot" id="tyDotAg" hidden></em></button>' +
-        '<button class="ty-nav-btn" data-ty-tab="quests"><span class="ty-nav-ic"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11l2 2 4-4"/><path d="M9 16h6"/></svg></span><span>委托</span><em class="ty-dot" id="tyDotQu" hidden></em></button>' +
+      '<div class="ty-hud-top">' +
+        '<div class="ty-hud-row1">' +
+          '<div class="ty-hud-sec" id="tyHudSec"></div>' +
+          '<div class="ty-hud-res">' +
+            '<div class="ty-hud-res-top">' +
+              '<div class="ty-pill gold"><span class="ty-pill-ic">🪙</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyGold">0</b><span class="ty-pill-sub" id="tyGps">+0/s</span></div></div>' +
+              '<div class="ty-pill dia"><span class="ty-pill-ic">💎</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyDia">0</b></div></div>' +
+              '<button class="ty-close-fab" data-ty="close" aria-label="返回">✕</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ty-hud-row2">' +
+          '<div class="ty-dist-bar" id="tyDistBar"></div>' +
+          '<div class="ty-fev-pill"><span id="tyFevTxt">🔥 0%</span><div class="ty-fev-bar"><div id="tyFevBar" class="ty-fev-fill"></div></div></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ty-side-rail" id="tySideRail"></div>' +
+      '<div class="ty-world-hint" id="tyWorldHint">👆 点建筑开业升级 · 点气泡接客 · 左右滑逛全街</div>' +
+      '<nav class="ty-dock" id="tyNav">' +
+        '<button class="ty-dock-btn primary" data-ty-drawer="shops"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M9 20v-5h6v5"/></svg></span><span>商铺总览</span></button>' +
+        '<button class="ty-dock-btn" data-ty-drawer="lottery"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M12 5v14" stroke-dasharray="2 2"/></svg></span><span>彩票屋</span></button>' +
+        '<button class="ty-dock-btn" data-ty-drawer="invest"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span><span>创投所</span></button>' +
+        '<button class="ty-dock-btn" data-ty-drawer="exp"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16 8 14 14 8 16 10 10 16 8"/></svg></span><span>远征奇物</span><em class="ty-dot" id="tyDotExp" hidden></em></button>' +
+        '<button class="ty-dock-btn" data-ty-drawer="agency"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.4L20.5 9l-4.3 4.1 1 5.9L12 16.2 6.8 19l1-5.9L3.5 9l5.9-.6L12 3z"/></svg></span><span>事务所</span><em class="ty-dot" id="tyDotAg" hidden></em></button>' +
       '</nav>' +
       '<div class="ty-modal-mask" id="tyModalMask" hidden><div class="ty-modal" id="tyModalBox"></div></div>';
     doc.body.appendChild(layer);
     layer.addEventListener('click', onLayerClick);
+    var cvs = doc.getElementById('tyStreetCanvas');
+    if (cvs) {
+      stage.mount(cvs, function () { return S; });
+      cvs.onclick = onCanvasTap;
+    }
   }
 
   function patchTop() {
@@ -709,96 +716,47 @@
   }
 
   function renderHeader() {
-    var box = doc.getElementById('tyHeaderArea');
-    var pinned = doc.getElementById('tyStagePinned');
-    if (!box) return;
-    if (curTab !== 'shops') {
-      stage.unmount();
-      if (pinned) pinned.innerHTML = '';
-      var heroMap = {
-        lottery: { cls: 'cyan', eye: 'STARLIGHT LOTTERY', title: '幸运彩票屋', sub: '星钻核心产区① · 金箔雷达刮刮乐 & 商业街徽章摇奖' },
-        invest:  { cls: 'cyan', eye: 'DIMENSION VENTURES', title: '次元创投交易所', sub: '星钻核心产区② · 实时波段止盈产钻 & 天使轮路演尽调' },
-        exp:     { cls: 'gold', eye: 'EXPEDITION & RELICS', title: '远征小队与奇物馆', sub: '派遣闲置看板娘远征寻宝，收集 12 件镇店奇物永久增幅' },
-        agency:  { cls: '',     eye: 'IDOL AGENCY × GACHA', title: '星樱看板娘事务所', sub: '抽卡等级概率 / 保底 / 奖励一键同步 · 星钻换卡包与特训升星' },
-        quests:  { cls: 'gold', eye: 'CHAMBER COMMISSIONS', title: '星樱商会委托室', sub: '完成经营里程碑，领取启动金币、探宝礼券与奇物盲盒' }
-      };
-      var hm = heroMap[curTab] || heroMap.agency;
-      box.innerHTML =
-        '<div class="ty-page-hero ' + hm.cls + '">' +
-          '<div style="min-width:0;">' +
-            '<div class="ty-page-hero-eyebrow">' + hm.eye + '</div>' +
-            '<div class="ty-page-hero-title">' + hm.title + '</div>' +
-            '<div class="ty-page-hero-sub">' + hm.sub + '</div>' +
-          '</div>' +
-        '</div>';
-      return;
-    }
+    var secBox = doc.getElementById('tyHudSec');
+    var distBox = doc.getElementById('tyDistBar');
+    var railBox = doc.getElementById('tySideRail');
+    var hintBox = doc.getElementById('tyWorldHint');
+    if (!secBox || !distBox || !railBox) return;
 
     var cards = getOwnedCards();
     var sec = getSecretaryCard(cards);
     var fam = D.FAMILIES[sec.waifu.fam] || D.FAMILIES.Gemini;
     var line = fam.lines[(S.secLineIdx || 0) % fam.lines.length];
-    var pks = (w.Game && w.Game.packCounts) ? w.Game.packCounts() : { basic: 0 };
     var now = Date.now();
     var fest = (S.activeFestival && S.activeFestival.endAt > now) ? S.activeFestival : null;
 
-    var distChips = D.DISTRICTS.map(function (d) {
+    secBox.innerHTML =
+      '<div class="ty-hud-ava" data-ty="sec-modal" title="点击与秘书娘互动">' +
+        '<img src="' + esc(TS.pxUrl(sec.waifu.pxFile)) + '" alt="">' +
+        '<span class="ty-hud-lv">♥' + S.secLv + '</span>' +
+      '</div>' +
+      '<div class="ty-hud-speech" data-ty="touch-sec">' + esc(line) + '</div>';
+
+    distBox.innerHTML = D.DISTRICTS.map(function (d) {
       var ul = S.unlockedDist[d.id];
       return '<button class="ty-dist-chip' + (S.currentDistrict === d.id ? ' on' : '') + '" data-ty="sel-dist" data-id="' + d.id + '">' +
-        (ul ? '🌸 ' : '🔒 ') + esc(d.name) + '</button>';
+        (ul ? '🌸' : '🔒') + esc(d.name.slice(0, 4)) + '</button>';
     }).join('');
 
-    var evHtml = S.streetEvent
-      ? '<div class="ty-event-strip"><span>' + S.streetEvent.icon + ' 突发：' + esc(S.streetEvent.title) + '</span>' +
-          '<button class="ty-btn sm gold" data-ty="event-modal">立即抉择</button></div>'
-      : '';
-
-    var festStrip = '';
-    if (fest) {
-      var fd = D.FESTIVALS.filter(function (x) { return x.id === fest.id; })[0];
-      festStrip = '<div class="ty-event-strip" style="background:linear-gradient(90deg,#ec4899,#8b5cf6);">' +
-        '<span>' + fd.icon + ' 祭典狂欢 (' + Math.ceil((fest.endAt - now) / 1000) + 's) · 接待 ' + fest.clicks + '/' + fd.goalClicks + '</span>' +
-        '<span class="ty-tag" style="background:#fff;color:#be185d;">' + (fest.goalDone ? '🏆金奖达成!' : '点气泡/揽客!') + '</span></div>';
+    var qReady = D.QUESTS.filter(function (q) { return !S.claimedQuests[q.id] && questProg(q) >= q.need; }).length;
+    var railHtml = '';
+    if (S.streetEvent) {
+      railHtml += '<button class="ty-rail-btn event-pulse" data-ty="event-modal"><i>' + S.streetEvent.icon + '</i><span>突发</span></button>';
     }
+    railHtml += '<button class="ty-rail-btn" data-ty="fest-modal"' + (fest ? ' style="border-color:#ec4899;color:#db2777;"' : '') + '><i>🎪</i><span>' + (fest ? Math.ceil((fest.endAt - now) / 1000) + 's' : '祭典') + '</span></button>';
+    railHtml += '<button class="ty-rail-btn" data-ty-drawer="quests"><i>📋</i><span>委托</span>' + (qReady ? '<em class="ty-dot" id="tyDotQu">' + qReady + '</em>' : '<em class="ty-dot" id="tyDotQu" hidden></em>') + '</button>';
+    railHtml += '<button class="ty-rail-btn" data-ty="goto-gacha"><i>🎴</i><span>抽卡台</span></button>';
+    railBox.innerHTML = railHtml;
 
-    var comboOn = (S.combo > 1 && S.comboUntil > now);
-    var stageHtml =
-      '<div class="ty-hero-stage">' +
-        '<div class="ty-stage-overlay-top">' +
-          '<div class="ty-dist-bar">' + distChips + '</div>' +
-          (comboOn ? '<span class="ty-tag" style="background:#ff5c8d;color:#fff;border-color:#fff;pointer-events:auto;">🔥 ' + S.combo + '连击!</span>' : '') +
-        '</div>' +
-        '<div class="ty-canvas-wrap"><canvas id="tyStreetCanvas" width="780" height="214"></canvas></div>' +
-        evHtml + festStrip +
-      '</div>';
-
-    var secHtml =
-      '<div class="ty-sec-card">' +
-        '<div class="ty-sec-avatar-wrap rar-' + esc(sec.rarity) + '" data-ty="touch-sec" title="点击与秘书娘互动">' +
-          '<img src="' + esc(TS.pxUrl(sec.waifu.pxFile)) + '" alt="">' +
-          '<span class="ty-sec-heart">♥ Lv.' + S.secLv + '</span>' +
-        '</div>' +
-        '<div class="ty-sec-body">' +
-          '<div class="ty-sec-hd">' +
-            '<span class="ty-sec-name">[' + esc(sec.waifu.famTitle) + '] ' + esc(sec.waifu.skinName) + '</span>' +
-            '<span class="ty-tag" style="color:#db2777;">光环 +' + ((S.secLv - 1) * 6) + '%</span>' +
-          '</div>' +
-          '<div class="ty-bubble">' + esc(line) + '</div>' +
-          '<div class="ty-sec-btns">' +
-            '<button class="ty-btn sm pink" data-ty="touch-sec">💗 摸头</button>' +
-            '<button class="ty-btn sm tonal" data-ty="gift-modal">🎁 赠礼</button>' +
-            (cards.length > 1 ? '<button class="ty-btn sm tonal" data-ty="pick-sec">🔄 换人</button>' : '') +
-            (!cards.length && (pks.basic || 0) > 0 ? '<button class="ty-btn sm cyan" data-ty="quick-open3">✨ 拆3包免费卡</button>' : '') +
-          '</div>' +
-        '</div>' +
-      '</div>';
-
-    if (pinned) pinned.innerHTML = stageHtml;
-    box.innerHTML = secHtml;
-    var cvs = doc.getElementById('tyStreetCanvas');
-    if (cvs) {
-      stage.mount(cvs, function () { return S; });
-      cvs.onclick = onCanvasTap;
+    if (hintBox) {
+      var comboOn = (S.combo > 1 && S.comboUntil > now);
+      hintBox.innerHTML = comboOn
+        ? ('🔥 接待连击 ×' + S.combo + '！快点下一位心愿顾客！')
+        : (fest ? ('🎪 祭典狂欢中 · 接待 ' + fest.clicks + ' 次拿金奖！') : '👆 点地图建筑开业/升级 · 点气泡接客 · 左右滑逛全街');
     }
   }
 
@@ -845,71 +803,156 @@
       return;
     }
 
-    // 2) 命中商铺建筑：触发带冷却的【📣 看板娘店前揽客】（召唤心愿顾客潮，不再支持无限连点刷钱漏洞！）
-    var sh = hit.shop, st = S.shops[sh.id];
-    if (!st.owned) {
-      playSfx('tick');
-      if (S.unlockedDist[sh.district] && S.gold >= sh.buyCost) {
-        toast('💡 资金已够！在下方列表即可盘下【' + sh.name + '】开业');
-      } else {
-        toast('【' + sh.name + '】待开业，需 ' + fmt(sh.buyCost) + ' 金币');
-      }
-      return;
-    }
-    S.hawkCd = S.hawkCd || {};
-    var cdLeft = Math.ceil(((S.hawkCd[sh.id] || 0) - now) / 1000);
-    if (cdLeft > 0) {
-      playSfx('tick');
-      stage.spawnFloater(hit.x + hit.w / 2, hit.y + 24, '📣揽客准备中 ' + cdLeft + 's · 快点街上顾客气泡!', '#94a3b8');
-      return;
-    }
-    S.hawkCd[sh.id] = now + 12000; // 每店 12 秒揽客冷却
-    var summoned = stage.summonCustomers ? stage.summonCustomers(2) : 0;
-    var hawkGain = Math.max(3, Math.round(baseGps * 1.2 * tipRelic));
-    S.gold += hawkGain;
-    var fevOn2 = addFever(6);
-    playSfx('claim');
-    flyCoins(e.clientX, e.clientY, 4);
-    if (stage.spawnBurst) stage.spawnBurst(hit.x + hit.w / 2, hit.y + 38, '#ff8fab');
-    stage.spawnFloater(hit.x + hit.w / 2, hit.y + 24, '📣元气揽客! +' + fmt(hawkGain) + '🪙' + (summoned ? ' (客潮+' + summoned + ')' : ''), '#ff8fab');
-    bumpFestProgress(now);
-    if (fevOn2) { playSfx('levelUp'); toast('🔥 全街热力满100%！开启 +85% FEVER 狂欢时刻！'); }
-    patchTop();
+    // 2) 直接点击地图上的商铺或空地：弹出单店经营/建设抽屉！（真正手游点建筑交互！）
+    var sh = hit.shop;
+    playSfx('tick');
+    openDrawer('shop:' + sh.id);
   }
 
-  // ==================== 六大子页面内容渲染 ====================
-  var prevTab = 'shops';
+  function openDrawer(name) {
+    activeDrawer = name;
+    renderBody();
+  }
+
+  function renderSingleShopHtml(shopId) {
+    var sh = D.SHOPS.filter(function (s) { return s.id === shopId; })[0];
+    if (!sh) return '';
+    var st = S.shops[sh.id];
+    var cards = getOwnedCards(), cmap = {}, i;
+    for (i = 0; i < cards.length; i++) cmap[cards[i].key] = cards[i];
+    var bb = activeFamilyBondBonus(cards).bonus;
+    var now = Date.now();
+    var bd = getShopBreakdown(sh, cmap, bb, now);
+    var plan = getUpgradePlan(sh, cmap);
+    var ul = S.unlockedDist[sh.district];
+    var nextMs = D.MILESTONES.filter(function (ms) { return st.level < ms.lv; })[0];
+    var hawkLeft = Math.max(0, Math.ceil((((S.hawkCd && S.hawkCd[sh.id]) || 0) - now) / 1000));
+    var chefLeft = Math.max(0, Math.ceil((((S.chefCd && S.chefCd[sh.id]) || 0) - now) / 1000));
+
+    var h = '<div class="ty-sec-title"><span>🏪 ' + esc(sh.name) + '</span>' +
+      '<div style="display:flex;gap:4px;align-items:center;">' +
+        (st.owned ? [1, 10, 'max'].map(function (m) {
+          return '<button class="ty-btn sm' + (S.upgMode === m ? ' gold' : ' tonal') + '" data-ty="upg-mode" data-m="' + m + '">' + (m === 'max' ? 'MAX' : '×' + m) + '</button>';
+        }).join('') : '') +
+        '<button class="ty-btn sm tonal" data-ty="m-close">✕</button>' +
+      '</div></div>';
+
+    h += '<div class="ty-card shop-card" style="--shop-accent:' + sh.roof + ';">' +
+      '<div class="ty-shop-hd">' +
+        '<div class="ty-shop-ava" style="background:linear-gradient(145deg,' + sh.roof + '28,#fff8fb);">' +
+          '<img src="' + esc(TS.pxUrl(sh.showcasePx)) + '" alt="">' +
+          (st.owned ? '<span class="ty-shop-lv">Lv.' + st.level + '</span>' : '') +
+        '</div>' +
+        '<div style="flex:1;min-width:0;">' +
+          '<div style="display:flex;align-items:center;gap:6px;"><b style="font-size:15px;">' + esc(sh.name) + '</b><span class="ty-tag">' + esc(sh.catLabel) + '</span></div>' +
+          '<div class="ty-muted" style="margin:2px 0;">' + esc(sh.sub) + '</div>' +
+          '<div style="font-size:13.5px;font-weight:900;font-family:var(--num);">' +
+            (st.owned
+              ? '<span class="ty-good">+' + fmt(bd.gps) + '/秒</span>' + (bd.saveDisc > 0.01 ? ' <small class="ty-sky">(-' + Math.round(bd.saveDisc * 100) + '%价)</small>' : '')
+              : '<span class="ty-muted">基础 +' + fmt(sh.baseGps) + '/秒 · ' + sh.slots + '个看板娘席位</span>') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    if (st.owned) {
+      if (nextMs) {
+        var prevMsLv = 0;
+        for (var mi = 0; mi < D.MILESTONES.length; mi++) if (D.MILESTONES[mi].lv < nextMs.lv) prevMsLv = D.MILESTONES[mi].lv;
+        var pctMs = Math.max(4, Math.min(100, Math.round(((st.level - prevMsLv) / Math.max(1, nextMs.lv - prevMsLv)) * 100)));
+        h += '<div class="ty-ms-wrap">' +
+          '<div class="ty-ms-row"><span>🎯 Lv.' + nextMs.lv + ' ' + esc(nextMs.label) + '</span><b>' + st.level + ' / ' + nextMs.lv + '</b></div>' +
+          '<div class="ty-ms-track"><div class="ty-ms-fill" style="width:' + pctMs + '%;"></div></div>' +
+        '</div>';
+      }
+      h += '<div style="display:flex;gap:7px;">' +
+        '<button class="ty-btn gold" style="flex:1.4;" data-ty="upg-shop" data-sh="' + sh.id + '"' + (S.gold >= plan.cost ? '' : ' disabled') + '>⬆️ 升级 +' + plan.count + ' (' + fmt(plan.cost) + '金)</button>' +
+        '<button class="ty-btn pink" style="flex:1;" data-ty="hawk-shop" data-sh="' + sh.id + '"' + (hawkLeft > 0 ? ' disabled' : '') + '>' + (hawkLeft > 0 ? ('📣冷却 ' + hawkLeft + 's') : '📣 店前揽客') + '</button>' +
+      '</div>';
+      h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' + sh.products.map(function (p) {
+        var done = st.prods.indexOf(p.id) >= 0;
+        var pStar = (S.prodStars && S.prodStars[sh.id + ':' + p.id]) || 1;
+        var canP = !done && st.level >= p.lv && S.gold >= p.cost;
+        if (done) {
+          return '<button class="ty-btn sm ' + (pStar >= 3 ? 'gold' : 'tonal') + '" style="' + (pStar < 3 ? 'border-color:#6ee7b7;color:#047857;background:#ecfdf5;' : '') + '" data-ty="recook-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' +
+            '🍳 ' + esc(p.name) + ' ' + '★'.repeat(pStar) + (pStar < 3 ? (chefLeft > 0 ? ' (' + chefLeft + 's)' : ' · 提品') : ' 极品') + '</button>';
+        }
+        return '<button class="ty-btn sm tonal" style="' + (canP ? 'border-color:#7dd3fc;color:#0369a1;background:#eff8ff;' : '') + '" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (!canP ? ' disabled' : '') + '>' +
+          '🍳 研制 ' + esc(p.name) + ' (Lv.' + p.lv + '·' + fmt(p.cost) + '金)</button>';
+      }).join('') +
+      (st.prods.length ? '<button class="ty-btn sm tonal" style="border-color:#fbcfe8;color:#be185d;background:#fff1f6;" data-ty="chef-rush" data-sh="' + sh.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' + (chefLeft > 0 ? ('🔥冷却 ' + chefLeft + 's') : '🔥主厨特调') + '</button>' : '') +
+      '</div>';
+
+      h += '<div class="ty-slots">' + st.staffIds.map(function (ck, sIdx) {
+        var cObj = ck ? cmap[ck] : null;
+        if (!cObj) return '<button class="ty-slot" data-ty="assign-modal" data-sh="' + sh.id + '" data-sl="' + sIdx + '"><span>＋ 派遣看板娘</span></button>';
+        var ef = calcCardShopEffect(cObj, sh);
+        return '<button class="ty-slot filled' + (ef.matched ? ' match' : '') + '" data-ty="assign-modal" data-sh="' + sh.id + '" data-sl="' + sIdx + '">' +
+          '<img src="' + esc(TS.pxUrl(cObj.waifu.pxFile)) + '" alt="">' +
+          '<div style="min-width:0;"><div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><span class="ty-rar ' + cObj.rarity + '">' + cObj.rarity + '</span> ' + esc(cObj.waifu.skinName) + '</div>' +
+          '<div class="ty-good" style="font-size:10.5px;">+' + Math.round(ef.bonus * 100) + '%' + (ef.matched ? ' ♥专精' : '') + ' · ' + cObj.stars + '★</div></div></button>';
+      }).join('') + '</div>';
+    } else if (!ul) {
+      h += '<div class="ty-subbox amber">🔒 请先在上方街区栏解锁该商业街区，即可盘下本店！</div>';
+    } else {
+      h += '<button class="ty-btn green" data-ty="buy-shop" data-sh="' + sh.id + '"' + (S.gold >= sh.buyCost ? '' : ' disabled') + '>🔑 盘下店铺盛大开业 (' + fmt(sh.buyCost) + ' 金币)</button>';
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function renderSecDrawerHtml() {
+    var cards = getOwnedCards();
+    var sec = getSecretaryCard(cards);
+    var fam = D.FAMILIES[sec.waifu.fam] || D.FAMILIES.Gemini;
+    var line = fam.lines[(S.secLineIdx || 0) % fam.lines.length];
+    var pks = (w.Game && w.Game.packCounts) ? w.Game.packCounts() : { basic: 0 };
+    return '<div class="ty-sec-title"><span>💗 首席秘书看板娘</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
+      '<div class="ty-card" style="flex-direction:row;align-items:center;gap:12px;">' +
+        '<img src="' + esc(TS.pxUrl(sec.waifu.pxFile)) + '" style="width:68px;height:68px;image-rendering:pixelated;border-radius:16px;background:#fff0f6;border:2px solid #ff85a2;" alt="">' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;">' +
+          '<b>[' + esc(sec.waifu.famTitle) + '] ' + esc(sec.waifu.skinName) + ' · ♥Lv.' + S.secLv + '</b>' +
+          '<div class="ty-subbox">' + esc(line) + '</div>' +
+          '<div class="ty-muted">全街营收光环 <b class="ty-good">+' + ((S.secLv - 1) * 6) + '%</b>（Lv.3 解锁自动接待顾客）</div>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
+        '<button class="ty-btn pink" style="flex:1;" data-ty="touch-sec">💗 摸头互动</button>' +
+        '<button class="ty-btn gold" style="flex:1;" data-ty="gift-modal">🎁 赠送礼物</button>' +
+        (cards.length > 1 ? '<button class="ty-btn tonal" data-ty="pick-sec">🔄 更换秘书</button>' : '') +
+        (!cards.length && (pks.basic || 0) > 0 ? '<button class="ty-btn cyan" data-ty="quick-open3">✨ 拆3包免费卡</button>' : '') +
+      '</div>';
+  }
+
+  // ==================== 滑出式游戏抽屉渲染 ====================
   function renderBody() {
-    var area = doc.getElementById('tyBodyArea');
-    if (!area) return;
-    var btns = layer.querySelectorAll('[data-ty-tab]');
-    for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('on', btns[i].getAttribute('data-ty-tab') === curTab);
-    }
-    var switched = prevTab !== curTab;
-    prevTab = curTab;
-    if (switched) {
-      renderHeader();
-      var scr = doc.getElementById('tyScroll');
-      if (scr) scr.scrollTop = 0;
-    }
-    if (curTab === 'shops') area.innerHTML = htmlShops();
-    else if (curTab === 'lottery') area.innerHTML = htmlLottery();
-    else if (curTab === 'invest') {
-      area.innerHTML = htmlInvest();
-      var scvs = doc.getElementById('tyStockCanvas');
-      var sdef = D.STOCKS.filter(function (x) { return x.id === S.selStock; })[0] || D.STOCKS[0];
-      TS.drawStockChart(scvs, sdef, S.stocks[sdef.id], stockProfitThreshold());
-    }
-    else if (curTab === 'exp') area.innerHTML = htmlExpRelics();
-    else if (curTab === 'agency') area.innerHTML = htmlAgency();
-    else if (curTab === 'quests') area.innerHTML = htmlQuests();
-    if (switched) {
-      area.classList.remove('ty-tab-in');
-      void area.offsetWidth;
-      area.classList.add('ty-tab-in');
-    }
     patchTop();
+    if (!activeDrawer) return;
+    var h = '';
+    if (activeDrawer.indexOf('shop:') === 0) {
+      h = renderSingleShopHtml(activeDrawer.slice(5));
+    } else if (activeDrawer === 'sec') {
+      h = renderSecDrawerHtml();
+    } else if (activeDrawer === 'shops') {
+      h = '<div class="ty-sec-title"><span>🏗️ 全街商铺总览 (28店)</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlShops();
+    } else if (activeDrawer === 'lottery') {
+      h = '<div class="ty-sec-title"><span>🎟️ 幸运彩票屋 (星钻产区①)</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlLottery();
+    } else if (activeDrawer === 'invest') {
+      h = '<div class="ty-sec-title"><span>📈 次元创投交易所 (星钻产区②)</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlInvest();
+    } else if (activeDrawer === 'exp') {
+      h = '<div class="ty-sec-title"><span>🛵 远征团与镇店奇物</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlExpRelics();
+    } else if (activeDrawer === 'agency') {
+      h = '<div class="ty-sec-title"><span>✨ 星樱看板娘事务所</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlAgency();
+    } else if (activeDrawer === 'quests') {
+      h = '<div class="ty-sec-title"><span>📋 星樱商会委托室</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlQuests();
+    }
+    if (h) {
+      showModal(h);
+      if (activeDrawer === 'invest') {
+        var scvs = doc.getElementById('tyStockCanvas');
+        var sdef = D.STOCKS.filter(function (x) { return x.id === S.selStock; })[0] || D.STOCKS[0];
+        TS.drawStockChart(scvs, sdef, S.stocks[sdef.id], stockProfitThreshold());
+      }
+    }
   }
 
   // 1) 商业街商铺（祭典企划收纳入弹窗，店铺列表首屏直出 + 右侧内联立体升级按钮）
@@ -1389,6 +1432,7 @@
   function hideModal() {
     stopCookRaf();
     cookGame = null;
+    activeDrawer = null;
     var mask = doc.getElementById('tyModalMask');
     if (mask) mask.hidden = true;
     modalOpen = false;
@@ -1505,12 +1549,9 @@
 
   // ==================== 交互事件总控 ====================
   function onLayerClick(e) {
-    var tabBtn = e.target.closest('[data-ty-tab]');
-    if (tabBtn) {
-      curTab = tabBtn.getAttribute('data-ty-tab');
-      renderBody();
-      var sc = doc.getElementById('tyScroll');
-      if (sc) sc.scrollTop = 0;
+    var drawerBtn = e.target.closest('[data-ty-drawer]');
+    if (drawerBtn) {
+      openDrawer(drawerBtn.getAttribute('data-ty-drawer'));
       return;
     }
     if (e.target.id === 'tyModalMask') { hideModal(); return; }
@@ -1521,7 +1562,26 @@
 
     if (act === 'close') { close(); return; }
     if (act === 'm-close') { hideModal(); return; }
-    if (act === 'fest-modal') { openFestModal(); return; }
+    if (act === 'fest-modal') { activeDrawer = null; openFestModal(); return; }
+    if (act === 'sec-modal') { openDrawer('sec'); return; }
+    if (act === 'hawk-shop') {
+      var hId = b.getAttribute('data-sh'), hNow = Date.now();
+      S.hawkCd = S.hawkCd || {};
+      var hLeft = Math.ceil(((S.hawkCd[hId] || 0) - hNow) / 1000);
+      if (hLeft > 0) { toast('📣 揽客准备中，还剩 ' + hLeft + ' 秒'); return; }
+      S.hawkCd[hId] = hNow + 12000;
+      var summoned = stage.summonCustomers ? stage.summonCustomers(3) : 0;
+      var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
+      var hGain = Math.max(3, Math.round(Math.max(2, getBaseGps()) * 1.25 * tipRelic));
+      S.gold += hGain;
+      var fevOnH = addFever(7);
+      playSfx('claim');
+      bumpFestProgress(hNow);
+      toast('📣 元气揽客成功！+' + fmt(hGain) + '🪙' + (summoned ? ' · 街上迎来 ' + summoned + ' 位心愿顾客！' : ''));
+      if (fevOnH) { playSfx('levelUp'); toast('🔥 全街热力满100%！开启 +85% FEVER 狂欢时刻！'); }
+      save(); renderHeader(); renderBody();
+      return;
+    }
     if (act === 'goto-gacha') {
       close();
       var gTab = doc.querySelector('#tabs button[data-tab="game"]');
@@ -2017,13 +2077,19 @@
     opened = true;
     layer.hidden = false;
     var rep = settleBackgroundTime(now, false);
+    var cvs = doc.getElementById('tyStreetCanvas');
+    if (cvs) {
+      stage.mount(cvs, function () { return S; });
+      cvs.onclick = onCanvasTap;
+    }
+    var vp = doc.getElementById('tyWorldViewport');
+    if (vp) {
+      setTimeout(function () { vp.scrollLeft = Math.max(0, Math.round((vp.scrollWidth - vp.clientWidth) * 0.16)); }, 20);
+    }
     renderHeader();
     renderBody();
     setTimeout(function () { if (layer) layer.classList.remove('out'); }, 16);
     if (rep && rep.awaySec >= 15 && (rep.offGold > 0 || rep.offDia > 0 || rep.refilled > 0 || rep.doneExps > 0 || rep.pitchDone)) {
-      // 重用统一汇报弹窗
-      S.lastTickAt = now - rep.awaySec * 1000;
-      // 已经加过资产了，只弹出账本展示
       var extras = [];
       if (rep.offDia > 0) extras.push('💎 盈利持股股东分红 +' + rep.offDia + ' 星钻');
       if (rep.refilled > 0) extras.push('🎫 刮刮乐自动补货 +' + rep.refilled + ' 张');
@@ -2031,10 +2097,10 @@
       if (rep.pitchDone) extras.push('🚀 创投路演项目已孵化完毕可结算！');
       S.lastTickAt = now;
       showModal(
-        '<div class="ty-sec-title"><span>🌙 秘书娘的后台/离线收益账本</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+        '<div class="ty-sec-title"><span>🌙 秘书娘的后台/离线收益账本</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
         '<p style="margin:0;font-size:13px;line-height:1.5;">“店长欢迎回来♡ 后台挂机的 <b>' + esc(fmtAway(rep.awaySec)) + '</b> 里，商业街按 <b>' + rep.effPct + '% 满速</b>运转（最长支持离线 ' + rep.maxHours + ' 小时）！”</p>' +
-        (rep.offGold > 0 ? '<div style="font-size:20px;font-weight:900;color:#fde047;text-align:center;padding:8px 0;">🪙 后台进账 +' + fmt(rep.offGold) + ' 金币</div>' : '') +
-        (extras.length ? '<div style="background:#141730;border-radius:10px;padding:8px 10px;font-size:12px;color:#cbd5e1;line-height:1.6;">' + extras.map(esc).join('<br>') + '</div>' : '') +
+        (rep.offGold > 0 ? '<div style="font-size:22px;font-weight:900;color:#d97706;text-align:center;padding:6px 0;">🪙 后台进账 +' + fmt(rep.offGold) + ' 金币</div>' : '') +
+        (extras.length ? '<div class="ty-subbox amber" style="line-height:1.65;">' + extras.map(esc).join('<br>') + '</div>' : '') +
         '<button class="ty-btn pink" data-ty="m-close">开心收下全部收益！</button>'
       );
     }
