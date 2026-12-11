@@ -359,6 +359,30 @@
       return (h && h.type === 'shop') ? h : null;
     }
 
+    var tintCache = {};
+    function getTintedShop(arch, distId, img) {
+      var key = arch + '@' + distId;
+      if (tintCache[key]) return tintCache[key];
+      var oc = w.document.createElement('canvas');
+      oc.width = 280; oc.height = 240;
+      var octx = oc.getContext('2d');
+      octx.drawImage(img, 0, 0, 280, 240);
+      // 真实手游离屏环境光统一着色（Ambient Color Grading Pass），让建筑贴图完美吃进当前街区天色！
+      var glaze = distId === 'akiba'
+        ? 'rgba(42, 34, 118, 0.30)'
+        : distId === 'skyline'
+          ? 'rgba(255, 224, 148, 0.20)'
+          : distId === 'harajuku'
+            ? 'rgba(248, 214, 255, 0.14)'
+            : 'rgba(255, 206, 198, 0.11)';
+      octx.globalCompositeOperation = 'source-atop';
+      octx.fillStyle = glaze;
+      octx.fillRect(0, 0, 280, 240);
+      octx.globalCompositeOperation = 'source-over';
+      tintCache[key] = oc;
+      return oc;
+    }
+
     function drawShopBuilding(sh, sst, r, catMap, nowSec, isNight, distUnlocked) {
       var cx = r.x + r.w / 2;
       // 柔和接地投影 + 街区环境光地面反光晕染（让建筑真正融入夜晚霓虹湿地 / 金色大理石 / 阳光花园！）
@@ -403,13 +427,10 @@
       var drawY = r.y + r.h - drawH + 8;
 
       if (spRec && spRec.ok) {
+        var graded = getTintedShop(arch, distId, spRec.img);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
-        // 建筑立绘自动匹配当前街区环境光色温（告别贴图发白违和感！）
-        if (distId === 'akiba') ctx.filter = 'brightness(0.86) contrast(1.08) saturate(1.14)';
-        else if (distId === 'skyline') ctx.filter = 'brightness(1.03) sepia(0.11) saturate(1.08)';
-        else if (distId === 'harajuku') ctx.filter = 'brightness(1.03) saturate(1.08)';
-        ctx.drawImage(spRec.img, drawX, drawY, drawW, drawH);
+        ctx.drawImage(graded, drawX, drawY, drawW, drawH);
         ctx.restore();
       } else {
         roundBox(ctx, r.x + 10, r.y + 20, r.w - 20, r.h - 20, 14, sh.wall, sh.roof, 2.5);
