@@ -55,7 +55,13 @@
   C.defSource({
     id: 'aa', title: 'AA 榜单', ttlMin: function () { return C.settings.aaMode === 'api' ? 240 : 60; }, url: 'https://artificialanalysis.ai',
     fetch: function () {
-      if (C.settings.aaMode === 'api') return w.AaApi.fetchAll();
+      if (C.settings.aaMode === 'api') {
+        // 旧版 API 模式不走镜像兜底，密钥失效或被限流时榜单永远停在旧数据。
+        return w.AaApi.fetchAll().catch(function (err) {
+          if (C.settings.dataRoute === 'direct') throw err;
+          return C.fetchMirrorSeed('aa').catch(function () { throw err; });
+        });
+      }
       return C.withMirrorFallback('aa', function () {
         var src = w.AAParse.SOURCES.leaderboard;
         var h = {}; Object.keys(src.headers).forEach(function (k) { h[k] = src.headers[k]; });
@@ -148,11 +154,15 @@
   C.defSource({
     id: 'fx', title: '汇率', ttlMin: 720, url: 'https://open.er-api.com',
     fetch: function () {
-      return C.net('https://open.er-api.com/v6/latest/USD', { timeoutMs: 15000 }).then(function (r) {
-        if (!r.status || r.status >= 400) throw new Error('汇率获取失败');
-        var j = JSON.parse(r.body);
-        if (!j.rates || !j.rates.CNY) throw new Error('汇率数据异常');
-        return { data: { CNY: j.rates.CNY, date: j.time_last_update_utc } };
+      // 仓库里有 web/seed/fx.json 快照，但旧版直连失败就直接抛错，
+      // 国内无梯时汇率永远刷不上，只能停在 APK 内置那份。
+      return C.withMirrorFallback('fx', function () {
+        return C.net('https://open.er-api.com/v6/latest/USD', { timeoutMs: 15000 }).then(function (r) {
+          if (!r.status || r.status >= 400) throw new Error('汇率获取失败');
+          var j = JSON.parse(r.body);
+          if (!j.rates || !j.rates.CNY) throw new Error('汇率数据异常');
+          return { data: { CNY: j.rates.CNY, date: j.time_last_update_utc } };
+        });
       });
     }
   });
