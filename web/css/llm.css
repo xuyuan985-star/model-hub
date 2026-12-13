@@ -1,0 +1,321 @@
+/* llm.css — 端侧模型图层（模型管理页 / 对话页 / 确认浮层）。
+ * 目标 Chrome 91 WebView：动效只用 transform / opacity；不用 :is() :where() :has() @container color-mix() @property backdrop-filter。
+ * 颜色全部走 app.css 的 CSS 变量（纸底 / 墨字 / 朱印 / 靛条 / 鎏金），不写死底色。
+ * 层级：.llm = 37（与 .pa 同级）；确认浮层 .llm-cf-wrap = 45。
+ * 可点元素 ≥ 32×32（主操作 44×44）；键盘焦点一律鎏金环；prefers-reduced-motion 全局降级。
+ */
+
+/* ---------- 图层 ---------- */
+.llm {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 37;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  transform: translateY(18px);
+  opacity: 0;
+  transition: transform 260ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease;
+}
+.llm[hidden] { display: none; }
+.llm:not([hidden]) { transform: translateY(0); opacity: 1; }
+.llm.out { transform: translateY(18px); opacity: 0; }
+
+body.llm-open { overflow: hidden; }
+/* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
+body.llm-open #page { overflow: hidden; }
+
+/* ---------- 顶栏 ---------- */
+.llm-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 56px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line2);
+}
+.llm-back, .llm-act {
+  flex: 0 0 auto;
+  width: 44px; height: 44px;
+  min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 22px/1 var(--sans);
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.llm-back:active, .llm-act:active { transform: scale(.94); opacity: .7; }
+.llm-act svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+.llm-ttl {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+}
+.llm-ttl > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.llm-ttl b { font: 700 17px/1.2 var(--serif); color: var(--ink); letter-spacing: .04em; }
+.llm-ttl small { font-size: 11.5px; line-height: 1.3; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.llm-seal {
+  flex: 0 0 auto;
+  width: 26px; height: 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 5px;
+  background: var(--zhu);
+  color: #fff;
+  font: 700 14px/1 var(--serif);
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+/* ---------- 状态条（llmInfo） ---------- */
+.llm-statbar { flex: 0 0 auto; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.llm-stat {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 12px;
+}
+.llm-stat > i { font-style: normal; font-size: 12px; line-height: 1.5; color: var(--ink2); }
+.llm-stat.bad > i { color: var(--bad); }
+.llm-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  min-height: 26px;
+}
+.llm-chip small { font-size: 11px; color: var(--ink3); }
+.llm-chip b { font: 600 12px/1.2 var(--num); color: var(--ink); font-variant-numeric: tabular-nums; }
+.llm-chip.good b { color: var(--good); }
+.llm-chip.busy b { color: var(--zhu); }
+.llm-chip.off b { color: var(--ink3); }
+.llm-chip.on b { color: var(--dian); }
+
+/* ---------- 分页 ---------- */
+.llm-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.llm-tabs button {
+  flex: 1 1 0;
+  min-width: 44px; min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink2);
+  font: 500 13.5px/1.2 var(--sans);
+  position: relative;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.llm-tabs button:active { transform: scale(.97); opacity: .8; }
+.llm-tabs button.on { color: var(--ink); font-weight: 700; }
+.llm-tabs button.on::after {
+  content: '';
+  position: absolute;
+  left: 18%; right: 18%; bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--zhu);
+}
+
+/* ---------- 主体 ---------- */
+.llm-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+  outline: 0;
+}
+.llm-foot {
+  flex: 0 0 auto;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.llm-foot[hidden] { display: none; }
+
+.llm-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 13px 15px;
+  margin: 0 0 12px;
+}
+.llm-mhd { display: flex; align-items: center; gap: 8px; }
+.llm-mhd b { font: 700 15px/1.35 var(--serif); color: var(--ink); min-width: 0; word-break: break-word; }
+.llm-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.llm-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--ink2);
+  font: 500 11px/1.5 var(--num);
+  font-variant-numeric: tabular-nums;
+}
+.llm-tag.good { background: var(--dian-soft); border-color: transparent; color: var(--dian); }
+.llm-tag.off { color: var(--ink3); }
+.llm-hint { margin: 8px 0 0; color: var(--ink3); font-size: 12px; line-height: 1.55; }
+.llm-hint.bad { color: var(--bad); }
+.llm-path { margin: 6px 0 0; color: var(--ink3); font: 11.5px/1.5 var(--num); word-break: break-all; }
+
+.llm-row-act { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.llm-row-act .llm-hint { margin: 0; }
+
+.llm-note {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--dian);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: 12px 14px;
+  margin: 0 0 12px;
+}
+.llm-note.bad { border-left-color: var(--zhu); }
+.llm-note b { display: block; font: 700 14px var(--serif); color: var(--ink); margin-bottom: 4px; }
+.llm-note p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--ink2); }
+
+.llm-empty { padding: 30px 20px 24px; text-align: center; color: var(--ink2); }
+.llm-empty b { display: block; color: var(--ink); font: 700 16px var(--serif); margin-bottom: 6px; }
+.llm-empty p { margin: 0 auto; max-width: 280px; font-size: 13px; line-height: 1.55; color: var(--ink2); }
+
+/* ---------- 下载进度（只用 transform 画条） ---------- */
+.llm-dl { margin-top: 10px; }
+.llm-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line2);
+  overflow: hidden;
+}
+.llm-bar i {
+  display: block;
+  height: 100%;
+  background: var(--jin);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 220ms ease;
+}
+
+/* ---------- 对话 ---------- */
+.llm-msg { display: flex; flex-direction: column; align-items: flex-start; margin: 0 0 12px; }
+.llm-msg.llm-u { align-items: flex-end; }
+.llm-bub {
+  max-width: 86%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.llm-u .llm-bub { background: var(--zhu-soft); border-color: transparent; }
+.llm-a .llm-bub { border-left: 3px solid var(--dian); }
+.llm-wait { color: var(--ink3); }
+.llm-meta { margin-top: 4px; color: var(--ink3); font: 11.5px/1.4 var(--num); font-variant-numeric: tabular-nums; }
+
+.llm-set { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.llm-fld { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.llm-fld > span { color: var(--ink3); font-size: 11.5px; }
+.llm-in {
+  min-width: 72px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px/1 var(--sans);
+  outline: 0;
+}
+.llm-chk { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--ink2); font-size: 12.5px; cursor: pointer; transition: transform 120ms ease, opacity 120ms ease; }
+.llm-chk:active { transform: scale(.97); opacity: .75; }
+.llm-chk input { width: 18px; height: 18px; margin: 0; }
+
+.llm-ta {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  outline: 0;
+  resize: vertical;
+  min-height: 64px;
+}
+.llm-in:focus, .llm-ta:focus { border-color: var(--dian); }
+
+/* ---------- 全局 #toast：app.css 里是 z-index 20，会被本图层（37）整层盖住 ----------
+ * 只在端侧模型层开着的时候把它抬到 46（盖过确认浮层），并关掉点击拦截，避免挡住「发送 / 停止」。
+ * 作用域锁在 body.llm-open，别的页面一律不受影响。
+ */
+body.llm-open #toast { z-index: 46; pointer-events: none; }
+
+/* ---------- 确认浮层（45，盖过查看器） ---------- */
+.llm-cf-wrap {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.llm-cf-wrap[hidden] { display: none; }
+.llm-cf-mask { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: var(--mask); }
+.llm-cf {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+.llm-cf b { display: block; font: 700 16px/1.3 var(--serif); margin-bottom: 6px; }
+.llm-cf p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink2); }
+.llm-cf-btns { display: flex; gap: 8px; margin-top: 14px; }
+.llm-cf-btns .btn { flex: 1 1 0; min-width: 0; padding: 10px 8px; }
+
+/* ---------- 键盘焦点：鎏金环 ---------- */
+.llm button:focus-visible,
+.llm-in:focus-visible,
+.llm-ta:focus-visible,
+.llm-cf-wrap button:focus-visible {
+  outline: 2px solid var(--jin);
+  outline-offset: 2px;
+}
+
+/* ---------- 动效降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .llm, .llm *, .llm-cf-wrap, .llm-cf-wrap * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

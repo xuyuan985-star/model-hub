@@ -42,6 +42,23 @@
   function scenePt(name, key) { var m = data().models[name]; return m && m.scenes[key] ? m.scenes[key] : null; }
   function ink() { return getComputedStyle(document.documentElement).getPropertyValue('--ink2').trim() || '#666'; }
   function lineCol() { return getComputedStyle(document.documentElement).getPropertyValue('--line').trim() || '#ccc'; }
+  /** 模型名 → 厂商 logo（设计场景榜的数据只有模型名，没有厂商字段，按名字前缀猜） */
+  var VENDOR = [
+    [/deepseek/i, 'DeepSeek'], [/claude|anthropic/i, 'Anthropic'], [/gpt|openai/i, 'OpenAI'], [/gemini|gemma/i, 'Google'],
+    [/qwen/i, 'Alibaba'], [/kimi/i, 'Kimi'], [/glm/i, 'Z AI'], [/minimax/i, 'MiniMax'], [/grok/i, 'SpaceXAI'],
+    [/mimo|xiaomi/i, 'Xiaomi'], [/hy\d|hunyuan/i, 'Tencent'], [/doubao|seed/i, 'ByteDance Seed'], [/step/i, 'StepFun'],
+    [/ernie/i, 'Baidu']
+  ];
+  function vendorOf(name) {
+    var s = String(name || '');
+    for (var i = 0; i < VENDOR.length; i++) if (VENDOR[i][0].test(s)) return VENDOR[i][1];
+    return '';
+  }
+  function logoOf(name) {
+    var v = vendorOf(name), f = v && w.LOGOS && w.LOGOS[v];
+    if (!f) return '<i class="lg ph">' + esc(String(name || '?').slice(0, 1)) + '</i>';
+    return '<i class="lg"><img src="assets/logos/' + f + '" alt="" loading="lazy"></i>';
+  }
   function icon(k, px) {
     return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none">' + ICON[k] + '</svg>';
   }
@@ -50,7 +67,10 @@
   function setupCanvas(id, cssH) {
     var cv = document.getElementById(id); if (!cv) return null;
     var dpr = w.devicePixelRatio || 1;
-    var W = cv.parentNode.clientWidth - 24;
+    // 画布宽度 = 卡片内容宽（clientWidth 含左右 padding，用计算样式扣掉，避免画布比卡片宽出几像素）
+    var pn = cv.parentNode, pcs = getComputedStyle(pn);
+    var W = pn.clientWidth - (parseFloat(pcs.paddingLeft) || 0) - (parseFloat(pcs.paddingRight) || 0);
+    if (!(W > 40)) W = pn.clientWidth - 24;
     cv.style.width = W + 'px'; cv.style.height = cssH + 'px';
     cv.width = Math.round(W * dpr); cv.height = Math.round(cssH * dpr);
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -153,67 +173,96 @@
     var head = '<div style="' + grid + 'margin-bottom:4px"><span></span>' + SCENES.map(function (s) {
       return '<span title="' + esc(s.n) + '" style="display:flex;justify-content:center;color:' + TINT[s.k] + '">' + icon(s.k, 14) + '</span>';
     }).join('') + '</div>';
-    return head + list.map(function (x) {
-      return '<div style="' + grid + '"><span style="font-size:12px;line-height:1.25">' + esc(x.name) + '</span>' + SCENES.map(function (s) {
+    return '<div class="sc-heat">' + head + list.map(function (x) {
+      return '<div style="' + grid + '"><span class="sc-heat-nm" style="font-size:12px;line-height:1.25">' + esc(x.name) + '</span>' + SCENES.map(function (s) {
         var p = x.m.scenes[s.k], sc = p ? p.score : null;
         var a = sc == null ? 0 : Math.max(0.12, Math.min(1, (sc - 50) / 50));
         var bg = sc == null ? 'transparent' : TINT[s.k] + Math.round(a * 255).toString(16).padStart(2, '0');
         return '<span style="height:26px;line-height:26px;text-align:center;border-radius:5px;font:600 12px/26px var(--num);background:' + bg + ';color:' + (sc != null && a > 0.55 ? '#fff' : 'var(--ink)') + '">' + (sc == null ? '—' : sc.toFixed(0)) + '</span>';
       }).join('') + '</div>';
-    }).join('');
+    }).join('') + '</div>';
   }
 
   function registerView(A) {
-    var page = A.page, render = A.render;
+    var page = A.page, render = A.render, openSheet = A.openSheet, closeSheet = A.closeSheet;
 
     function sceneChips() {
-      return '<div class="chips">' + SCENES.map(function (s) {
+      return '<div class="chips sc-chips">' + SCENES.map(function (s) {
         var on = st.scene === s.k;
-        var sty = on ? ' style="background:' + TINT[s.k] + ';border-color:' + TINT[s.k] + ';color:#fff"' : '';
-        return '<button class="chip' + (on ? ' on' : '') + '" data-sc="' + s.k + '"' + sty + '>' + icon(s.k, 14) + esc(s.n) + '</button>';
+        // 选中态用主榜的 .chip.on（不再整颗染成场景色），场景色只留在小图标上
+        return '<button class="chip' + (on ? ' on' : '') + '" data-sc="' + s.k + '">' +
+          '<span class="sc-ic" style="color:' + TINT[s.k] + '">' + icon(s.k, 14) + '</span>' + esc(s.n) + '</button>';
       }).join('') + '</div>';
     }
     function chartTabs() {
-      return '<div class="seg-wrap five"><div class="seg">' + CHARTS.map(function (c) {
+      return '<div class="seg-wrap five sc-tabs"><div class="seg">' + CHARTS.map(function (c) {
         return '<button class="' + (st.chart === c.k ? 'on' : '') + '" data-ch="' + c.k + '">' + esc(c.n) + '</button>';
       }).join('') + '</div></div>';
     }
+    // 排行：与主榜完全同构的通栏列表（.seal / .mid / .nm / .sub / .bar-track / .val），整行可点开详情
     function listHtml(scene) {
       var list = rows(scene.k);
-      if (!list.length) return '<div class="empty"><b>暂无这个场景的数据</b></div>';
-      var top = list[0].score;
-      return '<div class="list" style="background:var(--surface);border-radius:12px;padding:2px 12px;box-shadow:0 1px 2px rgba(0,0,0,.08)">' + list.map(function (r, i) {
+      if (!list.length) return '<div class="empty"><b>暂无这个场景的数据</b><p>这个场景的快照还没整理进来。</p></div>';
+      var top = list[0].score, M = data().models || {};
+      return '<div class="list">' + list.map(function (r, i) {
         var ok = r.score >= DELIVER;
-        var medal = i === 0 ? '#D4A017' : i === 1 ? '#9AA4B2' : i === 2 ? '#C77B3A' : '';
-        var seal = medal
-          ? '<span style="flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 var(--num);color:#fff;background:' + medal + '">' + (i + 1) + '</span>'
-          : '<span class="seal" style="color:' + TINT[scene.k] + ';border-color:' + TINT[scene.k] + '55">' + (i + 1) + '</span>';
+        var p = M[r.name] && M[r.name].scenes ? M[r.name].scenes[scene.k] : null;
         var pct = Math.max(4, Math.round(r.score / top * 100));
-        var badge = ok
-          ? '<span style="font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:' + TINT[scene.k] + '22;color:' + TINT[scene.k] + '">可交付</span>'
-          : '<span style="font-size:11px;color:var(--ink3)">未达 80</span>';
-        return '<div class="row" style="flex-wrap:wrap;row-gap:6px">' + seal +
-          '<div class="mid" style="min-width:0"><div class="nm"><span class="nt">' + esc(r.name) + '</span></div>' +
-          '<div style="display:flex;align-items:center;gap:8px;margin-top:4px">' + badge + '<span style="font-size:11px;color:var(--ink2)">' + (i === 0 ? '本场景领先' : '第 ' + (i + 1) + ' 名') + '</span></div></div>' +
-          '<div class="val" style="color:' + (i === 0 ? TINT[scene.k] : 'var(--ink)') + '">' + r.score.toFixed(1) + '<small>/100</small></div>' +
-          '<div style="width:100%;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin-top:2px"><div style="height:100%;width:' + pct + '%;background:' + TINT[scene.k] + ';border-radius:2px"></div></div></div>';
+        return '<button class="row' + (i < 3 ? ' pod pod-' + (i + 1) : '') + '" data-si="' + i + '">' +
+          '<span class="seal' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>' +
+          '<div class="mid"><div class="nm">' + logoOf(r.name) + '<span class="nt">' + esc(r.name) + '</span></div>' +
+          '<div class="sub"><span class="tag' + (ok ? ' good' : '') + '">' + (ok ? '可交付' : '未达 80') + '</span> ' +
+          (i === 0 ? '本场景领先' : '第 ' + (i + 1) + ' 名') + (p && p.cost != null ? ' · 单份 $' + p.cost.toFixed(3) : '') + '</div>' +
+          '<div class="bar-track"><div class="bar" style="width:' + pct + '%"></div></div></div>' +
+          '<div class="val">' + r.score.toFixed(1) + '<small>/100</small></div></button>';
       }).join('') + '</div>';
     }
+    /** 场景榜一行的详情：头部大分数 + 名次 / 百分位 + 五场景条 + 成本与效率 */
+    function rowSheet(scene, r, idx) {
+      if (!openSheet) return;
+      var list = rows(scene.k), M = data().models || {}, m = M[r.name] || {};
+      var below = list.filter(function (x) { return x.score < r.score; }).length;
+      var pr = list.length > 1 ? Math.round(below / (list.length - 1) * 100) : 0;
+      var dims = '<div class="ar-dims">' + SCENES.map(function (s) {
+        var q = m.scenes ? m.scenes[s.k] : null, v = q ? q.score : null;
+        var tone = v == null ? 'mute' : v >= 85 ? 'zhu' : v >= DELIVER ? 'dian' : 'mute';
+        return '<div class="ar-dim"><span>' + esc(s.n) + '</span><b>' + (v == null ? '—' : v.toFixed(1)) + '</b>' +
+          '<div class="radar-track"><i class="t-' + tone + '" style="width:' + (v == null ? 0 : Math.max(0, Math.min(100, v)).toFixed(0)) + '%"></i></div></div>';
+      }).join('') + '</div>';
+      var ov = m.overall || {}, ef = m.eff || {}, p = m.scenes ? m.scenes[scene.k] : null;
+      var h = '<h2 class="h2lg">' + logoOf(r.name) + '<span>' + esc(r.name) + '</span></h2>' +
+        '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(scene.n) + ' · ' + esc(scene.d) + '</p>' +
+        '<div class="ar-hero"><div class="ar-hero-l"><i class="ar-ic">' + icon(scene.k, 18) + '</i><b>' + r.score.toFixed(1) + '</b><small>/ 100</small></div>' +
+        '<div class="ar-hero-r"><span>第 ' + (idx + 1) + ' 名 · 共 ' + list.length + ' 个</span><span>超过本场景 ' + pr + '% 模型</span>' +
+        '<span>' + (r.score >= DELIVER ? '达到可交付线（80）' : '未达可交付线（80）') + '</span></div></div>' +
+        '<div class="sec ar-sec" style="padding-left:0">五个场景得分（百分制）</div>' + dims +
+        '<div class="sec ar-sec" style="padding-left:0">成本与效率</div>' +
+        '<div class="kv"><span>本场景单份成本</span><span>' + (p && p.cost != null ? '$' + p.cost.toFixed(3) : '—') + '</span></div>' +
+        '<div class="kv"><span>全场景平均分</span><span>' + (ov.score != null ? ov.score.toFixed(1) : '—') + '</span></div>' +
+        '<div class="kv"><span>平均单份成本</span><span>' + (ov.cost != null ? '$' + ov.cost.toFixed(3) : '—') + '</span></div>' +
+        '<div class="kv"><span>平均完成耗时</span><span>' + (ef.min != null ? ef.min.toFixed(1) + ' 分钟' : '—') + '</span></div>' +
+        '<div class="kv"><span>平均输入 / 输出</span><span>' + (ef.inK != null ? ef.inK.toFixed(0) + 'K / ' + (ef.outK != null ? ef.outK.toFixed(0) : '—') + 'K token' : '—') + '</span></div>' +
+        '<div class="btns"><button class="btn main" id="cl">关闭</button></div>';
+      openSheet(h, function (el) {
+        var c = (el || document).querySelector('#cl');
+        if (c) c.onclick = function () { if (closeSheet) closeSheet(); };
+      });
+    }
     function chartBox(title, sub, extra) {
-      return '<div class="card" style="padding:12px;background:var(--surface)"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><b style="font-size:14px">' + esc(title) + '</b><span class="mut" style="font-size:11px">' + esc(sub) + '</span></div>' +
-        '<canvas id="scCv" style="display:block"></canvas><p id="scTip" class="mut" style="font-size:12px;min-height:18px;margin:6px 0 0"></p>' + (extra || '') + '</div>';
+      return '<div class="card sc-box"><div class="sc-box-hd"><b>' + esc(title) + '</b><span class="mut">' + esc(sub) + '</span></div>' +
+        '<canvas id="scCv" style="display:block"></canvas><p id="scTip" class="mut sc-tip"></p>' + (extra || '') + '</div>';
     }
     function pickChips() {
       var all = modelsList().filter(function (x) { return x.m.overall; }).sort(function (a, b) { return b.m.overall.score - a.m.overall.score; }).slice(0, 8);
       if (!st.sel.length) st.sel = all.slice(0, 2).map(function (x) { return x.name; });
-      return '<div class="chips" style="margin-top:8px;flex-wrap:wrap">' + all.map(function (x) {
+      return '<div class="chips sc-picks">' + all.map(function (x) {
         var on = st.sel.indexOf(x.name) >= 0;
         return '<button class="chip' + (on ? ' on' : '') + '" data-pick="' + esc(x.name) + '">' + esc(x.name) + '</button>';
       }).join('') + '</div>';
     }
     function chartHtml(scene) {
       if (st.chart === 'list') return listHtml(scene);
-      if (st.chart === 'heat') return '<div class="card" style="padding:12px;background:var(--surface)"><b style="font-size:14px">模型 × 场景热力</b><p class="mut" style="font-size:11px;margin:2px 0 8px">颜色越深分数越高，按综合平均分排序</p>' + heatHtml() + '</div>';
+      if (st.chart === 'heat') return '<div class="card sc-box"><div class="sc-box-hd"><b>模型 × 场景热力</b></div><p class="mut sc-box-sub">颜色越深分数越高，按综合平均分排序</p>' + heatHtml() + '</div>';
       if (st.chart === 'scatter') return chartBox(scene.n + '：得分 × 单份成本', '越靠左上越划算');
       if (st.chart === 'radar') return chartBox('五场景能力雷达', st.sel.length ? '点下方模型切换对比' : '选择模型（最多 2 个）', pickChips());
       if (st.chart === 'bubble') return chartBox('效率：耗时 × 综合分', '气泡越大输入 Token 越多');
@@ -239,8 +288,8 @@
     return {
       view: function (topSeg) {
         var scene = SCENES.filter(function (s) { return s.k === st.scene; })[0] || SCENES[0];
-        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + '<div class="pad">' + (SCENE_VIEWS.indexOf(st.chart) >= 0 ? sceneChips() : '') +
-          chartTabs() + '<div style="margin-top:12px">' + chartHtml(scene) + '</div></div>';
+        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + (SCENE_VIEWS.indexOf(st.chart) >= 0 ? sceneChips() : '') +
+          chartTabs() + '<div class="sc-body">' + chartHtml(scene) + '</div>';
         drawChart();
         // 只给本页自己的按钮绑定；不接管 page.onclick，顶部分段（大语言 / 设计场景 / 其他）仍由 app.js 处理
         [].forEach.call(page.querySelectorAll('[data-sc]'), function (b) {
@@ -248,6 +297,12 @@
         });
         [].forEach.call(page.querySelectorAll('[data-ch]'), function (b) {
           b.addEventListener('click', function () { st.chart = b.getAttribute('data-ch'); render(); });
+        });
+        [].forEach.call(page.querySelectorAll('[data-si]'), function (b) {
+          b.addEventListener('click', function () {
+            var i = +b.getAttribute('data-si'), list = rows(scene.k);
+            if (list[i]) rowSheet(scene, list[i], i);
+          });
         });
         [].forEach.call(page.querySelectorAll('[data-pick]'), function (b) {
           b.addEventListener('click', function () {

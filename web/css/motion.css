@@ -1,0 +1,37 @@
+/* motion.css — 整屏层进退场 + 底页 #page 的从属过渡。
+ * 必须排在 index.html 的最后一个 <link>：靠「后加载、同特异性覆盖」压住各层自己的进退场声明。
+ * 目标 Chrome 91 WebView：只动 transform / opacity；不用 :is/:where/:has/@container/color-mix/oklch/
+ * @property/@layer/CSS 嵌套/backdrop-filter/clip-path:path()。 */
+
+/* ---------- 层进场 ----------
+ * 层从 display:none 变成显示时 transition 不会触发（chat / viewer / duel / pa / llm 的进场因此没有
+ * 任何 opacity<1 的帧）。改用 animation 给一个真实的 0→1 窗；fill 只用 backwards：
+ * 动画结束后交回底层声明值，.out 的退场 transition 才不会被钉住。 */
+@keyframes mLayerIn{from{opacity:0;transform:translateY(18px)}}
+.ch:not([hidden]),
+.vw:not([hidden]),
+.duel:not([hidden]),
+.pa:not([hidden]),
+.llm:not([hidden]){animation:mLayerIn 220ms cubic-bezier(.22,1,.36,1) backwards}
+
+/* 查看器遮罩：压暗只由它做，#page 的 opacity 永远不动 */
+@keyframes mMaskIn{from{opacity:0}}
+.vw-mask:not([hidden]){animation:mMaskIn 200ms ease backwards}
+
+/* ---------- 商业街退场 ----------
+ * tycoon.css 的 tyLayerIn 用了 both，会把 opacity:1 一直钉住、压过 #tycoonLayer.out 的 opacity:0，
+ * 退场窗里采不到任何半透明帧。motion.js 在检测到退场时挂 .m-out，用更高特异性的退场动画盖掉它。 */
+@keyframes mTyOut{from{opacity:1;transform:none}to{opacity:0;transform:translate3d(0,18px,0) scale(.985)}}
+#tycoonLayer.m-out{animation:mTyOut 180ms ease both}
+
+/* ---------- 商业街锁住底页滚动 ----------
+ * 真正的滚动容器是 #page（app.css:63 overflow-y:auto），不是 body。
+ * chat / duel / pa / llm 各自已有 body.X-open #page 规则，viewer 走 lockScroll()，只有 tycoon 缺。 */
+body.ty-open #page{overflow:hidden}
+
+/* ---------- 系统「减少动态效果」 ---------- */
+@media (prefers-reduced-motion:reduce){
+  .ch:not([hidden]),.vw:not([hidden]),.duel:not([hidden]),.pa:not([hidden]),.llm:not([hidden]),
+  .vw-mask:not([hidden]){animation:none!important}
+  #tycoonLayer.m-out{animation:none!important}
+}

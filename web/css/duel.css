@@ -18,9 +18,16 @@
 .duel:not([hidden]) { transform: translateY(0); opacity: 1; }
 .duel.out { transform: translateY(18px); opacity: 0; }
 body.duel-open { overflow: hidden; }
+/* 全局 #toast（app.css z-index 20）会被对决层（39）整层盖住：对决层开着时抬到 46，且不拦点击 */
+body.duel-open #toast { z-index: 46; pointer-events: none; }
+/* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
+body.duel-open #page { overflow: hidden; }
 
 .duel button { min-width: 44px; min-height: 44px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .duel button:disabled { cursor: default; }
+/* 按压反馈：只动 transform / opacity；.off 态一律带 disabled（duel.js），不参与按压 */
+.duel button { transition: transform 120ms ease; }
+.duel button:not(:disabled):active { transform: scale(.95); opacity: .85; }
 .duel h3 { margin: 12px 0 4px; font: 700 12.5px/1.4 var(--sans); color: var(--ink); }
 .duel p { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--ink2); }
 
@@ -92,6 +99,8 @@ body.duel-open { overflow: hidden; }
   outline: 2px solid var(--ink2); outline-offset: 1px;
   transform: translateY(-3px);
 }
+/* 选中骰子的 -3px 抬起不能在按压时被 scale 顶掉（同特异性，声明在后） */
+.duel button.dl-die.mark:not(:disabled):active { transform: translateY(-3px) scale(.95); }
 .dl-dice-none, .dl-hand-none, .dl-none { font-size: 11px; color: var(--ink3); }
 .dl-sup { display: flex; flex-wrap: wrap; gap: 3px; }
 .dl-sp {
@@ -231,5 +240,5 @@ body.duel-open { overflow: hidden; }
 .dl-result-btns { display: flex; gap: 8px; width: 100%; margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .duel, .dl-hp i { transition: none; }
+  .duel, .duel *, .dl-hp i { transition: none !important; animation: none !important; }
 }

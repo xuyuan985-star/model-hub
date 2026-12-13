@@ -547,6 +547,8 @@
     if (t) {
       try { if (typeof el.removeEventListener === 'function') el.removeEventListener('pointermove', t.mv); } catch (e) { /* 静默 */ }
       try { if (typeof el.removeEventListener === 'function') el.removeEventListener('pointerleave', t.lv); } catch (e2) { /* 静默 */ }
+      try { if (typeof el.removeEventListener === 'function') el.removeEventListener('pointerup', t.lv); } catch (e4) { /* 静默 */ }
+      try { if (typeof el.removeEventListener === 'function') el.removeEventListener('pointercancel', t.lv); } catch (e5) { /* 静默 */ }
       el.__gpTilt = null;
     }
     if (el.__gpRest) { try { clearTimeout(el.__gpRest); } catch (e3) { /* 静默 */ } el.__gpRest = 0; }
@@ -566,6 +568,10 @@
     untilt(el);                                 // 重复调用先解绑
     var mv = function (e) {
       try {
+        // 照参考站 tiltCard 的前置：不在按压中（!event.buttons）、不在切卡动画里（!cardStage.classList.contains('advancing')）
+        if (e && e.buttons) return;
+        var host = el.closest ? el.closest('.gp-cards') : el.parentNode;
+        if (host && host.classList && host.classList.contains('advancing')) return;
         var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
         if (!r || !r.width || !r.height) return;
         var x = clamp01((e.clientX - r.left) / r.width);
@@ -579,6 +585,10 @@
       } catch (err) { /* 静默 */ }
     };
     var lv = function () {
+      // 没在倾斜就别碰 class（照参考站 resetTilt 的守卫：!card.classList.contains('tilting') 就 return）
+      var was = false;
+      try { was = el.classList.contains('tilting'); } catch (err0) { /* 静默 */ }
+      if (!was) return;
       try {
         el.classList.remove('tilting');
         el.classList.add('rest');
@@ -591,6 +601,8 @@
     try {
       el.addEventListener('pointermove', mv);
       el.addEventListener('pointerleave', lv);
+      el.addEventListener('pointerup', lv);        // 松手也要收尾（参考站 resetTilt 挂的三条之一）
+      el.addEventListener('pointercancel', lv);
     } catch (e) { return; }
     el.__gpTilt = { mv: mv, lv: lv };
   }

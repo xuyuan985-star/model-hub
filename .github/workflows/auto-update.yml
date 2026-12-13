@@ -54,14 +54,30 @@ jobs:
       - name: 每日自动刷新榜单与价格镜像快照（供国内无梯用户）
         if: >-
           github.event_name == 'workflow_dispatch' && inputs.refresh_seeds != 'no' ||
-          (github.event_name == 'schedule' && (github.event.schedule == '15 */6 * * *'))
+          github.event_name == 'schedule'
         run: |
-          HOUR=$(date -u +%H)
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$HOUR" = "00" ] || [ "$HOUR" = "12" ]; then
+          # 旧版按「UTC 小时 == 00 或 12」判断，但 GitHub schedule 的实际执行时刻会漂移，
+          # 上线以来 32 次调度 0 次命中，榜单快照整整停了 16 天。
+          # 改为按快照自身的 fetchedAt 判断：只要最新快照超过 20 小时就重刷；
+          # 抓取失败时快照年龄不会更新，下一轮 6 小时调度会自动重试。
+          REFRESH=0
+          if node -e '
+            const fs = require("fs");
+            let t = 0;
+            for (const f of ["aa","prices","fx","aa_providers","aa_t2i","aa_t2v","cn_bench","arena"]) {
+              try { const j = JSON.parse(fs.readFileSync("web/seed/" + f + ".json", "utf8")); if (j.fetchedAt > t) t = j.fetchedAt; } catch (e) {}
+            }
+            const ageH = t ? (Date.now() - t) / 36e5 : 1e9;
+            console.log("快照年龄 " + ageH.toFixed(1) + " 小时");
+            process.exit(ageH > 20 ? 0 : 1);
+          '; then REFRESH=1; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$REFRESH" = "1" ]; then
             node tools/build-seed.mjs || echo "快照刷新部分失败，保留上次快照"
             node tools/build-cn-bench.mjs || echo "中文评测榜刷新失败，保留上次快照"
             python -m pip install --quiet pyarrow || echo "pyarrow 安装失败，跳过智能体榜"
             python tools/build-arena.py || echo "智能体榜刷新失败，保留上次快照"
+          else
+            echo "快照未超过 20 小时，本轮跳过"
           fi
 
       - name: 若数据有变化则自动提交到 main

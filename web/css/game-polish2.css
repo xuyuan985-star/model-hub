@@ -14,8 +14,9 @@
   position: fixed; inset: 0; z-index: 98;
   display: grid; place-items: center;
   padding: 20px;
-  background: rgba(20, 14, 34, .66);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  /* 【合成层预算 v1.1.7】backdrop-filter 整块摘掉：模糊整屏要额外两张全屏合成层（真机上巨型合成层会被整块丢弃），
+   * 而面板 .gp-dlg-panel 本身不透明、这层遮罩只负责把背后的抽卡页压暗 —— 纯色半透明（alpha .66 → .8）就够用。 */
+  background: rgba(20, 14, 34, .8);
   opacity: 0; transition: opacity .28s ease;
 }
 #gpDlg.in { opacity: 1; }
@@ -42,13 +43,17 @@
 
 .gp-dlg-rays {
   position: absolute; left: 50%; top: 92px;
-  width: 520px; height: 520px; margin: -260px 0 0 -260px;
+  /* 【合成层预算 v1.1.7】光栅只按 260px 画，视觉用 scale(2) 放大回 520px —— 观感不变，光栅面积降到 1/4。 */
+  width: 260px; height: 260px; margin: -130px 0 0 -130px;
   z-index: -1; border-radius: 50%; opacity: .5; pointer-events: none;
   background: repeating-conic-gradient(from 0deg, rgba(255, 233, 166, .18) 0 7deg, rgba(255, 233, 166, 0) 7deg 18deg);
   -webkit-mask-image: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0) 62%);
           mask-image: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0) 62%);
-  animation: gpDlgSpin 26s linear infinite;
+  transform: scale(2);
+  animation: none;
 }
+/* 只有对话框真的开着（#gpDlg.in）才转：关着的时候这一层零合成层 */
+#gpDlg.in .gp-dlg-rays { animation: gpDlgSpin 26s linear infinite; }
 
 .gp-dlg-x {
   position: absolute; right: 10px; top: 10px; z-index: 2;
@@ -207,7 +212,7 @@
  * 5. 关键帧（只动 transform / opacity）
  * ====================================================================== */
 
-@keyframes gpDlgSpin { to { transform: rotate(360deg); } }
+@keyframes gpDlgSpin { from { transform: scale(2) rotate(0deg); } to { transform: scale(2) rotate(360deg); } }
 @keyframes gpDlgSheen {
   0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
   25% { opacity: 1; }

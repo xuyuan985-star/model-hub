@@ -69,7 +69,9 @@
   var curKind = '';          // 'article' | 'demo'
   var onCloseCb = null;
   var prevOverflow = '';
+  var scrollLocked = false;  // lockScroll 已经加锁：退场期间又被 show() 打开时，别把 'hidden' 当成原始值记下来
   var closeTimer = 0;
+  var lastFocus = null;     // 打开前持有焦点的元素：层真正收起后还回去
   var menuEl = null, moreBtn = null, menuOpen = false, menuTimer = 0;
 
   function ensure() {
@@ -148,6 +150,8 @@
     });
     // 拦掉正文里任何 form 提交 / 媒体自动跳转
     body.addEventListener('submit', function (e) { e.preventDefault(); });
+    // P3-28：viewer:close 现在有真实监听者 —— 事件在「层真正收起」那一刻发，由它解锁滚动 + 归还焦点
+    w.addEventListener('viewer:close', function () { onLayerClosed(); });
   }
 
   function curUrl() {
@@ -212,11 +216,15 @@
   function lockScroll(on) {
     var de = doc.documentElement, pg = doc.getElementById('page');
     if (on) {
+      if (scrollLocked) return;          // 重复加锁：prevOverflow 必须是加锁之前的值，否则解锁时会把 'hidden' 还回去
+      scrollLocked = true;
       prevOverflow = de.style.overflow || '';
       de.style.overflow = 'hidden';
       doc.body.classList.add('vw-open');
       if (pg) pg.style.overflow = 'hidden';
     } else {
+      if (!scrollLocked) return;         // 已经解锁过：别把别人后来设的 overflow 抹掉
+      scrollLocked = false;
       de.style.overflow = prevOverflow;
       doc.body.classList.remove('vw-open');
       if (pg) pg.style.overflow = '';
@@ -225,10 +233,11 @@
 
   function show(kind) {
     ensure();
-    clearTimeout(closeTimer);
+    clearTimeout(closeTimer); closeTimer = 0;
     closeMenu();
     curKind = kind || curKind;
     if (!open) {
+      try { lastFocus = doc.activeElement || null; } catch (e) { lastFocus = null; }
       open = true;
       mask.hidden = false; layer.hidden = false;
       layer.classList.remove('out');
@@ -247,18 +256,25 @@
     open = false;
     stack.length = 0;
     closeMenu();
+    var kind = curKind;
+    curKind = '';
     layer.classList.add('out');
     mask.classList.add('out');
     try { var v = body.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } } catch (e) {}
+    clearTimeout(closeTimer);
+    // P3-25：退场过渡（.vw / .vw-mask 各 220ms）走完才解锁滚动，底页不许在遮罩还压着的时候先滚起来。
+    // P3-28：viewer:close 事件 + onClose 回调改到「层真正收起」这一刻发一次，不再是没人听的空派发。
     closeTimer = setTimeout(function () {
+      closeTimer = 0;
+      if (open) return;                 // 退场期间又被 show() 打开：定时器已被 show() 掐掉，这里只是兜底
       layer.hidden = true; mask.hidden = true;
       layer.classList.remove('out'); mask.classList.remove('out');
       body.innerHTML = ''; busy(false);
-    }, 200);
-    lockScroll(false);
-    try { w.dispatchEvent(new w.CustomEvent('viewer:close', { detail: { kind: curKind } })); } catch (e) {}
-    if (typeof onCloseCb === 'function') { try { onCloseCb(curKind); } catch (e) {} }
-    curKind = '';
+      try {
+        w.dispatchEvent(new w.CustomEvent('viewer:close', { detail: { kind: kind } }));
+      } catch (e) { onLayerClosed(); }
+      if (typeof onCloseCb === 'function') { try { onCloseCb(kind); } catch (e) {} }
+    }, 230);
     return true;
   }
 
@@ -275,7 +291,25 @@
     return close({ all: true });
   }
 
-  function isOpen() { return !!open; }
+  /** 层真正收起后的收尾：解锁滚动 + 把焦点还给打开它的元素。由 viewer:close 监听者调用。 */
+  function onLayerClosed() {
+    lockScroll(false);
+    var f = lastFocus;
+    lastFocus = null;
+    if (!f || f === doc.body || !doc.body || !doc.body.contains(f)) return;
+    try { f.focus({ preventScroll: true }); } catch (e) { try { f.focus(); } catch (e2) {} }
+  }
+
+  /** P2-22：按 DOM 可见性判断，不看布尔标记 —— 退场过渡里层还盖在底页上、还在拦点击，这时必须算开着。 */
+  function isOpen() {
+    if (!layer || layer.hidden) return false;
+    var cs = null;
+    try { cs = w.getComputedStyle ? w.getComputedStyle(layer) : null; } catch (e) { cs = null; }
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    // 进场首帧 opacity 还是 0，但 display 已经回来、层已经在拦点击 → 算开着；退场（.out）只看 opacity 有没有真的归 0。
+    if (layer.classList.contains('out')) return cs ? parseFloat(cs.opacity) > 0 : true;
+    return true;
+  }
   function onClose(fn) { onCloseCb = fn; }
 
   // ---------- 正文抽取 ----------

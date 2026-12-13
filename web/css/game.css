@@ -191,7 +191,7 @@ body.has-bg .gp-howto{opacity:.86}
 .gp-shelf{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;min-height:0;overflow-x:auto;overflow-y:hidden;padding:5px;box-sizing:border-box;border-radius:14px;background:var(--surface);border:1px dashed var(--line);-webkit-overflow-scrolling:touch}
 /* 架子格：卡包本体 + 一行名字。数量角标绝对定位压在卡包右下角，不占纵向空间 ——
  * 实测原来「包 + 名字 + ×N」三行会把格子撑到 84.3px（卡包本体才 47px），整排架子 98px 高，上下拉伸过大。 */
-.gp-sp{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;width:54px;padding:4px 3px;box-sizing:border-box;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:11px;cursor:pointer;transition:transform .15s,box-shadow .15s,border-color .15s}
+.gp-sp{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;width:54px;padding:4px 3px;box-sizing:border-box;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:11px;cursor:pointer}
 .gp-sp:active{transform:scale(.96)}
 .gp-sp.on{border-color:var(--rc,var(--jin));box-shadow:0 0 0 1px var(--rc,var(--jin)),0 6px 14px rgba(0,0,0,.18)}
 .gp-sp b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:10px;line-height:1.2;letter-spacing:-.02em;text-align:center}
@@ -299,7 +299,9 @@ body.has-bg .gp-howto{opacity:.86}
   transform:rotateY(180deg);border:2px solid #0b0f20;box-sizing:border-box;
   background:linear-gradient(145deg,#f8fafc 0%,#cbd5e1 42%,#f8fafc 52%,#94a3b8 100%)}
 .gp-card.fx-SR .gp-face-f{background:linear-gradient(145deg,#dbeafe 0%,#3b82f6 42%,#dbeafe 52%,#1d4ed8 100%)}
-.gp-card.fx-SSR .gp-face-f{background:linear-gradient(145deg,#fef3c7 0%,#f59e0b 42%,#fef3c7 52%,#b45309 100%);animation:ssrPulse 1.6s ease-in-out infinite}
+/* SSR 卡面：金环改成静态 box-shadow（只画一次），不再用 box-shadow 动画 —— 原来 ssrPulse 每帧整块重绘、
+ * 不走合成层。呼吸光交给卡牌背后那圈 .gp-card.rv-ssr::before 光晕（game-polish3.css，只动 opacity / scale），观感不变。 */
+.gp-card.fx-SSR .gp-face-f{background:linear-gradient(145deg,#fef3c7 0%,#f59e0b 42%,#fef3c7 52%,#b45309 100%);box-shadow:0 0 0 2px #fbbf24,0 0 12px rgba(251,191,36,.45)}
 /* UR 卡面金属框：原来这条用 background-size:300% + background-position 动画把彩虹推着走，
  * 违反「动效只动 transform / opacity」。改成：静态彩虹底 + ::before 上一层转着的锥形光（transform:rotate），
  * ::after 上一层平移扫光（transform:translateX + opacity）。两者都被 .gp-face-f 的 overflow:hidden 裁在框内。 */
@@ -441,8 +443,9 @@ body.has-bg .gp-howto{opacity:.86}
 @keyframes flashOut{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
 @keyframes confettiFall{0%{transform:translate3d(0,0,0) rotate(0)}100%{transform:translate3d(var(--x,0px),560px,0) rotate(var(--r,0deg));opacity:0}}
 @keyframes shakeBox{0%,100%{transform:none}20%{transform:translate(-4px,2px)}40%{transform:translate(4px,-2px)}60%{transform:translate(-3px,1px)}80%{transform:translate(3px,-1px)}}
-@keyframes urShift{0%{box-shadow:0 0 0 2px #f472b6,0 0 22px rgba(244,114,182,.8)}33%{box-shadow:0 0 0 2px #a78bfa,0 0 22px rgba(167,139,250,.8)}66%{box-shadow:0 0 0 2px #34d399,0 0 22px rgba(52,211,153,.8)}100%{box-shadow:0 0 0 2px #f472b6,0 0 22px rgba(244,114,182,.8)}}
-@keyframes ssrPulse{0%,100%{box-shadow:0 0 0 2px #fbbf24,0 0 12px rgba(251,191,36,.45)}50%{box-shadow:0 0 0 2px #fde68a,0 0 26px rgba(251,191,36,.9)}}
+/* 【v1.1.7】两条 box-shadow 动画都删了：
+ *  - ssrPulse：SSR 卡面的呼吸金环，改成静态 box-shadow + 卡牌背后的 opacity/scale 光晕（见 .gp-card.fx-SSR .gp-face-f）；
+ *  - urShift ：全仓无任何 animation 引用（死规则），顺手清掉，免得再有人接回去。 */
 @keyframes lvUp{0%{opacity:0;transform:translate(-50%,-40%) scale(.6)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.08)}22%{transform:translate(-50%,-50%) scale(1)}85%{opacity:1}100%{opacity:0;transform:translate(-50%,-64%)}}
 /* 开包跳格：格子铺一层平金、纵向鼓一下再淡出，露出下面那条连续渐变。只动 transform / opacity（原来用 filter:brightness，不合规） */
 @keyframes cellPop{0%{opacity:1;transform:scaleY(1)}45%{opacity:.9;transform:scaleY(1.5)}100%{opacity:0;transform:scaleY(1)}}
@@ -455,11 +458,13 @@ body.has-bg .gp-howto{opacity:.86}
 
 /* UR 演出：彩虹放射光背景 */
 .gp-ov.ur-burst{background:radial-gradient(circle at 50% 42%,rgba(236,72,153,.34),rgba(15,12,30,.72) 62%)}
-/* 遮罩层的光轮：详情页那条必须用 fixed，否则 220vmax 的层会把 .gp-detail 的可滚动区域撑出一截幽灵滚动条 */
+/* 遮罩层的光轮：详情页那条必须用 fixed，否则这层会把 .gp-detail 的可滚动区域撑出一截幽灵滚动条。
+ * 尺寸 128vmax：遮罩在 58%×110vmax=63.8vmax 处已全透明，半边长 64vmax 刚好包住全部可见像素，
+ * 再大只多占光栅预算（真机上巨型合成层会被整块丢弃）。 */
 /* 光柱软边：原来每根光柱是「色块 0~6deg / 透明 6~16deg」硬切，转起来就是几块色板在转。
  * 现在每根光柱在自己的 6deg 角宽里做 透明→色→透明，再叠一圈径向遮罩让尖端消散。 */
-.gp-ov.ur-burst::before{content:"";position:absolute;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax 0 0 -110vmax;background:repeating-conic-gradient(from 0deg,rgba(244,114,182,0) 0deg,rgba(244,114,182,.34) 3deg,rgba(244,114,182,0) 6deg,rgba(96,165,250,0) 16deg,rgba(96,165,250,.32) 19deg,rgba(96,165,250,0) 22deg,rgba(52,211,153,0) 34deg,rgba(52,211,153,.30) 37deg,rgba(52,211,153,0) 40deg,rgba(251,191,36,0) 52deg,rgba(251,191,36,.32) 55deg,rgba(251,191,36,0) 58deg,rgba(244,114,182,0) 70deg);-webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 26%,rgba(0,0,0,0) 58%);mask-image:radial-gradient(circle closest-side,#000 0%,#000 26%,rgba(0,0,0,0) 58%);animation:spin 28s linear infinite;pointer-events:none;z-index:0}
-.gp-detail.ur-burst::before{content:"";position:fixed;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax 0 0 -110vmax;background:repeating-conic-gradient(from 0deg,rgba(244,114,182,0) 0deg,rgba(244,114,182,.34) 3deg,rgba(244,114,182,0) 6deg,rgba(96,165,250,0) 16deg,rgba(96,165,250,.32) 19deg,rgba(96,165,250,0) 22deg,rgba(52,211,153,0) 34deg,rgba(52,211,153,.30) 37deg,rgba(52,211,153,0) 40deg,rgba(251,191,36,0) 52deg,rgba(251,191,36,.32) 55deg,rgba(251,191,36,0) 58deg,rgba(244,114,182,0) 70deg);-webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 26%,rgba(0,0,0,0) 58%);mask-image:radial-gradient(circle closest-side,#000 0%,#000 26%,rgba(0,0,0,0) 58%);animation:spin 28s linear infinite;pointer-events:none;z-index:0}
+.gp-ov.ur-burst::before{content:"";position:absolute;left:50%;top:50%;width:128vmax;height:128vmax;margin:-64vmax 0 0 -64vmax;background:repeating-conic-gradient(from 0deg,rgba(244,114,182,0) 0deg,rgba(244,114,182,.34) 3deg,rgba(244,114,182,0) 6deg,rgba(96,165,250,0) 16deg,rgba(96,165,250,.32) 19deg,rgba(96,165,250,0) 22deg,rgba(52,211,153,0) 34deg,rgba(52,211,153,.30) 37deg,rgba(52,211,153,0) 40deg,rgba(251,191,36,0) 52deg,rgba(251,191,36,.32) 55deg,rgba(251,191,36,0) 58deg,rgba(244,114,182,0) 70deg);-webkit-mask-image:radial-gradient(circle 110vmax at 50% 50%,#000 0%,#000 26%,rgba(0,0,0,0) 58%);mask-image:radial-gradient(circle 110vmax at 50% 50%,#000 0%,#000 26%,rgba(0,0,0,0) 58%);animation:spin 28s linear infinite;pointer-events:none;z-index:0}
+.gp-detail.ur-burst::before{content:"";position:fixed;left:50%;top:50%;width:128vmax;height:128vmax;margin:-64vmax 0 0 -64vmax;background:repeating-conic-gradient(from 0deg,rgba(244,114,182,0) 0deg,rgba(244,114,182,.34) 3deg,rgba(244,114,182,0) 6deg,rgba(96,165,250,0) 16deg,rgba(96,165,250,.32) 19deg,rgba(96,165,250,0) 22deg,rgba(52,211,153,0) 34deg,rgba(52,211,153,.30) 37deg,rgba(52,211,153,0) 40deg,rgba(251,191,36,0) 52deg,rgba(251,191,36,.32) 55deg,rgba(251,191,36,0) 58deg,rgba(244,114,182,0) 70deg);-webkit-mask-image:radial-gradient(circle 110vmax at 50% 50%,#000 0%,#000 26%,rgba(0,0,0,0) 58%);mask-image:radial-gradient(circle 110vmax at 50% 50%,#000 0%,#000 26%,rgba(0,0,0,0) 58%);animation:spin 28s linear infinite;pointer-events:none;z-index:0}
 .gp-ov.ur-burst .gp-ov-box{z-index:1}
 
 /* 胶囊按钮（深色胶囊 + 金色圆形箭头） */
@@ -505,9 +510,9 @@ body.has-bg .gp-howto{opacity:.86}
 
 /* 演出舞台：放射光 + 卡牌本身 */
 /* 同样软边：5deg 的光柱在自己的角宽里 透明→色→透明，径向遮罩让光柱尖端化开，不再是一根根硬条 */
-.gp-ov-rays{position:absolute;left:50%;top:62%;width:200vmax;height:200vmax;margin:-100vmax 0 0 -100vmax;z-index:0;pointer-events:none;opacity:0;
+.gp-ov-rays{position:absolute;left:50%;top:62%;width:112vmax;height:112vmax;margin:-56vmax 0 0 -56vmax;z-index:0;pointer-events:none;opacity:.2;transform:scale(1) rotate(26deg);
   background:repeating-conic-gradient(from 0deg,rgba(253,230,138,0) 0deg,rgba(253,230,138,.18) 2.5deg,rgba(253,230,138,0) 5deg,rgba(253,230,138,0) 15deg);
-  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 24%,rgba(0,0,0,0) 56%);mask-image:radial-gradient(circle closest-side,#000 0%,#000 24%,rgba(0,0,0,0) 56%);animation:raysIn .9s ease-out .08s both}
+  -webkit-mask-image:radial-gradient(circle 100vmax at 50% 50%,#000 0%,#000 24%,rgba(0,0,0,0) 56%);mask-image:radial-gradient(circle 100vmax at 50% 50%,#000 0%,#000 24%,rgba(0,0,0,0) 56%);animation:raysIn .9s ease-out .08s backwards}
 .gp-ov-box{position:relative;z-index:1}
 /* 卡牌从袋口弹出来，落进上面的卡位 */
 .gp-card.out{animation:cardOut .62s cubic-bezier(.2,.85,.25,1) both;animation-delay:calc(.34s + var(--i) * 120ms)}
@@ -570,7 +575,7 @@ body.has-bg .gp-howto{opacity:.86}
 .gp-stat.gp-stat-wide{flex:1;min-width:0;flex-direction:column;align-items:stretch;gap:2px}
 .gp-ring{width:34px;height:34px;flex:none;transform:rotate(-90deg)}
 .gp-ring-bg{fill:none;stroke:var(--line);stroke-width:5}
-.gp-ring-fg{fill:none;stroke:var(--jin);stroke-width:5;stroke-linecap:round;transition:stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1)}
+.gp-ring-fg{fill:none;stroke:var(--jin);stroke-width:5;stroke-linecap:round}
 .gp-stat-t{min-width:0}
 .gp-stat-t b{font:700 15px/1 var(--num);font-variant-numeric:tabular-nums;color:var(--ink)}
 .gp-stat-t small{display:block;font-size:10px;color:var(--ink3);margin-top:2px;line-height:1}
@@ -637,13 +642,16 @@ html[data-theme=light] .gp-dist{box-shadow:0 1px 2px rgba(25,31,43,.08)}
 
 /* ---------- F. seg 标签栏（胶囊） ---------- */
 .gp .seg{border-radius:99px;padding:3px}
+/* R3-08 豁免：background/color .12s 是分段控件选中态的主视觉反馈，
+   * 与 app.css:194 的 .seg button 全局口径一致（去掉会让抽卡页的胶囊栏和全站其它分段控件手感不一样）；
+   * 120ms 离散状态切换，不是连续动画 —— 保留。 */
 .gp .seg button{border-radius:99px;height:32px;font-weight:600;transition:transform .12s,background .12s,color .12s}
 .gp .seg button:active{transform:scale(.96)}
 .gp .seg button.on{box-shadow:0 1px 3px rgba(0,0,0,.12)}
 html[data-theme=dark] .gp .seg button.on{box-shadow:0 1px 3px rgba(0,0,0,.4)}
 
 /* ---------- G. 架子动效 ---------- */
-.gp-sp{position:relative;transition:transform .18s cubic-bezier(.2,.8,.2,1),border-color .18s}
+.gp-sp{position:relative;transition:transform .18s cubic-bezier(.2,.8,.2,1)}
 .gp-sp.on{transform:translateY(-2px)}
 /* 架子漂浮：卡包本体已有 breathe + sheen 两个循环，这里只留一点上下浮动（幅度 -2px），三处不打架 */
 .gp-sp.on .gp-sp-pack{animation:gpSpFloat 3.2s ease-in-out infinite}
@@ -961,37 +969,42 @@ html[data-theme=dark] .gp-stage::after{opacity:.35}
 .gp-shard{position:absolute;left:50%;top:var(--strip-h);width:9px;height:13px;margin:-7px 0 0 -5px;z-index:6;pointer-events:none;border-radius:2px;
   background:linear-gradient(180deg,#fff,#fde68a 55%,#f59e0b);animation:gpShardFly .7s cubic-bezier(.15,.75,.3,1) both}
 @keyframes gpShardFly{0%{opacity:0;transform:translate(0,0) scale(.3) rotate(0)}18%{opacity:1}100%{opacity:0;transform:translate(var(--dx,0px),var(--dy,-140px)) rotate(var(--r,240deg)) scale(1)}}
-/* 连开遮罩里的整屏爆破光（.gp-ov 自带 overflow:hidden，220vmax 会被视口裁掉，正好） */
-.gp-ov-burst{position:absolute;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax 0 0 -110vmax;z-index:0;pointer-events:none;
-  background:radial-gradient(circle closest-side,rgba(255,255,255,.9) 0%,rgba(253,230,138,.55) 14%,rgba(236,72,153,.28) 34%,rgba(11,16,32,0) 62%);
-  animation:gpOvBurst .7s ease-out both}
+/* 连开遮罩里的整屏爆破光（.gp-ov 自带 overflow:hidden，方块超出视口的部分被裁掉）。
+ * 基础态 opacity:0 + fill-mode backwards：.7s 播完合成层当场释放；reduced-motion 下 animation:none 也不会常亮。 */
+.gp-ov-burst{position:absolute;left:50%;top:50%;width:128vmax;height:128vmax;margin:-64vmax 0 0 -64vmax;z-index:0;pointer-events:none;opacity:0;
+  background:radial-gradient(circle 110vmax at 50% 50%,rgba(255,255,255,.9) 0%,rgba(253,230,138,.55) 14%,rgba(236,72,153,.28) 34%,rgba(11,16,32,0) 62%);
+  animation:gpOvBurst .7s ease-out backwards}
 @keyframes gpOvBurst{0%{opacity:0;transform:scale(.18)}28%{opacity:1}100%{opacity:0;transform:scale(1)}}
-/* 10 连开 4+4+2 居中排布（非 2×5）：用 flex wrap + 居中，每张宽约 1/4 行宽，第 3 行 2 张自动居中，卡面更大更舒展 */
-.gp-ov.ten .gp-cards{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:8px auto 12px;max-width:348px}
-.gp-ov.ten .gp-card{flex:0 0 calc((100% - 25px) / 4);width:calc((100% - 25px) / 4);max-width:80px;perspective:760px}
-.gp-ov.ten .gp-card.out{animation:gpCardMeteor .82s cubic-bezier(.16,.88,.24,1) both;animation-delay:calc(.18s + var(--i) * 65ms)}
-@keyframes gpCardMeteor{
-  0%{opacity:0;transform:translate(var(--mx,0%),var(--my,160px)) scale(.14) rotate(var(--mr,-24deg))}
-  28%{opacity:1}
-  66%{transform:translate(calc(var(--mx,0%) * -.08),-8%) scale(1.08) rotate(3deg)}
-  100%{opacity:1;transform:none}
-}
+/* 10 连开 4+4+2 小卡排布（.gp-ov.ten）与 @keyframes gpCardMeteor 已删除：
+ * 实测长按蓄满连开 10 包后 #gpOv 的 class 只有「gp-ov stack lit lit-SSR landed」，全仓没有任何地方给 .gp-ov 加 ten，属死规则。 */
 /* 爆卡冲能光环：卡包蓄满瞬间向外扩散的冲击波 */
 .gp-shockwave{position:absolute;left:50%;top:50%;width:160%;height:160%;margin:-80% 0 0 -80%;z-index:4;pointer-events:none;border-radius:50%;
   border:3px solid rgba(253,230,138,.92);box-shadow:inset 0 0 18px rgba(236,72,153,.55);
   animation:gpShock .62s cubic-bezier(.16,.84,.3,1) both}
 @keyframes gpShock{0%{opacity:0;transform:scale(.15)}20%{opacity:1}100%{opacity:0;transform:scale(1.25)}}
-/* 小卡版面（4+4+2 下单卡约 76~80px 宽，比 2×5 宽 25%，人物和标题都更清楚） */
-.gp-ov.ten .gp-c-in{left:3px;right:3px;top:3px;bottom:3px;border-radius:7px}
-.gp-ov.ten .gp-c-hd{margin:3px 3px 0;padding:2px 4px;gap:3px;border-radius:5px}
-.gp-ov.ten .gp-c-badge{font-size:7.5px;padding:2px 4px;border-radius:4px}
-.gp-ov.ten .gp-nm{font-size:8.5px;line-height:1.15}
-.gp-ov.ten .gp-c-art{margin:3px 3px 3px;border-radius:5px}
-.gp-ov.ten .gp-c-art .gp-img-px{width:42px;height:42px}
-.gp-ov.ten .gp-c-art .gp-img-px::before{display:none}
-.gp-ov.ten .gp-c-art .gp-img{width:34px;height:34px;border-width:2px;box-shadow:0 0 0 2px var(--rc,#8a94a6),0 0 0 4px #0b0f20}
-.gp-ov.ten .gp-bk-ph{font-size:17px}
-.gp-ov.ten .gp-face-b::before{border-width:2px;box-shadow:0 0 0 2px var(--rc,#8a94a6),0 0 0 4px #0b0f20}
 @media (prefers-reduced-motion:reduce){
   .gp-pack.gp-pack-shake,.gp-mouth-burst,.gp-shard,.gp-ov-burst,.gp-shockwave{animation:none}
+}
+/* ============ 需求 3：撕开 / 开包后露黑底（袋身上移，厚度侧壁与投影留在原位）============
+ * 根因：.gp-pk-slab 是 inset:0 铺满整个 .gp-pack 的三层厚度侧壁（game-polish3.css:29-35），
+ *       而 .gp-pack.torn .gp-pack-in 会 translateY(calc(-1 * var(--strip-h))) 向上顶回原位（:79）。
+ *       袋身上移后侧壁与 .gp-pack 自己的 box-shadow（3px 深色描边 + 两层落地投影，:69）仍留在原位，
+ *       底部露出约 48.5px 的深蓝黑块 —— 就是「卡包和背景之间的黑幕」。
+ * 实测（360x767 dsf3）：torn 后 packIn.bottom=529.3、pack.bottom=577.9、slab.bottom=572.4 → 补 bottom 后 slab.bottom=523.7。
+ * 修法：侧壁跟着袋身一起上移（bottom:var(--strip-h)），投影从 .gp-pack 挪到 .gp-pk-slab.last 上，
+ *       这样撕开后露出的底部区域完全透明。box-shadow 只做离散切换、不加 transition（动效只动 transform/opacity）。
+ * 写范围：game.css 本轮无人独占（t43 禁碰 CSS、t44 只管 game-polish3.css、t46 只管 game-tear.css），由 captain 直接落。 */
+.gp-pack.torn{box-shadow:none}
+.gp-pack.torn .gp-pk-slab{bottom:var(--strip-h)}
+.gp-pack.torn .gp-pk-slab.last{box-shadow:0 0 0 3px #151a2c,0 8px 0 rgba(0,0,0,.36),0 20px 34px rgba(0,0,0,.4)}
+/* 开包退场（.gp-stage.opening）：袋身走 gpPackOut 淡出下沉（game-polish4.css:14-24），侧壁与投影不会跟着走，
+ * 会在原地留一块深色圆角矩形 + 一团落地投影。
+ * 修法：把 .gp-pack 的三层 box-shadow 挪到 .gp-pk-slab.last 上，再让三层侧壁一起淡出 —— 描边、厚度、投影同进同退，
+ * 不会留下任何残影。淡出延迟 .17s，与 gpPackOut 的 35%→100%（0.175s→0.5s）淡出窗口对齐。
+ * 不写 animation:none：侧壁的 gpSlabFloat 里带着 translateZ 的厚度位移，掐掉动画会让三层瞬间塌到同一平面。 */
+.gp-stage.opening .gp-pack{box-shadow:none}
+.gp-stage.opening .gp-pk-slab{bottom:0;opacity:0;transition:opacity .25s ease-out .17s}
+.gp-stage.opening .gp-pk-slab.last{box-shadow:0 0 0 3px #151a2c,0 8px 0 rgba(0,0,0,.36),0 20px 34px rgba(0,0,0,.4)}
+@media (prefers-reduced-motion:reduce){
+  .gp-stage.opening .gp-pk-slab{transition:none}
 }

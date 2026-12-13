@@ -19,28 +19,28 @@
 }
 
 /* ---------- 被撕下的那一条：翘起 + 绷紧 + 扭转 + 放射细褶 + 撕口白芯 ---------- */
-.gp-pack::before,.gp-pack::after{
-  content:"撕 开";
+.gp-pack::before,.gp-pack::after,#gpPack.gp-pack::after{
+  content:var(--ts-word,"撕 开");
   position:absolute;top:0;width:100%;height:var(--strip-h);
   z-index:3;pointer-events:none;box-sizing:border-box;
   display:flex;align-items:center;justify-content:center;padding-top:8px;
-  font-size:11px;font-weight:900;line-height:1;letter-spacing:.3em;color:rgba(255,255,255,.98);
+  font-size:11px;font-weight:900;line-height:1;letter-spacing:.3em;color:var(--ts-lab-ink,rgba(255,255,255,.98));
   background:
     /* 撕口前沿的应力高光 */
-    radial-gradient(circle 72px at var(--fx) 100%,rgba(255,255,255,.55),rgba(255,255,255,0)) 0 0/100% 100% no-repeat,
+    radial-gradient(circle 72px at var(--fx) 100%,var(--ts-hi3,rgba(255,255,255,.55)),rgba(255,255,255,0)) 0 0/100% 100% no-repeat,
     /* 放射状细褶：以撕口为圆心扇开 */
-    repeating-conic-gradient(from 262deg at calc(50% + var(--fdir) * 50%) 100%,rgba(255,255,255,0) 0 2deg,rgba(255,255,255,.5) 2deg 2.8deg,rgba(255,255,255,0) 2.8deg 6deg,rgba(0,0,0,.24) 6deg 6.7deg,rgba(255,255,255,0) 6.7deg 11deg) calc(var(--fx) - var(--fdir) * 112px) 100%/112px 100% no-repeat,
+    repeating-conic-gradient(from 262deg at calc(50% + var(--fdir) * 50%) 100%,rgba(255,255,255,0) 0 2deg,var(--ts-wr-a,rgba(255,255,255,.5)) 2deg 2.8deg,rgba(255,255,255,0) 2.8deg 6deg,var(--ts-wr-b,rgba(0,0,0,.24)) 6deg 6.7deg,rgba(255,255,255,0) 6.7deg 11deg) calc(var(--fx) - var(--fdir) * 112px) 100%/112px 100% no-repeat,
     /* 顶部热封压纹 */
-    repeating-linear-gradient(180deg,rgba(255,255,255,.85) 0 1px,rgba(0,0,0,.2) 1px 3px) 0 0/100% 11px repeat-x,
+    repeating-linear-gradient(180deg,var(--ts-hi2,rgba(255,255,255,.85)) 0 1px,var(--ts-lo,rgba(0,0,0,.2)) 1px 3px) 0 0/100% 11px repeat-x,
     /* 底部虚线切口 */
-    repeating-linear-gradient(90deg,rgba(0,0,0,.55) 0 6px,rgba(0,0,0,0) 6px 12px) 0 100%/100% 2px repeat-x,
+    repeating-linear-gradient(90deg,var(--ts-dash,rgba(0,0,0,.55)) 0 6px,rgba(0,0,0,0) 6px 12px) 0 100%/100% 2px repeat-x,
     /* 撕口白芯：纸被撕开露出的白色纤维层 */
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 0 100%/100% 4px no-repeat,
+    linear-gradient(var(--ts-core,rgba(255,255,255,.98)),var(--ts-core,rgba(255,255,255,.98))) 0 100%/100% 4px no-repeat,
     /* 标签底 */
-    linear-gradient(rgba(0,0,0,.86),rgba(0,0,0,.86)) 50% 17px/70px 20px no-repeat,
+    linear-gradient(var(--ts-lab-bg,rgba(0,0,0,.86)),var(--ts-lab-bg,rgba(0,0,0,.86))) 50% 17px/var(--ts-lab-w,70px) var(--ts-lab-h,20px) no-repeat,
     /* 银色箔面 */
-    linear-gradient(180deg,rgba(255,255,255,.94),rgba(255,255,255,.67) 38%,rgba(255,255,255,.38) 62%,rgba(255,255,255,.86));
-  background-color:#8a94a6;
+    linear-gradient(180deg,var(--ts-c1,#f8fafc),var(--ts-c2,#d8dee8) 38%,var(--ts-c3,#b6c0d0) 62%,var(--ts-c4,#eef2f7));
+  background-color:var(--ts-foil,#8a94a6);
   transform-origin:var(--fx) 100%;
   transform:translateY(calc(var(--am) * -2px)) rotate(calc(var(--fdir) * (1deg + var(--am) * 3deg))) skewX(calc(var(--fdir) * var(--am) * -5deg));
   transition:transform .14s cubic-bezier(.2,.8,.3,1);
@@ -53,7 +53,7 @@
   clip-path:polygon(0 14px,4px 4px,14px 0,100% 0,100% 100%,97% 96%,94% 100%,91% 93%,88% 100%,85% 97%,81% 100%,77% 92%,73% 100%,69% 96%,65% 100%,61% 94%,57% 100%,53% 97%,49% 100%,45% 92%,41% 100%,37% 96%,33% 100%,29% 93%,25% 100%,21% 97%,17% 100%,13% 92%,9% 100%,5% 96%,2% 100%,0 97%);
 }
 /* 右撕：镜像 */
-.gp-pack::after{
+.gp-pack::after,#gpPack.gp-pack::after{
   right:0;
   -webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,0) var(--tr),#000 var(--tr),#000 100%);
   mask-image:linear-gradient(90deg,rgba(0,0,0,0) var(--tr),#000 var(--tr),#000 100%);
@@ -61,7 +61,7 @@
 }
 /* 撕到头：整条断离，先反向回弹一下再飞走（不是淡出） */
 .gp-pack.torn::before{animation:tearFlyL .5s cubic-bezier(.25,.6,.3,1) both}
-.gp-pack.torn::after{animation:tearFlyR .5s cubic-bezier(.25,.6,.3,1) both}
+.gp-pack.torn::after,#gpPack.gp-pack.torn::after{animation:tearFlyR .5s cubic-bezier(.25,.6,.3,1) both}
 @keyframes tearFlyL{
   0%{transform:translateY(-2px) rotate(4deg) skewX(-5deg);opacity:1}
   16%{transform:translate(-5px,-9px) rotate(-1.4deg) skewX(2.5deg);opacity:1}
@@ -89,43 +89,43 @@
   background-color:rgba(0,0,0,0);
   background:
     /* 撕口前沿的参差亮边：八段错位，不是整条直线 */
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 9px 0/1px 13% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 7px 13%/1px 11% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 10px 24%/1px 13% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 8px 37%/1px 11% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 11px 48%/1px 13% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 8px 61%/1px 11% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 10px 72%/1px 13% no-repeat,
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 7px 85%/1px 15% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 9px 0/1px 13% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 7px 13%/1px 11% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 10px 24%/1px 13% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 8px 37%/1px 11% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 11px 48%/1px 13% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 8px 61%/1px 11% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 10px 72%/1px 13% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 7px 85%/1px 15% no-repeat,
     /* 翘起的纸与未撕部分之间的折痕暗线：跟着亮边一起错位 */
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 6px 0/2px 13% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 4px 13%/2px 11% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 7px 24%/2px 13% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 5px 37%/2px 11% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 8px 48%/2px 13% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 5px 61%/2px 11% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 7px 72%/2px 13% no-repeat,
-    linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)) 4px 85%/2px 15% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 6px 0/2px 13% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 4px 13%/2px 11% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 7px 24%/2px 13% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 5px 37%/2px 11% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 8px 48%/2px 13% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 5px 61%/2px 11% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 7px 72%/2px 13% no-repeat,
+    linear-gradient(var(--ts-lo,rgba(0,0,0,.5)),var(--ts-lo,rgba(0,0,0,.5))) 4px 85%/2px 15% no-repeat,
     /* 未撕一侧被带起的短纤维：横跨撕口，不通高 */
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 12px 6%/5px 1px no-repeat,
-    linear-gradient(rgba(255,255,255,.85),rgba(255,255,255,.85)) 13px 19%/6px 1px no-repeat,
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 12px 32%/4px 1px no-repeat,
-    linear-gradient(rgba(255,255,255,.85),rgba(255,255,255,.85)) 14px 45%/6px 1px no-repeat,
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 12px 58%/5px 1px no-repeat,
-    linear-gradient(rgba(255,255,255,.85),rgba(255,255,255,.85)) 13px 73%/6px 1px no-repeat,
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 12px 87%/4px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 12px 6%/5px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.85)),var(--ts-hi2,rgba(255,255,255,.85))) 13px 19%/6px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 12px 32%/4px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.85)),var(--ts-hi2,rgba(255,255,255,.85))) 14px 45%/6px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 12px 58%/5px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.85)),var(--ts-hi2,rgba(255,255,255,.85))) 13px 73%/6px 1px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 12px 87%/4px 1px no-repeat,
     /* 参差纤维齿：伸进撕口 */
-    linear-gradient(rgba(255,255,255,.96),rgba(255,255,255,.96)) 1px 0/6px 11% no-repeat,
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 0 13%/4px 9% no-repeat,
-    linear-gradient(rgba(255,255,255,.96),rgba(255,255,255,.96)) 2px 24%/6px 7% no-repeat,
-    linear-gradient(rgba(255,255,255,.85),rgba(255,255,255,.85)) 0 33%/3px 11% no-repeat,
-    linear-gradient(rgba(255,255,255,.95),rgba(255,255,255,.95)) 2px 46%/5px 9% no-repeat,
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 0 57%/7px 7% no-repeat,
-    linear-gradient(rgba(255,255,255,.96),rgba(255,255,255,.96)) 1px 65%/4px 11% no-repeat,
-    linear-gradient(rgba(255,255,255,.88),rgba(255,255,255,.88)) 0 78%/6px 9% no-repeat,
-    linear-gradient(rgba(255,255,255,.95),rgba(255,255,255,.95)) 2px 89%/4px 11% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.96)),var(--ts-hi,rgba(255,255,255,.96))) 1px 0/6px 11% no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 0 13%/4px 9% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.96)),var(--ts-hi,rgba(255,255,255,.96))) 2px 24%/6px 7% no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.85)),var(--ts-hi2,rgba(255,255,255,.85))) 0 33%/3px 11% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.95)),var(--ts-hi,rgba(255,255,255,.95))) 2px 46%/5px 9% no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 0 57%/7px 7% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.96)),var(--ts-hi,rgba(255,255,255,.96))) 1px 65%/4px 11% no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.88)),var(--ts-hi2,rgba(255,255,255,.88))) 0 78%/6px 9% no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.95)),var(--ts-hi,rgba(255,255,255,.95))) 2px 89%/4px 11% no-repeat,
     /* 撕起的硬折角：纸背白面 + 折痕暗线 */
-    linear-gradient(225deg,rgba(255,255,255,0) 40%,rgba(0,0,0,.45) 40%,rgba(0,0,0,.45) 50%,rgba(255,255,255,.97) 50%) -4px 0/12px 12px no-repeat;
+    linear-gradient(225deg,rgba(255,255,255,0) 40%,var(--ts-lo,rgba(0,0,0,.45)) 40%,var(--ts-lo,rgba(0,0,0,.45)) 50%,rgba(255,255,255,.97) 50%) -4px 0/12px 12px no-repeat;
 }
 .gp-curl.c-l{left:calc(var(--pl,0) * 1% - 8px)}
 .gp-curl.c-r{right:calc(var(--pr,0) * 1% - 8px);transform:scaleX(-1)}
@@ -135,16 +135,16 @@
 .gp-curl::before{
   left:-6px;top:calc(var(--strip-h) - 16px);width:20px;height:16px;
   background:
-    linear-gradient(rgba(255,255,255,.98),rgba(255,255,255,.98)) 0 0/5px 2px no-repeat,
-    linear-gradient(rgba(255,255,255,.92),rgba(255,255,255,.92)) 9px 6px/3px 3px no-repeat,
-    linear-gradient(rgba(255,255,255,.96),rgba(255,255,255,.96)) 15px 12px/4px 1px no-repeat;
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.98)),var(--ts-hi,rgba(255,255,255,.98))) 0 0/5px 2px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.92)),var(--ts-hi2,rgba(255,255,255,.92))) 9px 6px/3px 3px no-repeat,
+    linear-gradient(var(--ts-hi,rgba(255,255,255,.96)),var(--ts-hi,rgba(255,255,255,.96))) 15px 12px/4px 1px no-repeat;
 }
 .gp-curl::after{
   left:-10px;top:calc(var(--strip-h) - 6px);width:18px;height:14px;
   background:
-    linear-gradient(rgba(138,148,166,.95),rgba(138,148,166,.95)) 0 2px/4px 2px no-repeat,
-    linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.9)) 7px 8px/3px 2px no-repeat,
-    linear-gradient(rgba(138,148,166,.9),rgba(138,148,166,.9)) 13px 0/5px 2px no-repeat;
+    linear-gradient(var(--ts-dust,rgba(138,148,166,.95)),var(--ts-dust,rgba(138,148,166,.95))) 0 2px/4px 2px no-repeat,
+    linear-gradient(var(--ts-hi2,rgba(255,255,255,.9)),var(--ts-hi2,rgba(255,255,255,.9))) 7px 8px/3px 2px no-repeat,
+    linear-gradient(var(--ts-dust,rgba(138,148,166,.9)),var(--ts-dust,rgba(138,148,166,.9))) 13px 0/5px 2px no-repeat;
 }
 .gp-curl.on::before{animation:tearDustA .46s ease-out infinite}
 .gp-curl.on::after{animation:tearDustB .58s ease-out .16s infinite}
@@ -164,12 +164,12 @@
   top:calc(var(--strip-h) - 22px);height:23px;opacity:1;clip-path:none;
   background:
     /* 箔面斜向高光 */
-    linear-gradient(112deg,rgba(255,255,255,0) 26%,rgba(255,255,255,.22) 44%,rgba(255,255,255,0) 62%),
+    linear-gradient(112deg,rgba(255,255,255,0) 26%,var(--ts-hi3,rgba(255,255,255,.22)) 44%,rgba(255,255,255,0) 62%),
     /* 拉丝纹：两个不同周期叠出不规则金属纹理 */
     repeating-linear-gradient(90deg,rgba(255,255,255,.08) 0 1px,rgba(255,255,255,0) 1px 7px),
     repeating-linear-gradient(90deg,rgba(0,0,0,.14) 0 1px,rgba(0,0,0,0) 1px 13px),
     /* 深色箔底 → 银色 */
-    linear-gradient(180deg,rgba(0,0,0,.74),rgba(0,0,0,.52) 44%,rgba(138,148,166,.62));
+    linear-gradient(180deg,var(--ts-e1,rgba(0,0,0,.74)),var(--ts-e2,rgba(0,0,0,.52)) 44%,var(--ts-edge,rgba(138,148,166,.62)));
   -webkit-mask-image:linear-gradient(90deg,#000 0,#000 var(--tl),rgba(0,0,0,0) var(--tl),rgba(0,0,0,0) var(--tr),#000 var(--tr),#000 100%);
   mask-image:linear-gradient(90deg,#000 0,#000 var(--tl),rgba(0,0,0,0) var(--tl),rgba(0,0,0,0) var(--tr),#000 var(--tr),#000 100%);
 }
@@ -179,31 +179,132 @@
 .gp-tear-edge::before{
   content:"";position:absolute;left:0;right:0;bottom:0;height:7px;pointer-events:none;
   background:
-    repeating-linear-gradient(90deg,rgba(255,255,255,.98) 0 1px,rgba(255,255,255,.6) 1px 2px,rgba(255,255,255,.9) 2px 3px),
-    linear-gradient(rgba(255,255,255,.92),rgba(255,255,255,.92));
+    repeating-linear-gradient(90deg,var(--ts-fib,rgba(255,255,255,.98)) 0 1px,var(--ts-fib2,rgba(255,255,255,.6)) 1px 2px,var(--ts-fib,rgba(255,255,255,.9)) 2px 3px),
+    linear-gradient(var(--ts-fib2,rgba(255,255,255,.92)),var(--ts-fib2,rgba(255,255,255,.92)));
   clip-path:polygon(0 100%,0 55%,3% 28%,6% 62%,9% 40%,12% 78%,15% 30%,18% 66%,21% 44%,24% 84%,27% 34%,30% 70%,33% 46%,36% 80%,39% 32%,42% 68%,45% 50%,48% 86%,51% 30%,54% 64%,57% 42%,60% 82%,63% 36%,66% 72%,69% 30%,72% 84%,75% 44%,78% 68%,81% 34%,84% 80%,87% 48%,90% 70%,93% 32%,96% 76%,100% 46%,100% 100%);
 }
 /* 稀疏的长纤维：从纤维带里再探出几根 */
 .gp-tear-edge::after{
   content:"";position:absolute;left:0;right:0;bottom:3px;height:7px;pointer-events:none;
   background:
-    repeating-linear-gradient(90deg,rgba(255,255,255,.95) 0 1px,rgba(255,255,255,0) 1px 43px) 0 0/100% 100% no-repeat,
-    repeating-linear-gradient(90deg,rgba(255,255,255,.8) 0 1px,rgba(255,255,255,0) 1px 71px) 19px 0/100% 100% no-repeat;
+    repeating-linear-gradient(90deg,var(--ts-fib,rgba(255,255,255,.95)) 0 1px,rgba(255,255,255,0) 1px 43px) 0 0/100% 100% no-repeat,
+    repeating-linear-gradient(90deg,var(--ts-fib2,rgba(255,255,255,.8)) 0 1px,rgba(255,255,255,0) 1px 71px) 19px 0/100% 100% no-repeat;
   clip-path:polygon(0 100%,0 70%,5% 20%,10% 80%,16% 45%,22% 90%,28% 15%,34% 85%,40% 50%,46% 92%,52% 25%,58% 80%,64% 40%,70% 90%,76% 18%,82% 85%,88% 55%,94% 88%,100% 30%,100% 100%);
 }
 
 /* ---------- 没撕到位：封条平滑卷回初始状态（JS 逐帧写 --pl / --pr） ----------
  * 回弹期间必须关掉 .gp-pack::before/::after 上那 .14s 的 transform 过渡和纸屑循环动画，
  * 否则 CSS 过渡会和 JS 每帧改的变量抢同一个 transform，卷回去会一顿一顿。 */
-.gp-pack.reeling::before,.gp-pack.reeling::after{transition:none}
+.gp-pack.reeling::before,.gp-pack.reeling::after,#gpPack.gp-pack.reeling::after{transition:none}
 .gp-pack.reeling .gp-curl::before,.gp-pack.reeling .gp-curl::after{animation:none;opacity:0}
 .gp-pack.reeling .gp-curl{opacity:.7}
 
 /* ---------- 撕到 90% 自动撕完（game.js 的 finishTear，130ms）：只给被撕下那一条一点「绷不住」的加速 ----------
  * 严禁复用 .reeling：那条规则会 transition:none + 关掉卷角纸屑动画，收尾正是要这些特效一路响到最后。 */
-.gp-pack.finishing::before,.gp-pack.finishing::after{transition:transform .05s linear}
+.gp-pack.finishing::before,.gp-pack.finishing::after,#gpPack.gp-pack.finishing::after{transition:transform .05s linear}
 .gp-pack.finishing .gp-curl::before,.gp-pack.finishing .gp-curl::after{animation-duration:.3s}
 
 /* ---------- 全面屏侧滑返回手势：撕纸检测区左右各内缩 28px，边缘留给系统手势 ----------
  * 封条视觉不变，只在 JS 的 pointerdown 里按 clientX 判定（见 game.js 的 EDGE_GUARD）。 */
+
+/* =====================================================================================
+ * 需求 7：袋口随包身风格 —— 五档包型各一套 --ts-* 配色（只换颜色，几何 / 力学 / 时序一字不动）
+ * 变量全部带原值兜底：任何一个没定义时，袋口退回改动前的银色外观。
+ * 袋口三层都要跟包身一致：.gp-strip（没撕的那一截）、.gp-pack::before/::after（被撕下的那一条）、
+ * .gp-curl / .gp-tear-edge（撕口前沿 + 内衬箔面），外加箭头与标签色。
+ * ===================================================================================== */
+.gp-pack.t-basic{
+  --ts-c1:#f8fafc;--ts-c2:#d8dee8;--ts-c3:#b6c0d0;--ts-c4:#eef2f7;
+  --ts-foil:#8a94a6;
+  --ts-chip-bg:#151a2c;--ts-chip-ink:#ffffff;
+  --ts-arw:#e11d48;
+  --ts-dust:rgba(138,148,166,.95);
+  --ts-tag:"R";--ts-tag-ink:#151a2c;
+}
+.gp-pack.t-sr{
+  --ts-c1:#f5f0ff;--ts-c2:#c4b5fd;--ts-c3:#7c3aed;--ts-c4:#a78bfa;
+  --ts-foil:#6d28d9;
+  --ts-hi:rgba(250,245,255,.98);--ts-hi2:rgba(237,233,254,.9);
+  --ts-lo:rgba(46,16,101,.5);
+  --ts-wr-a:rgba(237,233,254,.55);--ts-wr-b:rgba(46,16,101,.3);
+  --ts-dash:rgba(46,16,101,.6);
+  --ts-lab-bg:rgba(30,10,80,.9);--ts-lab-ink:#f5f3ff;
+  --ts-chip-bg:#1e1046;--ts-chip-ink:#f5f3ff;
+  --ts-arw:#4c1d95;
+  --ts-dust:rgba(167,139,250,.95);
+  --ts-e1:rgba(30,10,80,.78);--ts-e2:rgba(46,16,101,.6);--ts-edge:rgba(167,139,250,.62);
+  --ts-tag:"SR";--ts-tag-ink:#1e1046;
+}
+.gp-pack.t-ssr{
+  --ts-c1:#fffbeb;--ts-c2:#fcd34d;--ts-c3:#d97706;--ts-c4:#f59e0b;
+  --ts-foil:#b45309;
+  --ts-hi:rgba(255,251,235,.98);--ts-hi2:rgba(254,243,199,.9);
+  --ts-lo:rgba(120,53,15,.5);
+  --ts-wr-a:rgba(254,243,199,.6);--ts-wr-b:rgba(120,53,15,.3);
+  --ts-dash:rgba(120,53,15,.6);
+  --ts-lab-bg:rgba(69,26,3,.9);--ts-lab-ink:#fffbeb;
+  --ts-chip-bg:#451a03;--ts-chip-ink:#fffbeb;
+  --ts-arw:#7c2d12;
+  --ts-dust:rgba(217,119,6,.95);
+  --ts-e1:rgba(69,26,3,.78);--ts-e2:rgba(120,53,15,.6);--ts-edge:rgba(251,191,36,.62);
+  --ts-tag:"SSR";--ts-tag-ink:#451a03;
+}
+.gp-pack.t-ur{
+  --ts-c1:#fff1f2;--ts-c2:#fb7185;--ts-c3:#be123c;--ts-c4:#e11d48;
+  --ts-foil:#9f1239;
+  --ts-hi:rgba(255,241,242,.98);--ts-hi2:rgba(255,228,230,.9);
+  --ts-lo:rgba(76,5,25,.5);
+  --ts-wr-a:rgba(255,228,230,.55);--ts-wr-b:rgba(76,5,25,.34);
+  --ts-dash:rgba(76,5,25,.6);
+  --ts-lab-bg:rgba(76,5,25,.9);--ts-lab-ink:#fff1f2;
+  --ts-chip-bg:#4c0519;--ts-chip-ink:#fff1f2;
+  --ts-arw:#fde047;
+  --ts-dust:rgba(251,113,133,.95);
+  --ts-e1:rgba(76,5,25,.8);--ts-e2:rgba(136,19,55,.62);--ts-edge:rgba(253,224,71,.55);
+  --ts-tag:"UR";--ts-tag-ink:#fff1f2;
+}
+.gp-pack.t-v{
+  --ts-c1:#475569;--ts-c2:#1e293b;--ts-c3:#0b1120;--ts-c4:#1e293b;
+  --ts-foil:#0b1120;
+  --ts-hi:rgba(236,254,255,.98);--ts-hi2:rgba(165,243,252,.88);
+  --ts-lo:rgba(0,0,0,.6);
+  --ts-wr-a:rgba(165,243,252,.45);--ts-wr-b:rgba(0,0,0,.5);
+  --ts-dash:rgba(34,211,238,.6);
+  --ts-lab-bg:rgba(6,182,212,.92);--ts-lab-ink:#04121a;
+  --ts-chip-bg:#06b6d4;--ts-chip-ink:#04121a;
+  --ts-arw:#22d3ee;
+  --ts-dust:rgba(34,211,238,.9);
+  --ts-e1:rgba(0,0,0,.82);--ts-e2:rgba(8,20,30,.66);--ts-edge:rgba(34,211,238,.55);
+}
+
+/* 没撕的那一截 / 热封压纹 / 标签 / 箭头：跟着同一套变量走（覆盖 game.css:157-173 的写死银色） */
+.gp-pack .gp-strip{
+  background:linear-gradient(180deg,var(--ts-c1,#f8fafc) 0%,var(--ts-c2,#d8dee8) 38%,var(--ts-c3,#b6c0d0) 62%,var(--ts-c4,#eef2f7) 100%);
+}
+.gp-pack .gp-strip .gp-crimp.t{
+  background:repeating-linear-gradient(180deg,var(--ts-hi2,rgba(255,255,255,.85)) 0 1px,var(--ts-lo,rgba(0,0,0,.2)) 1px 3px);
+}
+.gp-pack .gp-strip .gp-strip-lab{background:var(--ts-chip-bg,#151a2c);color:var(--ts-chip-ink,#fff)}
+.gp-pack .gp-strip-arw.l{border-color:transparent var(--ts-arw,#e11d48) transparent transparent}
+.gp-pack .gp-strip-arw.r{border-color:transparent transparent transparent var(--ts-arw,#e11d48)}
+
+/* ---------- 右撕那一条的特异性重申 ----------
+ * game-polish3.css:305 的 .gp-pack::after（蓄力光环，0,1,1）在 index.html 里排在 game-tear.css 之后，
+ * 同特异性后写者胜：右撕那一条的 content / 定位 / 背景 / z-index / opacity 整块被夺走（左撕的 ::before 正常）。
+ * 这里用 #gpPack.gp-pack::after（1,1,1）把右撕条重申一遍，并显式复位光环带进来的
+ * left / bottom / border-radius / opacity。副作用：polish3 的蓄力光环不再渲染 —— 实测它本来就被
+ * game-tear.css 的 mask / clip-path 整块废掉，一直不可见。 */
+#gpPack.gp-pack::after{
+  left:auto;right:0;top:0;bottom:auto;
+  width:100%;height:var(--strip-h);
+  border-radius:0;
+  z-index:3;opacity:1;
+  transform:translateY(calc(var(--am) * -2px)) rotate(calc(var(--fdir) * (1deg + var(--am) * 3deg))) skewX(calc(var(--fdir) * var(--am) * -5deg));
+  transition:transform .14s cubic-bezier(.2,.8,.3,1);
+}
+#gpPack.gp-pack.holding::after{opacity:1;animation:none}
+#gpPack.gp-pack.reeling::after{transition:none}
+#gpPack.gp-pack.finishing::after{transition:transform .05s linear}
+#gpPack.gp-pack.torn::after{animation:tearFlyR .5s cubic-bezier(.25,.6,.3,1) both}
+
 

@@ -244,7 +244,8 @@
   A.view = function (topSeg) {
     var page = D.page, st = D.st, src = C.sources.arena, d = src && src.data;
     if (!d || !d.models || !d.models.length) {
-      page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + '<div class="empty"><b>正在获取智能体榜</b><p>联网完成后会自动显示</p></div>';
+      // 加载态与其余榜单页同一套（.sp-load 三点脉冲在 subpage-mine.css 里是全局类）
+      page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + '<div class="empty"><div class="sp-load"><i></i><i></i><i></i></div><b>正在获取智能体榜</b><p>首次打开会联网拉取，之后直接读本地快照。</p></div>';
       D.bindSeg('.seg', 'data-rm', 'rankMode');
       return;
     }

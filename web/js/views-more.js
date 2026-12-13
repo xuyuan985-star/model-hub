@@ -45,11 +45,11 @@
 
     // ================= 额度 =================
     function customSheet() {
-      openSheet('<h2>添加其他平台</h2>' +
+      openSheet('<div class="sp sp-sheet"><h2>添加其他平台</h2>' +
         '<label class="fld"><span>类型</span><select id="ck"><option value="newapi">中转站（One API / New API 一类）</option><option value="json">自定义 JSON 接口</option></select></label>' +
         '<label class="fld"><span>名称</span><input id="cn" placeholder="例如：我的中转站"></label>' +
         '<label class="fld"><span>网址</span><input id="cu" placeholder="https://xxx.com"></label><div id="cx"></div>' +
-        '<div class="btns"><button class="btn main" id="cs">保存平台</button><button class="btn" id="cl">取消</button></div>', function () {
+        '<div class="btns"><button class="btn main" id="cs">保存平台</button><button class="btn" id="cl">取消</button></div></div>', function () {
         function sync() {
           $('#cx').innerHTML = $('#ck').value === 'json'
             ? '<label class="fld"><span>查询路径</span><input id="cp" placeholder="/v1/user/balance"></label>' +
@@ -73,13 +73,13 @@
 
     function addKeySheet() {
       var opts = U.all().map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('');
-      openSheet('<h2>添加密钥</h2>' +
+      openSheet('<div class="sp sp-sheet"><h2>添加密钥</h2>' +
         '<label class="fld"><span>平台</span><select id="kp">' + opts + '<option value="__new">＋ 添加其他平台…</option></select></label>' +
         '<div id="kb"></div>' +
         '<label class="fld"><span>密钥</span><input id="kk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-..."></label>' +
         '<label class="fld"><span>备注（可选）</span><input id="kl" placeholder="我的主账号"></label>' +
-        '<p class="mut" id="kn" style="font-size:12px;margin:0 0 4px"></p>' +
-        '<div class="btns"><button class="btn main" id="ks">保存并查询</button><button class="btn" id="cl">取消</button></div>', function () {
+        '<p class="sp-note" id="kn"></p>' +
+        '<div class="btns"><button class="btn main" id="ks">保存并查询</button><button class="btn" id="cl">取消</button></div></div>', function () {
         function sync() {
           var v = $('#kp').value; if (v === '__new') { closeSheet(); customSheet(); return; }
           var p = U.get(v); $('#kn').textContent = p.note || '';
@@ -113,8 +113,8 @@
     function acctSheet(a, keepTop) {
       var p = U.get(a.providerId), r = U.results[a.id], f = r && r.ok ? r.fields : null;
       var pg = pingState[a.id];
-      var html = '<h2>' + esc(a.label || (p ? p.name : '未知')) + '</h2>' +
-        '<p class="mut" style="margin:-6px 0 8px">' + esc(p ? p.name : a.providerId) + ' · ' + esc(acctUnit(a)) + '</p>';
+      var html = '<div class="sp sp-sheet"><h2>' + esc(a.label || (p ? p.name : '未知')) + '</h2>' +
+        '<p class="sp-sub">' + esc(p ? p.name : a.providerId) + ' · ' + esc(acctUnit(a)) + '</p>';
       if (f) {
         html += (f.remaining != null ? '<div class="big ' + (f.limit && f.remaining / f.limit < 0.1 ? 'bad' : 'good') + '">' + acctMoney(a, f.remaining) + '<small class="mut" style="font:400 12px var(--sans)"> 剩余</small></div>' : '') +
           (f.limit != null ? '<div class="kv"><span>总额度</span><span>' + acctMoney(a, f.limit) + '</span></div>' : '') +
@@ -127,9 +127,9 @@
           (f.plan != null ? '<div class="kv"><span>套餐</span><span>' + esc(f.plan) + (f.status ? '（' + esc(f.status) + '）' : '') + '</span></div>' : '') +
           '<div class="acct-meta">' + C.ago(r.at) + '查询' + (f.limit != null && f.limit > 1e6 ? ' · 额度极大，通常为不限额' : '') + '</div>';
       } else if (r) {
-        html += '<p class="bad" style="margin-top:8px">' + esc(r.error) + '</p>';
+        html += '<p class="sp-note bad">' + esc(r.error) + '</p>';
       } else {
-        html += '<p class="mut" style="margin-top:6px">尚未查询</p>';
+        html += '<p class="sp-note">尚未查询</p>';
       }
       if (pg) {
         html += '<div class="ping-tag">' + (pg.ok
@@ -140,7 +140,7 @@
         '<button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
         '<button class="btn sm" data-chat-acct="' + a.id + '">用于 AI 对话</button>' +
         '<button class="btn sm" data-p="' + a.id + '">测速</button>' +
-        '<button class="btn sm" data-d="' + a.id + '">删除</button></div>';
+        '<button class="btn sm" data-d="' + a.id + '">删除</button></div></div>';
       openSheet(html, function (el) {
         bindUsage(el, function () {
           var nx = U.accounts.filter(function (x) { return x.id === a.id; })[0];
@@ -158,9 +158,10 @@
         html += '<div class="alert-bar"><b>额度提醒：</b>' + alerts.map(function (x) { return esc(x.name) + ' ' + esc(x.msg); }).join('；') + '</div>';
       }
       if (!info.length) {
-        html += '<div class="card"><div class="empty" style="padding:18px 12px 12px">' +
-          '<b>还没有添加密钥</b>' +
-          '<p>密钥仅存在本机硬件加密存储中，不上传、不备份。</p>' +
+        html += '<div class="card sp-empty-card"><div class="empty">' +
+          '<i class="sp-ico">🔑</i>' +
+          '<div class="sp-empty-tx"><b>还没有添加密钥</b>' +
+          '<p>密钥仅存在本机硬件加密存储中，不上传、不备份。</p></div>' +
           '<div class="btns"><button class="btn main" id="add">添加密钥</button></div></div></div>';
         return html;
       }
@@ -170,14 +171,15 @@
         var left = f && f.limit > 0 ? Math.max(0, Math.round(100 * f.remaining / f.limit)) : null;
         var amt = f && f.remaining != null ? acctMoney(a, f.remaining) : (r ? '查询失败' : '未查询');
         var cls = !f ? (r ? 'bad' : 'mut') : (left != null && left < 10 ? 'bad' : 'good');
+        // 失败态不在行内铺整句错误：右栏 flex:none 会把左侧账号名挤成 2 个字，详情留给弹层
         var sub = f ? (left != null ? '剩余 ' + left + '%' : '可用余额')
-          : (r ? esc(r.error) : '点开可查询');
+          : (r ? '点开看原因' : '点开可查询');
         var meta = (p ? p.name : a.providerId) + (pg && pg.ok ? ' · ' + pg.ms + 'ms' : '');
-        return '<button class="un-row acct-row" data-acct="' + a.id + '">' +
+        return '<button class="un-row acct-row' + (!f ? (r ? ' is-err' : ' is-idle') : '') + '" data-acct="' + a.id + '">' +
           '<span class="acct-l"><b>' + esc(a.label || (p ? p.name : '未知')) + '</b><small>' + esc(meta) + '</small></span>' +
           '<span class="acct-r"><b class="' + cls + '">' + esc(amt) + '</b><small>' + sub + '</small></span></button>';
       }).join('') + '</div>';
-      html += '<div class="pad"><div class="btns" style="margin-top:10px"><button class="btn sm main" id="add">添加密钥</button>' +
+      html += '<div class="pad"><div class="btns"><button class="btn sm main" id="add">添加密钥</button>' +
         (info.length > 1 ? '<button class="btn sm" id="all">全部查询</button>' : '') + '</div></div>';
       return html;
     }
@@ -219,15 +221,15 @@
       var list = (w.Update && w.Update.MIRRORS) || [];
       var cur = C.settings.updateMirror || 'auto';
       var custom = C.settings.customMirror || '';
-      var html = '<h2>国内下载镜像与线路</h2>' +
-        '<p class="mut" style="margin:-4px 0 10px">默认优先走中国境内可直接访问的加速镜像，无需梯子即可检查和下载更新，并自带 SHA-256 完整性校验。</p>' +
+      var html = '<div class="sp sp-sheet"><h2>国内下载镜像与线路</h2>' +
+        '<p class="sp-sub">默认优先走中国境内可直接访问的加速镜像，无需梯子即可检查和下载更新，并自带 SHA-256 完整性校验。</p>' +
         '<label class="fld"><span>下载线路优先</span><select id="um">' +
         '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>自动（国内加速镜像优先）</option>' +
         list.map(function (m) { return '<option value="' + esc(m.id) + '"' + (cur === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') +
         '</select></label>' +
         '<label class="fld"><span>自定义镜像前缀（可选）</span><input id="ucm" value="' + esc(custom) + '" placeholder="例如：https://你的代理域名/"></label>' +
-        '<div class="sec" style="padding:4px 0 6px">线路连通测速</div><div id="mTest"><p class="mut">点下方按钮一键测试当前网络下各镜像的耗时</p></div>' +
-        '<div class="btns"><button class="btn main" id="umSave">保存线路</button><button class="btn" id="umPing">测速</button><button class="btn" id="cl">关闭</button></div>';
+        '<div class="sec">线路连通测速</div><div id="mTest"><p class="sp-note">点下方按钮一键测试当前网络下各镜像的耗时</p></div>' +
+        '<div class="btns"><button class="btn main" id="umSave">保存线路</button><button class="btn" id="umPing">测速</button><button class="btn" id="cl">关闭</button></div></div>';
       openSheet(html, function () {
         $('#cl').onclick = closeSheet;
         $('#umSave').onclick = function () {
@@ -236,7 +238,7 @@
         };
         $('#umPing').onclick = function () {
           if (!w.Insights) return;
-          $('#mTest').innerHTML = '<p class="mut">正在并发测速…</p>';
+          $('#mTest').innerHTML = '<p class="sp-note">正在并发测速…</p>';
           var draw = function (rows) {
             rows.sort(function (a, b) { return (b.ok - a.ok) || (a.ms - b.ms); });
             var box = $('#mTest'); if (!box) return;
@@ -272,7 +274,7 @@
       if (!Up.checking && !l && Up.error) h += '<p class="mut" style="margin-top:6px">' + esc(Up.error.message) + '</p>';
       if (d) {
         var pct = Math.max(0, Math.min(100, d.pct || 0));
-        h += '<div class="ptrack"><i class="pfill" style="width:' + pct + '%"></i></div>' +
+        h += '<div class="ptrack"><i class="pfill" style="transform:scaleX(' + (pct / 100).toFixed(3) + ')"></i></div>' +
           '<p class="dlmsg">' + (pct >= 100 ? '下载与校验完成，正在打开安装' : pct + '%' + (d.total ? ' · ' + sizeOf(d.total) : '') + (d.via ? ' · ' + esc(d.via) : '')) + '</p>';
       }
       h += '<div class="btns">' +
@@ -291,8 +293,8 @@
         if (u) { w.Native.copy(u); toast('已复制当前镜像下载地址'); }
       };
       if ($('#rn')) $('#rn').onclick = function () {
-        openSheet('<h2>更新说明 ' + esc(l.tag) + '</h2>' + X.notesHtml(l.notes) +
-          '<div class="btns"><button class="btn" id="pg2">在浏览器打开</button><button class="btn" id="cl">关闭</button></div>', function () {
+        openSheet('<div class="sp sp-sheet"><h2>更新说明 ' + esc(l.tag) + '</h2>' + X.notesHtml(l.notes) +
+          '<div class="btns"><button class="btn" id="pg2">在浏览器打开</button><button class="btn" id="cl">关闭</button></div></div>', function () {
           $('#pg2').onclick = function () { w.Native.openUrl(l.page); };
           $('#cl').onclick = closeSheet;
         });
@@ -310,8 +312,8 @@
         (has ? '<button class="btn sm" id="aam">' + (api ? '改用公开页面' : '改用官方接口') + '</button>' : '') + '</div>';
       el.innerHTML = h;
       $('#aak').onclick = function () {
-        openSheet('<h2>AA 官方密钥</h2><label class="fld"><span>密钥</span><input id="aav" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="免费，每天 100 次请求"></label>' +
-          '<div class="btns"><button class="btn main" id="aas">保存并使用</button><button class="btn" id="aag">去获取密钥</button><button class="btn" id="cl">取消</button></div>', function () {
+        openSheet('<div class="sp sp-sheet"><h2>AA 官方密钥</h2><label class="fld"><span>密钥</span><input id="aav" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="免费，每天 100 次请求"></label>' +
+          '<div class="btns"><button class="btn main" id="aas">保存并使用</button><button class="btn" id="aag">去获取密钥</button><button class="btn" id="cl">取消</button></div></div>', function () {
           $('#aag').onclick = function () { w.Native.openUrl(w.AaApi.KEY_PAGE); };
           $('#cl').onclick = closeSheet;
           $('#aas').onclick = function () {
@@ -338,12 +340,13 @@
 
     /** 设置索引页：全部条目化，点条目进各自子页 */
     function viewMisc() {
-      page.innerHTML = '<div class="list boxed">' +
+      page.innerHTML = '<div class="sp sp-page"><div class="sp-hd"><b>设置</b><span>偏好、版本更新、数据源、存储备份与赞赏</span></div>' +
+        '<div class="list boxed">' +
         '<button class="un-row" id="mSt"><span>偏好设置</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mUp"><span>版本更新</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mAa"><span>数据源</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mBg"><span>存储与备份</span><span class="ar">›</span></button>' +
-        '<button class="un-row" id="mTh"><span>请作者喝杯茶</span><span class="ar">›</span></button></div>';
+        '<button class="un-row" id="mTh"><span>请作者喝杯茶</span><span class="ar">›</span></button></div></div>';
       $('#mSt').onclick = function () { go('setting'); };
       $('#mUp').onclick = function () { go('update'); };
       $('#mAa').onclick = function () { go('aasrc'); };
@@ -353,8 +356,9 @@
 
     /** 设置子页：偏好 */
     function viewSetting() {
-      page.innerHTML = '<div class="card">' + prefRows() +
-        '<div class="kv"><span>低余额提醒阈值（美元 / 人民币）</span><span><input id="au" type="number" class="inline-num sm" value="' + (C.settings.alertUsd != null ? C.settings.alertUsd : 2) + '"> / <input id="ac" type="number" class="inline-num sm" value="' + (C.settings.alertCny != null ? C.settings.alertCny : 10) + '"></span></div></div>';
+      page.innerHTML = '<div class="sp sp-page"><div class="sp-hd"><b>偏好设置</b><span>显示币种、外观、榜单档位与数据线路</span></div>' +
+        '<div class="card">' + prefRows() +
+        '<div class="sp-kv-col"><span>低余额提醒阈值</span><div><input id="au" type="number" class="inline-num sm" value="' + (C.settings.alertUsd != null ? C.settings.alertUsd : 2) + '"><em>美元</em><input id="ac" type="number" class="inline-num sm" value="' + (C.settings.alertCny != null ? C.settings.alertCny : 10) + '"><em>人民币</em></div></div></div></div>';
       PREFS.forEach(function (p) {
         var b = $('#pf_' + p.id); if (!b) return;
         b.onclick = function () { pickDlg(p.name, p.opts, p.get(), function (v) { p.set(v); render(); }); };
@@ -366,15 +370,16 @@
     /** 设置子页：版本更新 */
     function viewUpdate() {
       var l = w.Update && w.Update.latest;
-      page.innerHTML = '<div class="card" id="upcard"></div>' +
-        (l && l.newer ? '<div class="fhead" style="border:0"><button class="fmore" id="upNow" style="width:100%;justify-content:center">发现新版本 ' + esc(l.tag) + '，一键更新 ›</button></div>' : '');
+      page.innerHTML = '<div class="sp sp-page"><div class="sp-hd"><b>版本更新</b><span>检查新版本、选择国内镜像线路</span></div>' +
+        '<div class="card" id="upcard"></div>' +
+        (l && l.newer ? '<div class="fhead" style="border:0"><button class="fmore" id="upNow" style="width:100%;justify-content:center">发现新版本 ' + esc(l.tag) + '，一键更新 ›</button></div>' : '') + '</div>';
       upCard();
       if ($('#upNow')) $('#upNow').onclick = function () { if (updateDlgFn) updateDlgFn(); };
     }
 
     /** 设置子页：数据源 */
     function viewAa() {
-      page.innerHTML = '<div class="card" id="aacard"></div>';
+      page.innerHTML = '<div class="sp sp-page"><div class="sp-hd"><b>数据源</b><span>榜单数据走公开页面还是官方接口</span></div><div class="card" id="aacard"></div></div>';
       aaCard();
     }
 
@@ -382,17 +387,18 @@
     function viewStorage() {
       var inf = C.info || {};
       var devStr = inf.device ? (esc(inf.device) + ' · Android ' + esc(inf.release || inf.sdk || '')) : '浏览器 / 非原生环境';
-      page.innerHTML = '<div class="card">' +
+      page.innerHTML = '<div class="sp sp-page"><div class="sp-hd"><b>存储与备份</b><span>本机缓存占用与配置导出导入</span></div>' +
+        '<div class="card">' +
         '<div class="kv"><span>当前设备</span><span>' + devStr + '</span></div>' +
         '<div class="kv"><span>本地缓存占用</span><span>' + (w.Native.dataSize() / 1048576).toFixed(1) + ' MB</span></div>' +
-        '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div>';
+        '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div></div>';
       $('#rf').onclick = function () { toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(r.every(Boolean) ? '已刷新' : '部分数据未刷新成功'); render(); }); };
       $('#cfg').onclick = function () {
         if (!w.Tools) return;
         var exported = w.Tools.exportConfig();
-        openSheet('<h2>配置导出 / 导入</h2><p class="mut" style="margin:-4px 0 8px">包含自选模型、置顶平台、自定义额度接口与自定义套餐；不含任何 API 密钥。</p>' +
+        openSheet('<div class="sp sp-sheet"><h2>配置导出 / 导入</h2><p class="sp-sub">包含自选模型、置顶平台、自定义额度接口与自定义套餐；不含任何 API 密钥。</p>' +
           '<textarea class="cfg-box" id="cfgTxt">' + esc(exported) + '</textarea>' +
-          '<div class="btns"><button class="btn main" id="cfgCp">复制配置</button><button class="btn" id="cfgIm">按文本框内容导入</button><button class="btn" id="cl">关闭</button></div>', function () {
+          '<div class="btns"><button class="btn main" id="cfgCp">复制配置</button><button class="btn" id="cfgIm">按文本框内容导入</button><button class="btn" id="cl">关闭</button></div></div>', function () {
           $('#cfgCp').onclick = function () { w.Native.copy($('#cfgTxt').value); toast('已复制到剪贴板'); };
           $('#cfgIm').onclick = function () {
             try { w.Tools.importConfig($('#cfgTxt').value); closeSheet(); render(); toast('配置已导入'); }
@@ -401,7 +407,7 @@
           $('#cl').onclick = closeSheet;
         });
       };
-      $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData(); toast('已清空，请重新打开应用'); }); };
+      $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData('清空全部数据'); toast('已清空，请重新打开应用'); }); };
     }
 
     /**
@@ -410,17 +416,23 @@
      */
     function viewMine() {
       var l = w.Update && w.Update.latest;
-      page.innerHTML = '<div class="sec" style="padding-top:6px">额度账号</div>' + usageHtml() +
+      page.innerHTML = '<div class="sp sp-page">' +
+        '<div class="sec">额度账号</div>' + usageHtml() +
         '<div class="sec">常用</div>' +
         '<div class="list boxed">' +
+        '<button class="un-row hot" id="tycoonOpen"><span class="ur-l"><b>🌸 星樱商业街</b><small>二次元模拟经营挂机 · 抽到的模型卡化身看板娘</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="chatOpen"><span class="ur-l"><b>AI 对话</b><small>填好 API Key 就能在应用内聊，不用跳浏览器</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="bookOpen"><span class="ur-l"><b>模型图鉴</b><small>抽到的卡都收在这里</small></span><span class="ar">›</span></button>' +
         '<button class="un-row hot" id="duelOpen"><span class="ur-l"><b>模型对决</b><small>用榜单上的模型卡打一局七圣召唤式对战</small></span><span class="ar">›</span></button></div>' +
         '<div class="sec">更多</div>' +
         '<div class="list boxed">' +
         '<button class="un-row" id="wsOpen"><span>插件工坊</span><span class="ar">›</span></button>' +
-        '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div>';
+        '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div></div>';
       bindUsage(page);
+      $('#tycoonOpen').onclick = function () {
+        if (w.Tycoon && w.Tycoon.open) { w.Tycoon.open(); return; }
+        toast('商业街模块还没加载');
+      };
       $('#bookOpen').onclick = function () { go('game', 'book'); };
       $('#wsOpen').onclick = function () { go('workshop'); };
       // AI 对话：模块没加载也只提示，不报错（chat.js 由 index.html 引入）
@@ -439,12 +451,12 @@
     }
 
     function viewThanks() {
-      page.innerHTML = '<div class="thanks-page">' +
+      page.innerHTML = '<div class="sp sp-page"><div class="thanks-page">' +
         '<h2>谢谢你用这个小工具</h2>' +
         '<p>个人做的公益小工具，没有广告，不收费，也不会收集你的任何数据。如果帮到了你，欢迎随意赞赏，完全自愿。</p>' +
         '<img class="thanks-qr" src="assets/donate.png" alt="赞赏码">' +
         '<p class="thanks-tip">保存后在微信「扫一扫」点右上角相册图标选择即可</p>' +
-        '<div class="btns" style="justify-content:center"><button class="btn main" id="sv">保存到相册</button><button class="btn" id="bk">返回</button></div></div>';
+        '<div class="btns" style="justify-content:center"><button class="btn main" id="sv">保存到相册</button><button class="btn" id="bk">返回</button></div></div></div>';
       $('#sv').onclick = function () { toast(w.Native.saveImage('web/assets/donate.png', '赞赏码.png') ? '已保存到相册（Pictures/模型行情）' : '保存失败，可以直接截屏'); };
       $('#bk').onclick = function () { go('misc'); };
     }

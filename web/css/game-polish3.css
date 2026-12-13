@@ -21,7 +21,9 @@
     0 0 calc(var(--charge,0) * 26px) rgba(255,255,255,calc(var(--charge,0) * .9)),
     0 0 calc(var(--charge,0) * 48px) rgba(0,0,0,calc(var(--charge,0) * .3));
 }
-/* 真实厚度侧壁：8 层，每层往 -Z 退 1.7px，最后一层带落地投影。
+/* 真实厚度侧壁：【v1.1.7】JS 的 PK_SLABS 从 8 降到 3（每层都是 preserve-3d 里的一个独立合成层），
+ * 步长从 1.7px 放大到 4.5px，总厚度 13.5px 与原来 8×1.7=13.6px 一致，侧壁外观不变。
+ * 最后一层带落地投影。
  * 侧壁必须跟着袋身一起上下浮动，所以 translateZ 里叠了一个 breathe 的位移（同一个 4.2s 周期，位移量与 game.css 的 breathe 完全一致）。
  * translateZ 用 calc(var(--d) * -1.7px) 写法 —— Chrome 91 的 transform 解析器不认裸 var()，会整条判为无效。 */
 .gp-pk-slab{
@@ -32,8 +34,8 @@
 .gp-pk-slab.a{background:linear-gradient(160deg,#2b3454,#1b2238)}
 .gp-pk-slab.last{background:linear-gradient(160deg,#151a2c,#0b0f20);box-shadow:0 26px 40px -14px rgba(0,0,0,.85)}
 @keyframes gpSlabFloat{
-  0%,100%{transform:translate3d(0,0,calc(var(--d,1) * -1.7px))}
-  50%{transform:translate3d(0,-6px,calc(var(--d,1) * -1.7px))}
+  0%,100%{transform:translate3d(0,0,calc(var(--d,1) * -4.5px))}
+  50%{transform:translate3d(0,-6px,calc(var(--d,1) * -4.5px))}
 }
 /* 按住蓄力：只暂停浮动，位置和姿态都留在原地（动画优先级高于 inline style，不能写 transform） */
 .gp-pack.holding .gp-pack-in,.gp-pack.holding .gp-strip,.gp-pack.holding .gp-pk-slab{animation-play-state:paused}
@@ -108,7 +110,9 @@
 .gp-scn-mini::before{
   content:"";position:absolute;left:50%;bottom:16%;width:46%;aspect-ratio:1;margin-left:-23%;border-radius:50%;
   background:radial-gradient(circle,#fffbeb 0%,#fde68a 46%,rgba(245,158,11,0) 100%);
-  transform:translateY(0);animation:gpScnMiniSun 2.2s cubic-bezier(.2,.8,.2,1) both;
+  /* 【v1.1.7】both -> backwards：这颗迷你太阳播完后不再占合成层，
+   * 卡位上那张迷你景色（.gp-scn-mini + ::after 山形）才能完整上屏，不再只画到 64%。 */
+  transform:translateY(0);animation:gpScnMiniSun 2.2s cubic-bezier(.2,.8,.2,1) backwards;
 }
 @keyframes gpScnMiniSun{from{transform:translateY(85%)}to{transform:translateY(0)}}
 .gp-scn-mini::after{
@@ -117,15 +121,19 @@
 }
 
 /* SSR 景色动画：破晓（整层压在结果页上，卡牌与标题在它上面） */
+/* 【合成层预算 v1.1.7】一次性入场动画一律用 backwards 而不是 both：
+ * forwards/both 结束后动画仍在「填充」，Blink 会一直给这个元素留着合成层；
+ * backwards 结束后就释放，而基础样式本来就等于关键帧的 to 状态，画面不变。
+ * 结果：SSR 景色播完、等着玩家点卡的那段时间里，整层只剩放射光 / 浮尘 / 云 这几张真正在动的层。 */
 .gp-scn-fx{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;
   background:linear-gradient(180deg,#070a1c 0%,#131a3f 46%,#241a4d 72%,#3a1f55 100%);
-  opacity:1;animation:gpScnIn .5s ease-out both}
+  opacity:1;animation:gpScnIn .5s ease-out backwards}
 .gp-scn-fx.out{animation:gpScnOut .6s ease-in both}
 @keyframes gpScnIn{from{opacity:0}to{opacity:1}}
 @keyframes gpScnOut{from{opacity:1}to{opacity:0}}
 .scn-sky{position:absolute;inset:0;opacity:1;
   background:linear-gradient(180deg,#1e2a6b 0%,#5b3a8f 30%,#c2477a 58%,#f59e0b 82%,#fde68a 100%);
-  animation:gpScnDawn 2.2s ease-out .15s both}
+  animation:gpScnDawn 2.2s ease-out .15s backwards}
 @keyframes gpScnDawn{from{opacity:0}to{opacity:1}}
 .scn-stars{position:absolute;inset:0;opacity:0;transform:translateY(-12px);
   background:
@@ -141,18 +149,22 @@
     radial-gradient(circle at 93% 8%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
     radial-gradient(circle at 13% 40%,#fff 0 1px,rgba(255,255,255,0) 1.6px),
     radial-gradient(circle at 71% 44%,#fff 0 1px,rgba(255,255,255,0) 1.6px);
-  animation:gpScnStars 2.4s ease-out .2s both}
+  animation:gpScnStars 2.4s ease-out .2s backwards}
 @keyframes gpScnStars{from{opacity:1;transform:translateY(0)}60%{opacity:.85}to{opacity:0;transform:translateY(-12px)}}
 .scn-sun{position:absolute;left:50%;bottom:24%;width:34vmin;height:34vmin;margin-left:-17vmin;border-radius:50%;
   background:radial-gradient(circle,#fffbeb 0%,#fde68a 42%,#f59e0b 74%,rgba(245,158,11,0) 100%);
   transform:translateY(0) scale(1);opacity:1;
-  animation:gpScnSun 2.2s cubic-bezier(.2,.8,.2,1) .2s both}
+  animation:gpScnSun 2.2s cubic-bezier(.2,.8,.2,1) .2s backwards}
 @keyframes gpScnSun{from{transform:translateY(75%) scale(.7);opacity:.2}to{transform:translateY(0) scale(1);opacity:1}}
-.scn-rays{position:absolute;left:50%;bottom:24%;width:200vmax;height:200vmax;margin:-100vmax 0 0 -100vmax;opacity:.9;
+/* 【合成层预算 v1.1.7】原来 200vmax×200vmax（真机 dsf3 下 4602×4602 = 21.2MP 的独立合成层）。
+ * 遮罩真正可见的半径是 44%×100vmax = 44vmax，方块收到 100vmax（半径 50vmax > 44vmax）就够：
+ * 旋转（gpScnSpin 44s）绕方块中心，任何角度都不会露出方块边；光栅面积降到原来的 1/4。
+ * 遮罩停靠点换算成新半径（50vmax）的百分比：16vmax=32%、44vmax=88%，绝对半径与原来完全一致。 */
+.scn-rays{position:absolute;left:50%;bottom:24%;width:100vmax;height:100vmax;margin:-50vmax 0 0 -50vmax;opacity:.9;
   background:repeating-conic-gradient(from 0deg,rgba(253,230,138,0) 0deg,rgba(253,230,138,.24) 3deg,rgba(253,230,138,0) 6deg,rgba(253,230,138,0) 14deg);
-  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 16%,rgba(0,0,0,0) 44%);
-  mask-image:radial-gradient(circle closest-side,#000 0%,#000 16%,rgba(0,0,0,0) 44%);
-  animation:gpScnRaysIn 2.4s ease-out .3s both, gpScnSpin 44s linear infinite}
+  -webkit-mask-image:radial-gradient(circle closest-side,#000 0%,#000 32%,rgba(0,0,0,0) 88%);
+  mask-image:radial-gradient(circle closest-side,#000 0%,#000 32%,rgba(0,0,0,0) 88%);
+  animation:gpScnRaysIn 2.4s ease-out .3s backwards, gpScnSpin 44s linear infinite}
 @keyframes gpScnRaysIn{from{opacity:0}to{opacity:.9}}
 @keyframes gpScnSpin{to{transform:rotate(360deg)}}
 .scn-cloud{position:absolute;height:8vmin;border-radius:99px;opacity:.85;
@@ -161,16 +173,17 @@
 .scn-cloud::before{content:"";position:absolute;left:20%;top:-52%;width:34%;height:112%;border-radius:50%;background:rgba(255,255,255,.92)}
 .scn-cloud::after{content:"";position:absolute;left:52%;top:-30%;width:26%;height:92%;border-radius:50%;background:rgba(255,255,255,.86)}
 .scn-cloud.c1{left:-32%;top:20%;width:46vmin;animation:gpScnCloud 15s linear infinite}
-.scn-cloud.c2{left:-44%;top:36%;width:62vmin;animation:gpScnCloud 21s linear .4s infinite}
+/* 【v1.1.7】三朵云砍成两朵：每朵都是一张 infinite 的合成层，c2 最宽最慢，删掉它观感损失最小 */
+.scn-cloud.c2{display:none}
 .scn-cloud.c3{left:-26%;top:11%;width:36vmin;animation:gpScnCloud 18s linear .9s infinite}
 @keyframes gpScnCloud{from{transform:translateX(0);opacity:0}10%{opacity:.85}to{transform:translateX(240vmin);opacity:.85}}
 .scn-mtn{position:absolute;left:0;right:0;bottom:0;transform:translateY(0);opacity:1}
 .scn-mtn.b{height:44%;background:linear-gradient(180deg,#3b2a6b,#1a1440);
   clip-path:polygon(0 100%,0 62%,8% 44%,15% 58%,23% 30%,31% 52%,38% 38%,46% 60%,54% 26%,62% 48%,70% 34%,78% 56%,86% 40%,94% 58%,100% 46%,100% 100%);
-  animation:gpScnMtn 1.6s cubic-bezier(.2,.8,.2,1) .1s both}
+  animation:gpScnMtn 1.6s cubic-bezier(.2,.8,.2,1) .1s backwards}
 .scn-mtn.f{height:30%;background:linear-gradient(180deg,#1b1438,#0a0820);
   clip-path:polygon(0 100%,0 74%,6% 60%,13% 72%,20% 52%,28% 68%,35% 58%,43% 76%,50% 56%,58% 72%,66% 50%,74% 70%,82% 58%,90% 74%,96% 62%,100% 70%,100% 100%);
-  animation:gpScnMtn 1.6s cubic-bezier(.2,.8,.2,1) .35s both}
+  animation:gpScnMtn 1.6s cubic-bezier(.2,.8,.2,1) .35s backwards}
 @keyframes gpScnMtn{from{transform:translateY(42%);opacity:0}to{transform:translateY(0);opacity:1}}
 .scn-motes{position:absolute;inset:0;opacity:1;
   background:
@@ -186,7 +199,7 @@
 .scn-cap{position:absolute;left:50%;top:8%;padding:6px 16px;border-radius:99px;
   background:rgba(11,16,38,.55);border:1px solid rgba(253,230,138,.55);color:#fde68a;
   font-size:12px;font-weight:900;line-height:1;letter-spacing:.3em;white-space:nowrap;
-  opacity:1;transform:translate(-50%,0);animation:gpScnCap 1s ease-out .5s both}
+  opacity:1;transform:translate(-50%,0);animation:gpScnCap 1s ease-out .5s backwards}
 @keyframes gpScnCap{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 
 /* UR：翻面前就有的虹彩光晕（点击前是「蓄势」，翻面后继续转） */
@@ -273,6 +286,30 @@
 .gp-cards.advancing .gp-card{pointer-events:none}
 /* 叠牌下整叠一起做 3D 倾斜（.gp-card-in 已经在管翻面，这里只让牌背跟着错开一点） */
 .gp-cards.with-stack .gp-stack{transform-style:preserve-3d}
+
+/* ================= F. 抽卡顶栏商业街联动胶囊 & 待领红点 & 蓄力能量环 ================= */
+.gp-tycoon-entry{
+  flex:none;height:36px;min-height:40px;padding:0 12px;border-radius:11px;
+  background:linear-gradient(135deg,#ff5d8f,#a855f7);color:#fff;
+  font-size:12px;font-weight:800;letter-spacing:.02em;white-space:nowrap;
+  box-shadow:0 4px 12px rgba(236,72,153,.32),inset 0 1px 0 rgba(255,255,255,.35);
+  transition:transform .14s cubic-bezier(.2,.8,.2,1),opacity .14s;
+}
+.gp-tycoon-entry:active{transform:scale(.94)}
+.gp-seg-dot{
+  position:absolute;top:3px;right:5px;min-width:15px;height:15px;padding:0 3.5px;
+  border-radius:99px;background:#e11d48;color:#fff;font-style:normal;
+  font-size:9.5px;font-weight:800;line-height:15px;text-align:center;
+}
+/* 长按蓄力时卡包背后的聚能呼吸光环（纯 transform/opacity GPU 合成） */
+.gp-pack::after{
+  content:"";position:absolute;inset:-18px;border-radius:24px;z-index:-1;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(253,230,138,.78),rgba(236,72,153,.38) 55%,rgba(0,0,0,0));
+  opacity:0;transform:scale(.88);transition:opacity .18s ease,transform .18s ease;
+}
+.gp-pack.holding::after{opacity:1;animation:gpHoldHalo .55s ease-in-out infinite}
+@keyframes gpHoldHalo{0%,100%{transform:scale(.94);opacity:.72}50%{transform:scale(1.08);opacity:1}}
+
 @media (prefers-reduced-motion:reduce){
-  .gp-stack-sheet,.gp-cards.with-stack .gp-card.swipe-reset{transition:none}
+  .gp-stack-sheet,.gp-cards.with-stack .gp-card.swipe-reset,.gp-pack.holding::after{transition:none;animation:none}
 }

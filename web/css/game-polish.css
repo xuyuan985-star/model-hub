@@ -66,18 +66,24 @@
 /* 1.2 UR 彩虹放射光（参考站 .ur-rays）：双层 conic + 径向遮罩，26s 慢转 */
 .gp-fx-rays { opacity: 0; transition: opacity .9s ease; }
 .gp-fx-rays.go { opacity: 1; }
+/* 【合成层预算 v1.1.7】原来 220vmax×220vmax（真机 dsf3 下 5062×5062 ≈ 25.6MP 的一层）。
+ * 原遮罩 radial-gradient(circle, …) 默认 farthest-corner，半径 = 半对角线 155.6vmax：
+ * 12% = 18.7vmax 全黑、46% = 71.6vmax 归零。收到 110vmax 方块（半边 55vmax ≈ 422px，
+ * 盖住视口四个角），遮罩停靠点换算成新半径的百分比（18.7/55 = 34%），观感不变；
+ * 光栅面积降到原来的 1/4。旋转靠方块自身，任何角度都不露边。 */
 .gp-fx-rays i {
   position: absolute; left: 50%; top: 44%;
-  width: 220vmax; height: 220vmax; margin: -110vmax 0 0 -110vmax;
+  width: 110vmax; height: 110vmax; margin: -55vmax 0 0 -55vmax;
   background:
     repeating-conic-gradient(from 0deg, rgba(255, 255, 255, .15) 0deg 5deg, rgba(255, 255, 255, 0) 5deg 15deg),
     conic-gradient(rgba(255, 61, 127, .25), rgba(255, 159, 10, .25), rgba(255, 214, 10, .25),
                    rgba(34, 211, 154, .25), rgba(47, 155, 255, .25), rgba(168, 85, 247, .25), rgba(255, 61, 127, .25));
-  -webkit-mask-image: radial-gradient(circle, #000 0, #000 12%, rgba(0, 0, 0, 0) 46%);
-          mask-image: radial-gradient(circle, #000 0, #000 12%, rgba(0, 0, 0, 0) 46%);
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 0, #000 34%, rgba(0, 0, 0, 0) 100%);
+          mask-image: radial-gradient(circle closest-side, #000 0, #000 34%, rgba(0, 0, 0, 0) 100%);
   animation: gpFxRaySpin 26s linear infinite;
-  will-change: transform;
 }
+/* 没点亮时不转：will-change 已摘掉，动画一停这一层就整个消失 */
+.gp-fx-rays:not(.go) i { animation: none; }
 
 /* 1.3 节拍闪光（参考站 .beat-pulse）：翻出高稀有卡时整屏一下粉蓝脉冲 */
 .gp-fx-beat {
@@ -99,15 +105,20 @@
   --cutin-shadow: rgba(11, 15, 32, .9);
 }
 .gp-fx-cutin.go { visibility: visible; opacity: 1; transition: opacity .12s ease-out; }
+/* 【合成层预算】原来 260vmax×260vmax（真机 dsf3 下 5982×5982 ≈ 35.8MP，整个 #gpFx 里最贵的一层）。
+ * 速度线的遮罩向外不衰减（30% 之后全黑），方块只要盖住视口就够：改成视口大小（100%×100%），
+ * 遮罩半径仍写 130vmax —— 线条、中心留白、抖动全部不变，光栅面积降到 1/14。
+ * 入场 scale(1.5) 时方块比视口还大，收在 scale(1) 时正好等于视口，任何时刻都不露边。 */
 .gp-fx-cutin i {
-  position: absolute; left: 50%; top: 50%;
-  width: 260vmax; height: 260vmax; margin: -130vmax 0 0 -130vmax;
+  position: absolute; left: 0; top: 0;
+  width: 100%; height: 100%;
+  transform-origin: 50% 50%;
   opacity: 0;
   background:
-    repeating-conic-gradient(from 0deg, rgba(0, 0, 0, 0) 0deg 2.1deg, var(--cutin-line) 2.3deg 2.6deg, rgba(0, 0, 0, 0) 2.9deg 4.4deg),
-    repeating-conic-gradient(from 1.3deg, rgba(0, 0, 0, 0) 0deg 5.2deg, var(--cutin-line) 5.4deg 5.65deg, rgba(0, 0, 0, 0) 5.9deg 7.9deg);
-  -webkit-mask-image: radial-gradient(closest-side, rgba(0, 0, 0, 0) 9%, rgba(0, 0, 0, .4) 14%, #000 30%);
-          mask-image: radial-gradient(closest-side, rgba(0, 0, 0, 0) 9%, rgba(0, 0, 0, .4) 14%, #000 30%);
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(0, 0, 0, 0) 0deg 2.1deg, var(--cutin-line) 2.3deg 2.6deg, rgba(0, 0, 0, 0) 2.9deg 4.4deg),
+    repeating-conic-gradient(from 1.3deg at 50% 50%, rgba(0, 0, 0, 0) 0deg 5.2deg, var(--cutin-line) 5.4deg 5.65deg, rgba(0, 0, 0, 0) 5.9deg 7.9deg);
+  -webkit-mask-image: radial-gradient(circle 130vmax at 50% 50%, rgba(0, 0, 0, 0) 9%, rgba(0, 0, 0, .4) 14%, #000 30%);
+          mask-image: radial-gradient(circle 130vmax at 50% 50%, rgba(0, 0, 0, 0) 9%, rgba(0, 0, 0, .4) 14%, #000 30%);
 }
 .gp-fx-cutin.go i { animation: gpCutinLines .45s cubic-bezier(.2, .8, .3, 1) both, gpCutinShake .1s steps(2) infinite; }
 .gp-fx-cutin.hush i { animation: none; opacity: 0; }
@@ -121,6 +132,10 @@
 }
 .gp-fx-cutin.go p { animation: gpCutinText .4s .1s cubic-bezier(.2, .9, .3, 1) both; }
 .gp-fx-cutin.hush p { animation: gpCutinHold .15s ease-out both; }
+
+/* 【合成层预算】没点亮的放射层一律不建合成层：.go 之前整个 display:none，零光栅、零合成层 */
+.gp-fx-cutin:not(.go) i { display: none; }
+.gp-fx-feature:not(.go) .tf-rays { display: none; }
 
 /* 1.6 大字爆点 splash（参考站 .ur-splash）：稀有度大字 + 扩散光环 */
 .gp-fx-splash { display: grid; place-items: center; visibility: hidden; opacity: 0; }
@@ -201,13 +216,15 @@
   background: radial-gradient(80% 70% at 50% 45%, rgba(10, 8, 20, .88), rgba(6, 8, 16, .94));
 }
 .gp-fx-feature.go .tf-backdrop { opacity: 1; }
+/* 【合成层预算】原来 200vmax×200vmax（真机 dsf3 下 4602×4602 ≈ 21.2MP）。
+ * 遮罩在 42%×100vmax = 42vmax 处归零，方块 84vmax 就够（16s 旋转时任何角度都不露边），光栅面积降到 1/5.7。 */
 .gp-fx-feature .tf-rays {
   position: absolute; left: 50%; top: 50%;
-  width: 200vmax; height: 200vmax; margin: -100vmax 0 0 -100vmax;
+  width: 84vmax; height: 84vmax; margin: -42vmax 0 0 -42vmax;
   opacity: 0; transition: opacity .3s;
   background: repeating-conic-gradient(from 0deg, rgba(236, 72, 153, .3) 0deg 5deg, rgba(0, 0, 0, 0) 5deg 15deg);
-  -webkit-mask-image: radial-gradient(closest-side, #000 4%, rgba(0, 0, 0, 0) 42%);
-          mask-image: radial-gradient(closest-side, #000 4%, rgba(0, 0, 0, 0) 42%);
+  -webkit-mask-image: radial-gradient(circle 42vmax at 50% 50%, #000 9.5%, rgba(0, 0, 0, 0) 100%);
+          mask-image: radial-gradient(circle 42vmax at 50% 50%, #000 9.5%, rgba(0, 0, 0, 0) 100%);
 }
 .gp-fx-feature.go .tf-rays { opacity: 1; animation: gpFeatSpin 16s linear infinite; }
 .gp-fx-feature .tf-card {
@@ -302,6 +319,14 @@
 .gp-ov:not(.ten) .gp-card.settled .gp-card-in { animation: gpSway 9s ease-in-out infinite; }
 /* 卡图高光跟着摆动一起平移（只动 transform） */
 .gp-ov:not(.ten) .gp-card.settled .gp-c-holo { animation: gpHoloSway 9s ease-in-out infinite; }
+
+/* 2.3b 真机横向划切：结果页 .gp-ov 是 position:fixed + overflow:hidden，本来就不滚动，
+ *     所以整层交给网页自己处理手势。原来只在 @media (hover:hover) and (pointer:fine) 里给
+ *     .gp-card.settled 写 touch-action:pan-y，手机上那条规则整条不生效 → WebView 把横向触摸
+ *     判成 pan，只发 pointercancel 不发 pointerup，而 game.js 的 onEnd 要求 e.type==='pointerup'，
+ *     于是真机上左右划切完全没反应（鼠标通道正常）。build 在真机做过 A/B：注入 touch-action:none
+ *     后 1/6→2/6 生效，移除即失效。这里对整层生效，鼠标不受影响。 */
+#gpOv, #gpOv * { touch-action: none; }
 
 /* 2.4 3D 倾斜：仅在有精确指针的设备上启用（触屏上跟滚动打架，参考站同样关闭） */
 @media (hover: hover) and (pointer: fine) {

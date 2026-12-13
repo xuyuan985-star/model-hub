@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "kind": "fx-video",
+  "generatedAt": "2026-12-12",
+  "spec": {
+    "w": 720,
+    "h": 1280,
+    "durRange": [
+      2,
+      4
+    ],
+    "maxBytes": 3000000,
+    "loop": true,
+    "textFree": true
+  },
+  "assets": [
+    {
+      "key": "ur-burst",
+      "file": "ur-burst.mp4",
+      "bytes": 2688811,
+      "w": 720,
+      "h": 1280,
+      "dur": 2.5,
+      "mime": "video/mp4",
+      "loop": true,
+      "model": "kling-video-v3",
+      "prompt": "Golden radial light burst explosion from the centre of the frame, bright golden rays shooting outward, sparkling gold particles and glitter erupting outward, pure black background, dramatic lens flare, cinematic, ultra detailed",
+      "negativePrompt": "text, letters, words, numbers, watermark, logo, people, hands, blurry, low quality",
+      "codec": "h264",
+      "profile": "High",
+      "pixFmt": "yuv420p",
+      "fps": "24/1",
+      "frames": 60,
+      "audioTracks": 0,
+      "crf": 23,
+      "loopNote": "尾 0.5s 与头 0.5s 交叉淡入（xfade fade），首尾无缝，可直接 loop 属性循环播放",
+      "source": {
+        "file": "E:/apk/.tmp/art-pack/video/ur-burst.mp4",
+        "bytes": 10749702,
+        "genSeconds": 120,
+        "credit": 64.29
+      }
+    },
+    {
+      "key": "ssr-scenery",
+      "file": "ssr-scenery.mp4",
+      "bytes": 878519,
+      "w": 720,
+      "h": 1280,
+      "dur": 2.5,
+      "mime": "video/mp4",
+      "loop": true,
+      "model": "kling-video-v3",
+      "prompt": "Slow cinematic drift over a vast sea of clouds at night, ribbons of green and violet aurora borealis flowing slowly across a deep starry sky, distant mountain peaks poking through the clouds, soft moonlit glow, calm and majestic, no people, no text, no letters, no watermark, ultra detailed, 8k",
+      "negativePrompt": "text, letters, words, numbers, watermark, logo, people, hands, fingers, blurry, low quality, camera shake",
+      "codec": "h264",
+      "profile": "High",
+      "pixFmt": "yuv420p",
+      "fps": "24/1",
+      "frames": 60,
+      "audioTracks": 0,
+      "crf": 20,
+      "loopNote": "尾 0.5s 与头 0.5s 交叉淡入（xfade fade），首尾无缝，可直接 loop 属性循环播放",
+      "source": {
+        "file": "E:/apk/.tmp/art-pack/video/ssr-scenery.mp4",
+        "bytes": 2950189,
+        "genSeconds": 118,
+        "credit": 64.29
+      }
+    },
+    {
+      "key": "pack-open",
+      "file": "pack-open.mp4",
+      "bytes": 800443,
+      "w": 720,
+      "h": 1280,
+      "dur": 2.5,
+      "mime": "video/mp4",
+      "loop": true,
+      "model": "kling-video-v3",
+      "prompt": "A sealed metallic aluminium foil booster pack tearing open along its top edge, brilliant white-gold light bursting out of the tear and spilling over the foil, shimmering foil reflections and fine crinkles, the wrapper stays centred and vertical, pure dark background, slow motion, no text, no letters, no watermark, no hands, ultra detailed",
+      "negativePrompt": "text, letters, words, numbers, watermark, logo, people, hands, fingers, blurry, low quality, camera shake",
+      "codec": "h264",
+      "profile": "High",
+      "pixFmt": "yuv420p",
+      "fps": "24/1",
+      "frames": 60,
+      "audioTracks": 0,
+      "crf": 20,
+      "loopNote": "尾 0.5s 与头 0.5s 交叉淡入（xfade fade），首尾无缝，可直接 loop 属性循环播放",
+      "source": {
+        "file": "E:/apk/.tmp/art-pack/video/pack-open.mp4",
+        "bytes": 2651041,
+        "genSeconds": 82,
+        "credit": 64.29
+      }
+    },
+    {
+      "key": "idle-shimmer",
+      "file": "idle-shimmer.mp4",
+      "bytes": 982664,
+      "w": 720,
+      "h": 1280,
+      "dur": 2.5,
+      "mime": "video/mp4",
+      "loop": true,
+      "model": "kling-video-v3",
+      "prompt": "Top-down flat lay of a dark gunmetal aluminium foil sheet filling the entire frame edge to edge, a narrow diagonal band of soft white light glides slowly across the foil from the upper left corner to the lower right corner and exits the frame, the foil is dark at the very start and dark again at the very end, fine brushed metal grain and tiny crinkles sparkle as the band passes, static locked camera, nothing else in frame, no objects, no text, no letters, no watermark, ultra detailed",
+      "negativePrompt": "text, letters, words, numbers, watermark, logo, people, hands, fingers, lamp, light fixture, lens, ring, circle, object, blurry, low quality, camera shake",
+      "codec": "h264",
+      "profile": "High",
+      "pixFmt": "yuv420p",
+      "fps": "24/1",
+      "frames": 60,
+      "audioTracks": 0,
+      "crf": 20,
+      "loopNote": "尾 0.5s 与头 0.5s 交叉淡入（xfade fade），首尾无缝，可直接 loop 属性循环播放",
+      "source": {
+        "file": "E:/apk/.tmp/art-pack/video/idle-shimmer-b.mp4",
+        "bytes": 3690155,
+        "genSeconds": 60,
+        "credit": 63.26
+      }
+    }
+  ]
+}

@@ -45,5 +45,8 @@
 @keyframes cmPulse{50%{opacity:.22}}
 
 /* 入场：只动 opacity / transform */
-.cm-in{animation:cmIn .22s ease-out both}
+.cm-in{animation:cmIn .22s ease-out backwards}
 @keyframes cmIn{from{opacity:0;transform:translateY(6px)}}
+
+/* 减弱动态效果：加载脉冲与入场都停掉（app.css 有全局 * 兜底，这里显式列出） */
+@media (prefers-reduced-motion:reduce){.cm-sum-load i,.cm-in{animation:none!important}}

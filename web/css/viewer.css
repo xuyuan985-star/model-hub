@@ -33,6 +33,8 @@
 
 /* 打开时锁住底层滚动 */
 body.vw-open { overflow: hidden; }
+/* 全局 #toast（app.css z-index 20）会被查看器遮罩 / 图层（40 / 41）整层盖住：打开期间抬到 46，且不拦点击 */
+body.vw-open #toast { z-index: 46; pointer-events: none; }
 
 /* ---------- 顶栏 ---------- */
 .vw-top {
@@ -184,8 +186,9 @@ body.vw-open { overflow: hidden; }
   height: 100%;
   background: var(--zhu);
   transform: translateX(-100%);
-  animation: vw-slide 1100ms linear infinite;
 }
+/* 无限循环的进度扫光只在进度条真的显示（.on）时才播：隐藏时（opacity 0）不占合成线程 */
+.vw-prog.on i { animation: vw-slide 1100ms linear infinite; }
 @keyframes vw-slide {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(260%); }
@@ -486,6 +489,6 @@ body.vw-open { overflow: hidden; }
 
 /* ---------- 动效降级 ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .vw, .vw-mask, .vw-act, .vw-back, .vw-prog { transition: none; }
-  .vw-spin, .vw-prog i { animation: none; }
+  .vw, .vw *, .vw-mask, .vw-menu, .vw-prog, .news-more { transition: none !important; }
+  .vw-spin, .vw-prog i, .vw-prog.on i { animation: none !important; }
 }
