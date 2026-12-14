@@ -186,6 +186,7 @@ public final class PhoneContracts {
         public String error;
         public String confirmId;        // 需要确认时：网页层拿它调 Native.phoneConfirm
         public String confirmTitle, confirmBody, confirmDetail;
+        public boolean confirmRound;
         public ScreenSnapshot snapshot;
         public boolean isError;
     }
@@ -212,6 +213,10 @@ public final class PhoneContracts {
          * 悬浮层不可用时返回 null，交给上层走网页确认（ToolOutput.confirmId）。
          */
         String ask(String title, String body, String detail, long timeoutMs);
+        default String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
+            return ask(title, body, detail, timeoutMs);
+        }
+        default void setWaived(boolean on) {}
         /** 更新悬浮岛状态行 / 思考摘要。 */
         void say(String status, String thought);
         /** 任务状态变化：active 时显示胶囊/小球与边缘光带。 */

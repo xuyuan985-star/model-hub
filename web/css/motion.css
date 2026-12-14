@@ -4,15 +4,14 @@
  * @property/@layer/CSS 嵌套/backdrop-filter/clip-path:path()。 */
 
 /* ---------- 层进场 ----------
- * 层从 display:none 变成显示时 transition 不会触发（chat / viewer / duel / pa / llm 的进场因此没有
+ * 层从 display:none 变成显示时 transition 不会触发（viewer / duel / pa / llm 的进场因此没有
  * 任何 opacity<1 的帧）。改用 animation 给一个真实的 0→1 窗；fill 只用 backwards：
  * 动画结束后交回底层声明值，.out 的退场 transition 才不会被钉住。 */
-@keyframes mLayerIn{from{opacity:0;transform:translateY(18px)}}
-.ch:not([hidden]),
+@keyframes mLayerIn{from{opacity:.32;transform:translateY(14px)}}
 .vw:not([hidden]),
 .duel:not([hidden]),
 .pa:not([hidden]),
-.llm:not([hidden]){animation:mLayerIn 220ms cubic-bezier(.22,1,.36,1) backwards}
+.llm:not([hidden]){animation:mLayerIn 210ms cubic-bezier(.2,.78,.22,1) backwards}
 
 /* 查看器遮罩：压暗只由它做，#page 的 opacity 永远不动 */
 @keyframes mMaskIn{from{opacity:0}}
@@ -31,7 +30,7 @@ body.ty-open #page{overflow:hidden}
 
 /* ---------- 系统「减少动态效果」 ---------- */
 @media (prefers-reduced-motion:reduce){
-  .ch:not([hidden]),.vw:not([hidden]),.duel:not([hidden]),.pa:not([hidden]),.llm:not([hidden]),
+  .vw:not([hidden]),.duel:not([hidden]),.pa:not([hidden]),.llm:not([hidden]),
   .vw-mask:not([hidden]){animation:none!important}
   #tycoonLayer.m-out{animation:none!important}
 }

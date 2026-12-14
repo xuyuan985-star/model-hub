@@ -2940,15 +2940,6 @@
     if (onSp && onSp.scrollIntoView) {
       try { onSp.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); } catch (err) {}
     }
-    suppressPageAnim();
-  }
-  /** 换包不该重播整页入场动画。app.js 的 playPageAnim() 认 window.__noPageAnim 时会直接跳过；
-   *  它还没接上时这里兜底：把 #page 上残留的 pg-fade / pg-in-l / pg-in-r 摘掉，并掐掉 app.js 那个 320ms 复位定时器 */
-  function suppressPageAnim() {
-    if (!page || !page.className) return;
-    if (!/(^|\s)pg-(fade|in-l|in-r)(\s|$)/.test(page.className)) return;
-    clearTimeout(page._animT); page._animUntil = 0;
-    page.className = page.className.replace(/(^|\s)pg-(?:fade|in-l|in-r)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
   }
   // 手势状态放模块级：后台数据到达会整页重建 #page，#gpPack 节点会被换掉。
   // 状态留在模块里，新节点 bindPack 后能接着同一次拖动继续撕，进度不丢、手感不断。

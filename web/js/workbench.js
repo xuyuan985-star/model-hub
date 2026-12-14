@@ -204,6 +204,7 @@
       '<b>'+esc(ctx.persona||'灵搭')+'<small>'+esc(ctx.model||'未选择模型')+'</small></b><button data-chact="personas" class="wk-link">人格卡</button></div>'+
       '<p class="wk-hint">'+(ctx.tools?'直接在对话中交代任务，执行前会展示操作内容。':'手动工具可独立使用。让模型调用工具，请在 API 设置中选择支持工具的模型。')+'</p>'+
       '<button class="wk-option" data-chact="phone"><span><b>手机助手</b><small>管理手机操作权限、技能和任务记录</small></span>›</button>'+
+      (w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') +
       header('linux','本机 Linux',s.phase||(s.ready?'已就绪 · 统计、去重和校验':s.bundled?'首次使用需展开运行环境':'当前安装包未包含运行环境'));
     if(section==='linux'){
       h+='<div class="wk-group">'+(s.ready?'<select id="wkMode" aria-label="文本工具">'+Object.keys(modes).map(function(m){return '<option value="'+m+'" '+(m===chosen?'selected':'')+'>'+modes[m]+'</option>';}).join('')+'</select>'+
@@ -250,7 +251,9 @@
     if(input){draft=input.value;chosen=c.el.querySelector('#wkMode').value;}
     if(key.indexOf('tab-')===0){
       section=section===key.slice(4)?'':key.slice(4);
-      draw();return;
+      draw();
+      if (section) w.PageMotion.enter(c.el.querySelector('.wk-option[aria-expanded=true] + .wk-group'),0,true);
+      return;
     }
     if(key==='workshop')return workshop(c);
     if(key==='directPC'){

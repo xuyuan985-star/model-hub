@@ -59,9 +59,15 @@
         '<p class="ag-state" role="status">'+(err|| (on?'已允许使用'+a[4] : again?'尚未开启，可以稍后再设。':''))+'</p>';
       foot=on?button('next','继续'):button('allow',awaiting?'等待系统确认…':again?'打开系统设置':id==='overlay'||id==='accessibility'?'前往系统设置':'申请'+a[4]+'权限')+button('next','跳过此项');
     }
+    var key = stage.view + (choose || summary ? '' : stage.index);
+    var previous = root.dataset.step, old = root.querySelector('main'), top = old && old.scrollTop;
+    root.dataset.step = key;
     root.innerHTML='<header><div><img src="assets/lingda.svg" alt="">灵搭</div>'+(summary?'':button('done',choose?'跳过':'稍后再设'))+'</header>'+
       '<main><div class="ag-step">'+(choose?'欢迎使用':summary?'授权概览':'设置权限　'+(stage.index+1)+' / '+rows.length)+'</div>'+
       '<h1 tabindex="-1">'+heading+'</h1><p>'+sub+'</p>'+main+'</main><footer>'+foot+'</footer>';
+    var content = root.querySelector('main');
+    if (previous === key) content.scrollTop = top || 0;
+    else if (previous) w.PageMotion.enter(content, choose ? -1 : 1, true);
     var allow=root.querySelector('[data-guide=allow]');if(allow)allow.disabled=!!awaiting;
   }
   function result(id){

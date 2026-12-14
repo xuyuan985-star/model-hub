@@ -199,6 +199,7 @@ public final class ControlOverlay {
 
     /** 免确认状态（卡片头部显示）。 */
     public void setWaived(boolean waived) {
+        if (this.waived == waived) return;
         this.waived = waived;
         post(new Runnable() {
             @Override public void run() {
@@ -211,7 +212,7 @@ public final class ControlOverlay {
     // ------------------------------------------------------------------ UserGate 面
 
     /** 返回 "once" / "task" / "cancel"；悬浮卡画不出来或正为截图让路时返回 null（回落网页确认）。 */
-    public String ask(String title, String body, String detail, long timeoutMs) {
+    public String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
         // R3-P1-3：截图隐藏期悬浮层不可用——确认卡会被拍进图里，也没法点；返回 null 让工具层回落网页 confirmId。
         if (captureHidden) return null;
         if (!available()) return null;
@@ -225,7 +226,7 @@ public final class ControlOverlay {
         long wait = timeoutMs > 0 ? timeoutMs : DEFAULT_CONFIRM_MS;
         boolean shown = onMain(SHOW_WAIT_MS, new Runnable() {
             @Override public void run() {
-                showConfirm(title, body, detail, pending, wait);
+                showConfirm(title, body, detail, pending, wait, canAllowRound);
             }
         });
         if (!shown) {
@@ -266,11 +267,6 @@ public final class ControlOverlay {
                     return;
                 }
                 String line = status.trim();
-                if (line.startsWith("免确认")) {
-                    waived = true;
-                    int cut = line.indexOf('·');
-                    if (cut >= 0) line = line.substring(cut + 1).trim();
-                }
                 statusText = line;
                 if (thought != null) thoughtText = thought.trim();
                 if (!line.isEmpty() && (steps.isEmpty() || !steps.get(steps.size() - 1).equals(line))) {
@@ -610,7 +606,7 @@ public final class ControlOverlay {
         LinearLayout head = new LinearLayout(context);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView mode = label(waived ? "免确认 · 不再逐条询问" : "每一步都先问你", 12, waived ? ACCENT : MUTED, false);
+        TextView mode = label(waived ? "普通操作免确认 · 敏感操作仍询问" : "每一步都先问你", 12, waived ? ACCENT : MUTED, false);
         head.addView(mode, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView fold = label("收起", 12, MUTED, false);
         fold.setPadding(dp(8), dp(4), dp(4), dp(4));
@@ -857,7 +853,7 @@ public final class ControlOverlay {
 
     // ------------------------------------------------------------------ 确认卡
 
-    private void showConfirm(String title, String body, String detail, final Pending pending, long timeoutMs) {
+    private void showConfirm(String title, String body, String detail, final Pending pending, long timeoutMs, boolean canAllowRound) {
         dismissConfirm();
         Area area = safeArea();
         int width = Math.min(area.width - dp(EDGE_DP), dp(CONFIRM_W_DP));
@@ -904,7 +900,7 @@ public final class ControlOverlay {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rowParams.topMargin = dp(12);
         row.addView(confirmButton("取消", MUTED, armedAt, pending, "cancel"));
-        row.addView(confirmButton("本轮允许", ACCENT, armedAt, pending, "task"));
+        if (canAllowRound) row.addView(confirmButton("本轮允许", ACCENT, armedAt, pending, "task"));
         row.addView(confirmButton("允许一次", TEXT, armedAt, pending, "once"));
         box.addView(row, rowParams);
 

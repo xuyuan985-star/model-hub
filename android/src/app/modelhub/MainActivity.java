@@ -1421,6 +1421,7 @@ public class MainActivity extends Activity {
                 warn("MainActivity clearData: 最近没有真实触摸，已拒绝");
                 return false;
             }
+            phoneApprovals().edit().clear().apply();
             store.clearAll();
             return true;
         }
@@ -1495,6 +1496,85 @@ public class MainActivity extends Activity {
                 warn("MainActivity phoneReply: " + e);
                 return ok ? "{\"ok\":true,\"error\":\"\"}" : "{\"ok\":false,\"error\":\"\"}";
             }
+        }
+
+        private android.content.SharedPreferences phoneApprovals() {
+            return getSharedPreferences("phone_conversations", MODE_PRIVATE);
+        }
+
+        private boolean validChat(String id) {
+            return id != null && id.matches("c[a-zA-Z0-9_-]{1,80}");
+        }
+
+        @JavascriptInterface
+        public String phoneApproval(String id) {
+            if (!validChat(id)) return "ask";
+            PhoneCore core = phoneCore();
+            String mode = core == null ? null : core.tasks().approvalFor(id);
+            if (mode != null) return mode;
+            return phoneApprovals().getBoolean(id, false) ? "full" : "ask";
+        }
+
+        // The task must already have been started and approved in the chat.
+        @JavascriptInterface
+        public boolean phoneBindConversation(String id, long owner) {
+            PhoneCore core = phoneCore();
+            if (!validChat(id) || core == null || !core.tasks().attachConversation(
+                    id, owner, phoneApprovals().getBoolean(id, false))) return false;
+            core.refreshApproval();
+            return true;
+        }
+
+        @JavascriptInterface
+        public void phoneForgetApproval(String id) {
+            if (!validChat(id)) return;
+            phoneApprovals().edit().remove(id).apply();
+            PhoneCore core = phoneCore();
+            if (core != null && core.tasks().changeApproval(id, core.tasks().taskId(), "ask")) core.refreshApproval();
+        }
+
+        private boolean choosingApproval;
+        @JavascriptInterface
+        public boolean phoneChooseApproval(final String id) {
+            final PhoneCore core = phoneCore();
+            if (!validChat(id) || core == null || !touchWithin(3000L)) return false;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || choosingApproval) return;
+                final long owner = core.tasks().taskId();
+                boolean active = core.tasks().approvalFor(id) != null;
+                String[] modes = active ? new String[]{"ask", "full", "task"} : new String[]{"ask", "full"};
+                String[] labels = active ? new String[]{"每步询问", "Full · 本会话", "只允许本轮"} :
+                        new String[]{"每步询问", "Full · 本会话"};
+                final String current = phoneApproval(id);
+                final int[] selected = {Math.max(0, java.util.Arrays.asList(modes).indexOf(current))};
+                android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setTitle("手机审批 · 当前会话")
+                    .setSingleChoiceItems(labels, selected[0], (d, i) -> selected[0] = i)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("应用", (d, which) -> {
+                        String mode = modes[selected[0]];
+                        if ("task".equals(mode) && !core.tasks().changeApproval(id, owner, mode)) {
+                            toast("本轮任务已结束，审批未更改");
+                            return;
+                        }
+                        if ("full".equals(mode)) phoneApprovals().edit().putBoolean(id, true).apply();
+                        else phoneApprovals().edit().remove(id).apply();
+                        if (!"task".equals(mode)) core.tasks().changeApproval(id, core.tasks().taskId(), mode);
+                        core.refreshApproval();
+                        toast("ask".equals(mode) ? "已恢复每步询问" :
+                                "task".equals(mode) ? "仅本轮普通操作免确认" : "本会话已开启 Full，敏感操作仍会询问");
+                        js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id) + ")");
+                    }).create();
+                android.widget.TextView note = new android.widget.TextView(MainActivity.this);
+                int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+                note.setPadding(pad, 0, pad, pad / 2);
+                note.setText("Full 会记住本会话的选择。从下一步起，普通操作免确认。敏感操作、坐标点击和系统按键仍会询问。");
+                dialog.getListView().addFooterView(note, null, false);
+                dialog.setOnDismissListener(d -> choosingApproval = false);
+                dialog.show();
+                choosingApproval = true;
+            });
+            return true;
         }
 
         @JavascriptInterface
@@ -1592,6 +1672,9 @@ public class MainActivity extends Activity {
             PhoneCore core = phoneCore();
             if (core == null) {
                 return "{\"ok\":false,\"error\":\"手机工具层没有初始化。\",\"result\":{\"text\":\"\",\"snapshot\":null}}";
+            }
+            if ("task".equalsIgnoreCase(decision == null ? "" : decision.trim()) && !touchWithin(3000L)) {
+                return core.confirm(confirmId, "cancel");
             }
             return core.confirm(confirmId, decision);
         }

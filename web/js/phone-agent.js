@@ -38,7 +38,7 @@
   var STAGGER_STEP_MS = 20; // 工具调用结果列表逐条入场：单项 20ms
   var STAGGER_CAP_MS = 120; // 逐条入场的总上限 120ms
 
-  var MODE = [{ k: 'ask', t: '每次都询问' }, { k: 'task', t: '本任务免确认' }, { k: 'always', t: '始终免确认' }];
+
   var UNLOCKS = [
     { k: 'systemPages', t: '系统设置', d: '允许操作系统设置页（默认拦住，免得误改系统）' },
     { k: 'secretFields', t: '密码和验证码', d: '允许在密码框、验证码框里输入（默认拦住）' },
@@ -175,6 +175,33 @@
     if (!has('phoneConfirm')) return { ok: false, error: '原生层没有确认回传通道（phoneConfirm 缺失）' };
     try { return jparse(N.phoneConfirm(String(id), String(decision)), null) || { ok: false, error: '确认回传不是 JSON' }; }
     catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  }
+  // 与原生确认卡共用同一个会话选择。网页只读结果，提权由原生选择器确认。
+  function thread() { return st.chat && st.chat.thread || w.Chat && w.Chat.threadId && w.Chat.threadId(); }
+  function approvalLabel() {
+    var mode = has('phoneApproval') && N.phoneApproval(thread());
+    return mode === 'full' ? 'Full · 本会话' : mode === 'task' ? '仅本轮' : '每步询问';
+  }
+  function approvalButton() {
+    return '<button class="wk-approval" type="button" data-phone-approval><span>手机审批</span><b>' +
+      approvalLabel() + '</b>›</button>';
+  }
+  function chooseApproval() {
+    if (!has('phoneChooseApproval') || !N.phoneChooseApproval(thread())) toast('未更改审批，请在手机上点按重试');
+  }
+  w.__phoneApprovalChanged = function(id) {
+    if (id !== thread()) return;
+    var label = approvalLabel();
+    $$('[data-phone-approval] b',doc).forEach(function(b){ b.textContent = label; });
+  };
+  function bindConversation(id) {
+    if (!has('phoneBindConversation')) return false;
+    try {
+      var owner = (bTask() || {}).taskId;
+      if (!id || !owner || !N.phoneBindConversation(id,owner)) return false;
+      st.boundOwner = owner;
+      return true;
+    } catch (e) { return false; }
   }
   function bPolicies() { if (!has('phonePolicies')) return null; try { return jparse(N.phonePolicies(), null); } catch (e) { return null; } }
   function bSetPolicies(patch) {
@@ -388,7 +415,7 @@
       if(work && !detail)return {ok:false,error:'工具参数不完整，请重新发送'};
       return new Promise(function(resolve){
         var c = st.chat = {done:resolve,model:config.model,config:config,base:t0,paint:options.paint,
-          current:options.current,goal:options.goal,request:'ask',steps:[],calls:calls,use:{},requests:0,
+          thread:options.thread || thread(),current:options.current,goal:options.goal,request:'ask',steps:[],calls:calls,use:{},requests:0,
           work:detail,proposal:calls.map(titleFor).join(' → '),note:clip(r.message.content || '',180),begun:false};
         account(c,r);
         st.running = true; st.stopping = false; st.busy = false; st.step = 0; st.log = [];
@@ -426,9 +453,10 @@
       if (has('phoneTaskBegin') && !N.phoneTaskBegin())
         return finish('无法启动前台服务，请检查手机助手权限。','bad');
       var r = bRun('task',JSON.stringify({goal:c.goal}));
-      if (!r.ok || r.isError) {
+      if (!r.ok || r.isError || !bindConversation(c.thread)) {
         if (has('phoneTaskEnd')) N.phoneTaskEnd();
-        return finish(r.error || r.text || '任务未能启动','bad');
+        if (r.ok && !r.isError) bStop('user');
+        return finish(r.ok && !r.isError ? '无法绑定当前会话的审批，已停止' : r.error || r.text || '任务未能启动','bad');
       }
     }
     c.begun = true; c.request = ''; clearTimeout(c.timer);
@@ -496,9 +524,10 @@
     if (!st.lookupOnly) {
       // Start the native task before asking the model so the user can stop during planning.
       var begun = bRun('task', JSON.stringify({goal:goal}));
-      if (!begun.ok || begun.isError) {
+      if (!begun.ok || begun.isError || !bindConversation(thread())) {
         if (has('phoneTaskEnd')) N.phoneTaskEnd();
-        toast(begun.error || begun.text || '无法开始手机任务'); return false;
+        if (begun.ok && !begun.isError) bStop('user');
+        toast(begun.ok && !begun.isError ? '无法绑定当前会话的审批，已停止' : begun.error || begun.text || '无法开始手机任务'); return false;
       }
     }
     st.goal = goal; save();
@@ -522,6 +551,10 @@
     var state = bTask();
     if (st.stopping || (state && state.stopped) || (has('phoneTaskCancelled') && N.phoneTaskCancelled())) {
       finish('手机任务已停止。', 'bad', 'user');
+      return true;
+    }
+    if (!state || !st.boundOwner || state.taskId !== st.boundOwner) {
+      finish('本轮任务已结束，请重新发起。','bad');
       return true;
     }
     if (state && state.paused) {
@@ -680,7 +713,7 @@
         confirmId: nextId,
         confirmTitle: (r && r.confirmTitle) || '',
         confirmBody: (r && r.confirmBody) || '',
-        confirmDetail: (r && r.confirmDetail) || '',
+        confirmDetail: (r && r.confirmDetail) || '', confirmRound: !!(r && r.confirmRound),
         text: String((r && r.text) || out.text || '')
       };
     }
@@ -748,7 +781,9 @@
       var ts2 = bTask();
       if (ts2) st.task = ts2;
     }
+    st.boundOwner = 0;
     if (c) endConversation(c,reason,tone);
+    if (!st.lookupOnly) w.__phoneApprovalChanged(thread());
     // 界面重画一律 best-effort：收尾路径上（出错 / 超时 / 轮询发现被停）如果重画再抛，
     // 不能反过来把已经做完的原生收尾搞成 unhandled rejection。
     try { if (reason) addLog('sys', tone === 'done' ? '完成' : '本轮结束', reason, tone === 'bad' ? 'bad' : (tone === 'done' ? 'good' : '')); } catch (e) {}
@@ -800,7 +835,7 @@
       var card = {
         id: String(out.confirmId), title: out.confirmTitle || '需要你确认',
         body: out.confirmBody || out.text || '', detail: out.confirmDetail || '', resolve: resolve, timer: 0,
-        handoff: handoff, ttl: handoff ? HANDOFF_MS : CONFIRM_MS
+        round: out.confirmRound === true, handoff: handoff, ttl: handoff ? HANDOFF_MS : CONFIRM_MS
       };
       st.confirm = card;
       // 定时器只认自己这张卡：卡已经结清 / 被换掉之后到点，不许再回传原生
@@ -863,6 +898,7 @@
       '<div class="pa-cf-hd"><i class="pa-seal">' + (c.handoff ? '接' : '批') + '</i><b id="paCfT">' + esc(c.title) + '</b></div>' +
       (c.body ? '<p class="pa-cf-body">' + esc(c.body) + '</p>' : '') +
       (c.detail ? '<pre class="pa-cf-detail">' + esc(c.detail) + '</pre>' : '') +
+      (c.round ? approvalButton() + '<p class="pa-cf-tip">审批变更从下一步生效，当前操作仍需确认。</p>' : '') +
       '<div class="pa-cf-cd" aria-hidden="true"><i style="animation-duration:' + c.ttl + 'ms"></i></div>' +
       '<p class="pa-cf-tip">' + (c.handoff
         ? '最长 ' + (c.ttl / 60000) + ' 分钟不选，这条交还按超时作废（不会停掉本轮）。'
@@ -873,7 +909,7 @@
         ? '<button class="btn main" type="button" data-cf="once">我处理完了，继续</button>' +
           '<button class="btn ghost" type="button" data-cf="cancel">停掉本轮</button>'
         : '<button class="btn main" type="button" data-cf="once">允许一次</button>' +
-          '<button class="btn" type="button" data-cf="task">本轮允许</button>' +
+          (c.round ? '<button class="btn" type="button" data-cf="task">本轮允许</button>' : '') +
           '<button class="btn ghost" type="button" data-cf="cancel">取消</button>') +
       '</div></div>';
   }
@@ -890,7 +926,7 @@
     // P0-1：层没开就绝不往 body 上挂确认卡（.pa-cf-wrap 是 z-index 45 的整屏遮罩，层关了还挂着
     // 等于关层后还能替用户点屏幕）。层收起期间新来的卡只留在内存里，任务岛显示「等你确认」，
     // 用户点任务岛重新打开层时由 open() 再画出来；一直不回来就照常 30 秒超时按取消结清。
-    if (!st.confirm || !(st.opened || (st.chat && w.Chat.isOpen()))) {
+    if (!st.confirm || !(st.opened || (st.chat && doc.body.classList.contains('ch-open')))) {
       // 层已经收起：立刻收干净，不留任何东西盖在底页上（P0-1）。
       // 层开着、卡刚结清：容器先淡出 CF_OUT_MS 再 hidden + 清空。结清时序（clearTimeout / 回传原生 /
       // resolve）在 settleConfirm 里已经同步做完，这里只动 DOM；退场期间 .out 带 pointer-events:none，
@@ -912,6 +948,7 @@
     if (box) { box.setAttribute('tabindex', '-1'); try { box.focus(); } catch (e) {} }
   }
   function onConfirmClick(e) {
+    if (e.target.closest('[data-phone-approval]')) { chooseApproval(); return; }
     var b = e.target && e.target.closest ? e.target.closest('[data-cf]') : null;
     if (b) decide(b.getAttribute('data-cf'));
   }
@@ -973,6 +1010,7 @@
   function poll() {
     var ts = bTask();
     if (ts) {
+      if (st.running && ts.waived !== (st.task && st.task.waived)) w.__phoneApprovalChanged(thread());
       st.task = ts;
       if (st.chat && st.chat.begun && st.chat.lastPaused !== ts.paused) {
         st.chat.lastPaused = ts.paused; report();
@@ -1016,15 +1054,9 @@
     if (!p) return grantHtml() + emptyState('拿不到策略', '原生层还没接入策略读写（phonePolicies）。');
     var labels = p.labels || {};
     var deny = Array.isArray(p.denyPackages) ? p.denyPackages : [];
-    var every = Array.isArray(p.confirmEveryWritePackages) ? p.confirmEveryWritePackages : [];
-    var mode = p.confirmMode === 'task' || p.confirmMode === 'always' ? p.confirmMode : 'ask';
     var u = p.unlocks || {}, busy = taskBusy();
-    var h = grantHtml() + '<div class="pa-card"><div class="pa-sk-hd"><b>确认方式</b></div>' +
-      '<p class="pa-hint">决定手机动作要不要先问你。默认每次都问。</p>' +
-      '<div class="pa-seg" role="radiogroup" aria-label="确认方式">' +
-      MODE.map(function (m) {
-        return '<button type="button" role="radio" aria-checked="' + (mode === m.k ? 'true' : 'false') + '" class="' + (mode === m.k ? 'on' : '') + '" data-pa="mode:' + m.k + '">' + m.t + '</button>';
-      }).join('') + '</div></div>';
+    var h = '<div class="pa-card">' + approvalButton() +
+      '<p class="pa-hint">只对当前对话生效。Full 免去普通操作的逐步确认，敏感操作仍需单独同意。</p></div>' + grantHtml();
 
     h += '<div class="pa-card"><div class="pa-sk-hd"><b>解除限制</b>' + (busy ? '<span class="pa-tag">任务进行中</span>' : '') + '</div>' +
       '<p class="pa-hint">默认全关。开启要按住 ' + (HOLD_MS / 1000) + ' 秒；任务进行中不能开启。</p>';
@@ -1048,21 +1080,12 @@
     h += '<div class="pa-row-act"><button class="btn sm" type="button" data-pa="act:apps">添加应用</button>' +
       '<button class="btn sm ghost" type="button" data-pa="act:refresh">刷新</button></div></div>';
 
-    if (every.length || p.alwaysAllowEnabled || p.localOcrEnabled != null) {
+    if (p.localOcrEnabled != null) {
       h += '<div class="pa-card"><div class="pa-sk-hd"><b>其他策略</b></div>' +
-        (every.length ? '<p class="pa-hint">每次写入都问：' + every.map(function (x) { return esc(labels[x] || x); }).join('、') + '</p>' : '') +
-        (p.alwaysAllowEnabled ? '<p class="pa-hint">免确认白名单已开启（' + (Array.isArray(p.alwaysAllowPackages) ? p.alwaysAllowPackages.length : 0) + ' 个应用）</p>' : '') +
         (p.localOcrEnabled != null ? '<p class="pa-hint">本地 OCR：' + (p.localOcrEnabled ? '开' : '关') + '</p>' : '') +
         '</div>';
     }
     return h;
-  }
-  function setConfirmMode(mode) {
-    var r = bSetPolicies({ confirmMode: mode });
-    if (!r || r.ok === false) { toast((r && r.error) || '策略写入被拒'); loadPolicies(); return false; }
-    toast('确认方式已改');
-    loadPolicies();
-    return true;
   }
   function setUnlock(key, on) {
     var u = Object.assign({}, (st.policies || {}).unlocks || {});
@@ -1287,7 +1310,7 @@
       h += '<div class="wk-agent-status"><b>' + esc(model.model || '未选模型') + '</b><span>' +
         (flags.local ? '请选择云端模型' : !model.hasKey ? '请配置 API' : flags.tools ? '工具调用已开启' : '请在 API 设置勾选工具调用') + '</span></div>';
     }
-    h += '<div class="pa-isl-in" data-isl></div>';
+    h += approvalButton() + '<div class="pa-isl-in" data-isl></div>';
     if (st.running) {
       h += '<div class="pa-card"><div class="pa-row-act"><button class="btn" data-pa="act:dialog">返回当前对话</button>' +
         '<button class="btn main" data-pa="act:stop">停止任务</button></div></div>';
@@ -1459,6 +1482,7 @@
     });
   }
   function onClick(e) {
+    if (e.target.closest('[data-phone-approval]')) { chooseApproval(); return; }
     var el = e.target && e.target.closest ? e.target.closest('[data-pa]') : null;
     if (!el || el.disabled) return;
     var spec = el.getAttribute('data-pa') || '', i = spec.indexOf(':');
@@ -1466,7 +1490,6 @@
     if (kind === 'tab') { st.tab = arg; st.sub = null; st.armed = ''; loadTab(); render(); return; }
     if (kind === 'act') { doAct(arg); return; }
     if (kind === 'revoke-agent') { revokeAgentReturn(); return; }
-    if (kind === 'mode') { setConfirmMode(arg); return; }
     if (kind === 'relock') { setUnlock(arg, false); return; }
     if (kind === 'unban') {
       var d = Array.isArray((st.policies || {}).denyPackages) ? st.policies.denyPackages.slice() : [];
@@ -1566,6 +1589,7 @@
   var PA = {
     boot: boot, open: open, close: close, isOpen: isOpen, handleBack: handleBack, state: state,
     converse:converse, respond:respond, toolNames:toolNames,
+    approvalButton:approvalButton, chooseApproval:chooseApproval,
     conversationActive:function(){return !!st.chat;}, refreshConfirm:renderConfirm,
     stop: stop, start: start, render: function () { if (st.opened) render(); },
     confirm: function (decision) { return decide(decision === 'once' || decision === 'task' ? decision : 'cancel'); },

@@ -296,28 +296,16 @@ body.has-bg .uc-panel,body.has-bg .uc-log{background:transparent}
  * stagger：单项 20ms，总上限 120ms（第 8 项起全部并到 120ms，避免几十行各自错开把合成层打爆）。 */
 
 /* 1) 子页面根：主→子从右侧推入 / 子→主从左侧回来（旧页向右推出）/ 同级淡入淡出 */
-@keyframes spPushIn{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}
-@keyframes spPushBack{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:none}}
-@keyframes spFade{from{opacity:0}to{opacity:1}}
+@keyframes spPushIn{from{opacity:.78;transform:translateX(18px)}to{opacity:1;transform:none}}
+@keyframes spPushBack{from{opacity:.78;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@keyframes spFade{from{opacity:.8}to{opacity:1}}
 .sp.sp-push-in{animation:spPushIn 180ms cubic-bezier(.22,1,.36,1) backwards}
 .sp.sp-push-back{animation:spPushBack 180ms cubic-bezier(.22,1,.36,1) backwards}
 .sp.sp-fade{animation:spFade 160ms ease-out backwards}
 
-/* 2) 列表项 stagger：只在换页 / 加载态→数据态时挂 sp-nav；同一视图内的局部重绘不重播。
- * 选择器刻意多带一个 .sp 与 :nth-child() 伪类 → (1,4,0)，压过 pagelink.css 的
- * #page.pg-fade .row:nth-child(-n+10) 与 app.css 的 #page.pg-fade .row（都是 1,3,0）；
- * 否则 app.js 在 320ms 摘掉 pg-* 的那一帧，行会从 opacity:1 跳回 0 再播一遍。
- * 只给前 12 项挂动画（长列表不新增合成层）；第 8 项起错峰封顶 120ms。 */
+/* 弹层内容跟随面板进出，页面列表本身不重播。 */
 @keyframes spIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes spOut{from{opacity:1;transform:none}to{opacity:0;transform:translateY(18px)}}
-#page .sp.sp-nav .list > *:nth-child(-n+12){animation:spIn 160ms cubic-bezier(.22,1,.36,1) backwards}
-#page .sp.sp-nav .list > *:nth-child(2){animation-delay:20ms}
-#page .sp.sp-nav .list > *:nth-child(3){animation-delay:40ms}
-#page .sp.sp-nav .list > *:nth-child(4){animation-delay:60ms}
-#page .sp.sp-nav .list > *:nth-child(5){animation-delay:80ms}
-#page .sp.sp-nav .list > *:nth-child(6){animation-delay:100ms}
-#page .sp.sp-nav .list > *:nth-child(7){animation-delay:120ms}
-#page .sp.sp-nav .list > *:nth-child(n+8){animation-delay:120ms}
 
 /* 3) 底部弹层内容：跟着 #sheet 自己的上滑一起进场，关闭时跟 #sheet.out 一起退场 */
 .sp-sheet > *{animation:spIn 160ms cubic-bezier(.22,1,.36,1) backwards}
@@ -340,6 +328,6 @@ body.has-bg .uc-panel,body.has-bg .uc-log{background:transparent}
   .sp-load i{animation:none}
   .uc-bar{animation:none}
   .sp.sp-push-in,.sp.sp-push-back,.sp.sp-fade,
-  #page .sp.sp-nav .list > *,.sp-sheet > *,#dlg.sp > *,
+  .sp-sheet > *,#dlg.sp > *,
   #sheet.out .sp-sheet > *,#dlg.sp.out > *{animation:none!important;animation-delay:0s!important}
 }

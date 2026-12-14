@@ -14,13 +14,9 @@
   background: var(--paper);
   color: var(--ink);
   font-family: var(--sans);
-  transform: translateY(20px) scale(.985);
-  opacity: 0;
-  transition: transform 280ms cubic-bezier(.22, 1, .36, 1), opacity 220ms ease;
 }
 .ch[hidden] { display: none; }
-.ch:not([hidden]) { transform: translateY(0) scale(1); opacity: 1; }
-.ch.out { transform: translateY(20px) scale(.985); opacity: 0; }
+.ch.out { opacity:0; pointer-events:none; transition:opacity 170ms ease; }
 
 body.ch-open { overflow: hidden; }
 /* 全局 #toast 在 app.css 里是 z-index 20，会被对话层（38）整层盖住：对话层开着时抬到 46，且不拦点击
@@ -746,11 +742,9 @@ body.ch-open #page { overflow: hidden; }
   position: absolute; left: 0; top: 0; right: 0; bottom: 0;
   z-index: 6; display: flex; flex-direction: column;
   background: var(--paper); color: var(--ink);
-  transform: translateX(26px); opacity: 0;
-  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease;
 }
 .ch-page[hidden] { display: none; }
-.ch-page.show { transform: translateX(0); opacity: 1; }
+.ch-page:not(.show) { pointer-events:none; }
 .ch-page-hd {
   flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
   min-height: 54px; padding: 6px 10px;
@@ -791,10 +785,8 @@ body.ch-open #page { overflow: hidden; }
   left: 0; top: 0; right: 0; bottom: 0;
   z-index: 6;
   background: var(--mask);
-  opacity: 0;
-  transition: opacity 200ms ease;
 }
-.ch-shade.on { opacity: 1; }
+.ch-shade:not(.on), .ch-side:not(.on) { pointer-events:none; }
 .ch-shade[hidden] { display: none; }
 .ch-side {
   position: absolute;
@@ -806,10 +798,7 @@ body.ch-open #page { overflow: hidden; }
   flex-direction: column;
   background: var(--paper);
   border-right: 1px solid var(--line);
-  transform: translateX(-100%);
-  transition: transform 240ms ease;
 }
-.ch-side.on { transform: translateX(0); }
 .ch-side[hidden] { display: none; }
 
 .ch-side-hd {
@@ -1037,20 +1026,8 @@ body.ch-open #page { overflow: hidden; }
 .ch-fbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- 层内衔接（只动 transform / opacity，140–200ms，fill-mode 只用 backwards） ---------- */
-/* ① 会话列表向左侧退 → 对话从右侧进（.ch-body 由 chat.js 在切换会话时挂 .swap） */
 .ch-sub:not([hidden]).leaving { transform: translateX(-18px); opacity: 0; }
 .ch-mask:not([hidden]).leaving { opacity: 0; }
-.ch-body.swap { animation: chPaneInR 180ms cubic-bezier(.22, 1, .36, 1) backwards; }
-@keyframes chPaneInR {
-  from { transform: translateX(18px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
-/* ④ 层内 tab / 分段切换：整页面板已可见时的内容换页（面板自身进退场 240ms 不动） */
-.ch-page.swap { animation: chPageSwap 160ms cubic-bezier(.22, 1, .36, 1) backwards; }
-@keyframes chPageSwap {
-  from { transform: translateX(18px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
 /* ③ 新消息进场：stagger 由 chat.js 写 animation-delay（单项 ≤20ms、总上限 120ms）；历史消息不带 .in，不 stagger */
 .ch-msg.in { animation: chMsgIn 180ms cubic-bezier(.22, 1, .36, 1) backwards; }
 @keyframes chMsgIn {

@@ -29,7 +29,7 @@
 }
 .vw[hidden] { display: none; }
 .vw:not([hidden]) { transform: translateY(0); opacity: 1; }
-.vw.out { transform: translateY(24px); opacity: 0; }
+.vw.out { transform: translateY(14px); opacity: 0; pointer-events:none; }
 
 /* 打开时锁住底层滚动 */
 body.vw-open { overflow: hidden; }
@@ -203,15 +203,6 @@ body.vw-open #toast { z-index: 46; pointer-events: none; }
   padding: 14px 16px 40px;
 }
 .vw-body.vw-b-err { padding-top: 22px; }
-
-/* 内容态切换衔接：旧内容原地淡出（140ms）→ 摘掉 → 新内容淡入（160ms + 8px 上浮）。
-   任何时刻只有一个态可见：新内容在旧内容淡完之前是 .pre（display:none，不占位、不上屏）。
-   只动 transform / opacity。 */
-.vw-stage { display: block; }
-.vw-stage.pre { display: none; }
-.vw-stage.in { opacity: 0; transform: translateY(8px); transition: opacity 160ms ease, transform 160ms ease; }
-.vw-stage.in.on { opacity: 1; transform: translateY(0); }
-.vw-stage.out { opacity: 0; transition: opacity 140ms ease; }
 
 .vw-h1 {
   margin: 2px 0 12px;

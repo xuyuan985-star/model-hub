@@ -346,8 +346,11 @@ public final class PhoneCore implements ToolHost {
         if (!d.equals("once") && !d.equals("task")) {
             return confirmReply(false, "decision 只能是 once / task / cancel。", null);
         }
-        // SEC-07：decision=task 只放行这一条动作本身，不再顺带 approve / grant / waive。
-        // 「本轮允许」由策略里的 confirmMode=task 决定，网页点一次不该悄悄抬高整轮权限。
+        // 只在同一轮普通操作的有效确认卡上接受「本轮允许」。不修改全局策略。
+        if ("task".equals(d) && p.verdict != null && p.verdict.canAllowRound()) {
+            tasks.allowRound(p.lifecycle);
+            refreshApproval();
+        }
         PhoneTrace.Call call = trace.beginCall(PhoneTrace.toolName(p.tool), now);
         Res res;
         try {
@@ -664,7 +667,7 @@ public final class PhoneCore implements ToolHost {
             String body = "model-hub 想读取你剪贴板里的文字（可能是别的应用刚复制的内容）。";
             String detail = "工具：clipboard get\n读出的文字会先遮掉卡号 / 身份证 / 手机号；"
                     + "如果里面有密码、验证码一类机密内容，整段都不会读出来。";
-            String decision = askOverlay(title, body, detail);
+            String decision = askOverlay(title, body, detail, false);
             if ("once".equals(decision) || "task".equals(decision)) return readClipboard();
             if ("cancel".equals(decision)) return failed(PhoneTasks.CANCELLED_MESSAGE + "。", "clipboard-get");
             Pending p = new Pending();
@@ -1044,12 +1047,12 @@ public final class PhoneCore implements ToolHost {
      * R4-P1-3：先问悬浮层确认卡，拿到明确答复就直接执行，不再回落网页 confirmId。
      * 悬浮层画不出来（截图隐藏期 / 主线程 / 不可用）时返回 null，交给网页通道。
      */
-    private String askOverlay(String title, String body, String detail) {
+    private String askOverlay(String title, String body, String detail, boolean canAllowRound) {
         if (!PhoneRegistry.overlayReady) return null;
         UserGate g = gate();
         if (g == null) return null;
         try {
-            String decision = g.ask(title, body, detail, CONFIRM_MS);
+            String decision = g.ask(title, body, detail, CONFIRM_MS, canAllowRound);
             return decision == null ? null : decision.trim().toLowerCase(Locale.ROOT);
         } catch (Throwable t) {
             warn("askOverlay", t);
@@ -1113,7 +1116,14 @@ public final class PhoneCore implements ToolHost {
         }
         if (v.needsConfirm()) {
             // R4-P1-3：悬浮层可用时先问悬浮层；答复明确就直接执行，只有它画不出来才回落网页 confirmId。
-            String decision = askOverlay(v.title, v.body, v.detail);
+            long owner = tasks.lifecycle();
+            boolean canAllowRound = v.canAllowRound() && tasks.isConversation();
+            String decision = askOverlay(v.title, v.body, v.detail, canAllowRound);
+            if (owner != tasks.lifecycle() || stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE);
+            if (canAllowRound && "task".equals(decision)) {
+                tasks.allowRound(owner);
+                refreshApproval();
+            }
             if ("once".equals(decision) || "task".equals(decision)) {
                 tasks.log(tool, pkg, logReason(v.reason), "confirm:" + logReason(v.reason));
                 return execute(act, kind, tool, v.packageName, true);
@@ -1138,6 +1148,7 @@ public final class PhoneCore implements ToolHost {
             o.confirmTitle = v.title;
             o.confirmBody = v.body;
             o.confirmDetail = v.detail;
+            o.confirmRound = canAllowRound;
             tasks.log(tool, pkg, logReason(v.reason), "confirm:" + logReason(v.reason));
             return new Res(o, "success");
         }
@@ -1940,7 +1951,7 @@ public final class PhoneCore implements ToolHost {
             sb.append("确认闸（悬浮层）：").append(gate() == null ? "未接入（走网页确认）" : "已接入").append('\n');
             sb.append("系统动作：").append(system() == null ? "未接入" : "已接入").append('\n');
             sb.append("本应用包名：").append(ownPackage == null ? "未知" : ownPackage).append('\n');
-            sb.append("确认方式：").append(policies.confirmMode.wire).append('\n');
+            sb.append("确认方式：").append(tasks.isConversation() ? (tasks.allowOrdinaryWrites() ? "普通操作免确认" : "逐步询问") : policies.confirmMode.wire).append('\n');
             sb.append("不碰名单：").append(policies.denyPackages.size()).append(" 个；每步确认：")
                     .append(policies.confirmEveryWritePackages.size()).append(" 个\n");
             sb.append("解除限制：系统页=").append(policies.unlocks.systemPages)
@@ -2006,7 +2017,14 @@ public final class PhoneCore implements ToolHost {
         notifyGate();
     }
 
+    public void refreshApproval() {
+        UserGate g = gate();
+        if (g == null) return;
+        try { g.setWaived(tasks.allowOrdinaryWrites()); } catch (Throwable t) { warn("setWaived", t); }
+    }
+
     private void notifyGate() {
+        refreshApproval();
         UserGate g = gate();
         if (g == null) return;
         try { g.onTask(tasks.isActive(), tasks.status(), tasks.isPaused()); } catch (Throwable t) { warn("onTask", t); }
@@ -2096,6 +2114,7 @@ public final class PhoneCore implements ToolHost {
         result.put("confirmId", nextId);
         result.put("confirmTitle", out == null || out.confirmTitle == null ? "" : out.confirmTitle);
         result.put("confirmBody", out == null || out.confirmBody == null ? "" : out.confirmBody);
+        result.put("confirmRound", Boolean.valueOf(out != null && out.confirmRound));
         result.put("confirmDetail", out == null || out.confirmDetail == null ? "" : out.confirmDetail);
         root.put("confirmId", nextId);
         root.put("result", result);
@@ -2112,6 +2131,7 @@ public final class PhoneCore implements ToolHost {
         m.put("confirmId", o.confirmId == null ? "" : o.confirmId);
         m.put("confirmTitle", o.confirmTitle == null ? "" : o.confirmTitle);
         m.put("confirmBody", o.confirmBody == null ? "" : o.confirmBody);
+        m.put("confirmRound", Boolean.valueOf(o.confirmRound));
         m.put("confirmDetail", o.confirmDetail == null ? "" : o.confirmDetail);
         m.put("snapshot", o.snapshot == null ? null : snapshotMap(o.snapshot));
         return PhoneJson.write(m);

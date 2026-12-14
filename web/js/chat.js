@@ -396,6 +396,7 @@
     return cfg.localId ? {local:true,stream:true,vision:false,tools:false} : Object.assign({},features(model));
   };
   Chat.hasKey = function () { return isReady(); };
+  Chat.threadId = function () { return cur().id; };
   Chat.state = function () { return { baseUrl: cfg.localId ? '' : baseUrl(), model: cfg.localId || cfg.model, hasKey: isReady(), provider: cfg.localId ? 'local' : cfg.provider, stream: !!cfg.localId || !!cfg.stream }; };
   Chat.listModels = function () {
     if(trial)return Promise.resolve(cfg.models.slice());
@@ -575,7 +576,7 @@
     ] : QUICK.slice(0,2)).concat(items);
   }
   var busy = false, opened = false, closeT = 0, subKind = '', popOpen = false, settingsOpen = false, personaOpen = false, personaEditId = '';
-  var sideOpen = false, sideT = 0, sideSearchOpen = false, sideQuery = '';
+  var sideOpen = false, sideSearchOpen = false, sideQuery = '';
   var stick = true, forceStick = false;   // 自动滚到底：用户手动上滑后暂停
   var settingsDirty = false;              // 需求 16：设置页表单有未保存改动（后台事件只刷展示字段，不整表重建）
   var genSeq = 0;                          // 每轮生成一个号，「停止生成」靠它作废在途结果
@@ -583,27 +584,11 @@
   var toastT = 0;
   // 层内衔接（rev-layer）：会话列表 ↔ 对话页切换、新消息进场 stagger、整页面板换页
   var subT = 0, subSeq = 0;                 // 子面板退场定时器 + 序号：退场途中又被 showSub 就整段作废
-  var swapT = 0, pageSwapT = 0;             // .ch-body / .ch-page 换页动画的重播定时器
   var freshFrom = -1;                       // 本次重画里「刚进来的第一条消息」下标；-1 = 不 stagger（历史消息全量渲染）
 
-  /** 同一个动画类摘掉再挂回去，强制重播一次（只动 transform / opacity，fill-mode backwards） */
-  function replayAnim(el, cls, hold) {
-    if (!el) return 0;
-    el.classList.remove(cls);
-    void el.offsetWidth;                    // 读一次布局，让同名动画可以重新播放
-    el.classList.add(cls);
-    return setTimeout(function () { if (el) el.classList.remove(cls); }, hold);
-  }
-  /** ① 会话列表 ↔ 对话页：列表向左侧退（.ch-sub.leaving）+ 对话从右侧进（.ch-body.swap） */
   function paneSwap() {
-    clearTimeout(swapT);
-    freshFrom = -1;                         // 换会话：历史消息一次性全量渲染，不 stagger
-    swapT = replayAnim(bodyEl, 'swap', 220);
-  }
-  /** ④ 层内 tab / 分段切换：整页面板已可见时的内容换页 */
-  function pageSwap() {
-    clearTimeout(pageSwapT);
-    pageSwapT = replayAnim(pageEl, 'swap', 200);
+    freshFrom = -1;
+    w.PageMotion.enter(bodyEl, 1, true);
   }
 
   function toast(msg) {
@@ -1006,6 +991,7 @@
       if(busy){toast('请先结束当前对话任务');return;}
       trial.set(skey);hideSub();updateModes();inputEl.focus();return;
     }
+    if (t.closest('[data-phone-approval]') && w.PhoneAgent) { w.PhoneAgent.chooseApproval(); return; }
     var wb=t.closest('[data-work]');
     if (wb && w.Workbench) { w.Workbench.click(wb); return; }
     var speak=t.closest('[data-speak]');
@@ -1329,7 +1315,8 @@
         '</small></div>';
     }).join('');
     var ranges = [['today','今天'],['7d','7 天'],['30d','30 天'],['month','本月'],['all','全部']];
-    var usageBody = '<div class="wk-ranges">' + ranges.map(function (pair) {
+    var slot = ranges.findIndex(function(pair){return pair[0] === statsRange;});
+    var usageBody = '<div class="wk-ranges" style="--slot:' + slot + '">' + ranges.map(function (pair) {
       return '<button data-chpick="statrange" data-chpv="' + pair[0] + '" aria-pressed="' + (statsRange === pair[0]) + '">' + pair[1] + '</button>';
     }).join('') + '</div><div class="wk-card"><div class="wk-numbers"><div>总 Token<b>' + n(t.total) +
       '</b></div><div>云端预估费用<b>' + (t.remote && t.unknown === t.remote ? '待定价' : esc(fmtCost(t.usd))) + '</b></div></div>' +
@@ -1351,11 +1338,13 @@
     if (root && $('.wk-ranges', root) && pageEl.classList.contains('show')) {
       var temp = doc.createElement('div');
       temp.innerHTML = usageBody;
+      $('.wk-ranges',root).style.setProperty('--slot',String(slot));
       $$('.wk-ranges button', root).forEach(function (btn) {
         btn.setAttribute('aria-pressed', String(btn.getAttribute('data-chpv') === statsRange));
       });
       var live = $$('.wk-card', root), next = $$('.wk-card', temp);
       live[0].innerHTML = next[0].innerHTML;
+      if (rangeOnly) $('.wk-bars',live[0]).classList.add('changed');
       if (!rangeOnly) live[1].innerHTML = next[1].innerHTML;
       live[2].innerHTML = next[2].innerHTML;
     } else panel('用量统计', usageBody);
@@ -1653,6 +1642,7 @@
       (ask ? '<small>' + (card.work ? esc(card.work.hint) : card.lookup ? '只查询指定应用是否安装，不读取屏幕。' :
         '本轮可跨应用操作，屏幕文字会发到当前模型。敏感操作仍需单独确认。') + '</small>' :
         '<small>已执行 ' + card.steps.length + ' 步</small>') +
+      (!card.lookup && !card.work && w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') +
       (ask && card.work ? '<pre class="wk-output">'+esc(card.work.preview)+'</pre>' : '') +
       '<div>' + (permission ? '<button data-task="permission">无障碍设置</button>' : '') +
       (ask ? '<button class="wk-primary" data-task="allow">' + (permission ? '已开启，继续' : '允许本轮') + '</button>' :
@@ -1693,7 +1683,7 @@
     if (!local && features().tools && w.PhoneAgent) {
       go = function(history) {
         return w.PhoneAgent.converse(history,{
-          goal:String(s.msgs[s.msgs.length-1].content || ''),
+          thread:s.id, goal:String(s.msgs[s.msgs.length-1].content || ''),
           current:function(){return genSeq === my && cur() === s && busy;},
           paint:function(card){
             if (genSeq !== my || cur() !== s || !busy) return;
@@ -1831,34 +1821,23 @@
     if (!sideEl || sideOpen) return;
     sideOpen = true;
     renderSide();
-    sideEl.hidden = false; shadeEl.hidden = false;
-    sideEl.classList.remove('on'); shadeEl.classList.remove('on');
-    var fired = false;
-    var on = function () {
-      if (fired) return; fired = true;
-      clearTimeout(sideT);
-      sideEl.classList.add('on'); shadeEl.classList.add('on');
-    };
-    // 先让浏览器把「收起」的初始 transform 算出来，再加 on，滑出动画才成立
-    if (w.requestAnimationFrame) { w.requestAnimationFrame(function () { w.requestAnimationFrame(on); }); }
-    sideT = setTimeout(on, 80);
+    w.PageMotion.panel(sideEl, true, 'drawer');
+    w.PageMotion.panel(shadeEl, true, 'shade');
   }
   function closeSide() {
     if (!sideEl || !sideOpen) return;
     sideOpen = false;
-    clearTimeout(sideT);
-    sideEl.classList.remove('on'); shadeEl.classList.remove('on');
-    sideT = setTimeout(function () {
-      if (sideOpen) return;
-      sideEl.hidden = true; shadeEl.hidden = true;
-    }, 240);
+    w.PageMotion.panel(sideEl, false, 'drawer');
+    w.PageMotion.panel(shadeEl, false, 'shade');
   }
   function forceCloseSide() {
     sideOpen = false;
-    clearTimeout(sideT);
     if (!sideEl) return;
-    sideEl.classList.remove('on'); shadeEl.classList.remove('on');
-    sideEl.hidden = true; shadeEl.hidden = true;
+    [sideEl,shadeEl].forEach(function (el) {
+      w.PageMotion.stop(el);
+      el.classList.remove('on');
+      el.hidden = true;
+    });
   }
   function startSession() {
     if (busy) { toast('请先停止生成'); return; }
@@ -1907,6 +1886,7 @@
     if (busy) { toast('请先停止生成'); return; }
     closeSide();
     confirmSub('清空全部会话？', '所有聊天记录都会从本机删除，且无法恢复。', '确认清空', function () {
+      if (N && N.phoneForgetApproval) sessions.forEach(function(s){N.phoneForgetApproval(s.id);});
       sessions = []; curId = '';
       newSession('新对话');
       save(); hideSub(); paneSwap();
@@ -2070,34 +2050,28 @@
       if (settingsOpen) reloadSettings();
     });
   }
-  var pageAnimT = 0;
+  var lastPanel = '';
   function showPagePanel() {
     if (!pageEl) return;
-    clearTimeout(pageAnimT);
-    if (pageEl.hidden) {
-      pageEl.classList.remove('show');
-      clearTimeout(pageSwapT); pageEl.classList.remove('swap');   // 面板自身进退场：不做换页动画
-      pageEl.hidden = false;
-      if (w.requestAnimationFrame) {
-        w.requestAnimationFrame(function () {
-          w.requestAnimationFrame(function () { if (pageEl) pageEl.classList.add('show'); });
-        });
-      }
-      pageAnimT = setTimeout(function () { if (pageEl) pageEl.classList.add('show'); }, 40);
-    } else {
-      pageEl.classList.add('show');
-      pageSwap();                           // ④ 面板已可见 = 内容换页（tab / 分段切换）
+    var title = $('.ch-page-hd h2', pageEl);
+    var key = title && title.textContent;
+    if (pageEl.hidden || !pageEl.classList.contains('show')) {
+      w.PageMotion.panel(pageEl, true, 'page');
+    } else if (key !== lastPanel && !w.PageMotion.running(pageEl)) {
+      w.PageMotion.enter($('.ch-page-body', pageEl), personaEditOpen ? 1 : -1, true);
     }
-    pageEl.scrollTop = 0;
+    lastPanel = key;
   }
   function hidePagePanel() {
     if (!pageEl || pageEl.hidden) return;
-    clearTimeout(pageAnimT);
-    clearTimeout(pageSwapT); pageEl.classList.remove('swap');       // 退场走面板自身的 240ms 过渡
-    pageEl.classList.remove('show');
-    pageAnimT = setTimeout(function () {
-      if (!personaOpen && !settingsOpen && pageEl) { pageEl.hidden = true; pageEl.innerHTML = ''; }
-    }, 220);
+    if (!opened) {
+      w.PageMotion.stop(pageEl);
+      pageEl.classList.remove('show');
+      pageEl.hidden = true;
+      pageEl.innerHTML = '';
+    } else if (pageEl.classList.contains('show')) {
+      w.PageMotion.panel(pageEl, false, 'page', function () { pageEl.innerHTML = ''; });
+    }
   }
   function hideSettings() {
     if (settingsOpen && pageEl) {
@@ -2342,6 +2316,7 @@
     var s = byId(id); if (!s) return;
     var prevKind = subKind;
     confirmSub('删除这个会话？', '「' + titleOf(s) + '」中的聊天记录会一并删除。', '删除', function () {
+      if (N && N.phoneForgetApproval) N.phoneForgetApproval(id);
       sessions = sessions.filter(function (x) { return x.id !== id; });
       if (curId === id) {
         curId = sessions[0] ? sessions[0].id : '';
@@ -2481,7 +2456,7 @@
     if (!sessions.length) newSession('新对话');
     forceStick = true; stick = true;
     freshFrom = -1;                         // 打开图层：历史消息一次性全量渲染，不 stagger
-    clearTimeout(swapT); if (bodyEl) bodyEl.classList.remove('swap');
+    w.PageMotion.stop(bodyEl);
     render();
     resumeComputer();
     if(trial)trial.resume(cur(),studioSave(cur()));
@@ -2495,13 +2470,14 @@
     }
     return Chat;
   }
-  function close() {
+  function close(switchingTab) {
     endCall();
     if (!layer || !opened) return false;
     if(w.RemoteUI)w.RemoteUI.leave();
     if(bodyEl)w.LingdaPlayer.pause(bodyEl);
     opened = false;
-    C.emit('workVisible', false);
+    if (switchingTab === true) w.PageMotion.stop(layer);
+    else C.emit('workVisible', false);
     freshFrom = -1;
     hidePop();
     hideSub();
@@ -2510,7 +2486,10 @@
     forceCloseSide();
     layer.classList.add('out');
     doc.body.classList.remove('ch-open');
-    closeT = setTimeout(function () { layer.hidden = true; layer.classList.remove('out'); }, 200);
+    if (w.PhoneAgent && w.PhoneAgent.conversationActive()) w.PhoneAgent.refreshConfirm();
+    if (switchingTab === true || w.PageMotion.quiet()) {
+      layer.hidden = true; layer.classList.remove('out');
+    } else closeT = setTimeout(function () { layer.hidden = true; layer.classList.remove('out'); }, 180);
     return true;
   }
   /** P2-22：以 DOM 真实可见性为准（退场动画 200ms 内 layer 还没 hidden，入口不该重复触发打开） */

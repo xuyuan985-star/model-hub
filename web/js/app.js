@@ -183,7 +183,7 @@
     if (w.Llm && w.Llm.isOpen && w.Llm.isOpen()) w.Llm.close();
     // 对话层（z38）同样是盖满整屏的图层：go() / 返回键回榜单 / 底栏点别的 tab 都会走到这里，
     // 不收的话 body.ch-open 的 overflow:hidden 会一直锁住新页面（rev-layer 第 10 条）
-    if (!keepChat && w.Chat && w.Chat.isOpen && w.Chat.isOpen()) w.Chat.close();
+    if (!keepChat && w.Chat && w.Chat.isOpen && w.Chat.isOpen()) w.Chat.close(true);
     // 六个整屏层的 close() 都只是挂 200ms / 180ms 的退场定时器：切 tab 时必须立刻收干净，
     // 否则退场中的层会继续挡住新页面、继续 intercept 点击，和底页的入场动画叠成双重运动（rev-layer 第 7 条）
     ['.ch', '.vw', '.vw-mask', '.duel', '#tycoonLayer', '.pa', '.llm'].forEach(function (sel) {
@@ -493,7 +493,7 @@
     var y = page.scrollTop;
     if (toTopEl) toTopEl.hidden = y < 480;
   }, { passive: true });
-  if (toTopEl) toTopEl.onclick = function () { page.scrollTop = 0; };
+  if (toTopEl) toTopEl.onclick = function () { page.scrollTo({top:0,behavior:motion.quiet() ? 'auto' : 'smooth'}); };
 
   // ---------- 底部「快讯」标签：有没看过的置顶速报时亮红点 ----------
   function updateNewsBadge() {
@@ -526,32 +526,42 @@
   }
 
   // ---------- 页面切换动画（只用 transform / opacity） ----------
-  var TAB_ORDER = ['rank', 'game', 'news', 'mine'];   // 价格页已并入榜单页作次级页，底栏第 2 颗改成了「对话」
-  var navAnim = '';   // go() 里显式指定方向；空值时由 render() 按视图签名判断
-  /** 视图签名：只有「换了视图 / 筛选条件」才淡入；搜索框打字、后台刷新不动 */
+  var tabs = $('#tabs');
+  var buttons = Array.prototype.slice.call(tabs.querySelectorAll('button[data-tab]'));
+  var motion = w.PageMotion;
+  var selectedTab = '', navDirection = 0;
+  function selectTab(tab) {
+    var index = buttons.findIndex(function (b) { return b.dataset.tab === tab; });
+    if (index < 0 || selectedTab === tab) return 0;
+    var previous = buttons.findIndex(function (b) { return b.dataset.tab === selectedTab; });
+    selectedTab = tab;
+    buttons.forEach(function (b, i) {
+      b.classList.toggle('on', i === index);
+      if (i === index) b.setAttribute('aria-current','page');
+      else b.removeAttribute('aria-current');
+    });
+    tabs.style.setProperty('--slot', String(index));
+    return previous < 0 ? 0 : index > previous ? 1 : -1;
+  }
+  // 输入和后台数据刷新均不重新进场。
   function viewSig() {
     return [st.tab, st.rankMode, st.priceMode, st.metric, st.arenaMetric, st.scope, st.creator, st.favOnly,
-      st.showFree, st.provSort, st.provScope, st.mediaScope, st.cnSort, st.scene, st.chart, st.provider, st.sort].join('|');
+      st.showFree, st.provSort, st.provScope, st.mediaScope, st.cnSort, st.scene, st.chart, st.provider, st.sort, st.newsCat].join('|');
   }
-  function playPageAnim() {
-    var cls = navAnim === 'l' ? 'pg-in-l' : navAnim === 'r' ? 'pg-in-r' : navAnim === 'fade' ? 'pg-fade' : '';
-    navAnim = '';
-    // 榜单页带 rk 基类：头部（搜索 → 主 tab → 范围 → 筛选胶囊）按参考图排版
-    // 抽卡页要锁住上下滑动（#page.noscroll），重写 className 时必须把它留着
-    var base = (st.tab === 'rank' ? (st.rankMode === 'price' ? 'rk pm' : 'rk') : '') + (page.classList.contains('noscroll') ? ' noscroll' : '');
-    // 换卡包时（game.js 置位 __noPageAnim）不重播整页入场动画：掐掉定时器，className 只留基类
-    if (w.__noPageAnim) { w.__noPageAnim = false; page._animUntil = 0; clearTimeout(page._animT); page.className = base; page.style.willChange = ''; return; }
-    // 同视图的刷新（后台数据回来、打字）不该掐掉正在播的入场动画
-    if (!cls && Date.now() < (page._animUntil || 0) && page.className.indexOf('pg-') >= 0) return;
-    page.className = base;
-    if (!cls) { page.style.willChange = ''; return; }
-    void page.offsetWidth;   // 强制重排，保证连续切换时动画能重播
-    page.className = base ? base + ' ' + cls : cls;
-    // 合成层提示只在入场动画这 320ms 里挂，播完连同 pg-* 一起摘掉（rev-layer 第 23 条：不给 #page 留常驻 will-change）
-    page.style.willChange = 'transform,opacity';
-    clearTimeout(page._animT);
-    page._animUntil = Date.now() + 320;
-    page._animT = setTimeout(function () { page._animUntil = 0; page.className = base; page.style.willChange = ''; syncScrollLock(); }, 320);
+  function playPageAnim(changed) {
+    var dir = navDirection;
+    navDirection = 0;
+    page.classList.toggle('rk', st.tab === 'rank');
+    page.classList.toggle('pm', st.tab === 'rank' && st.rankMode === 'price');
+    if (w.__noPageAnim) { motion.stop(page); return; }
+    if (dir) {
+      var nested = page.querySelector('.sp-nav');
+      if (nested) nested.classList.remove('sp-push-in','sp-push-back','sp-fade');
+      motion.enter(page, dir);
+    } else if (changed && !motion.running(page) && (st.tab === 'rank' || st.tab === 'news')) {
+      // 保持标题、搜索框与标签条静止。只移动结果区一次，不复制旧列表。
+      motion.enter(page.querySelector('.list,.empty'), 0, true);
+    }
   }
 
   /** 有没有盖在页面上的弹层 / 整屏图层开着（切 tab 前要同步收掉，否则遮罩或整屏层会压住新页面和底栏） */
@@ -574,13 +584,11 @@
     if (st.tab === 'game' && tab !== 'game' && w.Game && w.Game.leave) w.Game.leave();
     if (st.tab !== tab) st.rankLimit = 60;
     if (tab === 'game' && w.Game) w.Game.enter(sub === 'book' ? 'book' : 'pack', sub === 'book');
-    var a = TAB_ORDER.indexOf(st.tab), b = TAB_ORDER.indexOf(tab);
-    navAnim = (a >= 0 && b >= 0 && a !== b) ? (b > a ? 'l' : 'r') : (a !== b ? 'fade' : '');
     // 从底栏点「榜单」回到榜单页时，子榜层级一并归位到智能体榜；返回键退回来的路径在 __onBack 里已先置 llm
     if (tab === 'rank' && sub !== 'other') st.rankMode = 'llm';
     st.tab = tab;
     var hi = (tab === 'game' && sub === 'book' || tab === 'workshop' || tab === 'setting' || tab === 'update' || tab === 'aasrc' || tab === 'storage' || tab === 'misc' || tab === 'thanks') ? 'mine' : tab;
-    [].forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === hi); });
+    navDirection = selectTab(hi);
     render(); page.scrollTop = 0;
     if (toTopEl) toTopEl.hidden = true;
   }
@@ -594,24 +602,29 @@
     dataDirty = false;
     page.onclick = null;
     var sig = viewSig();
-    if (!navAnim && sig !== lastSig) navAnim = 'fade';
+    var changed = !!lastSig && sig !== lastSig;
     lastSig = sig;
     try { VIEWS[st.tab](); } catch (e) { console.error(e); page.innerHTML = empty('这个页面出错了', String(e && e.message || e)); }
     syncScrollLock();
     upgradeSelects(page);
     renderCmpBar(); updateUsageBadge(); updateNewsBadge();
-    playPageAnim();
+    playPageAnim(changed);
   }
-  var tabs = $('#tabs');
   function measureNav() { document.documentElement.style.setProperty('--app-nav-height', tabs.offsetHeight + 'px'); }
   measureNav();
   if (w.ResizeObserver) new ResizeObserver(measureNav).observe(tabs);
+  var beforeWork = '';
   C.on('workVisible', function (visible) {
-    if (visible && w.Brawl) w.Brawl.close();
-    if (visible) tabs._previous = tabs.querySelector('.on');
-    var selected = visible ? tabs.querySelector('[data-tab=chat]') : tabs._previous;
-    if (selected) [].forEach.call(tabs.querySelectorAll('button'), function (b) { b.classList.toggle('on', b === selected); });
-    if (!visible) tabs._previous = null;
+    if (visible) {
+      if (w.Brawl) w.Brawl.close();
+      if (selectedTab !== 'chat') beforeWork = selectedTab;
+      motion.stop(page);
+      motion.enter($('.ch'), selectTab('chat'));
+    } else if (beforeWork) {
+      motion.stop($('.ch'));
+      motion.enter(page, selectTab(beforeWork));
+      beforeWork = '';
+    }
   });
   $('#tabs').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -621,6 +634,11 @@
       if (w.Chat && w.Chat.isOpen() && document.body.classList.contains('ch-open')) return;
       if (anyLayerOpen()) forceCloseLayers(true);
       if (w.Chat && w.Chat.open) w.Chat.open(); else toast('AI 工作还没加载好');
+      return;
+    }
+    if (t === selectedTab && t === st.tab && !anyLayerOpen() &&
+        (t === 'news' || t === 'mine' || t === 'rank' && st.rankMode === 'llm')) {
+      page.scrollTo({top:0,behavior:motion.quiet() ? 'auto' : 'smooth'});
       return;
     }
     go(t);

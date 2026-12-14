@@ -95,7 +95,7 @@
   }
   function finish(){
     $('.bf-pause').disabled=true;
-    var box=$('.bf-result');box.hidden=false;
+    var box=$('.bf-result');box.hidden=false;box.scrollTop=0;
     box.innerHTML='<small>终局 · '+time(match.time)+'</small><h3>'+esc(match.result.title)+'</h3>'+
       match.all.slice().sort(function(a,b){return b.damage-a.damage;}).map(function(a){
         return '<div><b style="color:'+color(a)+'">'+esc(a.name)+'</b><span>伤害 '+a.damage+'　技能 '+a.casts+' 次</span></div>';
@@ -123,10 +123,11 @@
       match.all.map(function(a){return '<p><b style="color:'+color(a)+'">'+esc(a.spec.model)+'</b><br>'+
         esc(a.skills.map(function(s){return s.spec.name;}).join('、'))+'　伤害 '+a.damage+'　淘汰 '+a.kills+'</p>';}).join('')+
       '<hr>'+match.log.map(function(e){return '<p>'+time(e.at)+'　'+esc(e.text)+'</p>';}).join('');
-    nextAt=0;schedule();
+    el.scrollTop=0;nextAt=0;schedule();
   }
   function dismiss(){
     $('.bf-report').hidden=true;
+    w.PageMotion.enter($('.bf-wrap'),-1,true);
     if(match.result&&loop){nextAt=performance.now()+4500;schedule();}
     else if(!match.result)pause(wasPaused);
   }
@@ -134,11 +135,17 @@
     if(!root)return;
     cancelAnimationFrame(frame);root.remove();root=canvas=c=match=null;
   }
+  function back(){
+    if(!root)return false;
+    if(!$('.bf-report').hidden)dismiss();
+    else {close();w.PageMotion.enter(d.getElementById('page'),-1);}
+    return true;
+  }
   function click(e){
     var b=e.target.closest('button');if(!b)return;
     if(b.hasAttribute('data-mode')){mode=Number(b.dataset.mode);start();return;}
     switch(b.dataset.bf){
-      case 'back':close();break;
+      case 'back':back();break;
       case 'pause':pause(!paused);break;
       case 'speed':speed=speed===4?1:speed*2;b.textContent=speed+'×';break;
       case 'loop':loop=!loop;b.setAttribute('aria-pressed',loop);b.textContent=loop?'连赛中':'自动连赛';
@@ -165,5 +172,5 @@
     canvas=$('canvas');background=stage();c=canvas.getContext('2d');c.scale(2,2);start();
   }
   d.addEventListener('visibilitychange',function(){if(root){prev=0;schedule();}});
-  w.Brawl={open:open,close:close,back:function(){if(!root)return false;if(!$('.bf-report').hidden)dismiss();else close();return true;}};
+  w.Brawl={open:open,close:close,back:back};
 })(window,document);

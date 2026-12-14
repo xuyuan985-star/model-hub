@@ -327,7 +327,16 @@
       }
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreN">再看 ' + Math.min(30, rows.length - shown.length) + ' 条</button></div>';
 
+      var oldBar = page.querySelector('#newsCats');
+      var previousX = oldBar && oldBar.scrollLeft || 0;
       page.innerHTML = html;
+      var strip = page.querySelector('#newsCats'), current = strip.querySelector('.on');
+      strip.scrollLeft = previousX;
+      if (current) {
+        var bounds = strip.getBoundingClientRect(), rect = current.getBoundingClientRect();
+        var shift = Math.min(0,rect.left - bounds.left - 12) + Math.max(0,rect.right - bounds.right + 12);
+        if (shift) strip.scrollBy({left:shift,behavior:oldBar && !w.PageMotion.quiet() ? 'smooth' : 'auto'});
+      }
       $('#newsQ').addEventListener('input', A.debounce(function (e) {
         st.newsQ = e.target.value; st.rankLimit = 50;
         var pos = e.target.selectionStart; render();
@@ -348,7 +357,7 @@
       var catBar = page.querySelector('#newsCats');
       if (catBar) catBar.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('[data-ncat]') : null;
-        if (!b) return;
+        if (!b || b.classList.contains('on')) return;
         st.newsCat = b.getAttribute('data-ncat') || 'all';
         st.rankLimit = 50;
         render();

@@ -22,48 +22,6 @@
 #dlgMask{animation:plMaskIn 180ms ease-out backwards}
 #dlgMask.out{animation:plMaskOut 140ms ease-in backwards;opacity:0}
 
-/* ---------- 3. 榜单分段内容换页 ----------
- * 新内容：淡入 + 下移 8px，150ms（与 subpage-rank.css 同选择器，靠后加载覆盖）。
- * 旧内容：innerHTML 重建时同步销毁，CSS 够不着，由 pagelink.js 挂 .pl-ghost 播 120ms 上移淡出。 */
-@keyframes plSegIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-#page.rk.pg-fade .rk-tabs ~ *:not(.seg-wrap){animation:plSegIn 150ms cubic-bezier(.22,1,.36,1) backwards}
-
-/* ---------- 4. 列表项 stagger ----------
- * 单项错峰 12ms（≤20ms）；前 10 条封顶 9*12=108ms，总上限 ≤120ms；
- * 第 11 条起不挂动画，长列表不新增合成层。 */
-@keyframes plRowIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-#page .row,#page .m-row,#page .un-row,#page .stagger-in{--pl-i:0}
-#page .row:nth-child(2),#page .m-row:nth-child(2),#page .un-row:nth-child(2),#page .stagger-in:nth-child(2){--pl-i:1}
-#page .row:nth-child(3),#page .m-row:nth-child(3),#page .un-row:nth-child(3),#page .stagger-in:nth-child(3){--pl-i:2}
-#page .row:nth-child(4),#page .m-row:nth-child(4),#page .un-row:nth-child(4),#page .stagger-in:nth-child(4){--pl-i:3}
-#page .row:nth-child(5),#page .m-row:nth-child(5),#page .un-row:nth-child(5),#page .stagger-in:nth-child(5){--pl-i:4}
-#page .row:nth-child(6),#page .m-row:nth-child(6),#page .un-row:nth-child(6),#page .stagger-in:nth-child(6){--pl-i:5}
-#page .row:nth-child(7),#page .m-row:nth-child(7),#page .un-row:nth-child(7),#page .stagger-in:nth-child(7){--pl-i:6}
-#page .row:nth-child(8),#page .m-row:nth-child(8),#page .un-row:nth-child(8),#page .stagger-in:nth-child(8){--pl-i:7}
-#page .row:nth-child(9),#page .m-row:nth-child(9),#page .un-row:nth-child(9),#page .stagger-in:nth-child(9){--pl-i:8}
-#page .row:nth-child(10),#page .m-row:nth-child(10),#page .un-row:nth-child(10),#page .stagger-in:nth-child(10){--pl-i:9}
-#page.pg-fade .row:nth-child(-n+10),#page.pg-in-l .row:nth-child(-n+10),#page.pg-in-r .row:nth-child(-n+10),
-#page.pg-fade .m-row:nth-child(-n+10),#page.pg-in-l .m-row:nth-child(-n+10),#page.pg-in-r .m-row:nth-child(-n+10),
-#page.pg-fade .un-row:nth-child(-n+10),#page.pg-in-l .un-row:nth-child(-n+10),#page.pg-in-r .un-row:nth-child(-n+10),
-#page.pg-fade .stagger-in:nth-child(-n+10),#page.pg-in-l .stagger-in:nth-child(-n+10),#page.pg-in-r .stagger-in:nth-child(-n+10){
-  animation:plRowIn 200ms cubic-bezier(.2,.8,.2,1) backwards;
-  animation-delay:calc(var(--pl-i,0) * 12ms);
-}
-#page.pg-fade .row:nth-child(n+11),#page.pg-in-l .row:nth-child(n+11),#page.pg-in-r .row:nth-child(n+11),
-#page.pg-fade .m-row:nth-child(n+11),#page.pg-in-l .m-row:nth-child(n+11),#page.pg-in-r .m-row:nth-child(n+11),
-#page.pg-fade .un-row:nth-child(n+11),#page.pg-in-l .un-row:nth-child(n+11),#page.pg-in-r .un-row:nth-child(n+11),
-#page.pg-fade .stagger-in:nth-child(n+11),#page.pg-in-l .stagger-in:nth-child(n+11),#page.pg-in-r .stagger-in:nth-child(n+11){animation:none}
-
-/* ---------- 5. tab 切换的 #page 方向感 ----------
- * 往右的 tab：内容从右侧 12px 滑入；往左：从左侧 12px 滑入；同 tab 内换页：纯淡入。
- * 240ms / 200ms 都短于 app.js 摘 pg-* 的 320ms 窗口，播完即回 none。 */
-@keyframes plInL{from{opacity:0;transform:translate3d(12px,0,0)}to{opacity:1;transform:none}}
-@keyframes plInR{from{opacity:0;transform:translate3d(-12px,0,0)}to{opacity:1;transform:none}}
-@keyframes plFade{from{opacity:0}to{opacity:1}}
-#page.pg-in-l{animation:plInL 240ms cubic-bezier(.22,1,.36,1) backwards}
-#page.pg-in-r{animation:plInR 240ms cubic-bezier(.22,1,.36,1) backwards}
-#page.pg-fade{animation:plFade 200ms ease-out backwards}
-
 /* ---------- 6. 抽卡 → 图鉴 → 详情 的层级 ----------
  * 进场由本文件给；退场（.gp-ov.out / #gpDetail.out / 卡面下滑）game.css 与 game-detail.css 已有，
  * 它们的 id + .out 特异性更高，本文件不碰退场。 */
@@ -76,24 +34,11 @@
    .gp.gp-entered .gp-btile 的 animation:none 特异性更高，已看过的那一屏不重播。 */
 .gp-btile{animation:plTileIn 200ms cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0) * 10ms)}
 
-/* ---------- 退场替身（pagelink.js 挂 .pl-ghost，播完即摘） ----------
- * 固定定位、不可点、溢出裁掉；z-index 压在 #page 内容之上、#sheetMask(10) 之下。
- * 替身内部一律不跑动画：克隆来的节点不能重播业务动画，也不能冒泡 animationend。 */
-@keyframes plGhostOut{from{opacity:1;transform:none}to{opacity:0;transform:translate3d(0,-8px,0)}}
-.pl-ghost{position:fixed;pointer-events:none;overflow:hidden;opacity:0;animation:plGhostOut 120ms ease-in backwards}
-.pl-ghost *{animation:none!important;transition:none!important}
-
 /* ---------- 系统「减少动态效果」：全部掐掉 ---------- */
 @media (prefers-reduced-motion:reduce){
   #sheet,#sheet.out,#sheetMask,#sheetMask.out,
   #dlg,#dlg.out,#dlgMask,#dlgMask.out,
-  #page.pg-fade,#page.pg-in-l,#page.pg-in-r,
-  #page.rk.pg-fade .rk-tabs ~ *:not(.seg-wrap),
-  #page.pg-fade .row,#page.pg-in-l .row,#page.pg-in-r .row,
-  #page.pg-fade .m-row,#page.pg-in-l .m-row,#page.pg-in-r .m-row,
-  #page.pg-fade .un-row,#page.pg-in-l .un-row,#page.pg-in-r .un-row,
-  #page.pg-fade .stagger-in,#page.pg-in-l .stagger-in,#page.pg-in-r .stagger-in,
-  .gp-ov,#gpDetail,.gp-btile,.pl-ghost{
+  .gp-ov,#gpDetail,.gp-btile{
     animation:none!important;
     animation-delay:0s!important;
     transition:none!important;

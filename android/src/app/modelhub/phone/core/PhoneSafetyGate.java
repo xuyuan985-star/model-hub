@@ -64,6 +64,9 @@ public final class PhoneSafetyGate {
         public boolean isAllow() { return kind == ALLOW; }
         public boolean isRefuse() { return kind == REFUSE; }
         public boolean needsConfirm() { return kind == CONFIRM; }
+        public boolean canAllowRound() {
+            return needsConfirm() && ordinary(reason);
+        }
     }
 
     /** 策略与任务态的取数口。 */
@@ -91,6 +94,10 @@ public final class PhoneSafetyGate {
     }
 
     public static final String SECRET_MESSAGE = "密码 / 验证码 / 支付框不代填也不代点。请 handoff 让用户输入。";
+
+    private static boolean ordinary(String reason) {
+        return "first-in-app".equals(reason) || "every-write".equals(reason);
+    }
 
     public static boolean isSecretTarget(TargetInfo t) {
         if (t == null) return false;
@@ -208,17 +215,20 @@ public final class PhoneSafetyGate {
 
         // R4-N10：敏感词命中的动作（支付 / 删除 / 提交一类）永远要确认，
         // 免确认档位（always / 本轮允许 / 免确认名单）只能覆盖 first-in-app 与 every-write。
-        boolean sensitive = reason.startsWith("sensitive:");
-        boolean waivable = "first-in-app".equals(reason) || "every-write".equals(reason);
-        boolean roundGranted = !sensitive && (tasks.hasGrant(pkg, reason)
-                || (p.alwaysAllowEnabled && p.alwaysAllowPackages.contains(pkg)));
-        boolean waived = waivable && (p.confirmMode == PhonePolicies.ConfirmMode.ALWAYS
-                || (p.confirmMode == PhonePolicies.ConfirmMode.TASK && tasks.isWaived()));
-        if (waived || (!forceOnce && roundGranted)) return Verdict.allow();
+        if (tasks.isConversation()) {
+            // Conversation choices supersede legacy global exemptions, in both directions.
+            if (ordinary(reason) && tasks.allowOrdinaryWrites()) return Verdict.allow();
+        } else {
+            boolean granted = !reason.startsWith("sensitive:") && (tasks.hasGrant(pkg, reason)
+                    || (p.alwaysAllowEnabled && p.alwaysAllowPackages.contains(pkg)));
+            boolean waived = ordinary(reason) && (p.confirmMode == PhonePolicies.ConfirmMode.ALWAYS
+                    || (p.confirmMode == PhonePolicies.ConfirmMode.TASK && tasks.isWaived()));
+            if (waived || (!forceOnce && granted)) return Verdict.allow();
+        }
 
         String action = describe(kind, target, app, typed, submit, coordinate);
         String body;
-        if ("first-in-app".equals(reason)) body = "允许 model-hub 在本任务中操作「" + app + "」？第一步：" + action;
+        if ("first-in-app".equals(reason)) body = "允许灵搭在「" + app + "」执行这一步？" + action;
         else body = action;
         String detail = "应用：" + app + "（" + pkg + "）"
                 + "\n原因：" + reasonLabel(reason);

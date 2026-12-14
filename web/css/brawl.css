@@ -33,3 +33,17 @@
 .bf-report p { font-size:14px; line-height:1.7; }
 .gp-play button[data-brawl] { color:var(--dian); }
 @media(max-width:410px){.gp-play button { padding:0 6px; font-size:12px; } .gp-play {gap:3px;} }
+
+@keyframes bfEntry { from { transform:translateX(16px); opacity:.7; } }
+@keyframes bfRosterIn { from { transform:translateY(6px); opacity:.65; } }
+@keyframes bfFinish { from { transform:scale(.95); opacity:0; } }
+.bf-wrap,.bf-report:not([hidden]) { animation:bfEntry .21s cubic-bezier(.2,.78,.22,1) backwards; }
+.bf-roster section { animation:bfRosterIn .18s ease-out backwards; transition:opacity .2s; }
+.bf-roster section:nth-child(2) { animation-delay:22ms; }
+.bf-roster section:nth-child(3) { animation-delay:44ms; }
+.bf-roster section:nth-child(4) { animation-delay:66ms; }
+.bf-roster i { transition:transform 90ms linear; }
+.bf-result:not([hidden]) { animation:bfFinish .24s cubic-bezier(.2,.78,.22,1) backwards; }
+.bf-result h3 { animation:bfRosterIn .21s .07s ease-out backwards; }
+#bfArena button { transition:transform .13s ease,color .15s,background-color .15s; }
+#bfArena button:active { transform:scale(.96); }

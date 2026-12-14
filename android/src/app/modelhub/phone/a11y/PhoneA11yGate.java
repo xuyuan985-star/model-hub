@@ -33,10 +33,18 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
      */
     @Override
     public String ask(String title, String body, String detail, long timeoutMs) {
+        return ask(title, body, detail, timeoutMs, false);
+    }
+
+    @Override public void setWaived(boolean on) {
+        if (overlay != null) overlay.setWaived(on);
+    }
+
+    @Override public String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
         if (!available()) return null;
         String decision;
         try {
-            decision = overlay.ask(title, body, detail, timeoutMs);
+            decision = overlay.ask(title, body, detail, timeoutMs, canAllowRound);
         } catch (Throwable t) {
             Log.w("ModelHub", "悬浮确认卡异常：" + t);
             return null;

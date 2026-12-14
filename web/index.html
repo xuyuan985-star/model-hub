@@ -76,6 +76,7 @@
 <script src="js/aa-parse.js"></script>
 <script src="js/norm.js"></script>
 <script src="js/core.js"></script>
+<script src="js/pagelink.js"></script>
 <script src="js/game-sound.js"></script>
 <script src="js/aa-api.js"></script>
 <script src="js/aa-extra.js"></script>
@@ -146,10 +147,8 @@
 <script src="js/tycoon.js"></script>
 <!-- game-fxload.js：首屏空闲预热 4 段特效 mp4 + 4 张 poster，game-video.js 用 GameFxLoad.take() 取热节点 -->
 <script src="js/game-fxload.js"></script>
-<!-- pagelink.js：榜单分段/图鉴换页/#gpOv/#gpDetail 的 120ms 退场替身，排在 motion.js 之前 -->
-<script src="js/pagelink.js"></script>
 <script src="js/access-guide.js"></script>
-<!-- motion.js 必须排在最后一个 <script>：rAF 观察六个整屏层开合，给 #page 挂 transform:scale(.98) 的从属运动 -->
+<!-- 整屏层观察器在各模块注册后启动 -->
 <script src="js/motion.js"></script>
 </body>
 </html>

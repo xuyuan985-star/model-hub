@@ -75,10 +75,12 @@ def check(browser):
     page.click('#tabs [data-tab=chat]')
     page.wait_for_selector('.ch')
     page.evaluate("original = document.querySelector('#q'); Core.emit('data','arena')")
-    page.wait_for_function("document.querySelector('#page').style.transform !== ''")
-    assert page.evaluate("original.isConnected")
+    # AI 工作和榜单同级。切到工作时底页不应做二次缩放，也不能提前刷新底页。
+    page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+    assert page.evaluate('''original.isConnected && getComputedStyle(document.querySelector('#page')).transform==='none'
+        && document.querySelector('#tabs [aria-current=page]').dataset.tab==='chat' ''')
     page.evaluate('Chat.close()')
-    page.wait_for_function("!original.isConnected && !document.querySelector('#page').style.transition")
+    page.wait_for_function("!original.isConnected && !PageMotion.running(document.querySelector('#page'))")
 
     def visit(selector):
         page.locator(selector).first.click()
@@ -224,7 +226,8 @@ def check_work(browser):
         cap.tools=true;
         Native.phoneAvailable=()=>true;
         Native.phoneTaskBegin=()=>true;
-        Native.phoneTaskState=()=>'{}';
+        Native.phoneTaskState=()=>'{"taskId":1}';
+        Native.phoneBindConversation=(id,owner)=>id===Chat.threadId() && owner===1;
         Native.phoneTaskCancelled=()=>false;
         Native.phoneTools=()=>JSON.stringify(['apps','open','tap','screen','run'].map(name=>({name})));
         Native.phoneRun=(name,args)=>{
@@ -262,6 +265,41 @@ def check_work(browser):
         Chat._internal.sessions()[0].msgs.at(-1).content==='计算器已打开' &&
         Chat._internal.sessions()[0].msgs.at(-1).use.total===22 &&
         !JSON.stringify(Chat._internal.sessions()).includes('private_content')""")
+    # 修改审批只影响当前会话。已经出现的确认卡不能因为用户改成 Full 自动放行。
+    page.evaluate("""() => {
+        window.decisions=[]; window.modes={}; window.ownerId=Chat.threadId();
+        Native.phoneApproval=id=>modes[id]||'ask';
+        Native.phoneChooseApproval=id=>{modes[id]='full'; __phoneApprovalChanged(id);return true;};
+        Native.phoneRun=name=>JSON.stringify(name==='task'?{ok:true}:
+            {ok:true,confirmId:'one',confirmRound:true,confirmBody:'普通操作'});
+        Native.phoneConfirm=(id,d)=>{
+            decisions.push(id+'-'+d);
+            return JSON.stringify({ok:true,result:id==='one'?
+              {text:'已完成',confirmId:'two',confirmRound:false,confirmBody:'需要单独确认'}:{text:'已完成'}})
+        };
+    }""")
+    page.fill('.ch-input textarea', '打开计算器')
+    page.click('.ch-action')
+    page.click('[data-task=allow]')
+    page.click('.pa-cf [data-phone-approval]')
+    assert page.evaluate("modes[ownerId]==='full' && !decisions.length")
+    assert 'Full' in page.inner_text('.wk-task [data-phone-approval]')
+    page.click('[data-cf=once]')
+    page.wait_for_function("document.querySelector('.pa-cf-body')?.textContent==='需要单独确认'")
+    assert not page.locator('.pa-cf [data-cf=task]').count()
+    page.click('[data-cf=once]')
+    page.wait_for_function('!Chat._internal.isBusy()')
+    assert page.evaluate("decisions.join()==='one-once,two-once'")
+    page.click('.ch-top [data-chact=new]')
+    page.click('.ch-top [data-chact=workspace]')
+    assert '每步询问' in page.inner_text('.wk-work [data-phone-approval]')
+    page.evaluate('window.__onBack()')
+    page.click('.ch-menu')
+    page.click('.ch-srow:not(.on) .ch-sopen')
+    page.click('.ch-top [data-chact=workspace]')
+    assert page.evaluate('Chat.threadId()===ownerId')
+    assert 'Full' in page.inner_text('.wk-work [data-phone-approval]')
+    page.evaluate('window.__onBack()')
     page.evaluate("""() => {
         Native.workState=()=>JSON.stringify({ready:true,bundled:true,remote:'',voice:false});
         window.workOps=[];
@@ -305,7 +343,8 @@ def check_work(browser):
         Native.phoneTaskBegin=()=>true;
         Native.phoneTaskEnd=()=>++ended;
         Native.phoneTaskCancelled=()=>false;
-        Native.phoneTaskState=()=>'{}';
+        Native.phoneTaskState=()=>'{"taskId":1}';
+        Native.phoneBindConversation=(id,owner)=>id===Chat.threadId() && owner===1;
         Native.phoneAvailable=()=>true;
         Native.phoneTools=()=>JSON.stringify(['open','tap','apps'].map(name=>({name})));
         Native.phoneRun=name=>{seen.push(name);return JSON.stringify({ok:true})};
@@ -652,6 +691,56 @@ def new_scene(browser,trial=False):
     return page
 
 
+def check_motion(browser):
+    pg=new_scene(browser)
+    errors=[]
+    pg.on('pageerror',lambda exc:errors.append(str(exc)))
+    pg.emulate_media(reduced_motion='no-preference')
+    # 在同一帧连续切换，方向以当前高亮的标签为准，只有一次入场。
+    assert pg.evaluate("""()=>{
+        const find=s=>document.querySelector(s);
+        for(const [tab,sign] of [['mine',1],['chat',-1],['game',1],['chat',-1],['rank',-1],['news',1]]) {
+            find('[data-tab='+tab+']').click();
+            const view=find(tab==='chat'?'.ch':'#page'), [a,...others]=view.getAnimations();
+            if (!a || others.length || find('#tabs [aria-current=page]').dataset.tab!==tab ||
+                !a.effect.getKeyframes()[0].transform.includes((sign*18)+'px') ||
+                getComputedStyle(view).opacity!=='1') return false;
+        }
+        return !find('.pl-ghost');
+    }""")
+    pg.wait_for_function("!PageMotion.running(document.querySelector('#page'))")
+    assert pg.evaluate("""()=>{let bar=document.querySelector('#tabs');
+        return Math.abs(new DOMMatrix(getComputedStyle(bar,'::before').transform).m41-bar.clientWidth*3/5)<1}""")
+    pg.locator('[data-ncat]').last.click()
+    pg.wait_for_function("document.querySelector('#newsCats .on').getBoundingClientRect().right<=innerWidth")
+    assert pg.evaluate("document.querySelector('#newsCats').scrollLeft>0")
+    pg.click('[data-tab=chat]')
+    pg.evaluate("""()=>{let a=Chat._internal;for(let i=0;i<8;i++){a.openSide();a.closeSide()}a.openSide()}""")
+    pg.wait_for_function("!PageMotion.running(document.querySelector('.ch-side'))")
+    assert pg.evaluate("document.querySelector('.ch-side').getBoundingClientRect().left===0")
+    pg.click('.wk-drawer [data-chact=usage]')
+    pg.wait_for_function("!PageMotion.running(document.querySelector('.ch-page'))")
+    assert pg.evaluate("""()=>{
+        const body=document.querySelector('.ch-page-body'), radio=body.querySelector('.wk-ranges');
+        for (const b of radio.children) b.click();
+        return radio.isConnected && body.isConnected && !body.parentElement.getAnimations().length &&
+            radio.querySelector('[aria-pressed=true]').dataset.chpv==='all';
+    }""")
+    pg.evaluate("""()=>{for(let i=0;i<6;i++){Chat.handleBack();Chat._internal.showUsagePage(false)}Chat.handleBack()}""")
+    pg.wait_for_function("[...document.querySelectorAll('.ch-page,.ch-shade,.ch-side')].every(el=>el.hidden)")
+    pg.evaluate('Chat._internal.openSide()')
+    pg.emulate_media(reduced_motion='reduce')
+    assert pg.evaluate("""()=>{
+        Chat.handleBack();
+        document.querySelector('[data-tab=rank]').click();
+        return document.querySelector('.ch-side').hidden && document.querySelector('.ch').hidden &&
+          !document.querySelector('#page').getAnimations().length && !document.querySelector('#tabs').getAnimations().length;
+    }""")
+    assert not errors,errors
+    pg.close()
+    print('Motion, fast reversals, navigation, ranges and reduced motion OK')
+
+
 def check_reader(browser):
     pg=new_scene(browser,True)
     fixture="""<html><main><aside>noise</aside><article><h1>Updates</h1>
@@ -791,6 +880,7 @@ if __name__ == '__main__':
         chromium = p.chromium.launch(headless=True)
         try:
             check(chromium)
+            check_motion(chromium)
             check_reader(chromium)
             check_shop(chromium)
             check_brawl(chromium)

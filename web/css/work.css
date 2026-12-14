@@ -46,9 +46,12 @@
 .ch input.wk-search { margin: 10px 0; }
 .wk-form input[type=checkbox] { margin-left: auto; width: 20px; height: 20px; accent-color: var(--zhu); }
 .wk-page .wk-line input[type=number] { margin: 0; flex: 1; }
-.wk-ranges { display: flex; gap: 4px; margin-bottom: 12px; background: var(--surface); padding: 4px; border-radius: 11px; }
-.wk-ranges button { flex: 1; min-height: 34px; border: 0; border-radius: 8px; color: var(--ink2); background: transparent; font: 500 13px var(--sans); }
-.wk-ranges [aria-pressed=true] { color: var(--zhu); background: var(--zhu-soft); font-weight: 700; }
+.wk-ranges { position:relative; display: flex; gap: 0; margin-bottom: 12px; background: var(--surface); padding: 4px; border-radius: 11px; }
+.wk-ranges::before { content:""; position:absolute; top:4px; bottom:4px; left:4px; width:calc((100% - 8px) / 5); background:var(--zhu-soft); border-radius:8px; pointer-events:none; transform:translateX(calc(100% * var(--slot,1))); transition:transform .2s cubic-bezier(.2,.78,.22,1); }
+.wk-ranges button { position:relative; flex: 1; padding:0; transition:color .16s; min-height: 34px; border: 0; border-radius: 8px; color: var(--ink2); background: transparent; font: 500 13px var(--sans); }
+.wk-ranges [aria-pressed=true] { color:var(--zhu); font-weight:700; }
+@keyframes wkTrend { from { transform:scaleY(.82); } }
+.wk-bars.changed i { transform-origin:bottom; animation:wkTrend 190ms cubic-bezier(.2,.78,.22,1); }
 .wk-numbers { margin: 8px 0; color: var(--ink2); font-size: 12px; }
 .wk-numbers b { display: block; margin-top: 5px; color: var(--ink); font: 700 21px var(--num); overflow-wrap: anywhere; }
 .wk-group { padding: 5px 0 12px; }
@@ -184,3 +187,8 @@ body.ch-open #toast { z-index:50; }
 .ws-heading button { font-size:28px; line-height:42px; min-width:28px; }
 #page .sp-page:not(.ws-main) .ws-heading { padding:0 16px; }
 #page .sp-page:not(.ws-main) .ws-scopes { margin-inline:16px; }
+
+.wk-approval { display:flex; width:100%; min-height:44px; padding:9px 12px; align-items:center; gap:8px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--ink2); font:500 13px var(--sans); }
+.wk-approval b { margin-left:auto; color:var(--zhu); font-weight:600; }
+.wk-approval:active { background:var(--zhu-soft); }
+.wk-task .wk-approval,.pa-cf .wk-approval { margin-top:10px; }

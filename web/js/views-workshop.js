@@ -84,8 +84,6 @@
       lastWs = key;
       lastWsAt = now;
       lastWsCls = '';
-      // 首次进工坊：整页入场归 app.js 的 #page pg-*，这里不挂；列表项 stagger 由 pagelink.css 的
-      // #page.pg-fade .row 承担（挂了自己的类也会被下面那条 refresh().then(render) 覆盖掉）。
       if (!prev) return '';
       var wasD = prev.charAt(0) === 'd', isD = key.charAt(0) === 'd';
       if (isD && !wasD) lastWsCls = ' sp-nav sp-push-in';        // 列表 → 详情
@@ -324,7 +322,10 @@
     function switchScope(e){
       if(e.target.closest('[data-ws-home]')){go('mine');return true;}
       var target=e.target.closest('[data-scope]');if(!target)return false;
-      st.scope=target.dataset.scope;st.detail=null;st.sumTok++;render();return true;
+      if (st.scope === target.dataset.scope) return true;
+      st.scope=target.dataset.scope;st.detail=null;st.sumTok++;render();
+      w.PageMotion.enter(page.querySelector('.ws-content'),st.scope==='app'?1:-1,true);
+      return true;
     }
     function workRows(){
       var inventory=w.Workbench.inventory(), q=st.workQuery.trim().toLowerCase();
@@ -352,19 +353,25 @@
       var api=w.Workbench,inv=api.inventory(),s=api.state();
       var status=inv.running?'运行中 · '+inv.count+' 个已安装 · '+inv.actions+' 个可调用动作':s.bundled?'未启动 · 浏览目录无需安装':'当前版本仅可浏览';
       page.innerHTML='<div class="sp sp-page ws-main">'+scopes()+
-        '<section class="ws-service"><div><b>本机插件服务</b><p>'+esc(status)+'</p></div>'+
+        '<div class="ws-content"><section class="ws-service"><div><b>本机插件服务</b><p>'+esc(status)+'</p></div>'+
         (s.bundled?'<button data-plugin-op="'+(inv.running?'stop':'start')+'">'+(inv.running?'停止':'启动')+'</button>':'')+'</section>'+
         '<input class="ws-query" type="search" maxlength="90" value="'+esc(st.workQuery)+'" placeholder="搜索名称、功能或动作" aria-label="搜索工作插件">'+
         '<div class="ws-filters">'+[['all','全部 '+inv.items.length],['installed','已安装'],['actions','可调用']].map(function(x){
           return '<button data-wfilter="'+x[0]+'" aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
         }).join('')+(inv.running?'<button data-plugin-op="refresh">刷新</button>':'')+'</div>'+
-        '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows()+'</div></div>';
+        '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows()+'</div></div></div>';
       var input=page.querySelector('.ws-query');
       input.oninput=function(){st.workQuery=input.value;page.querySelector('.ws-list').innerHTML=workRows();};
       page.onclick=async function(e){
         if(switchScope(e))return;
         var f=e.target.closest('[data-wfilter]');
-        if(f){st.workFilter=f.dataset.wfilter;render();return;}
+        if(f){
+          if(st.workFilter===f.dataset.wfilter)return;
+          st.workFilter=f.dataset.wfilter;
+          page.querySelectorAll('[data-wfilter]').forEach(function(b){b.setAttribute('aria-pressed',String(f===b));});
+          var list=page.querySelector('.ws-list');list.innerHTML=workRows();
+          w.PageMotion.enter(list,0,true);return;
+        }
         var use=e.target.closest('[data-use]');
         if(use){
           var action=use.dataset.use;
@@ -405,11 +412,11 @@
         if (st.dsrc === 'community') { var en = findCm(st.detail); if (en) loadSummary(en, false); }
         return;
       }
-      page.innerHTML = '<div class="sp sp-page' + wsNav() + '">' + scopes() + '<div class="seg-wrap"><div class="seg"><button data-seg="list" class="' + (st.seg === 'list' ? 'on' : '') + '">收录</button>' +
+      page.innerHTML = '<div class="sp sp-page' + wsNav() + '">' + scopes() + '<div class="ws-content"><div class="seg-wrap"><div class="seg"><button data-seg="list" class="' + (st.seg === 'list' ? 'on' : '') + '">收录</button>' +
         '<button data-seg="community" class="' + (st.seg === 'community' ? 'on' : '') + '">社区</button>' +
         '<button data-seg="installed" class="' + (st.seg === 'installed' ? 'on' : '') + '">已安装</button></div></div>' +
         eventsBar() +
-        (st.seg === 'list' ? listView() : st.seg === 'community' ? communityView() : installedView()) + '</div>';
+        (st.seg === 'list' ? listView() : st.seg === 'community' ? communityView() : installedView()) + '</div></div>';
       page.onclick = function (e) {
         if(switchScope(e))return;
         var seg = e.target.closest('[data-seg]');

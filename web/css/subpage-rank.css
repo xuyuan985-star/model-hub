@@ -1,5 +1,5 @@
 /* subpage-rank.css — 榜单「其他」五榜平级化 + 榜单子页面视觉统一（subui / t49）
- * 只读 app.css 的变量与质感；规则全部带 .rk / .oth- / .cn- / .sc- 前缀作用域（另有一段挂在 #page.rk.pg-fade 上做榜单分段内容过渡），不覆盖 subpage-mine.css（.sp / #dlg.sp）。
+ * 只读 app.css 的变量与质感；规则全部带 .rk / .oth- / .cn- / .sc- 前缀作用域，不覆盖 subpage-mine.css（.sp / #dlg.sp）。
  * 面向 Chrome 91 WebView：只写扁平选择器，不用 CSS 嵌套、逻辑伪类、容器查询、颜色混合函数与新色彩空间、属性注册。
  * 挂载位置：web/index.html 里 subpage-mine.css 之后、tycoon.css 之前（tycoon.css / motion.css 必须仍排最后）。
  */
@@ -52,12 +52,3 @@
 #sheet .tc-params .dgrid .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:500}
 #sheet .tc-params .dbtns{display:flex;gap:8px;margin-top:14px}
 #sheet .tc-params .dbtns .btn{flex:1;padding:10px 12px}
-
-/* ---------- 6. 榜单八段切换的内容过渡（纯 CSS，借 app.js 现有的 #page.pg-fade 窗口）
-   app.js render() 每次换段（viewSig 含 st.rankMode / st.priceMode / 筛选条件）都会给 #page 挂 pg-fade，320ms 后摘掉；
-   bindSeg 没有 class 钩子，过渡只能借这个窗口：分段条 .rk-tabs 自己不动，它后面的同级内容整块淡入并从下方 8px 归位。
-   旧内容由 app.js 的 innerHTML 重建同步销毁，「淡出上移」那一半纯 CSS 做不到；方向上与旧内容上移退出衔接。
-   150ms + 只动 opacity/transform + fill 只用 backwards：播完不占合成层，也不把 transform 压在元素上压住 :active 的 scale。
-   次级分段条（.seg-wrap：价格子页的 .pm、场景榜的 .sc-tabs）是导航不是内容，不参与。 */
-#page.rk.pg-fade .rk-tabs ~ *:not(.seg-wrap){animation:rkSegIn 150ms cubic-bezier(.22,1,.36,1) backwards}
-@keyframes rkSegIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

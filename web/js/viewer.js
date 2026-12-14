@@ -75,20 +75,7 @@
   var menuEl = null, moreBtn = null, menuOpen = false, menuTimer = 0;
   // ---------- 内容态切换衔接（只动 transform / opacity） ----------
   var curStage = null;      // 当前在屏的内容节点（.vw-stage）；body 里同一时刻只有一个
-  var swapTimer = 0;        // 退场定时器：旧内容淡完（140ms）才把新内容挂上去
-  var swapNodes = [];       // 正在淡出的旧内容节点，退场结束 / 被打断时一把清掉
-  var freshOpen = false;    // 刚从关闭态打开：首屏内容直接上屏，交给层自身的进场过渡
-  var stageAt = 0;          // 当前内容节点挂进 DOM 的时刻：同一拍里连着换时不做淡出
-
-  /** 掐掉退场定时器并摘掉所有正在淡出的旧节点（两个态绝不同屏）。 */
-  function clearSwap() {
-    if (swapTimer) { try { w.clearTimeout(swapTimer); } catch (e) { /* 句柄已失效 */ } swapTimer = 0; }
-    for (var i = 0; i < swapNodes.length; i++) {
-      var n = swapNodes[i];
-      if (n && n.parentNode) n.parentNode.removeChild(n);
-    }
-    swapNodes.length = 0;
-  }
+  var freshOpen = false;
 
   function ensure() {
     if (layer) return;
@@ -220,93 +207,21 @@
     ttlEl.querySelector('small').textContent = sub || '';
     if (url) layer.setAttribute('data-url', url);
   }
-  /** 用户把系统动效关掉了（prefers-reduced-motion）：内容切换直接换，不淡出也不淡入。 */
-  function reduced() {
-    try { return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
-  }
-
-  /** 退场/打断时把挂起的那次切换立刻落地：新内容马上上屏，旧内容立刻摘掉（不让半截内容跟着层一起退场）。 */
-  function flushSwap() {
-    if (swapTimer) { try { w.clearTimeout(swapTimer); } catch (e) { /* 句柄已失效 */ } swapTimer = 0; }
-    for (var i = 0; i < swapNodes.length; i++) {
-      var n = swapNodes[i];
-      if (n && n.parentNode) n.parentNode.removeChild(n);
-    }
-    swapNodes.length = 0;
-    var st = curStage;
-    if (!body || !st) return;
-    while (body.firstChild) body.removeChild(body.firstChild);
-    st.classList.remove('pre'); st.classList.remove('in'); st.classList.remove('on'); st.classList.remove('out');
-    body.appendChild(st);
-    stageAt = nowMs();
-    body.scrollTop = 0;
-  }
-
-  function nowMs() { return Date.now ? Date.now() : (+new Date()); }
-
-  /** 换正文内容：旧内容原地淡出（140ms）→ 摘掉 → 新内容淡入（160ms + 8px 上浮）。任何时刻只有一个态可见。
-   *  新内容先以 .pre（display:none）挂在旧内容前面 —— 调用方立刻就能在里面找到按钮挂事件，
-   *  查询也先命中新内容，但旧内容淡完之前它不占位、不上屏（两个态绝不同屏）。
-   *  连续两次 setBody（退场没走完 / 同一拍里连着换）时直接顶掉，只给最终内容做淡入。返回新内容节点。 */
+  // 内容就绪后在同一帧替换。无空白等待，退出时也不重新挂载播放器或重置阅读位置。
   function setBody(html, cls) {
     if (!body) return null;
     var next = el('div', 'vw-stage', html);
-    body.className = 'vw-body' + (cls ? ' ' + cls : '');
-    var first = freshOpen || !curStage;   // 首屏：层自己在进场，内容直接上屏，不叠第二层动效
-    var pending = !!swapTimer;            // 上一轮退场还没走完
+    var first = freshOpen || !curStage;
+    if (curStage) {
+      w.PageMotion.stop(curStage);
+      curStage.querySelectorAll('video,audio').forEach(function (media) { media.pause(); });
+    }
     freshOpen = false;
-    if (pending) clearSwap();             // 掐掉退场定时器 + 摘掉正在淡出的旧节点
-    var old = curStage;
+    body.className = 'vw-body' + (cls ? ' ' + cls : '');
+    body.replaceChildren(next);
+    body.scrollTop = 0;
     curStage = next;
-    var oldGone = !old || old.parentNode !== body || old.classList.contains('pre') || old.classList.contains('out');
-    var notShown = !oldGone && (nowMs() - stageAt) < 48;   // 同一拍里连着换：旧内容还没上屏，直接换，不做淡出
-    if (first || reduced()) {             // 不做衔接：首屏 / 用户关掉了动效
-      while (body.firstChild) body.removeChild(body.firstChild);
-      body.appendChild(next);
-      stageAt = nowMs();
-      body.scrollTop = 0;
-      return next;
-    }
-    if (pending || oldGone || notShown) { // 旧内容不在屏上：只给新内容做淡入
-      while (body.firstChild) body.removeChild(body.firstChild);
-      next.classList.add('in');
-      body.appendChild(next);
-      stageAt = nowMs();
-      body.scrollTop = 0;
-      void next.offsetWidth;
-      next.classList.add('on');
-      return next;
-    }
-    try {
-      var vs = old.querySelectorAll('video');
-      for (var i = 0; i < vs.length; i++) { try { vs[i].pause(); } catch (e) { /* 旧内容里的视频先停 */ } }
-    } catch (e2) { /* 没有 video 也无妨 */ }
-    old.classList.remove('in'); old.classList.remove('on');   // 摘掉淡入态，让 .out 的 140ms 淡出生效
-    old.classList.add('out');
-    swapNodes.push(old);
-    next.classList.add('pre');
-    body.insertBefore(next, old);         // 新内容排前面：查询先命中它（但 display:none，不可见）
-    var kids = body.children;
-    for (var j = kids.length - 1; j >= 0; j--) {
-      var k = kids[j];
-      if (k !== next && k !== old && k.parentNode) k.parentNode.removeChild(k);   // 清掉任何残留，绝不同屏
-    }
-    swapTimer = w.setTimeout(function () {
-      swapTimer = 0;
-      for (var i = 0; i < swapNodes.length; i++) {
-        var n = swapNodes[i];
-        if (n && n.parentNode) n.parentNode.removeChild(n);
-      }
-      swapNodes.length = 0;
-      if (!body || !curStage) return;
-      var st = curStage;
-      st.classList.remove('pre');
-      st.classList.add('in');
-      stageAt = nowMs();
-      body.scrollTop = 0;
-      void st.offsetWidth;
-      st.classList.add('on');
-    }, 150);
+    if (!first) w.PageMotion.enter(next, 0, true);
     return next;
   }
   function busy(on) {
@@ -363,7 +278,7 @@
     curKind = '';
     layer.classList.add('out');
     mask.classList.add('out');
-    flushSwap();               // 退场前把挂起的内容切换落地：新内容先上屏，再整体退场
+    w.PageMotion.stop(curStage);
     try {
       var vs = body.querySelectorAll('video');
       for (var i = 0; i < vs.length; i++) { try { vs[i].pause(); vs[i].removeAttribute('src'); vs[i].load(); } catch (e2) { /* 已经停了 */ } }
@@ -377,12 +292,12 @@
       layer.hidden = true; mask.hidden = true;
       layer.classList.remove('out'); mask.classList.remove('out');
       body.innerHTML = ''; busy(false);
-      curStage = null; clearSwap();
+      curStage = null;
       try {
         w.dispatchEvent(new w.CustomEvent('viewer:close', { detail: { kind: kind } }));
       } catch (e) { onLayerClosed(); }
       if (typeof onCloseCb === 'function') { try { onCloseCb(kind); } catch (e) {} }
-    }, 230);
+    }, opts.silent || w.PageMotion.quiet() ? 0 : 220);
     return true;
   }
 
