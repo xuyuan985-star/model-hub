@@ -550,12 +550,12 @@
 
   // ---------- 快捷提问（空会话引导区） ----------
   var QUICK = [
-    { t: '讲讲原理', d: '用大白话解释大模型', q: '用大白话给我讲讲大语言模型是怎么工作的，300 字以内。' },
-    { t: '写周报', d: '把要点扩成周报', q: '帮我把下面这些工作要点写成一份 200 字左右的中文周报：' },
-    { t: '翻译成英文', d: '中译英，语气自然', q: '把下面这段中文翻译成英文，语气自然一点：' },
-    { t: '看看代码', d: '找问题并给改法', q: '帮我看看这段代码有什么问题，并给出改法：' },
-    { t: '列个清单', d: '按优先级排序', q: '帮我列一个周末两天的出行准备清单，按优先级排序。' },
-    { t: '对比模型', d: '该选哪一个', q: '帮我对比一下 deepseek-chat 和 deepseek-reasoner 分别适合什么场景。' }
+    { t: '讲讲原理',icon:'chat', d: '用大白话解释大模型', q: '用大白话给我讲讲大语言模型是怎么工作的，300 字以内。' },
+    { t: '写周报',icon:'edit', d: '把要点扩成周报', q: '帮我把下面这些工作要点写成一份 200 字左右的中文周报：' },
+    { t: '翻译成英文',icon:'translate', d: '中译英，语气自然', q: '把下面这段中文翻译成英文，语气自然一点：' },
+    { t: '看看代码',icon:'linux', d: '找问题并给改法', q: '帮我看看这段代码有什么问题，并给出改法：' },
+    { t: '列个清单',icon:'list', d: '按优先级排序', q: '帮我列一个周末两天的出行准备清单，按优先级排序。' },
+    { t: '对比模型',icon:'rank', d: '该选哪一个', q: '帮我对比一下 deepseek-chat 和 deepseek-reasoner 分别适合什么场景。' }
   ];
 
   // ---------- 图层 ----------
@@ -565,14 +565,14 @@
   function quickTasks() {
     if(cfg.localId || !features().tools || !w.Workbench)return QUICK;
     var ws=w.Workbench.state(), items=[
-      {t:'电脑任务',d:ws.remote?'已连接 · 发任务':'配对 DSH 电脑端',tab:ws.remote?'':'pc',q:'发给电脑，帮我'},
-      {t:'查找插件',d:'搜索可用的扩展',q:'帮我查找能处理文档的插件'},
-      {t:'语音陪伴',d:'连续对话与朗读',tab:'voice'},
-      {t:'手机助手',d:'查询已安装的应用',q:'检查手机是否安装了计算器'}
+      {t:'电脑任务',icon:'pc',d:ws.remote?'已连接 · 发任务':'配对 DSH 电脑端',tab:ws.remote?'':'pc',q:'发给电脑，帮我'},
+      {t:'查找插件',icon:'plugin',d:'搜索可用的扩展',q:'帮我查找能处理文档的插件'},
+      {t:'语音陪伴',icon:'voice',d:'连续对话与朗读',tab:'voice'},
+      {t:'手机助手',icon:'phone',d:'查询已安装的应用',q:'检查手机是否安装了计算器'}
     ];
     return (trial ? [
-      {t:'画一张图',d:'描述画面，确认生成',q:'帮我画一张清晨的雪山，湖面倒映着金色的阳光'},
-      {t:'生成视频',d:'编排一段短镜头',q:'生成一段 5 秒横屏视频，镜头慢慢掠过晨雾中的松林'}
+      {t:'画一张图',icon:'photo',d:'描述画面，确认生成',q:'帮我画一张清晨的雪山，湖面倒映着金色的阳光'},
+      {t:'生成视频',icon:'video',d:'编排一段短镜头',q:'生成一段 5 秒横屏视频，镜头慢慢掠过晨雾中的松林'}
     ] : QUICK.slice(0,2)).concat(items);
   }
   var busy = false, opened = false, closeT = 0, subKind = '', popOpen = false, settingsOpen = false, personaOpen = false, personaEditId = '';
@@ -618,7 +618,7 @@
         '<button class="ch-menu" type="button" data-chact="side" aria-label="打开侧边栏">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h12"/></svg></button>' +
         '<button class="ch-ttl" type="button" data-chact="model" aria-label="切换模型">' +
-          '<span class="ch-ttl-row"><b></b><span class="ch-ttl-arr">›</span></span><small></small></button>' +
+          '<span class="ch-ttl-row"><b></b><span class="ch-ttl-arr">' + w.LingdaIcon('down') + '</span></span><small></small></button>' +
         '<button class="wk-link" type="button" data-chact="workspace">工具</button>' +
         '<button class="ch-act ch-new" type="button" data-chact="new" aria-label="新建对话">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' +
@@ -1245,8 +1245,10 @@
     var c = costOf(u, m);
     var money = m.local ? '本机运行' : trial && trial.inPeriod(m.at) ? '限时无限' : c.known ? ('约 ' + fmtCost(c.usd)) : '价格未知';
     var timeStr = ms > 0 ? (' · ' + (ms / 1000).toFixed(1) + 's') : '';
-    return '<div class="ch-usage"><span>' + (u.est ? '约 ' : '') + u.total.toLocaleString() + ' tok（' + u.inTok.toLocaleString() + ' 入 / ' + u.outTok.toLocaleString() + ' 出' +
-      (u.cr ? ' · 缓存 ' + u.hitRate + '%' : '') + '）' + timeStr + '</span><b>' + money + '</b></div>';
+    return '<details class="ch-usage"><summary><span>' + (u.est ? '约 ' : '') + u.total.toLocaleString() +
+      ' Token' + timeStr + '</span><b>' + money + '</b>' + w.LingdaIcon('down') + '</summary>' +
+      '<div>输入 ' + u.inTok.toLocaleString() + '　输出 ' + u.outTok.toLocaleString() +
+      (u.cr ? '　缓存 ' + u.hitRate + '%' : '') + '</div></details>';
   }
   var statsRange = '7d';
   function daily(offset) {
@@ -1368,7 +1370,8 @@
     var persona = sessionPersona(s);
     sm.textContent = st ? (cfg.localId ? '本机 · ' : '') + modelLabel() + (persona ? ' · ' + persona.name.split(' · ')[0] : '') : '选择模型';
     var phone = $('.ch-top [data-chact=workspace]',layer), enabled = st && !cfg.localId && features().tools;
-    phone.textContent = enabled ? '工具已开' : '工具';
+    phone.textContent = '工具';
+    phone.classList.toggle('enabled', !!enabled);
     phone.setAttribute('aria-label',enabled ? '工作工具，当前模型可提出工具请求' : '工作工具');
     inputEl.placeholder = enabled ? '发消息，或直接交代任务…' : '发消息或输入需求…';
     if(trial)updateModes();
@@ -1410,7 +1413,7 @@
             : '<p>连接自己的 API，或下载模型在本机运行。</p>' +
             '<div class="wk-actions"><button data-chact="settings">配置 API</button><button data-chact="localModels">本地模型</button></div>') +
         (st ? '<div class="ch-qs">' + quickTasks().map(function (q) {
-          return '<button class="ch-q" type="button" ' + (q.tab?'data-worktab="'+q.tab+'"':'data-chq="'+esc(q.q)+'"') + '><b>' + esc(q.t) + '</b><small>' + esc(q.d) + '</small></button>';
+          return '<button class="ch-q" type="button" ' + (q.tab?'data-worktab="'+q.tab+'"':'data-chq="'+esc(q.q)+'"') + '>' + w.LingdaIcon(q.icon) + '<b>' + esc(q.t) + '</b><small>' + esc(q.d) + '</small></button>';
         }).join('') + '</div>' : '') +
         '</div>';
     }
@@ -1436,9 +1439,9 @@
       h += '<div class="ch-msg ch-a' + (m.err ? ' ch-err' : '') + inCls(i) + '" data-mi="' + i + '"' + inSty(i) + '">' +
         '<div class="ch-col">' + metaOf(m) +
         '<div class="ch-bub">' + taskSummary(m.task) + msgInner(m) + computerHtml(m,i) +
-        '<div class="ch-tools"><button class="ch-mini" type="button" data-chcopy="1" data-mi="' + i + '">复制</button>' +
-        (m.content && !m.streaming ? '<button class="ch-mini" data-speak="'+i+'">朗读</button>' : '') +
-        (m.directPC?'':'<button class="ch-mini" type="button" data-chretry="' + i + '">重发</button>')+'</div>' +
+        '<div class="ch-tools"><button class="ch-mini" type="button" data-chcopy="1" data-mi="' + i + '">' + w.LingdaIcon('copy') + '复制</button>' +
+        (m.content && !m.streaming ? '<button class="ch-mini" data-speak="'+i+'">'+w.LingdaIcon('speak')+'朗读</button>' : '') +
+        (m.directPC?'':'<button class="ch-mini" type="button" data-chretry="' + i + '">' + w.LingdaIcon('retry') + '重发</button>')+'</div>' +
         '</div></div></div>';
     });
     if (agentReturn) {
@@ -1630,10 +1633,16 @@
   function taskSummary(task) {
     if (!task) return '';
     var names = w.PhoneAgent && w.PhoneAgent.toolNames || {};
-    return '<details class="wk-task-history"><summary>' + (task.work?'工具任务':'手机任务') + ' · ' + esc(task.status) + ' · ' +
-      task.steps.length + ' 步</summary>' + task.steps.map(function(row,i) {
-        return '<p>' + (i+1) + '　' + esc(names[row.tool] || row.tool) + (row.ok ? '　✓' : '　未完成') + '</p>';
-      }).join('') + (task.result?'<pre class="wk-output">'+esc(task.result)+'</pre>':'') + '</details>';
+    var rows = Array.isArray(task.steps) ? task.steps : [], failed = rows.filter(function(r){return !r.ok;}).length;
+    var status = failed && (task.status === '已完成' || task.status === '有步骤未完成') ? '已结束' : task.status;
+    var counts = rows.length ? (failed ? (rows.length-failed) + '/' + rows.length + ' 次成功' : rows.length + ' 次调用') : '';
+    return '<details class="wk-task-history"><summary>' + w.LingdaIcon(task.work?'list':'phone') +
+      '<strong>' + (task.work?'工具任务':'手机任务') + '</strong><span>' + esc(status) + '</span>' +
+      '<small>' + counts + '</small>' + w.LingdaIcon('down') + '</summary>' +
+      (rows.length ? '<ol>' + rows.map(function(row) {
+        return '<li class="' + (row.ok?'passed':'missed') + '"><span>' + esc(names[row.tool] || row.tool) + '</span><b>' +
+          (row.ok ? '成功' : esc(row.issue || '未成功')) + '</b></li>';
+      }).join('') + '</ol>' : '') + (task.result?'<pre class="wk-output">'+esc(task.result)+'</pre>':'') + '</details>';
   }
   function activeTaskHtml(card) {
     var ask = !!card.request, permission = card.request === 'permission';
@@ -1641,7 +1650,7 @@
       (card.reason ? '<p>' + esc(card.reason) + '</p>' : '') + '<p>' + esc(card.proposal) + '</p>' +
       (ask ? '<small>' + (card.work ? esc(card.work.hint) : card.lookup ? '只查询指定应用是否安装，不读取屏幕。' :
         '本轮可跨应用操作，屏幕文字会发到当前模型。敏感操作仍需单独确认。') + '</small>' :
-        '<small>已执行 ' + card.steps.length + ' 步</small>') +
+        '<small>已调用 ' + card.steps.length + ' 次工具</small>') +
       (!card.lookup && !card.work && w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') +
       (ask && card.work ? '<pre class="wk-output">'+esc(card.work.preview)+'</pre>' : '') +
       '<div>' + (permission ? '<button data-task="permission">无障碍设置</button>' : '') +
@@ -1771,7 +1780,7 @@
       var sub = C.ago(s.at || Date.now()) + ' · ' + n + ' 条' + (last && last.err ? ' · 有失败' : '');
       return '<div class="ch-srow' + (s.id === curId ? ' on' : '') + '" data-chsv="' + esc(s.id) + '">' +
         '<button class="ch-sopen" type="button" data-chside="open" data-chsv="' + esc(s.id) + '">' +
-        '<span class="ch-sopen-ic" aria-hidden="true">💬</span>' +
+        '<span class="ch-sopen-ic" aria-hidden="true">' + w.LingdaIcon('chat') + '</span>' +
         '<span class="ch-sopen-tx"><b>' + esc(titleOf(s)) + '</b><small>' + esc(sub) + '</small></span></button>' +
         '<button class="ch-smore" type="button" data-chside="menu" data-chsv="' + esc(s.id) + '" aria-label="更多操作">⋯</button>' +
         '</div>';
@@ -2468,6 +2477,7 @@
         if (inf.device) cfg.deviceLabel = inf.device + ' · Android ' + (inf.sdk || '');
       } catch (e) {}
     }
+    if (opts.panel === 'usage') showUsagePage(false);
     return Chat;
   }
   function close(switchingTab) {

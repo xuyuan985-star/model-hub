@@ -227,11 +227,8 @@ public final class PhoneSafetyGate {
         }
 
         String action = describe(kind, target, app, typed, submit, coordinate);
-        String body;
-        if ("first-in-app".equals(reason)) body = "允许灵搭在「" + app + "」执行这一步？" + action;
-        else body = action;
-        String detail = "应用：" + app + "（" + pkg + "）"
-                + "\n原因：" + reasonLabel(reason);
+        String body = action;
+        String detail = "应用包名  " + pkg + "\n" + reasonLabel(reason);
         return Verdict.confirm(pkg, reason, forceOnce, "需要你确认", body, detail);
     }
 
@@ -242,7 +239,8 @@ public final class PhoneSafetyGate {
         if (reason.equals("key")) return "按系统键（返回 / 主页 / 最近任务 / 通知栏）";
         if (reason.equals("unknown-app")) return "拿不到当前应用";
         if (reason.equals("every-write")) return "该应用每一步都要确认";
-        if (reason.equals("first-in-app")) return "本任务第一次操作这个应用";
+        if (reason.equals("first-in-app")) return "当前会话的普通操作需要确认";
+        if (reason.equals("sensitive:" + SensitiveWords.ICON_BUTTON_REASON)) return "按钮没有可核实的文字，请核对后再操作";
         if (reason.startsWith("sensitive:")) return "敏感动作（" + reason.substring("sensitive:".length()) + "）";
         return reason;
     }

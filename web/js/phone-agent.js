@@ -183,11 +183,11 @@
     return mode === 'full' ? 'Full · 本会话' : mode === 'task' ? '仅本轮' : '每步询问';
   }
   function approvalButton() {
-    return '<button class="wk-approval" type="button" data-phone-approval><span>手机审批</span><b>' +
-      approvalLabel() + '</b>›</button>';
+    return '<button class="wk-approval" type="button" data-phone-approval>' + w.LingdaIcon('approve') +
+      '<span>手机审批</span><b>' + approvalLabel() + '</b>' + w.LingdaIcon('arrow') + '</button>';
   }
   function chooseApproval() {
-    if (!has('phoneChooseApproval') || !N.phoneChooseApproval(thread())) toast('未更改审批，请在手机上点按重试');
+    if (!has('phoneChooseApproval') || !N.phoneChooseApproval(thread(),document.documentElement.dataset.theme==='dark')) toast('未更改审批，请在手机上点按重试');
   }
   w.__phoneApprovalChanged = function(id) {
     if (id !== thread()) return;
@@ -292,7 +292,7 @@
     if (st.opened && st.tab === 'run' && !st.sub) renderLog();
   }
   function logHtml() {
-    if (!st.log.length) return emptyState('还没有操作', '写下目标点「开始」。每一步都会记在这里；屏幕内容只回灌给模型，不留在记录里。');
+    if (!st.log.length) return '<p class="pa-log-note">操作步骤会显示在这里，记录中不保留屏幕正文。</p>';
     var K = { user: '你', model: '模型', tool: '工具', err: '出错', sys: '系统' };
     return st.log.map(function (e) {
       return '<div class="pa-lg k-' + e.kind + (e.tone ? ' t-' + e.tone : '') + '"><i class="pa-lg-k">' + (K[e.kind] || '记录') + '</i>' +
@@ -490,9 +490,12 @@
     if (c.begun) st.goal = c.previousGoal;
     var last = st.messages[st.messages.length-1], done = tone === 'done';
     var answer = done && last.role === 'assistant' ? last.content : '';
+    var status = c.cancelled ? '已取消' : !c.begun ? '未执行' : (!done && !c.result) ? '已停止' :
+      c.steps.some(function(s){return !s.ok;}) ? '已结束' :
+      c.action && (c.action.media||c.action.pc) ? '已提交' : '已完成';
     st.chat = null; st.messages = []; st.tools = []; st.log = []; st.step = 0;
     c.done({ok:true, action:c.action, text:answer || reason || '任务结束', usage:c.use, ms:Date.now()-c.base,
-      task:{work:!!c.work,result:c.result,steps:c.steps,status:c.action && (c.action.media||c.action.pc)?'已提交':(done||c.result)?'已完成':c.begun?'已停止':'未执行',requests:c.requests}});
+      task:{work:!!c.work,result:c.result,steps:c.steps,status:status,requests:c.requests}});
   }
 
   function start(goal) {
@@ -606,6 +609,16 @@
     });
   }
 
+  // Only store fixed labels, never external UI text, tool arguments or errors.
+  function attemptIssue(res) {
+    if (res.cancelled || res.error === 'cancelled') return '已取消';
+    var why = String(res.error || '');
+    if (/多个匹配项|目标不唯一/.test(why)) return '目标重名';
+    if (/重新读屏|屏幕已更新|重新 screen|编号.*过期/.test(why)) return '需重新读屏';
+    if (/超时/.test(why)) return '等待超时';
+    return '未成功';
+  }
+
   function runCalls(calls, i) {
     var owner = st.messages;
     if (deferTask(owner, function () { runCalls(calls, i); })) return;
@@ -646,8 +659,12 @@
       var bad = !!(res.isError || res.ok === false);
       addLog(bad ? 'err' : 'tool', name, argsSummary(args) + (res.error ? '\n' + clip(String(res.error), 200) : ''), bad ? 'bad' : '');
       if (st.chat) {
-        st.chat.steps.push({tool:name,ok:!bad});
+        st.chat.steps.push(bad ? {tool:name,ok:false,issue:attemptIssue(res)} : {tool:name,ok:true});
         report(bad ? '步骤未完成' : '已' + toolNames[name]);
+      }
+      if (bad && st.chat && (res.cancelled || res.error === 'cancelled')) {
+        st.chat.cancelled = true;
+        return finish('操作已取消或确认超时，后续步骤未执行。', 'bad', 'user');
       }
       if (bad && name === 'open') return finish('应用打开后没有确认目标界面，操作已停止。', 'bad');
       noteSnapshot(res);
@@ -1307,19 +1324,20 @@
     } else if (!st.a11y) h += guideHtml();
     var ch = w.Chat, model = ch && ch.state(), flags = ch && ch.features();
     if (model && flags) {
-      h += '<div class="wk-agent-status"><b>' + esc(model.model || '未选模型') + '</b><span>' +
-        (flags.local ? '请选择云端模型' : !model.hasKey ? '请配置 API' : flags.tools ? '工具调用已开启' : '请在 API 设置勾选工具调用') + '</span></div>';
+      var ready = flags.tools && !flags.local && model.hasKey && st.a11y;
+      h += '<div class="wk-agent-status' + (ready ? ' ready' : '') + '"><b>' + esc(model.model || '未选模型') + '</b><span>' +
+        (flags.local ? '请选择云端模型' : !model.hasKey ? '请配置 API' : flags.tools ? (st.a11y ? '可操作手机' : '仅查询应用') : '需开启工具调用') + '</span></div>';
     }
     h += approvalButton() + '<div class="pa-isl-in" data-isl></div>';
     if (st.running) {
       h += '<div class="pa-card"><div class="pa-row-act"><button class="btn" data-pa="act:dialog">返回当前对话</button>' +
         '<button class="btn main" data-pa="act:stop">停止任务</button></div></div>';
     } else {
-      h += '<div class="pa-card"><b>在聊天中交代任务</b>' +
-        '<p class="wk-hint">使用当前话题的模型和人格卡。模型提出操作后，你可以在聊天里确认，也可以拒绝。</p>' +
+      h += '<div class="pa-card pa-compose"><b>交给当前对话</b>' +
+        '<p class="wk-hint">确认任务后，当前模型可以获取执行所需的屏幕文字。</p>' +
         '<textarea class="pa-ta" id="paGoal" rows="3" placeholder="例如，打开计算器，计算 12 + 34">' + esc(st.goal) + '</textarea>' +
         '<div class="pa-row-act"><button class="btn main" data-pa="act:start">发送到当前对话</button>' +
-        '<button class="btn" data-pa="act:dialog">回到聊天</button></div></div>';
+        '</div></div>';
     }
     h += '<div class="pa-log" id="paLog">' + logHtml() + '</div>';
     return h;
@@ -1353,7 +1371,7 @@
     layer.innerHTML =
       '<header class="pa-top">' +
         '<button class="pa-back" type="button" data-pa="act:close" aria-label="返回">‹</button>' +
-        '<div class="pa-ttl"><i class="pa-seal">机</i><span><b>手机助手</b><small>应用查询与操作任务</small></span></div>' +
+        '<div class="pa-ttl"><span><b>手机助手</b><small>应用查询与跨应用操作</small></span></div>' +
         '<button class="pa-act" type="button" data-pa="act:refresh" aria-label="刷新">' + ICON_REFRESH + '</button>' +
       '</header>' +
       '<nav class="pa-tabs" role="tablist">' +
@@ -1387,13 +1405,6 @@
     else if (st.tab === 'trace') loadTrace();
   }
   var lastView = '';
-  /** 层内换页（切 tab / 进子页 / 回列表）时给正文一个 180ms 的入场过渡；同一个视图反复重画不重播。 */
-  function playSwap() {
-    if (!bodyEl) return;
-    bodyEl.classList.remove('pa-swap');
-    void bodyEl.offsetWidth;      // 强制回流：同一个动画类才能重新播放
-    bodyEl.classList.add('pa-swap');
-  }
   function render() {
     if (!layer) return;
     $$('[role="tab"]', layer).forEach(function (b) {
@@ -1405,7 +1416,13 @@
     bodyEl.innerHTML = st.sub ? subHtml() : (st.tab === 'policy' ? policyHtml() : (st.tab === 'skills' ? skillsHtml() : (st.tab === 'trace' ? traceHtml() : runHtml())));
     if (st.sub) bodyEl.scrollTop = 0; else bodyEl.scrollTop = top;
     var view = st.tab + '|' + (st.sub ? st.sub.kind : '');
-    if (view !== lastView) { lastView = view; playSwap(); }
+    if (view !== lastView) {
+      var tabs = ['run','policy','skills','trace'], before = lastView.split('|')[0];
+      var next = before === st.tab ? !!st.sub : tabs.indexOf(st.tab) > tabs.indexOf(before);
+      if (lastView) w.PageMotion.enter(bodyEl, next ? 1 : -1, true);
+      bodyEl.scrollTop = 0;
+      lastView = view;
+    }
     bindHold(bodyEl);
     islandSig = '';      // 页面刚重画，页内任务面板是空的，强制整块重绘一次
     renderIsland();
@@ -1487,7 +1504,11 @@
     if (!el || el.disabled) return;
     var spec = el.getAttribute('data-pa') || '', i = spec.indexOf(':');
     var kind = i < 0 ? spec : spec.slice(0, i), arg = i < 0 ? '' : spec.slice(i + 1);
-    if (kind === 'tab') { st.tab = arg; st.sub = null; st.armed = ''; loadTab(); render(); return; }
+    if (kind === 'tab') {
+      if (arg === st.tab && !st.sub) return;
+      st.tab = arg; st.sub = null; st.armed = ''; loadTab(); render();
+      return;
+    }
     if (kind === 'act') { doAct(arg); return; }
     if (kind === 'revoke-agent') { revokeAgentReturn(); return; }
     if (kind === 'relock') { setUnlock(arg, false); return; }

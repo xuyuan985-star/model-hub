@@ -63,6 +63,8 @@ public final class PhoneTasks {
     private final Set<String> approved = new LinkedHashSet<String>();
     private final Set<String> grants = new LinkedHashSet<String>();
     // A conversation preference belongs to one task lifetime. Never carry it across endLocked.
+    public interface ApprovalWriter { void rememberFull(String id); }
+    private ApprovalWriter approvalWriter;
     private String conversation;
     private String approval = "ask";
     private boolean waived;
@@ -162,6 +164,7 @@ public final class PhoneTasks {
         paused = false;
         pausedAt = 0L;
         conversation = null;
+        approvalWriter = null;
         approval = "ask";
         approved.clear();
         grants.clear();
@@ -192,9 +195,14 @@ public final class PhoneTasks {
     // ------------------------------------------------------------------ 授权
 
     public synchronized boolean attachConversation(String id, long owner, boolean full) {
+        return attachConversation(id, owner, full, null);
+    }
+
+    public synchronized boolean attachConversation(String id, long owner, boolean full, ApprovalWriter writer) {
         if (!active || owner != taskId || id == null || id.isEmpty()) return false;
         if (conversation != null) return conversation.equals(id);
         conversation = id;
+        approvalWriter = writer;
         approval = full ? "full" : "ask";
         return true;
     }
@@ -207,6 +215,14 @@ public final class PhoneTasks {
         if (approvalFor(id) == null || owner != taskId) return false;
         if (!"ask".equals(mode) && !"task".equals(mode) && !"full".equals(mode)) return false;
         approval = mode;
+        return true;
+    }
+
+    // Called only for a confirmed ordinary action on our native overlay.
+    public synchronized boolean allowConversation(long generation) {
+        if (!active || lifecycle != generation || conversation == null || approvalWriter == null) return false;
+        approvalWriter.rememberFull(conversation);
+        approval = "full";
         return true;
     }
 

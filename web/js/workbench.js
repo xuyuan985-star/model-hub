@@ -152,7 +152,8 @@
   function esc(x){return ctx.esc(String(x||''));}
   function button(action,label,primary){return '<button type="button" class="'+(primary?'wk-primary':'wk-link')+'" data-work="'+action+'">'+esc(label)+'</button>';}
   function header(id,name,detail){
-    return '<button type="button" class="wk-option" data-work="tab-'+id+'" aria-expanded="'+(id===section)+'"><span><b>'+name+'</b><small>'+esc(detail)+'</small></span>'+(id===section?'−':'＋')+'</button>';
+    return '<button type="button" class="wk-option" data-work="tab-'+id+'" aria-expanded="'+(id===section)+'">'+
+      w.LingdaIcon(id)+'<span><b>'+name+'</b><small>'+esc(detail)+'</small></span>'+w.LingdaIcon('down')+'</button>';
   }
   function workshop(c){
     if(w.RemoteUI)w.RemoteUI.leave();
@@ -202,9 +203,9 @@
     var s=state();
     var h='<div class="wk-line wk-identity">'+(ctx.avatar?'<img class="wk-avatar" src="'+esc(ctx.avatar)+'" alt="">':'<img width="40" height="40" src="assets/lingda.svg" alt="">')+
       '<b>'+esc(ctx.persona||'灵搭')+'<small>'+esc(ctx.model||'未选择模型')+'</small></b><button data-chact="personas" class="wk-link">人格卡</button></div>'+
-      '<p class="wk-hint">'+(ctx.tools?'直接在对话中交代任务，执行前会展示操作内容。':'手动工具可独立使用。让模型调用工具，请在 API 设置中选择支持工具的模型。')+'</p>'+
-      '<button class="wk-option" data-chact="phone"><span><b>手机助手</b><small>管理手机操作权限、技能和任务记录</small></span>›</button>'+
-      (w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') +
+      '<p class="wk-hint">'+(ctx.tools?'当前模型可调用工具。任务开始前可查看操作内容。':'可手动使用下方工具。对话调用需在 API 设置里开启工具能力。')+'</p>'+
+      '<div class="wk-handset"><button class="wk-option" data-chact="phone">'+w.LingdaIcon('phone')+'<span><b>手机助手</b><small>操作权限、技能与任务记录</small></span>'+w.LingdaIcon('arrow')+'</button>'+
+      (w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') + '</div>' +
       header('linux','本机 Linux',s.phase||(s.ready?'已就绪 · 统计、去重和校验':s.bundled?'首次使用需展开运行环境':'当前安装包未包含运行环境'));
     if(section==='linux'){
       h+='<div class="wk-group">'+(s.ready?'<select id="wkMode" aria-label="文本工具">'+Object.keys(modes).map(function(m){return '<option value="'+m+'" '+(m===chosen?'selected':'')+'>'+modes[m]+'</option>';}).join('')+'</select>'+
@@ -226,8 +227,8 @@
         '<p class="wk-hint">填写你电脑上 dsh web 服务的 HTTPS 配对链接。连接只在应用运行期间有效，不会把链接交给模型。</p>'+
         '<input id="wkPair" type="password" autocomplete="off" placeholder="https://主机/?token=…">'+button('pair','连接电脑',true))+'</div>';
     }
-    h+='<button class="wk-option" data-work="workshop"><span><b>插件工坊</b><small>'+
-      (s.plugins?actions.length+' 个动作可用 · 管理工作与 App 插件':'AI 工作插件与 App 插件')+'</small></span>›</button>';
+    h+='<button class="wk-option" data-work="workshop">'+w.LingdaIcon('plugin')+'<span><b>插件工坊</b><small>'+
+      (s.plugins?actions.length+' 个动作可用 · 管理工作与 App 插件':'AI 工作插件与 App 插件')+'</small></span>'+w.LingdaIcon('arrow')+'</button>';
     h+=header('voice','语音陪伴',ctx.auto()?'当前对话自动朗读':'跟随当前人格卡 · 中文朗读');
     if(section==='voice')h+='<div class="wk-group"><p class="wk-hint">'+(s.offlineVoice?'中英离线识别，连续对话只把识别文字发给当前模型。':s.voice?'使用系统语音识别，识别后可编辑再发送。':'本机未提供语音识别服务，可用输入法语音输入。')+'自动朗读使用本机离线中文语音。</p>'+
       '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入'):'')+'</div>';

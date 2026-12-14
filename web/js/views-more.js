@@ -172,11 +172,9 @@
         html += '<div class="alert-bar"><b>额度提醒：</b>' + alerts.map(function (x) { return esc(x.name) + ' ' + esc(x.msg); }).join('；') + '</div>';
       }
       if (!info.length) {
-        html += '<div class="card sp-empty-card"><div class="empty">' +
-          '<i class="sp-ico">🔑</i>' +
-          '<div class="sp-empty-tx"><b>还没有添加密钥</b>' +
-          '<p>密钥仅存在本机硬件加密存储中，不上传、不备份。</p></div>' +
-          '<div class="btns"><button class="btn main" id="add">添加密钥</button></div></div></div>';
+        html += '<button class="mine-balance" id="add">' + w.LingdaIcon('key') +
+          '<span><b>添加余额查询账号</b><small>按需添加，与 AI 工作的对话密钥分开管理</small></span>' +
+          w.LingdaIcon('arrow') + '</button>';
         return html;
       }
       html += '<div class="list boxed">' + info.map(function (a) {
@@ -440,12 +438,22 @@
     }
 
     function viewMine() {
-      page.innerHTML = '<div class="sp sp-page' + navCls('mine') + '">' +
-        '<div class="sec">额度账号</div>' + usageHtml() +
-        '<div class="sec">工具与设置</div><div class="list boxed">' +
-        '<button class="un-row" id="phoneOpen"><span>手机助手</span><span class="ar">›</span></button>' +
-        '<button class="un-row" id="wsOpen"><span>插件工坊</span><span class="ar">›</span></button>' +
-        '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div></div>';
+      var model = w.Chat && w.Chat.state();
+      var current = model && model.hasKey && model.model;
+      function action(id, icon, label) {
+        return '<button class="un-row mine-action" id="' + id + '">' + w.LingdaIcon(icon) +
+          '<span>' + label + '</span>' + w.LingdaIcon('arrow') + '</button>';
+      }
+      page.innerHTML = '<div class="sp sp-page ld-mine' + navCls('mine') + '">' +
+        '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
+        '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
+        '</small></span>' + w.LingdaIcon('arrow') + '</button></section>' +
+        '<div class="sec">工作与工具</div><div class="list boxed">' +
+        action('mineUsage','rank','用量统计') + action('phoneOpen','phone','手机助手') +
+        action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
+        '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
+      $('#mineChat').onclick = function () { w.Chat.open(); };
+      $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
       bindUsage(page);
       $('#phoneOpen').onclick = function () { if (w.PhoneAgent) w.PhoneAgent.open(); };
       $('#wsOpen').onclick = function () { go('workshop'); };

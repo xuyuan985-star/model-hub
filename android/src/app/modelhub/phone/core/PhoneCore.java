@@ -100,6 +100,7 @@ public final class PhoneCore implements ToolHost {
     private long appCacheTtlMs = 30_000L;
 
     private volatile ScreenSnapshot lastScreen;
+    private long screenOwner = -1;
     private volatile String lastImageScreenId;
     private volatile long lastImageAt;
     private volatile boolean lastImageHadTree;
@@ -231,7 +232,14 @@ public final class PhoneCore implements ToolHost {
                 } else {
                     String blocked = admit();
                     if (blocked != null) res = stopped(blocked);
-                    else res = dispatch(name, args, argsJson);
+                    else {
+                        if (screenOwner != tasks.lifecycle()) {
+                            lastScreen = null;
+                            lastImageScreenId = null;
+                            screenOwner = tasks.lifecycle();
+                        }
+                        res = dispatch(name, args, argsJson);
+                    }
                 }
             }
         } catch (Throwable t) {
@@ -479,7 +487,7 @@ public final class PhoneCore implements ToolHost {
     private String requireDriver() {
         PhoneDriver d = driver();
         if (d == null || !d.available()) {
-            return "无障碍服务没有开启，手机操控不可用。请让用户在 系统设置 → 无障碍 里打开 model-hub 的服务后重试。";
+            return "无障碍服务没有开启，手机操控不可用。请让用户在 系统设置 → 无障碍 里打开灵搭的服务后重试。";
         }
         try {
             if (d.screenOff()) {
@@ -865,8 +873,10 @@ public final class PhoneCore implements ToolHost {
         act.elementId = id == null ? -1 : id.intValue();
         act.targetText = text;
         act.longPress = longPress;
-        TargetInfo target = id == null ? null : safeTarget(screen, act.elementId);
-        if (id != null && target == null) return err("这个编号在屏幕 " + screen + " 上找不到，请重新读屏。");
+        String problem = PhoneActionTarget.bind(act, lastScreen);
+        if (problem != null) return err(problem);
+        TargetInfo target = safeTarget(act.screenId, act.elementId);
+        if (target == null) return err("屏幕已更新，请重新读屏。");
         return write(act, longPress ? PhoneSafetyGate.WriteKind.LONG_TAP : PhoneSafetyGate.WriteKind.TAP,
                 target, null, false, null, "tap");
     }
@@ -885,8 +895,10 @@ public final class PhoneCore implements ToolHost {
         act.targetText = targetText;
         act.text = text;
         act.submit = submit;
-        TargetInfo target = id == null ? null : safeTarget(screen, act.elementId);
-        if (id != null && target == null) return err("这个编号在屏幕 " + screen + " 上找不到，请重新读屏。");
+        String problem = PhoneActionTarget.bind(act, lastScreen);
+        if (problem != null) return err(problem);
+        TargetInfo target = safeTarget(act.screenId, act.elementId);
+        if (target == null) return err("屏幕已更新，请重新读屏。");
         return write(act, PhoneSafetyGate.WriteKind.TYPE, target, text, submit, null, "type");
     }
 
@@ -900,7 +912,11 @@ public final class PhoneCore implements ToolHost {
         act.elementId = id == null ? -1 : id.intValue();
         act.targetText = PhoneArgs.str(a, "text");
         act.direction = direction;
-        return write(act, PhoneSafetyGate.WriteKind.SCROLL, null, null, false, null, "scroll");
+        String problem = PhoneActionTarget.bind(act, lastScreen);
+        if (problem != null) return err(problem);
+        TargetInfo target = act.elementId > 0 ? safeTarget(act.screenId, act.elementId) : null;
+        if (act.elementId > 0 && target == null) return err("屏幕已更新，请重新读屏。");
+        return write(act, PhoneSafetyGate.WriteKind.SCROLL, target, null, false, null, "scroll");
     }
 
     private Res toolKey(Map<String, Object> a) {
@@ -1120,6 +1136,11 @@ public final class PhoneCore implements ToolHost {
             boolean canAllowRound = v.canAllowRound() && tasks.isConversation();
             String decision = askOverlay(v.title, v.body, v.detail, canAllowRound);
             if (owner != tasks.lifecycle() || stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE);
+            if ("full".equals(decision)) {
+                if (!canAllowRound || !tasks.allowConversation(owner)) return stopped("会话已变更，未开启 Full。");
+                refreshApproval();
+                decision = "once";
+            }
             if (canAllowRound && "task".equals(decision)) {
                 tasks.allowRound(owner);
                 refreshApproval();
@@ -1349,6 +1370,7 @@ public final class PhoneCore implements ToolHost {
         ToolOutput o = new ToolOutput();
         o.ok = false;
         o.isError = true;
+        o.cancelled = res.out.cancelled;
         o.text = sb.toString();
         o.error = res.out.error != null && !res.out.error.isEmpty() ? res.out.error : res.out.text;
         o.snapshot = st.screen;
@@ -1590,7 +1612,12 @@ public final class PhoneCore implements ToolHost {
                 if (stopRequested || tasks.lifecycle() != owner || tasks.isPaused())
                     return failed("等待新界面时任务已停止或暂停。");
                 s = readScreen(false, false);
-                if (expected == null || (s != null && expected.equals(s.packageName))) break;
+                if (expected == null) break;
+                if (s != null && expected.equals(s.packageName)) {
+                    // The launch window can own the package before the controls are attached.
+                    // Wait briefly for a usable tree. Never replay a tap or relaunch the app.
+                    if (attempt >= 3 || s.secure || (s.elements != null && !s.elements.isEmpty())) break;
+                }
                 s = null;
             }
             if (expected != null && s == null)
@@ -2071,6 +2098,7 @@ public final class PhoneCore implements ToolHost {
         ToolOutput o = new ToolOutput();
         o.ok = false;
         o.isError = true;
+        o.cancelled = "cancel".equals(code);
         o.error = message;
         o.text = message;
         return new Res(o, "denied", code);
@@ -2128,6 +2156,7 @@ public final class PhoneCore implements ToolHost {
         m.put("error", o.error == null ? "" : o.error);
         m.put("dataJson", o.dataJson == null ? "" : o.dataJson);
         m.put("isError", Boolean.valueOf(o.isError));
+        if (o.cancelled) m.put("cancelled", true);
         m.put("confirmId", o.confirmId == null ? "" : o.confirmId);
         m.put("confirmTitle", o.confirmTitle == null ? "" : o.confirmTitle);
         m.put("confirmBody", o.confirmBody == null ? "" : o.confirmBody);

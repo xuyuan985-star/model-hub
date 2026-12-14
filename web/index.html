@@ -41,11 +41,12 @@
 <link rel="stylesheet" href="css/game-fx2.css">
 <!-- pagelink.css：全站子页面衔接动效层（t41），排在 subpage-*/game-* 之后、motion.css 之前 -->
 <link rel="stylesheet" href="css/pagelink.css">
-<!-- motion.css 必须排在最后一个 <link>：整屏层进退场 + 底页 #page 的从属过渡，同特异性下靠后加载覆盖各模块声明 -->
-<link rel="stylesheet" href="css/motion.css">
 <link rel="stylesheet" href="css/work.css">
 <link rel="stylesheet" href="css/brawl.css">
 <link rel="stylesheet" href="css/access-guide.css">
+<link rel="stylesheet" href="css/lingda.css">
+<!-- 整屏动效在各模块样式之后加载 -->
+<link rel="stylesheet" href="css/motion.css">
 </head>
 <body>
 <div id="app">
@@ -76,6 +77,7 @@
 <script src="js/aa-parse.js"></script>
 <script src="js/norm.js"></script>
 <script src="js/core.js"></script>
+<script src="js/icons.js"></script>
 <script src="js/pagelink.js"></script>
 <script src="js/game-sound.js"></script>
 <script src="js/aa-api.js"></script>

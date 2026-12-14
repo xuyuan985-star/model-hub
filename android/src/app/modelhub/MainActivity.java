@@ -1519,8 +1519,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean phoneBindConversation(String id, long owner) {
             PhoneCore core = phoneCore();
+            final android.content.SharedPreferences prefs = phoneApprovals();
             if (!validChat(id) || core == null || !core.tasks().attachConversation(
-                    id, owner, phoneApprovals().getBoolean(id, false))) return false;
+                    id, owner, prefs.getBoolean(id, false), chat -> prefs.edit().putBoolean(chat, true).apply())) return false;
             core.refreshApproval();
             return true;
         }
@@ -1535,7 +1536,7 @@ public class MainActivity extends Activity {
 
         private boolean choosingApproval;
         @JavascriptInterface
-        public boolean phoneChooseApproval(final String id) {
+        public boolean phoneChooseApproval(final String id, final boolean dark) {
             final PhoneCore core = phoneCore();
             if (!validChat(id) || core == null || !touchWithin(3000L)) return false;
             runOnUiThread(() -> {
@@ -1547,7 +1548,8 @@ public class MainActivity extends Activity {
                         new String[]{"每步询问", "Full · 本会话"};
                 final String current = phoneApproval(id);
                 final int[] selected = {Math.max(0, java.util.Arrays.asList(modes).indexOf(current))};
-                android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(MainActivity.this)
+                android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(MainActivity.this,
+                        dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
                     .setTitle("手机审批 · 当前会话")
                     .setSingleChoiceItems(labels, selected[0], (d, i) -> selected[0] = i)
                     .setNegativeButton("取消", null)
@@ -1568,6 +1570,7 @@ public class MainActivity extends Activity {
                 android.widget.TextView note = new android.widget.TextView(MainActivity.this);
                 int pad = Math.round(20 * getResources().getDisplayMetrics().density);
                 note.setPadding(pad, 0, pad, pad / 2);
+                note.setTextColor(dark ? 0xffc6c9d8 : 0xff586078);
                 note.setText("Full 会记住本会话的选择。从下一步起，普通操作免确认。敏感操作、坐标点击和系统按键仍会询问。");
                 dialog.getListView().addFooterView(note, null, false);
                 dialog.setOnDismissListener(d -> choosingApproval = false);

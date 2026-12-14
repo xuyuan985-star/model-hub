@@ -2257,7 +2257,7 @@
       rewardRows().filter(function (r) { return r.ok && !S.got[r.id]; }).length +
       msRows().filter(function (x) { return x.done && !x.claimed; }).length;
     var items = [['pack', '卡包', 0], ['ach', '成就', achN], ['reward', '奖励', rwN]];
-    return '<div class="seg-wrap" style="display:flex;align-items:center;gap:8px;"><div class="seg" style="flex:1">' + items.map(function (it) {
+    return '<div class="seg-wrap gp-sections"><div class="seg">' + items.map(function (it) {
       var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
     }).join('') + '</div>' +

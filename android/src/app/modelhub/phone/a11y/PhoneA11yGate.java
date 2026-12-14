@@ -51,7 +51,7 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
         }
         if (decision == null) return null;
         String d = decision.trim().toLowerCase(Locale.ROOT);
-        return "once".equals(d) || "task".equals(d) || "cancel".equals(d) ? d : null;
+        return "once".equals(d) || (canAllowRound && ("task".equals(d) || "full".equals(d))) || "cancel".equals(d) ? d : null;
     }
 
     @Override

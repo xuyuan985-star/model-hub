@@ -211,7 +211,7 @@ public final class ControlOverlay {
 
     // ------------------------------------------------------------------ UserGate 面
 
-    /** 返回 "once" / "task" / "cancel"；悬浮卡画不出来或正为截图让路时返回 null（回落网页确认）。 */
+    /** 返回 "once" / "task" / "full" / "cancel"；悬浮卡画不出来或正为截图让路时返回 null（回落网页确认）。 */
     public String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
         // R3-P1-3：截图隐藏期悬浮层不可用——确认卡会被拍进图里，也没法点；返回 null 让工具层回落网页 confirmId。
         if (captureHidden) return null;
@@ -863,7 +863,7 @@ public final class ControlOverlay {
 
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(rounded(SURFACE, 24));
+        box.setBackground(rounded(0xFF191F2B, 24));
         box.setElevation(dp(8));
         box.setPadding(dp(18), dp(16), dp(18), dp(14));
 
@@ -886,7 +886,7 @@ public final class ControlOverlay {
         scroller.addView(bodyView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(dp(160), area.height / 3));
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(dp(canAllowRound ? 110 : 150), area.height / 3));
         bodyParams.topMargin = dp(8);
         box.addView(scroller, bodyParams);
 
@@ -900,8 +900,31 @@ public final class ControlOverlay {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rowParams.topMargin = dp(12);
         row.addView(confirmButton("取消", MUTED, armedAt, pending, "cancel"));
-        if (canAllowRound) row.addView(confirmButton("本轮允许", ACCENT, armedAt, pending, "task"));
-        row.addView(confirmButton("允许一次", TEXT, armedAt, pending, "once"));
+        if (canAllowRound) {
+            final android.widget.CheckBox full = new android.widget.CheckBox(context);
+            full.setText("Full · 记住本会话的选择");
+            full.setTextColor(TEXT);
+            full.setTextSize(15);
+            full.setMinHeight(dp(44));
+            full.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8ABEFF));
+            full.setFilterTouchesWhenObscured(true);
+            box.addView(full);
+            box.addView(label("普通操作免确认，敏感操作仍会询问", 12, MUTED, false));
+            final TextView round = confirmButton("本轮允许", 0xFF8ABEFF, armedAt, pending, "task");
+            final TextView once = confirmButton("允许一次", TEXT, armedAt, pending, "once");
+            final TextView apply = confirmButton("允许并开启 Full", 0xFF8ABEFF, armedAt, pending, "full");
+            apply.setVisibility(View.GONE);
+            full.setOnCheckedChangeListener((button, checked) -> {
+                round.setVisibility(checked ? View.GONE : View.VISIBLE);
+                once.setVisibility(checked ? View.GONE : View.VISIBLE);
+                apply.setVisibility(checked ? View.VISIBLE : View.GONE);
+            });
+            row.addView(round);
+            row.addView(once);
+            row.addView(apply);
+        } else {
+            row.addView(confirmButton("允许一次", TEXT, armedAt, pending, "once"));
+        }
         box.addView(row, rowParams);
 
         confirmRoot.addView(box, new FrameLayout.LayoutParams(
@@ -950,7 +973,8 @@ public final class ControlOverlay {
     private TextView confirmButton(String text, int color, final long armedAt,
                                    final Pending pending, final String decision) {
         TextView button = label(text, 15, color, true);
-        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        button.setPadding(dp(10), dp(11), dp(10), dp(11));
+        button.setFilterTouchesWhenObscured(true);
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (SystemClock.uptimeMillis() < armedAt) return; // 防误触：刚弹出时点到

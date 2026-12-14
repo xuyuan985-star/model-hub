@@ -290,6 +290,22 @@ def check_work(browser):
     page.click('[data-cf=once]')
     page.wait_for_function('!Chat._internal.isBusy()')
     assert page.evaluate("decisions.join()==='one-once,two-once'")
+    # An overlay cancellation must not reach the next tool or become a successful task.
+    page.evaluate("""() => {
+        window.afterCancel=[];
+        Native.phoneRun=name=>{
+            afterCancel.push(name);
+            return JSON.stringify(name==='task'?{ok:true}:{ok:false,isError:true,cancelled:true});
+        };
+    }""")
+    page.fill('.ch-input textarea', '打开计算器')
+    page.click('.ch-action')
+    page.click('[data-task=allow]')
+    page.wait_for_function('!Chat._internal.isBusy()')
+    assert '已取消' in page.locator('.wk-task-history summary').last.inner_text()
+    page.locator('.wk-task-history summary').last.click()
+    assert '已取消' in page.locator('.wk-task-history li.missed').last.inner_text()
+    assert page.evaluate("afterCancel.join()==='task,open' && Chat._internal.sessions()[0].msgs.at(-1).task.status==='已取消'")
     page.click('.ch-top [data-chact=new]')
     page.click('.ch-top [data-chact=workspace]')
     assert '每步询问' in page.inner_text('.wk-work [data-phone-approval]')
@@ -691,6 +707,50 @@ def new_scene(browser,trial=False):
     return page
 
 
+def check_mobile_layout(browser):
+    pg = new_scene(browser, True)
+    errors = []
+    pg.on('pageerror', lambda exc: errors.append(str(exc)))
+    pg.evaluate("""()=>{
+        Native.phoneAvailable=()=>true;
+        Native.phonePolicies=()=>JSON.stringify({unlocks:{}});
+        Native.phoneApproval=()=>'ask';
+        document.body.classList.add('has-bg');
+    }""")
+    assert pg.locator('#tabs .ld-icon').count() == 5
+    for width,theme in [(320,'light'),(360,'dark'),(412,'light')]:
+        pg.set_viewport_size({'width':width,'height':745})
+        pg.evaluate("theme=>document.documentElement.dataset.theme=theme",theme)
+        for selector in ['[data-tab=game]','[data-tab=news]','[data-tab=mine]','#mineUsage']:
+            pg.click(selector)
+            assert pg.evaluate("""()=>{
+                let items=[...document.querySelectorAll('.gp-sections button,#tabs button,.ld-news .news-row,.mine-action,.wk-ranges button')];
+                return items.filter(b=>b.offsetWidth).every(b=>{
+                    let r=b.getBoundingClientRect();
+                    return r.left>=-1 && r.right<=innerWidth+1 && b.scrollWidth<=b.clientWidth+2;
+                });
+            }"""),(width,selector)
+            if selector == '[data-tab=news]':
+                assert pg.evaluate("""getComputedStyle(document.querySelector('.ld-news')).backgroundColor!=='rgba(0, 0, 0, 0)'""")
+                assert '**' not in pg.locator('.news-sum').first.inner_text()
+            if selector == '[data-tab=mine]':
+                assert pg.is_visible('#mineChat') and pg.is_visible('#add')
+        assert pg.is_visible('.wk-ranges') and pg.is_visible('#tabs [data-tab=chat].on')
+        pg.evaluate('Chat.handleBack()')
+        pg.click('.ch-top [data-chact=workspace]')
+        assert pg.is_visible('.wk-handset [data-phone-approval]')
+        pg.click('[data-chact=phone]')
+        pg.click('[data-pa="tab:policy"]')
+        assert pg.is_visible('.pa-body [data-phone-approval]')
+        pg.click('[data-pa="tab:run"]')
+        assert pg.is_visible('#paGoal')
+        pg.evaluate('PhoneAgent.close()')
+        pg.wait_for_selector('.pa',state='hidden')
+    assert not errors,errors
+    pg.close()
+    print('Mobile UI, navigation, wallpaper and approval entries OK')
+
+
 def check_motion(browser):
     pg=new_scene(browser)
     errors=[]
@@ -881,6 +941,7 @@ if __name__ == '__main__':
         try:
             check(chromium)
             check_motion(chromium)
+            check_mobile_layout(chromium)
             check_reader(chromium)
             check_shop(chromium)
             check_brawl(chromium)

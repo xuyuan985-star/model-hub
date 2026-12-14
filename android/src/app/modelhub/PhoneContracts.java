@@ -188,7 +188,7 @@ public final class PhoneContracts {
         public String confirmTitle, confirmBody, confirmDetail;
         public boolean confirmRound;
         public ScreenSnapshot snapshot;
-        public boolean isError;
+        public boolean isError, cancelled;
     }
 
     // ================= 驱动接口（无障碍层实现，工具层调用） =================

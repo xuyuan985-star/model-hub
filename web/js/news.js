@@ -31,7 +31,8 @@
         .replace(/&#x([0-9a-f]+);/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
         .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(+n); });
     }
-    return t.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/<[^>]*$/g, '').replace(/\s+/g, ' ').trim();
+    return t.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+      .replace(/^#{1,6}\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/<[^>]*$/g, '').replace(/\s+/g, ' ').trim();
   }
 
   /** 详情页正文：用 markdown-it 渲染 + DOMPurify 净化；库不可用时退回纯文本段落。 */
@@ -281,7 +282,7 @@
       if (all.some(function (x) { return !!x.pin; })) NS.markPinsSeen();
 
       // 顶部：搜索栏 + 分类 chip（「X 大佬」筛 kind === 'x'）
-      var html = '<div class="tools"><div class="sbox"><input class="search" id="newsQ" placeholder="搜索快讯关键词（如 GPT、调价、DeepSeek）" value="' + esc(st.newsQ || '') + '">' +
+      var html = '<div class="tools ld-news-search"><div class="sbox"><input class="search" id="newsQ" aria-label="搜索快讯" placeholder="搜索快讯、来源或模型" value="' + esc(st.newsQ || '') + '">' +
         (st.newsQ ? '<button class="sclr news-sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div></div>' +
         '<div class="chips" id="newsCats">' + NEWS_CATS.map(function (c) {
           var n = counts[c.k] || 0;
@@ -300,7 +301,7 @@
           ? '<div class="empty"><b>暂无</b><p>还没抓到 X 大佬的帖子，下拉刷新或稍后再来。</p></div>'
           : '<div class="empty"><b>没有符合的快讯</b><p>换个关键词或分类试试，或下拉刷新。</p></div>';
       } else {
-        html += '<div class="list">' + shown.map(function (x, i) {
+        html += '<div class="list ld-news">' + shown.map(function (x, i) {
           var ct = cleanText(x.title), cs = cleanText(x.summary);
           var xr = isX(x), ts = tsOf(x);
           // X 卡片：标签写「X 大佬」，作者行写 @handle · 作者名，右侧写时间（解析不出时间写「时间未知」）

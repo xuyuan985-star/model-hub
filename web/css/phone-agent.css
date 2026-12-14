@@ -125,7 +125,6 @@ body.pa-open #page { overflow: hidden; }
   outline: 0;
 }
 /* 任务列表 ↔ 任务详情 / 切 tab：正文换页时 180ms 入场（同一个视图反复重画不重播） */
-.pa-body.pa-swap { animation: pa-swap 180ms cubic-bezier(.22, 1, .36, 1) backwards; }
 
 /* ---------- 通用块 ---------- */
 .pa-card {
@@ -363,7 +362,6 @@ body.pa-open #page { overflow: hidden; }
 @keyframes pa-pop { from { transform: translateY(12px) scale(.97); opacity: 0; } }
 @keyframes pa-fade { from { opacity: 0; } }
 @keyframes pa-rise { from { opacity: 0; transform: translateY(6px); } }
-@keyframes pa-swap { from { opacity: 0; transform: translateY(8px); } }
 .pa-cf-hd { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
 .pa-cf-hd b { font: 700 16px/1.3 var(--serif); color: var(--ink); }
 .pa-cf-body { margin: 0 0 8px; font-size: 13.5px; line-height: 1.6; color: var(--ink); }
