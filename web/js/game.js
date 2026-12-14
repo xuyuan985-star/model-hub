@@ -2261,7 +2261,7 @@
       var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
     }).join('') + '</div>' +
-    '<div class="gp-play"><button type="button" data-duel-start>对决</button><button type="button" data-tycoon="1">商业街</button></div></div>';
+    '<div class="gp-play"><button type="button" data-brawl aria-label="电子斗蛐蛐">斗蛐蛐</button><button type="button" data-duel-start>对决</button><button type="button" data-tycoon="1">商业街</button></div></div>';
   }
 
   // 当前选中的卡包（切特殊卡包只换主卡包，不直接开）
@@ -3230,6 +3230,7 @@
   }
   function onClick(e) {
     var t = e.target;
+    if (t.closest('[data-brawl]')) { w.Brawl.open(); return; }
     if (t.closest('[data-duel-start]')) { if (w.Duel && w.Duel.open) w.Duel.open(); return; }
     if (t.closest('[data-tycoon]')) { sfx('nav'); if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); return; }
     var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
@@ -3335,6 +3336,7 @@
 
   // 后退键：先关开包演出；成就下钻先退回类型列表；图鉴独立入口（从「我的」进）返回回「我的」
   function handleBack() {
+    if(w.Brawl && w.Brawl.back())return true;
     if (document.getElementById('gpDetail')) { closeDetail(); return true; }
     var ovBack = document.getElementById('gpOv');
     if (ovBack) {
@@ -3351,6 +3353,7 @@
   }
   /** 离开抽卡页时复位：standalone 不复位会一直劫持别的 tab 的返回键 */
   function leave() {
+    if(w.Brawl)w.Brawl.close();
     standalone = false;
     achGroup = null;
     inGame = false;

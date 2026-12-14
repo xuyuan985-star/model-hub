@@ -67,14 +67,22 @@ final class WorkVoice {
                     ArrayList<String> rows=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(rows==null||rows.isEmpty())onError(0);else runtime.reply(id,rows.get(0),null);
                 }
-                public void onReadyForSpeech(Bundle b){} public void onBeginningOfSpeech(){}
+                public void onReadyForSpeech(Bundle b){
+                    if(ticket==generation)app.js("window.__speechLive&&window.__speechLive()");
+                }
+                public void onBeginningOfSpeech(){}
                 public void onRmsChanged(float v){} public void onBufferReceived(byte[] b){}
-                public void onEndOfSpeech(){} public void onPartialResults(Bundle b){}
+                public void onEndOfSpeech(){} public void onPartialResults(Bundle b){
+                    if(ticket!=generation||b==null)return;
+                    ArrayList<String> rows=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if(rows!=null&&!rows.isEmpty())app.js("window.__speechPartial&&window.__speechPartial("+JSONObject.quote(rows.get(0))+")");
+                }
                 public void onEvent(int e,Bundle b){}
             });
             Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"zh-CN")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
             recognizer.startListening(i);
         }catch(Exception e){runtime.reply(id,null,"无法启动系统语音服务");}

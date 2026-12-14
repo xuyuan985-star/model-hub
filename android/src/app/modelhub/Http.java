@@ -185,7 +185,7 @@ public class Http {
      * 旧流程是 preflight 解析一次、HttpURLConnection 自己再解析一次，中间可以换 IP（DNS rebinding）。
      * IPv4 排在前面：纯 IPv4 网络上排在首位的 AAAA 会连不上。
      */
-    private static java.net.InetAddress[] resolvedPinned(String host) throws Exception {
+    static java.net.InetAddress[] resolvedPinned(String host) throws Exception {
         java.net.InetAddress[] all = java.net.InetAddress.getAllByName(host);
         java.util.List<java.net.InetAddress> v4 = new java.util.ArrayList<java.net.InetAddress>();
         java.util.List<java.net.InetAddress> v6 = new java.util.ArrayList<java.net.InetAddress>();
@@ -379,7 +379,9 @@ public class Http {
     }
 
     public String run(String reqJson) throws Exception {
-        JSONObject req = new JSONObject(reqJson);
+        return run(new JSONObject(reqJson));
+    }
+    String run(JSONObject req) throws Exception {
         // 网址里不允许放密钥：密钥只能出现在请求头或请求体（见 F-3）
         if (hasSecret(req.getString("url"))) throw new IllegalArgumentException("密钥不能放在网址里，只能放在请求头");
         JSONObject hs = req.optJSONObject("headers");
@@ -501,7 +503,10 @@ public class Http {
         if (t instanceof java.net.SocketTimeoutException) return "连接超时";
         if (t instanceof java.net.UnknownHostException) return "找不到服务器（网络不通或域名无法解析）";
         if (t instanceof java.net.ConnectException) return "连接被拒绝";
-        if (t instanceof javax.net.ssl.SSLException) return "安全连接失败（证书或时间不对）";
+        if (t instanceof javax.net.ssl.SSLPeerUnverifiedException) return "原站证书与网址不匹配，已停止连接";
+        if (t instanceof javax.net.ssl.SSLHandshakeException) return "无法验证原站的安全连接，请检查设备日期和网络后重试";
+        if (t instanceof javax.net.ssl.SSLException) return "原站的加密连接中断，请切换网络或稍后重试";
+        if (t instanceof java.io.InterruptedIOException) return "连接超时";
         String m = t.getMessage();
         return m == null || m.isEmpty() ? t.getClass().getSimpleName() : m;
     }

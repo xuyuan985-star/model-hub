@@ -71,6 +71,10 @@ final class OfflineSpeech {
                     }
                     if(n<=0)throw new IOException();
                     if(push(engine,s,pcm,n))break;
+                    if(sample==null && frame%4==3 && epoch.get()==run){
+                        String part=text(engine,s).trim();
+                        if(!part.isEmpty())app.js("window.__speechPartial&&window.__speechPartial("+org.json.JSONObject.quote(part)+")");
+                    }
                 }
                 if(epoch.get()==run){
                     push(engine,s,pcm,0);

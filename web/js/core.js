@@ -24,7 +24,7 @@
       var t = setTimeout(function () { if (pending[id]) { delete pending[id]; resolve({ status: 0, error: '连接超时' }); } }, tm + 8000);
       pending[id] = function (r) { clearTimeout(t); resolve(r); };
       var body = opt.body == null ? null : (typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body));
-      N.http(id, JSON.stringify({ url: url, method: opt.method || 'GET', headers: opt.headers || {}, body: body, timeoutMs: tm }));
+      N.http(id, JSON.stringify({ reader: opt.reader || undefined, url: url, method: opt.method || 'GET', headers: opt.headers || {}, body: body, timeoutMs: tm }));
     });
   };
 

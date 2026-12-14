@@ -32,7 +32,7 @@ public final class WebFiles {
             "settings.json", "game.json", "game-sound.json", "mods.json", "tycoon.json", "duel.json",
             "llm-state.json", "phone-agent.json", "community.json", "community-push.json", "community-sum.json",
             "custom-rss.json", "custom-plans.json", "custom-providers.json", "accounts.json",
-            "usage-results.json", "workshop.json", "feed.json", "arena.json",
+            "usage-results.json", "news-usage.json", "workshop.json", "feed.json", "arena.json",
             "aa.json", "prices.json", "fx.json", "news.json", "cn_bench.json",
             "aa_providers.json", "aa_t2i.json", "aa_t2v.json")));
 

@@ -163,7 +163,10 @@ Write-Host "[4/6] Compiling Java & R8 dex..."
 $javaFiles = Get-ChildItem -Recurse "$ROOT\android\src\*.java" | Select-Object -ExpandProperty FullName
 # 只用 --release 8：不要在失败后回退 --release 11 —— 那会让 API 越界检查静默失效（编译期不再按
 # minSdk 24 校验），并且与 tools/build-apk.sh:51 的行为不一致。编译失败就是失败。
-& "$JDK\javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp $AJAR -d "$B\classes" $javaFiles
+$readerDir = "$TC\news-reader"
+$readerJars = @(& $PY "$ROOT\tools\reader-deps.py" $readerDir | ForEach-Object { Join-Path $readerDir $_ })
+if ($LASTEXITCODE -or $readerJars.Count -ne 4) { throw "Reader dependencies failed" }
+& "$JDK\javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$AJAR;$($readerJars -join ';')" -d "$B\classes" $javaFiles
 if ($LASTEXITCODE -ne 0) { throw "javac --release 8 failed" }
 # app 与 com 都要进 jar：com.llamatik.core.platform.* 是 JNI 绑定，漏了 dex 里就没有
 Push-Location "$B\classes"
@@ -175,7 +178,7 @@ Pop-Location
 # R8 混淆（替代 D8）：--pg-conf 指向 android\proguard-rules.pro，路径由 $ROOT 拼，不写死绝对路径。
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
 & "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.R8 --release --min-api 24 --lib $AJAR `
-  --pg-conf "$ROOT\android\proguard-rules.pro" --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar"
+  --pg-conf "$ROOT\android\proguard-rules.pro" --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar" @readerJars
 if ($LASTEXITCODE -ne 0) { throw "R8 failed" }
 
 Write-Host "[5/6] Adding native libs, fixing slash paths (STORED for resources.arsc / .png / .so), and zipaligning..."

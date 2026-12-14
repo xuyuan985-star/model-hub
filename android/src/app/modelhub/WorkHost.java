@@ -155,10 +155,11 @@ final class WorkHost {
             }
             throw new WorkError("此操作不再可用，请刷新插件");
         }
-        if(op.equals("plugins")||op.equals("install")||op.equals("enable")){
+        if(op.equals("plugins")||op.equals("install")||op.equals("enable")||op.equals("remove")){
             Peer p=local;
             if(p==null)throw new WorkError("请先启动本机插件服务");
-            if(!op.equals("plugins")){
+            Object outcome=null;
+            if(op.equals("install")){
                 String spec=data.getString("spec");
                 boolean found=false;
                 try(InputStream in=app.getAssets().open("web/seed/work-market.json")){
@@ -166,20 +167,34 @@ final class WorkHost {
                     for(int i=0;i<market.length();i++)if(spec.equals(market.getJSONObject(i).getString("spec")))found=true;
                 }
                 if(!found)throw new WorkError("请从插件目录选择");
-                if(op.equals("enable")){
-                    String name=spec.substring(0,spec.lastIndexOf('@'));
-                    p.rpc("pluginManager/setBundleEnabled",new JSONObject().put("name",name).put("enabled",data.getBoolean("enabled")));
-                }else{
                 JSONObject options=new JSONObject().put("enabled",false).put("saveExact",true).put("requestId",UUID.randomUUID().toString());
-                Object result=p.rpc("pluginManager/installBundle",new JSONObject().put("spec",spec).put("options",options));
-                if(result instanceof JSONObject && !((JSONObject)result).optBoolean("ok",true))throw new WorkError("插件未能安装");
+                outcome=p.rpc("pluginManager/installBundle",new JSONObject().put("spec",spec).put("options",options));
+            }else if(!op.equals("plugins")){
+                JSONArray existing=(JSONArray)p.rpc("pluginManager/listBundles",new JSONObject());
+                String name=data.optString("name");
+                JSONObject selected=null;
+                for(int i=0;i<existing.length();i++){
+                    JSONObject bundle=existing.getJSONObject(i);
+                    if(!name.isEmpty() && name.equals(bundle.optString("name")) && bundle.optBoolean("installed",true))selected=bundle;
                 }
+                if(selected==null)throw new WorkError("插件不在本机已安装列表，请刷新");
+                if(!selected.isNull("readOnlyReason")&&!selected.optString("readOnlyReason").isEmpty())throw new WorkError("此插件由运行环境管理");
+                JSONObject args=new JSONObject().put("name",name);
+                if(op.equals("remove")){
+                    if(!selected.optBoolean("removable"))throw new WorkError("此插件不允许卸载");
+                    outcome=p.rpc("pluginManager/removeBundle",args);
+                }else outcome=p.rpc("pluginManager/setBundleEnabled",args.put("enabled",data.getBoolean("enabled")));
             }
+            if(outcome instanceof JSONObject && !((JSONObject)outcome).optBoolean("ok",true))
+                throw new WorkError("插件操作未完成，请刷新后重试");
             JSONArray items=(JSONArray)p.rpc("pluginManager/listBundles",new JSONObject());
             JSONArray output=new JSONArray();
             for(int i=0;i<items.length();i++){
                 JSONObject item=items.getJSONObject(i);
-                output.put(new JSONObject().put("name",item.optString("name")).put("enabled",item.optBoolean("enabled")));
+                if(!item.optBoolean("installed",true)||item.optString("name").isEmpty())continue;
+                output.put(new JSONObject().put("name",item.getString("name")).put("enabled",item.optBoolean("enabled"))
+                    .put("version",item.optString("version","")).put("description",item.optString("description",""))
+                    .put("removable",item.optBoolean("removable")).put("readOnly",!item.isNull("readOnlyReason")&&!item.optString("readOnlyReason").isEmpty()));
             }
             return output;
         }

@@ -1,4 +1,4 @@
-/* views-workshop.js — 插件工坊独立页：收录 / 社区 / 已安装 三个分段，插件详情页（社区插件带 AI 四段总结），安装 / 更新 / 启用 / 删除。
+/* views-workshop.js — 统一插件工坊，AI 工作插件与 App 插件共用入口。App 插件包含收录 / 社区 / 已安装 三个分段，插件详情页（社区插件带 AI 四段总结），安装 / 更新 / 启用 / 删除。
  * 官方收录来自 workshop.js，已安装来自 mods.js；社区清单 / AI 总结 / 事件推送来自 community.js（没加载时社区分段只显示提示，不报错）。
  * ES2019，面向 Chrome 91 WebView。
  */
@@ -61,9 +61,14 @@
 
   w.registerWorkshopView = function (A) {
     var page = A.page, toast = A.toast, openSheet = A.openSheet, closeSheet = A.closeSheet;
+    var $ = function(s,r){
+      if(r)return r.querySelector(s);
+      if(/^#(cmRepo|cmBranch|cmSrcOk|cl|wsTxt|wsOk)$/.test(s))return document.querySelector('#sheet '+s);
+      return page.querySelector(s);
+    };
     var confirmSheet = A.confirmSheet, render = A.render, go = A.go;
     var st = {
-      seg: 'list', detail: null, dsrc: 'official', cat: 'all', ccat: 'all', cq: '', evOpen: false, sumTok: 0
+      scope:'work',workQuery:'',workFilter:'all',seg: 'list', detail: null, dsrc: 'official', cat: 'all', ccat: 'all', cq: '', evOpen: false, sumTok: 0
     }; // detail: 插件 id；dsrc: 详情来自收录还是社区；cat / ccat: 分类筛选；cq: 社区搜索词
 
     // ---------- 层级衔接（t43）：列表→详情从右侧推入，详情→列表向右推出，换分段淡入 ----------
@@ -310,19 +315,103 @@
     }
 
     // ---------- 页面 ----------
+    function scopes(){
+      var heading=A.insert?'':'<div class="ws-heading"><button data-ws-home aria-label="返回我的">‹</button><b>插件工坊</b></div>';
+      return heading+'<div class="ws-scopes">'+[['work','AI 工作插件'],['app','App 插件']].map(function(t){
+        return '<button data-scope="'+t[0]+'" aria-pressed="'+(st.scope===t[0])+'">'+t[1]+'</button>';
+      }).join('')+'</div>';
+    }
+    function switchScope(e){
+      if(e.target.closest('[data-ws-home]')){go('mine');return true;}
+      var target=e.target.closest('[data-scope]');if(!target)return false;
+      st.scope=target.dataset.scope;st.detail=null;st.sumTok++;render();return true;
+    }
+    function workRows(){
+      var inventory=w.Workbench.inventory(), q=st.workQuery.trim().toLowerCase();
+      var list=inventory.items.filter(function(p){
+        if(st.workFilter==='installed'&&!p.bundle)return false;
+        if(st.workFilter==='actions'&&!p.actions.length)return false;
+        return !q||[p.title,p.desc,p.name,p.actions.map(function(a){return a.label;}).join(' ')].join(' ').toLowerCase().includes(q);
+      });
+      if(!list.length)return '<p class="ws-blank">'+(!inventory.running&&st.workFilter!=='all'?'启动服务即可读取本机已安装插件。':'没有匹配的插件。')+'</p>';
+      return list.map(function(p){
+        var b=p.bundle;
+        function btn(action,label){
+          return '<button data-plugin-op="'+action+'" data-plugin-name="'+esc(p.name)+'" '+(inventory.busy?'disabled':'')+'>'+label+'</button>';
+        }
+        var detail=b?(b.enabled?'已启用':'已停用')+(b.version?' · '+b.version:''):p.local?'内置':p.spec;
+        var options=b?(b.readOnly?'<small>系统管理</small>':btn(b.enabled?'disable':'enable',b.enabled?'停用':'启用')+
+          (b.removable?btn('remove','卸载'):'')):btn(p.local?'local':'install',p.local?'安装并启用':'安装');
+        return '<section class="ws-package"><div><b>'+esc(p.title)+'</b><small>'+esc(detail)+'</small></div>'+
+          '<p>'+esc(p.desc||'暂无说明')+'</p><div class="ws-ops">'+options+'</div>'+
+          p.actions.map(function(a){return '<button class="ws-act" data-use="'+esc(a.key)+'">在对话里使用 · '+esc(a.label)+'　›</button>';}).join('')+
+          '</section>';
+      }).join('');
+    }
+    function workView(){
+      var api=w.Workbench,inv=api.inventory(),s=api.state();
+      var status=inv.running?'运行中 · '+inv.count+' 个已安装 · '+inv.actions+' 个可调用动作':s.bundled?'未启动 · 浏览目录无需安装':'当前版本仅可浏览';
+      page.innerHTML='<div class="sp sp-page ws-main">'+scopes()+
+        '<section class="ws-service"><div><b>本机插件服务</b><p>'+esc(status)+'</p></div>'+
+        (s.bundled?'<button data-plugin-op="'+(inv.running?'stop':'start')+'">'+(inv.running?'停止':'启动')+'</button>':'')+'</section>'+
+        '<input class="ws-query" type="search" maxlength="90" value="'+esc(st.workQuery)+'" placeholder="搜索名称、功能或动作" aria-label="搜索工作插件">'+
+        '<div class="ws-filters">'+[['all','全部 '+inv.items.length],['installed','已安装'],['actions','可调用']].map(function(x){
+          return '<button data-wfilter="'+x[0]+'" aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
+        }).join('')+(inv.running?'<button data-plugin-op="refresh">刷新</button>':'')+'</div>'+
+        '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows()+'</div></div>';
+      var input=page.querySelector('.ws-query');
+      input.oninput=function(){st.workQuery=input.value;page.querySelector('.ws-list').innerHTML=workRows();};
+      page.onclick=async function(e){
+        if(switchScope(e))return;
+        var f=e.target.closest('[data-wfilter]');
+        if(f){st.workFilter=f.dataset.wfilter;render();return;}
+        var use=e.target.closest('[data-use]');
+        if(use){
+          var action=use.dataset.use;
+          var text='请使用插件动作 '+action+' 处理下面的内容：\n';
+          if(A.insert)A.insert(text);else w.Chat.open({pluginPrompt:text});
+          return;
+        }
+        var b=e.target.closest('[data-plugin-op]');if(!b)return;
+        if(!s.bundled)return toast('请使用含本机运行环境的版本');
+        var key=b.dataset.pluginOp,name=b.dataset.pluginName||'',item=inv.items.find(function(p){return p.name===name;});
+        var titles={local:'安装并启用',install:'安装',remove:'卸载',enable:'启用',disable:'停用',start:'启动服务',stop:'停止服务'};
+        var warn=!s.ready?'首次展开运行环境请预留 1.6 GB。':'';
+        if(key==='install')warn+='安装后默认停用。第三方插件可执行代码，请核对来源。';
+        if(key==='enable')warn+='启用后可在本机运行插件代码，请确认来源可信。';
+        if(key==='local')warn+='将重启本机插件服务。';
+        if(key==='remove')warn+='将从本机移除此插件。';
+        if((warn||key==='stop')&&!w.confirm(titles[key]+(item?'「'+item.title+'」':'')+'？\n'+warn))return;
+        var signal=page.querySelector('.ws-state');
+        signal.textContent='正在处理，请稍候…';b.disabled=true;
+        var interval=setInterval(function(){if(signal.isConnected)signal.textContent=api.state().phase||'正在处理插件…';},800);
+        try{
+          await api.manage(key,name);
+          if(key==='install'||key==='local')st.workFilter='installed';
+          toast(key==='install'?'已安装，启用后才会运行':'插件状态已更新');
+        }catch(err){toast(err.message);}
+        finally{
+          clearInterval(interval);
+          if(page.querySelector('.ws-main')&&st.scope==='work')render();
+        }
+      };
+    }
+
     function viewWorkshop() {
+      if(st.scope==='work'&&w.Workbench)return workView();
       if (st.detail) {
         page.innerHTML = '<div class="sp sp-page' + wsNav() + '"><div class="sp-back"><button class="btn sm ghost" id="back">‹ 返回工坊</button><b>插件详情</b></div>' + detailView(st.detail, st.dsrc) + '</div>';
         bindDetail(st.detail, st.dsrc);
         if (st.dsrc === 'community') { var en = findCm(st.detail); if (en) loadSummary(en, false); }
         return;
       }
-      page.innerHTML = '<div class="sp sp-page' + wsNav() + '"><div class="seg-wrap"><div class="seg"><button data-seg="list" class="' + (st.seg === 'list' ? 'on' : '') + '">收录</button>' +
+      page.innerHTML = '<div class="sp sp-page' + wsNav() + '">' + scopes() + '<div class="seg-wrap"><div class="seg"><button data-seg="list" class="' + (st.seg === 'list' ? 'on' : '') + '">收录</button>' +
         '<button data-seg="community" class="' + (st.seg === 'community' ? 'on' : '') + '">社区</button>' +
         '<button data-seg="installed" class="' + (st.seg === 'installed' ? 'on' : '') + '">已安装</button></div></div>' +
         eventsBar() +
         (st.seg === 'list' ? listView() : st.seg === 'community' ? communityView() : installedView()) + '</div>';
       page.onclick = function (e) {
+        if(switchScope(e))return;
         var seg = e.target.closest('[data-seg]');
         if (seg) { st.seg = seg.getAttribute('data-seg'); render(); return; }
         var chip = e.target.closest('[data-cat]');
@@ -433,7 +522,7 @@
 
     return {
       view: viewWorkshop,
-      reset: function () { st.detail = null; st.dsrc = 'official'; st.seg = 'list'; st.evOpen = false; st.sumTok++; lastWs = ''; lastWsAt = 0; lastWsCls = ''; }
+      reset: function () { st.scope='work';st.workFilter='all';st.workQuery='';st.detail = null; st.dsrc = 'official'; st.seg = 'list'; st.evOpen = false; st.sumTok++; lastWs = ''; lastWsAt = 0; lastWsCls = ''; }
     };
   };
 })(window);

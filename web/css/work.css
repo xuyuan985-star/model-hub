@@ -145,3 +145,42 @@
 #wkCall button { background:var(--surface); color:var(--zhu); border-radius:16px; border:0; padding:8px 16px; }
 .wk-computer { border-top:1px solid var(--line); margin-top:10px; padding-top:12px; }
 .wk-computer small,.wk-computer b { display:block; font-size:13px; margin-bottom:6px; overflow-wrap:anywhere; }
+
+/* Both entrances mount the same workshop view. */
+body.ch-open #sheetMask,body.ch-open #dlgMask { z-index:48; }
+body.ch-open #sheet,body.ch-open #dlg { z-index:49; }
+body.ch-open #toast { z-index:50; }
+.ws-scopes,.ws-filters,.ws-service,.ws-ops { display:flex; align-items:center; gap:8px; }
+.ws-scopes { border-bottom:1px solid var(--line); margin-bottom:16px; }
+.ws-scopes button { flex:1; padding:12px 2px; font-size:15px; color:var(--ink2); border-bottom:3px solid transparent; }
+.ws-scopes [aria-pressed=true] { font-weight:700; color:var(--dian); border-color:var(--dian); }
+.ws-service { justify-content:space-between; margin-bottom:16px; }
+.ws-service b,.ws-package b { font-size:15px; }
+.ws-main p { margin:5px 0; font-size:13px; color:var(--ink2); line-height:1.6; }
+.ws-main .ws-state:empty { display:none; }
+.ws-service button,.ws-ops button,.ws-filters button,.ws-act { min-height:36px; padding:0 12px; color:var(--dian); background:var(--dian-soft); font-size:13px; font-weight:600; border-radius:10px; }
+.ws-ops [data-plugin-op=remove] { color:var(--zhu); background:transparent; }
+.ws-filters { margin:10px 0; gap:2px; }
+.ws-filters button { color:var(--ink2); font-weight:500; padding:0 9px; background:none; }
+.ws-filters [aria-pressed=true] { color:var(--dian); font-weight:700; background:var(--dian-soft); }
+.ws-filters [data-plugin-op] { margin-left:auto; color:var(--dian); }
+.ws-query,.ch .ws-main .ws-query { margin:0; border:1px solid var(--line); border-radius:12px; padding:10px 12px; min-height:44px; color:var(--ink); background:var(--surface); width:100%; }
+.ws-package { padding:15px 16px; margin:12px 0; background:var(--surface); border:1px solid var(--line); border-radius:14px; overflow-wrap:anywhere; }
+.ws-package small { display:block; font-size:11px; color:var(--ink2); margin-top:4px; }
+.ws-ops { margin-top:10px; }
+.ws-act { display:block; text-align:left; padding:10px 0; background:transparent; width:100%; }
+.ws-main .ws-blank { text-align:center; padding:40px 0; }
+.wk-shop .sp-page { padding:0 0 12px; }
+
+#wkCall:not([hidden]) { padding:9px 10px; gap:5px; flex-wrap:wrap; }
+#wkCall > div { flex:1; min-width:90px; }
+#wkCall small { display:block; font-size:12px; margin-top:3px; line-height:1.5; color:var(--ink); overflow-wrap:anywhere; }
+#wkCall button { font-size:13px; padding:8px 9px; }
+#wkCall button:not([data-call=end]) { color:var(--dian); }
+.wk-pc-send textarea { width:100%; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:12px; padding:10px; font:14px/1.6 var(--sans); }
+
+#page > .ws-main { padding:0 16px 24px; }
+.ws-heading { min-height:52px; display:flex; align-items:center; gap:12px; font-size:17px; }
+.ws-heading button { font-size:28px; line-height:42px; min-width:28px; }
+#page .sp-page:not(.ws-main) .ws-heading { padding:0 16px; }
+#page .sp-page:not(.ws-main) .ws-scopes { margin-inline:16px; }

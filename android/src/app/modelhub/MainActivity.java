@@ -393,7 +393,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if(runtime!=null)runtime.pause();
+        if(runtime!=null){
+            js("window.__voiceBackground&&window.__voiceBackground()");
+            runtime.pause();
+        }
         // P2-16：熄屏（不可交互）时收回全部回传授权。切到目标 App 是正常流程，不能在这里清。
         try {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -971,7 +974,10 @@ public class MainActivity extends Activity {
                 public void run() {
                     String out;
                     try {
-                        out = studio.trial && req.contains("{{secret:lingda_trial}}") ? studio.chat(req) : http.run(req);
+                        JSONObject query=new JSONObject(req);
+                        if(query.optBoolean("reader",false)) {
+                            out=NewsHttp.get(query.getString("url"),query.optInt("timeoutMs",20000));
+                        } else out=studio.trial && req.contains("{{secret:lingda_trial}}") ? studio.chat(req) : http.run(query);
                     } catch (Throwable t) {
                         warn("MainActivity run: " + t);
                         try {

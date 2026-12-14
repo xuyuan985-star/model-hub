@@ -493,3 +493,31 @@ body.vw-open #toast { z-index: 46; pointer-events: none; }
 }
 @keyframes ldWait { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:reduce) { .ld-player .ld-play span::after { animation:none!important; } }
+
+/* News reading column */
+.nw-story { max-width: 42rem; margin: 0 auto; padding: 4px 3px 24px; overflow-wrap: anywhere; }
+.nw-story .vw-h1 { margin: 0 0 12px; font: 700 23px/1.38 var(--sans); letter-spacing: -.35px; }
+.nw-meta { font-size: 12.5px; line-height: 1.6; color: var(--ink2); }
+.nw-story .vw-art { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 20px; font: 400 16px/1.85 var(--sans); word-break: normal; }
+.nw-story .vw-art p { margin: 0 0 1.05em; }
+.nw-story .vw-art :is(h2,h3,h4,h5,h6) { font-family: var(--sans); line-height: 1.45; font-weight: 700; margin: 1.4em 0 .6em; }
+.nw-story .vw-art h2 { font-size: 1.22em; }
+.nw-story .vw-art h3 { font-size: 1.12em; }
+.nw-story .vw-art li > p:last-child,.nw-story .vw-art blockquote > p:last-child { margin-bottom: 0; }
+.nw-story .vw-art pre,.nw-story .vw-art code { font-family: ui-monospace,monospace; }
+.nw-story .vw-art pre { white-space: pre; max-width:100%; }
+.nw-story .vw-art blockquote { border-left-color: var(--dian); padding: 12px 16px; }
+.nw-story .vw-art a { color: var(--dian); }
+.nw-story .vw-art img { max-height: 72vh; object-fit: contain; }
+.nw-story .vw-art figure img { margin-bottom: 6px; }
+.nw-story figcaption { margin-bottom: 18px; }
+.nw-status { margin-top: 14px; border-radius: 12px; padding: 14px; background: var(--paper); font-size: 14px; }
+.nw-status p { margin: 6px 0; font-size: 13px; color: var(--ink2); }
+.nw-status button,.nt-action { color: var(--dian); font-weight: 600; min-height: 36px; flex: none; }
+.nt-bar { display:flex; align-items:center; flex-wrap:wrap; column-gap:12px; color:var(--ink2); font-size:12px; margin:8px 0; }
+.nt-bar span { overflow-wrap:anywhere; }
+.nt-bar.compact { margin: 0; }
+.nt-action { font-size: 14px; background: var(--dian-soft); border-radius: 10px; padding: 0 14px; }
+.compact .nt-action { background: none; min-height: 32px; padding: 0 10px 0 0; font-size:13px; }
+
+.nw-story .vw-art img[hidden] { display:none; }

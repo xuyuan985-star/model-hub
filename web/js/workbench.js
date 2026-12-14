@@ -1,7 +1,7 @@
 /* AI 工作的会话工具。面板不创建会话、不管理模型配置。 */
 (function(w){
   'use strict';
-  var N=w.Native, pending={}, seq=0, ctx, catalog, installed=[], sessions=[], result='', chosen='count', draft='', section='', search='';
+  var N=w.Native, pending={}, seq=0, ctx, catalog, installed=[], sessions=[], result='', chosen='count', draft='', section='';
   var modes={count:'统计字数',unique:'排序去重',sha256:'SHA-256 校验'};
   function state(){try{return JSON.parse(N.workState())||{};}catch(e){return {};}}
   w.__workResult=function(id,res){
@@ -24,7 +24,7 @@
     return {type:'function',function:{name:name,description:desc,parameters:{
       type:'object',properties:props,required:Object.keys(props),additionalProperties:false}}};
   }
-  var actions=[];
+  var actions=[],workBusy='';
   var localName='local-lingda-text';
   function hasTextPlugin(){return installed.some(function(item){return item.name===localName;});}
   function localDescription(){return '灵搭文本 · '+localName+' · 整理 JSON 和提取 Markdown 大纲';}
@@ -63,9 +63,12 @@
           hint:(!s.ready?'首次展开 Linux 需预留 1.6 GB。':'')+'安装并启用随包附带的插件，将重启本机插件服务。'};
       }
       var hit=market().find(function(p){return p.name===a.name||p.title===a.name||p.spec===a.name;});
+      if(!service&&a.action!=='install'&&!hit&&installed.some(function(i){return i.name===a.name;})){
+        hit={spec:a.name,title:a.name};
+      }
       if(!service&&!hit)return null;
       return {name:key,method:a.action,preview:manager[a.action]+(service?'':' · '+hit.title+' · '+hit.spec),
-        data:service?{}:{spec:hit.spec,enabled:a.action==='enable'},
+        data:service?{}:{name:hit.name||hit.title,spec:hit.spec,enabled:a.action==='enable'},
         hint:(!s.ready?'首次会展开 Linux，需预留 1.6 GB。':'')+'在本机运行。第三方插件可执行代码，请核实来源。'};
     }
     if(key==='plugin_run'&&s.plugins){
@@ -104,8 +107,8 @@
       else if(x.method==='start')installed=await op('plugins');
       if(x.method!=='start'){
         installed=await op(x.method==='install'?'install':'enable',x.data);
-        var item=installed.find(function(p){return x.data.spec.indexOf(p.name+'@')===0;});
-        if(!item || x.method!=='install'&&item.enabled!==x.data.enabled)throw new Error('未能确认插件状态，请刷新插件市场。');
+        var item=installed.find(function(p){return x.data.name===p.name||x.data.spec.indexOf(p.name+'@')===0;});
+        if(!item || x.method!=='install'&&item.enabled!==x.data.enabled)throw new Error('未能确认插件状态，请刷新插件工坊。');
       }
       await loadActions();
       return {reply:x.preview+'已完成。可调用 '+actions.length+' 个插件动作。'+(x.method==='install'?'新装插件默认关闭。':'')};
@@ -151,19 +154,52 @@
   function header(id,name,detail){
     return '<button type="button" class="wk-option" data-work="tab-'+id+'" aria-expanded="'+(id===section)+'"><span><b>'+name+'</b><small>'+esc(detail)+'</small></span>'+(id===section?'−':'＋')+'</button>';
   }
-  function plugins(){
-    var q=search.toLowerCase(),rows=[];
-    market().forEach(function(p,i){
-      if(q && (p.title+p.name+p.desc).toLowerCase().indexOf(q)<0)return;
-      var item=installed.find(function(t){return t.name===p.name;});
-      rows.push('<div class="wk-plugin"><b>'+esc(p.title)+'</b><small>'+esc(p.desc)+'</small><small>'+esc(p.spec)+'</small>'+
-        (stateCache.plugins?(item?button('enable-'+i,item.enabled?'停用':'启用'):button('add-'+i,'安装')):'')+'</div>');
-    });
-    return rows.join('')||'<p class="wk-hint">未找到匹配插件</p>';
+  function workshop(c){
+    if(w.RemoteUI)w.RemoteUI.leave();
+    c.panel('插件工坊','<div class="wk-shop"></div>');
+    w.Workshop.inChat(c.el.querySelector('.wk-shop'),c.insert);
   }
-  var stateCache={};
+  function workInventory(){
+    var rows=[{name:localName,title:'灵搭文本',desc:'整理 JSON、提取 Markdown 大纲。随包附带，可离线安装。',local:true}].concat(market());
+    var running=state().plugins;
+    var byName=new Map();
+    rows.forEach(function(p){byName.set(p.name,Object.assign({},p,{actions:[]}));});
+    if(running){
+      installed.forEach(function(b){
+        if(!byName.has(b.name))byName.set(b.name,{name:b.name,title:b.name,desc:b.description||'',actions:[]});
+        byName.get(b.name).bundle=b;
+      });
+      actions.forEach(function(a){if(byName.has(a.pkg))byName.get(a.pkg).actions.push(a);});
+    }
+    return {items:Array.from(byName.values()),busy:workBusy,running:running,count:running?installed.length:0,actions:running?actions.length:0};
+  }
+  async function manage(key,name){
+    if(workBusy)throw new Error('上一项插件操作尚未完成');
+    workBusy=key;
+    try{
+      if(key==='stop'){await op('pluginsStop');installed=[];actions=[];return;}
+      if(!state().ready)await op('setup');
+      if(key==='local')installed=await op('textPlugin');
+      else{
+        if(!state().plugins)installed=await op('pluginsStart');
+        if(key==='refresh')installed=await op('plugins');
+        if(key==='install'){
+          var pkg=market().find(function(x){return x.name===name;});
+          if(!pkg)throw new Error('目录中没有这个插件');
+          installed=await op('install',{spec:pkg.spec});
+        }
+        if(['enable','disable','remove'].includes(key)){
+          installed=await op(key==='remove'?'remove':'enable',{name:name,enabled:key==='enable'});
+        }
+      }
+      await loadActions();
+      var target=installed.find(function(x){return x.name===name;});
+      if((key==='remove'&&target)||(['install','local','enable','disable'].includes(key)&&!target)||
+        (key==='enable'&&!target.enabled)||(key==='disable'&&target.enabled))throw new Error('插件状态未更新，请刷新查看');
+    }finally{workBusy='';}
+  }
   function draw(){
-    var s=stateCache=state();
+    var s=state();
     var h='<div class="wk-line wk-identity">'+(ctx.avatar?'<img class="wk-avatar" src="'+esc(ctx.avatar)+'" alt="">':'<img width="40" height="40" src="assets/lingda.svg" alt="">')+
       '<b>'+esc(ctx.persona||'灵搭')+'<small>'+esc(ctx.model||'未选择模型')+'</small></b><button data-chact="personas" class="wk-link">人格卡</button></div>'+
       '<p class="wk-hint">'+(ctx.tools?'直接在对话中交代任务，执行前会展示操作内容。':'手动工具可独立使用。让模型调用工具，请在 API 设置中选择支持工具的模型。')+'</p>'+
@@ -177,22 +213,20 @@
     }
     h+=header('pc','电脑任务',s.remote||'连接自己的电脑，按当前对话分配任务');
     if(section==='pc'){
+      if(s.remote){
+        var previous=ctx.lastPC(),job=previous&&previous.computer;
+        h+='<div class="wk-group wk-pc-send"><b>直接交给电脑</b><p class="wk-hint">只发送下方文字，不附带聊天记录。回复会回到当前对话。</p>'+
+        '<textarea id="pcPrompt" maxlength="4096" rows="3" placeholder="输入电脑任务"></textarea>'+button('directPC','确认并发送',true)+
+        (job&&job.host===s.remote&&job.pairing===s.pairing?'<small>本会话最近任务 · '+esc(job.state||'等待回复')+'</small>':'')+'</div>';
+      }
       if(s.relayReady&&w.RemoteUI)h+='<div id="wkRemote" class="wk-group"></div>';
       else h+='<div class="wk-group">'+(s.remote?'<p class="wk-hint">当前主机有 '+sessions.length+' 个会话，'+sessions.filter(function(i){return i.running;}).length+' 个运行中。请在聊天中明确说「发给电脑」。</p>'+
         '<div class="wk-actions">'+button('pcList','刷新状态')+button('pcStop','停止本对话任务')+'</div>'+button('disconnect','断开连接'):
         '<p class="wk-hint">填写你电脑上 dsh web 服务的 HTTPS 配对链接。连接只在应用运行期间有效，不会把链接交给模型。</p>'+
         '<input id="wkPair" type="password" autocomplete="off" placeholder="https://主机/?token=…">'+button('pair','连接电脑',true))+'</div>';
     }
-    h+=header('plugins','插件市场',s.plugins?'本机服务运行中 · '+installed.length+' 个插件包':'浏览目录 · 本机安装与管理');
-    if(section==='plugins'){
-      h+='<div class="wk-group"><small>插件运行在本机 Linux 服务中，安装后默认关闭。只启用你信任的插件。</small>'+
-        (s.plugins?'<div class="wk-actions">'+button('plugins','刷新已装')+button('pluginsStop','停止服务')+'</div>':
-        s.ready?button('pluginsStart','启动插件服务',true):button('tab-linux','先准备本机 Linux'))+
-        (s.plugins?'<p class="wk-hint">本对话可调用 '+actions.length+' 个插件动作</p>'+actions.map(function(a){return '<small>'+esc(a.label)+' · '+esc(a.pkg)+'</small>';}).join(''):'')+
-        (s.bundled&&!hasTextPlugin()?'<div class="wk-plugin"><b>灵搭文本</b><small>随包附带 · 整理 JSON、提取 Markdown 大纲</small>'+button('textPlugin','安装并启用')+'</div>':'')+
-        '<input type="search" id="wkFind" value="'+esc(search)+'" placeholder="搜索 '+market().length+' 个插件">'+
-        '<div id="wkCatalog">'+plugins()+'</div></div>';
-    }
+    h+='<button class="wk-option" data-work="workshop"><span><b>插件工坊</b><small>'+
+      (s.plugins?actions.length+' 个动作可用 · 管理工作与 App 插件':'AI 工作插件与 App 插件')+'</small></span>›</button>';
     h+=header('voice','语音陪伴',ctx.auto()?'当前对话自动朗读':'跟随当前人格卡 · 中文朗读');
     if(section==='voice')h+='<div class="wk-group"><p class="wk-hint">'+(s.offlineVoice?'中英离线识别，连续对话只把识别文字发给当前模型。':s.voice?'使用系统语音识别，识别后可编辑再发送。':'本机未提供语音识别服务，可用输入法语音输入。')+'自动朗读使用本机离线中文语音。</p>'+
       '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入'):'')+'</div>';
@@ -203,13 +237,11 @@
       var pairingContext=Object.assign({},ctx,{refresh:function(){if(ctx.el.querySelector('#wkRemote'))draw();}});
       w.RemoteUI.mount(remote,pairingContext,op);
     }
-    var find=ctx.el.querySelector('#wkFind');
-    if(find)find.oninput=function(){search=this.value;ctx.el.querySelector('#wkCatalog').innerHTML=plugins();};
   }
   var active='', progress=0;
   function show(c){
     if(!ctx||ctx.thread!==c.thread){draft='';result='';section='';}
-    ctx=c;if(c.section)section=c.section;draw();
+    ctx=c;if(c.section==='plugins')return workshop(c);if(c.section)section=c.section;draw();
   }
   function click(b){
     var key=b.dataset.work, data={}, s=state(), c=ctx;
@@ -220,15 +252,19 @@
       section=section===key.slice(4)?'':key.slice(4);
       draw();return;
     }
+    if(key==='workshop')return workshop(c);
+    if(key==='directPC'){
+      var entry=c.el.querySelector('#pcPrompt');
+      b.disabled=true;
+      c.sendPC(entry.value).finally(function(){b.disabled=false;});
+      return;
+    }
     if(key==='call')return c.call();
     if(key==='mic')return c.mic();
     if(key==='auto'){c.toggle();if(!c.auto())voice('stop').catch(function(){});draw();return;}
     if(key==='quiet'){voice('stop').catch(function(){});return;}
     if(key==='insert')return c.insert(result);
     if(active)return c.toast('上一项操作尚未结束');
-    if(key==='textPlugin'){
-      if(!w.confirm((s.ready?'':'首次展开 Linux 需预留 1.6 GB。')+'安装并启用灵搭文本插件？本机插件服务将重新启动。'))return;
-    }
     if(key==='run'){
       if(!draft)return c.toast('请先填写文本');
       key='linux_text';data={text:draft,mode:chosen};
@@ -238,22 +274,11 @@
     }else if(key==='pcList'||key==='pcStop'){
       data.host=s.remote;data.thread=c.thread;data.pairing=s.pairing;
       if(key==='pcStop'&&!w.confirm('停止这段对话关联的电脑任务？'))return;
-    }else if(/^(add|enable)-/.test(key)){
-      var p=market()[+key.split('-')[1]];
-      var item=installed.find(function(i){return i.name===p.name;});
-      if(!p)return;
-      key=item?'enable':'install';
-      data={spec:p.spec,enabled:item?!item.enabled:false};
-      if(!w.confirm('确认'+(item?(item.enabled?'停用':'启用'):'安装')+' '+p.spec+'？\n第三方插件可在本机运行代码，请核实来源。'))return;
     }
     active=key;b.disabled=true;b.textContent='处理中…';
     progress=setInterval(function(){if(b.isConnected)b.textContent=state().phase||'处理中…';},750);
-    var setup=key==='textPlugin'&&!s.ready?op('setup'):Promise.resolve();
-    setup.then(function(){return op(key,data);}).then(async function(v){
+    op(key,data).then(function(v){
       if(key==='linux_text'&&ctx.thread===c.thread)result=v;
-      if(key==='textPlugin'||key==='pluginsStart'||key==='plugins'||key==='install'||key==='enable')installed=v;
-      if(key==='pluginsStop'){installed=[];actions=[];}
-      if(['pluginsStart','plugins','install','enable','textPlugin'].includes(key))await loadActions();
       if(key==='pair'||key==='pcList')sessions=v;
       if(key==='disconnect')sessions=[];
       if(key==='setup'||key==='pcStop'||key==='disconnect')c.toast(v);
@@ -262,5 +287,5 @@
       if(ctx.el.querySelector('.wk-work'))draw();
     });
   }
-  w.Workbench={restore:function(){if(w.RemoteUI)w.RemoteUI.restore(op);},state:state,show:show,click:click,voice:voice,tools:tools,describe:describe,execute:execute,pc:function(method,pc){return op(method,pc);}};
+  w.Workbench={inventory:workInventory,manage:manage,restore:function(){if(w.RemoteUI)w.RemoteUI.restore(op);},state:state,show:show,click:click,voice:voice,tools:tools,describe:describe,execute:execute,pc:function(method,pc){return op(method,pc);}};
 })(window);

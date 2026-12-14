@@ -545,7 +545,13 @@ def check_calls(browser):
     ask('voice_mode',{'mode':'start'})
     page.wait_for_selector('#wkCall button')
     assert page.evaluate("ops.at(-1).data.action==='listen'")
-    page.click('#wkCall button')
+    page.evaluate("__speechLive();__speechPartial('测试字幕')")
+    assert page.locator('#wkTranscript').inner_text()=='测试字幕'
+    page.click('#wkCall [data-call=hold]')
+    assert page.evaluate("ops.at(-1).data.action==='stop'")
+    page.click('#wkCall [data-call=hold]')
+    assert page.evaluate("ops.at(-1).data.action==='listen'")
+    page.click('#wkCall [data-call=end]')
     assert page.evaluate("ops.at(-1).data.action==='stop'")
     page.evaluate("Native.workState=()=>JSON.stringify({remote:'',voice:true,bundled:true,ready:true})")
     page.fill('.ch-input textarea','帮我配对 https://desktop.test/?token=test-only-abc')
@@ -637,11 +643,157 @@ def check_remote(browser):
     print('First-run guide, denied permissions, chat link, QR decoding and Remote panel OK')
 
 
+def new_scene(browser,trial=False):
+    page=browser.new_page(viewport={'width':360,'height':760},reduced_motion='reduce',is_mobile=True,has_touch=True)
+    page.set_default_timeout(7000)
+    page.route('**/*',local_only)
+    page.add_init_script(SHIM+(';Native.trialBuild=()=>true;' if trial else ''))
+    page.goto('https://app.test/web/index.html',wait_until='networkidle')
+    return page
+
+
+def check_reader(browser):
+    pg=new_scene(browser,True)
+    fixture="""<html><main><aside>noise</aside><article><h1>Updates</h1>
+    <div>We made an improvement in the article reader and its layout.</div>
+    <div>The second paragraph must be separate from the first one.</div>
+    <figure><img data-src="/sample.png" onerror="untrusted()"><figcaption>Demo</figcaption></figure>
+    <p><a href="/a">Page</a> <a href="javascript:void(0)">Other</a></p>
+    <pre>some code</pre><script>bad()</script><aside>noise</aside></article></main></html>"""
+    output=pg.evaluate("html=>Viewer._extract(html,'https://example.org/story')",fixture)
+    assert output['ok'] and 'noise' not in output['html'] and 'onerror' not in output['html']
+    assert '<script' not in output['html'] and 'javascript:' not in output['html'] and '<h1' not in output['html']
+    assert 'https://example.org/sample.png' in output['html'] and output['html'].count('<p>')>=3
+    pg.evaluate("""()=>{
+      window.sent=[];
+      Core.net=async(url,o)=>{
+        if(o&&o.body&&o.body.messages){
+          let rows=JSON.parse(o.body.messages.at(-1).content)
+          sent.push(o.body);
+          return {status:200,body:JSON.stringify({choices:[{message:{content:JSON.stringify(rows.map((t,i)=>'新闻译文 '+i))}}],usage:{prompt_tokens:45,completion_tokens:23,total_tokens:68}})}
+        }
+        return {status:0,error:'安全连接不可用'}
+      };
+      window.original='<html><title>Research update</title><article><h1>Research update</h1><p>It is a good day for model developers who work on <b>visual tasks</b>.</p><p>New technology is now available. <a href="/models">Learn more</a></p><pre>print(123)</pre></article></html>';
+      Viewer.openArticle({url:'https://example.org/path',title:'Research update'},{html:original})
+    }""")
+    pg.wait_for_selector('.nw-story .nt-action')
+    assert not pg.evaluate('sent.length')
+    pg.click('.nw-story .nt-action')
+    pg.wait_for_function("document.querySelector('.nw-story .nt-action').textContent==='查看原文'")
+    assert pg.inner_text('.nw-story h1').startswith('新闻译文')
+    assert pg.locator('.nw-story pre').inner_text()=='print(123)'
+    assert pg.locator('.nw-story a').get_attribute('href')=='https://example.org/models'
+    assert pg.evaluate("sent.length===1 && JSON.parse(Native.readFile('news-usage.json'))[0].use.total===68 && !JSON.stringify(sent[0]).includes('print(123)')")
+    pg.click('.nw-story .nt-action')
+    assert pg.inner_text('.nw-story h1')=='Research update'
+    pg.click('.nw-story .nt-action')
+    assert pg.evaluate('sent.length')==1
+    pg.evaluate("Viewer.openArticle({title:'English fallback',url:'https://example.org/failed',summary:'The fallback is a short summary.'})")
+    pg.wait_for_selector('.nw-status')
+    pg.click('.nw-story .nt-action')
+    pg.wait_for_function("document.querySelector('.nw-story .nt-action').textContent==='查看原文'")
+    pg.evaluate("Viewer.close({all:true})")
+    pg.evaluate("""()=>{
+      Core.sources.news.data.items.unshift({kind:'x',title:'An English post',handle:'sample',at:Date.now()+30000,summary:'Here is an introduction to new tools.',url:'https://x.com/sample/status/1',urgent:true})
+    }""")
+    pg.click('[data-tab=news]')
+    pg.click('[data-ncat=x]')
+    pg.click('.is-x:has-text("An English post") .nt-action')
+    pg.wait_for_selector('.is-x:has-text("新闻译文")')
+    pg.click('.is-x:has-text("新闻译文") .news-title')
+    pg.click('#ntPost .nt-action')
+    pg.wait_for_selector('#ntContent:has-text("新闻译文")')
+    print('reader translation, fallback, x, cache OK')
+    pg.close()
+
+
+def check_shop(browser):
+    pg=new_scene(browser)
+    pg.evaluate("""()=>{
+     window.entries=[];window.ops=[];window.live=false
+     Native.workState=()=>JSON.stringify({ready:true,bundled:true,remote:'test pc',pairing:'test',plugins:live,voice:true})
+     Native.workOp=(id,name,raw)=>{
+       const a=JSON.parse(raw);ops.push([name,a]);
+       if(name==='pluginsStart'||name==='textPlugin')live=true
+       if(name==='textPlugin')entries.push({name:'local-lingda-text',enabled:true,removable:true});
+       if(name==='install')entries.push({name:a.spec.slice(0,a.spec.lastIndexOf('@')),enabled:false,removable:true});
+       if(name==='enable')entries.find(p=>p.name===a.name).enabled=a.enabled;
+       if(name==='remove')entries=entries.filter(p=>p.name!==a.name)
+       const v=name==='pluginActions'?entries.filter(p=>p.enabled).map(p=>({pkg:p.name,label:'整理文字',key:'demo:clean',rev:'1'})):
+            name==='pc_send'?{job:'dev1'}:name==='pc_status'?{state:'已完成',done:true,text:'任务回复'}:entries
+       setTimeout(()=>__workResult(id,{value:v}),10)
+     }
+     window.confirm=()=>true
+    }""")
+    pg.click('[data-tab=mine]')
+    pg.click('#wsOpen')
+    pg.wait_for_selector('[data-scope=app]')
+    pg.click('[data-scope=app]')
+    pg.click('[data-seg=installed]')
+    pg.click('[data-scope=work]')
+    pg.click('[data-plugin-op=local]')
+    pg.wait_for_selector('[data-use]')
+    pg.click('[data-scope=work]')
+    pg.click('[data-wfilter=all]')
+    pg.fill('.ws-query','AnySearch')
+    pg.locator('[data-plugin-op=install]').first.click()
+    pg.wait_for_selector('[data-plugin-op=enable]')
+    pg.click('[data-plugin-op=enable]')
+    pg.wait_for_selector('[data-plugin-op=disable]')
+    pg.click('[data-plugin-op=disable]')
+    pg.wait_for_selector('[data-plugin-op=enable]')
+    pg.click('[data-plugin-op=remove]')
+    pg.wait_for_function('entries.length===1')
+    pg.click('[data-tab=chat]')
+    pg.fill('.ch-input textarea','/插件')
+    pg.click('.ch-action')
+    pg.wait_for_selector('.wk-shop .ws-query')
+    pg.click('.wk-shop [data-wfilter=installed]')
+    pg.click('.wk-shop [data-use]')
+    assert 'demo:clean' in pg.input_value('.ch-input textarea')
+    pg.fill('.ch-input textarea','/电脑 计算一个结果')
+    pg.click('.ch-action')
+    pg.wait_for_selector('.wk-computer pre')
+    assert pg.locator('.wk-computer pre').inner_text()=='任务回复'
+    assert pg.evaluate("ops.filter(o=>o[0]==='pc_send').length===1")
+    pg.close()
+    print('Workshop, plugin install/enable/disable/remove, computer direct command OK')
+
+
+def check_brawl(browser):
+    pg=new_scene(browser)
+    pg.click('[data-tab=game]')
+    pg.click('[data-brawl]')
+    pg.wait_for_selector('#bfArena canvas')
+    pg.wait_for_function("Array.from(document.querySelectorAll('.bf-roster img')).every(img=>img.naturalWidth>0)")
+    for i in range(4):
+        pg.click('[data-mode="'+str(i)+'"]')
+        assert pg.locator('.bf-roster section').count()==[3,2,4,4][i]
+    pg.click('[data-bf=pause]')
+    pg.click('[data-bf=log]')
+    pg.evaluate('window.__onBack()')
+    assert pg.locator('.bf-pause').inner_text()=='继续'
+    pg.click('[data-bf=speed]')
+    pg.click('[data-bf=speed]')
+    pg.click('[data-bf=pause]')
+    pg.wait_for_selector('.bf-result:not([hidden])',timeout=26000)
+    pg.click('[data-bf=replay]')
+    pg.wait_for_selector('.bf-result[hidden]',state='attached')
+    pg.click('[data-tab=chat]')
+    assert not pg.locator('#bfArena').count()
+    pg.close()
+    print('Brawl modes, speed, pause, log, result, replay, navigation OK')
+
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         chromium = p.chromium.launch(headless=True)
         try:
             check(chromium)
+            check_reader(chromium)
+            check_shop(chromium)
+            check_brawl(chromium)
             check_remote(chromium)
             check_work(chromium)
             check_trial(chromium)

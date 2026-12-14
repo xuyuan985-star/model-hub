@@ -84,7 +84,7 @@
   function fetchAllCustom() {
     if (!NS.customFeeds.length) return Promise.resolve([]);
     return Promise.all(NS.customFeeds.map(function (f) {
-      return C.net(f.url, { timeoutMs: 12000, headers: { 'User-Agent': UA } }).then(function (r) {
+      return C.net(f.url, { reader: true, timeoutMs: 12000, headers: { 'User-Agent': UA } }).then(function (r) {
         if (!r.status || r.status >= 400) return [];
         try { return parseCustomRss(r.body, f); } catch (e) { return []; }
       }).catch(function () { return []; });
@@ -320,6 +320,7 @@
             '</div>' +
             '<div class="news-title">' + esc(ct) + '</div>' +
             (cs ? '<div class="news-sum">' + esc(cs) + '</div>' : '') +
+            (w.NewsTranslate && w.NewsTranslate.english(ct+' '+cs)?'<div class="nt-bar compact"></div>':'') +
             '</div>' +
             '</div>';
         }).join('') + '</div>';
@@ -354,6 +355,10 @@
       });
       if ($('#moreN')) $('#moreN').onclick = function () { st.rankLimit += 30; render(); };
       var lst = page.querySelector('.list');
+      if(lst&&w.NewsTranslate)lst.querySelectorAll('.nt-bar').forEach(function(bar){
+        var row=bar.closest('[data-ni]');
+        w.NewsTranslate.mount(bar,[row.querySelector('.news-title'),row.querySelector('.news-sum')],{short:true,always:true});
+      });
       if (lst) lst.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('[data-ni]') : null;
         if (!b) return;
@@ -377,10 +382,11 @@
         //  它把 sheet 连同那两个按钮变成了死代码；桥没加载时还会抛错，用户点了没有任何反应。）
         openSheet('<h2>' + esc(ct) + '</h2>' +
           '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(metaLine(x)) + '</p>' +
-          '<p style="margin:0 0 14px;line-height:1.65;color:var(--ink)">' + (cs ? mdToHtml(cs) : '暂无更多摘要，点下方按钮阅读原文。') + '</p>' +
+          '<div class="nt-bar" id="ntPost"></div><div class="vw-art" id="ntContent">' + (cs ? mdToHtml(cs) : '暂无更多摘要，点下方按钮阅读原文。') + '</div>' +
           '<div class="btns">' +
           (xr && x.url ? '<button class="btn main" id="nOpenExt">去 X 看原帖</button><button class="btn" id="nCopy">复制链接</button>' : '') +
           '<button class="btn" id="cl">关闭</button></div>', function () {
+          if(w.NewsTranslate)w.NewsTranslate.mount($('#ntPost'),[$('#sheet h2'),$('#ntContent')],{post:true,active:function(){return !$('#sheet').hidden;}});
           if ($('#nOpenExt')) $('#nOpenExt').onclick = function () { openExternal(x.url); };
           if ($('#nCopy')) $('#nCopy').onclick = function () { if (w.Native && w.Native.copy) w.Native.copy(x.url); toast('已复制原文链接'); };
           $('#cl').onclick = closeSheet;
@@ -388,7 +394,7 @@
       });
       // 行是 div[role=button]：补键盘回车 / 空格
       if (lst) lst.addEventListener('keydown', function (e) {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (e.target.closest('button') || e.key !== 'Enter' && e.key !== ' ') return;
         var b = e.target.closest ? e.target.closest('[data-ni]') : null;
         if (!b) return;
         e.preventDefault();

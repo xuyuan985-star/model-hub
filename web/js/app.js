@@ -607,6 +607,7 @@
   measureNav();
   if (w.ResizeObserver) new ResizeObserver(measureNav).observe(tabs);
   C.on('workVisible', function (visible) {
+    if (visible && w.Brawl) w.Brawl.close();
     if (visible) tabs._previous = tabs.querySelector('.on');
     var selected = visible ? tabs.querySelector('[data-tab=chat]') : tabs._previous;
     if (selected) [].forEach.call(tabs.querySelectorAll('button'), function (b) { b.classList.toggle('on', b === selected); });
@@ -1199,7 +1200,17 @@
   // ---------- 「手机」入口（网页层手机 agent） ----------
   // 不改 views-more.js：在这里给「我的」页的「常用」列表追加一行，模块没加载也只提示。
    VIEWS.setting = moreMod.setting; VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc; VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
-  if (w.registerWorkshopView) { wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
+  if (w.registerWorkshopView) {
+    var workshopUI={toast:toast,openSheet:openSheet,closeSheet:closeSheet,confirmSheet:confirmSheet,go:go};
+    wsMod=w.registerWorkshopView(Object.assign({page:page,render:render},workshopUI));
+    VIEWS.workshop=wsMod.view;
+    w.Workshop.inChat=function(host,insert) {
+      var view=w.registerWorkshopView(Object.assign({page:host,insert:insert,render:function(){
+        if(host.isConnected)view.view();
+      }},workshopUI));
+      view.view();
+    };
+  }
   if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
   if (w.CnBench && w.CnBench.registerView) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, render: render, debounce: debounce, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg, bindSeg: subMod.bindSeg });

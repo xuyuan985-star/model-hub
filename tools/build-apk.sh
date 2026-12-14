@@ -110,13 +110,22 @@ echo "[3/6] 打包清单和资源"
 
 echo "[4/6] 编译 Java"
 find android/src -name '*.java' > "$B/sources.txt"
-"$JDK/javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$AJAR" -d "$B/classes" @"$B/sources.txt"
+READER="$ROOT/toolchain/news-reader"
+"$PY" tools/reader-deps.py "$(cygpath -w "$READER")" > "$B/reader-jars.txt"
+READER_JARS=()
+READER_CP="$(cygpath -w "$AJAR")"
+while IFS= read -r jar; do
+  p="$(cygpath -w "$READER/${jar%$'\r'}")"
+  READER_JARS+=("$p")
+  READER_CP="$READER_CP;$p"
+done < "$B/reader-jars.txt"
+"$JDK/javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$READER_CP" -d "$B/classes" @"$B/sources.txt"
 if [ -d "$B/classes/com" ]; then JAR_PKGS="app com"; else JAR_PKGS="app"; fi
 (cd "$B/classes" && "$JDK/jar.exe" cf ../classes.jar $JAR_PKGS)
 # R8 混淆（替代 D8）：--pg-conf 指向 android/proguard-rules.pro，路径由 $ROOT 拼，不写死绝对路径。
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
 "$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$AJAR" \
-  --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar"
+  --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar" "${READER_JARS[@]}"
 (cd "$B" && "$BT/aapt.exe" add base.apk classes.dex >/dev/null)
 
 echo "[5/6] 修正路径、对齐并签名"

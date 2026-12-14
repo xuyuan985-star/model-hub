@@ -165,3 +165,11 @@
 -dontnote
 
 -keep class app.modelhub.OfflineSpeech { *; }
+
+# OkHttp platform probes for optional JVM TLS providers. Android uses its system provider.
+-dontwarn org.bouncycastle.jsse.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
+-keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
+-keepattributes Signature,InnerClasses,EnclosingMethod

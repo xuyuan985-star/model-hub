@@ -3,7 +3,7 @@
   "algorithm": "sha384",
   "note": "integrity 值可直接粘进 <script integrity=\"...\">，一旦改为 http(s) 源或 WebViewAssetLoader 加载即可零改动启用。",
   "verify": "node -e \"const c=require('crypto'),f=require('fs');for(const k in require('./web/vendor/SRI-MANIFEST.json').files){const b=f.readFileSync('web/'+k);const h='sha384-'+c.createHash('sha384').update(b).digest('base64');console.log(k,h===require('./web/vendor/SRI-MANIFEST.json').files[k].sha384?'OK':'MISMATCH')}\"",
-  "generatedAt": "2026-12-13",
+  "generatedAt": "2026-12-14",
   "files": {
     "vendor/markdown-it.min.js": {
       "library": "markdown-it",
@@ -31,6 +31,18 @@
       "bytes": 7161,
       "sha384": "sha384-1Ft4/JTNbt7S/44V0himpcjx+YfQ1a6W6SYBJMr94ba6jwZhWoWoLaZsMmtJILgq",
       "sha256": "0198dd0b1f760cded169c7e7ff7eaf56bc36c4c22c7c9b7c683e59437ed8700e"
+    },
+    "vendor/Readability.js": {
+      "library": "@mozilla/readability",
+      "version": "0.6.0",
+      "bytes": 89980,
+      "sha384": "sha384-e+TY0H9ZOYdOLMJKCM3iXGmTbjVVh+PJ+GTEKuGjQY0+bsSOJohq+GWUAmhGjKOi"
+    },
+    "vendor/jsQR.js": {
+      "library": "jsQR",
+      "version": "1.4.0",
+      "bytes": 256885,
+      "sha384": "sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx"
     }
   }
 }

@@ -70,6 +70,7 @@
     var old=view.phase;
     view=next||{phase:'idle'};
     if(!view.phase)view.phase='idle';
+    if(view.phase==='connected'&&old!=='connected')w.Core.emit('computerConnected');
     if(view.phase==='connected'&&old!=='connected'&&context){
       context.toast('已连接 '+view.name);
       if(shown())context.refresh();
