@@ -262,3 +262,20 @@
   #gpDetail .gp-d-x{transition:none}
   #gpDetail .gp-d-x:active{transform:none}
 }
+
+/* ---------- 6. 详情层退场：卡面往下滑走（只动 transform / opacity） ----------
+ * 根节点 .gp-detail 只淡出（game.css 末尾的 .gp-detail.out），方向感放卡面上：收下 / 关闭时卡面沉下去，
+ * 和入场 dCardIn 的「从下往上落位」互为镜像。写在文件最后：#gpDetail.out.rar-UR .gp-d-card 是 (1,3,0)，
+ * 压过上面 :174 的 #gpDetail.rar-UR .gp-d-card / .holo 的 dCardIn（否则 UR / holo 卡在退场窗里会重播入场）。 */
+@keyframes dCardOut{
+  from{opacity:1;transform:none}
+  to{opacity:0;transform:translateY(20px)}
+}
+#gpDetail.out .gp-d-card,
+#gpDetail.out.rar-UR .gp-d-card,
+#gpDetail.out .gp-d-card.holo{animation:dCardOut .18s ease-in both}
+@media (prefers-reduced-motion:reduce){
+  #gpDetail.out .gp-d-card,
+  #gpDetail.out.rar-UR .gp-d-card,
+  #gpDetail.out .gp-d-card.holo{animation:none}
+}

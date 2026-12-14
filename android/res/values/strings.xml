@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">模型行情</string>
     <string name="acc_service_label">模型行情 · 本机 Agent 协作助手</string>
-    <string name="acc_service_desc">用于在模型行情内发出指令后，自动填入并发送给豆包 / DeepSeek / Kimi 等已安装的 AI 客户端，并在需要时协助读取回复内容。</string>
+    <string name="acc_service_desc">用于在本机执行你亲自下达的手机操作指令：读取当前屏幕内容，并在你确认后点击、输入、滚动；任务结束或熄屏时自动停止。把内容发给某个应用、允许某个应用回传屏幕文字，都需要你在模型行情页面里明确开启；开启后，被授权应用里的屏幕文字会写进剪贴板并回填到该页面。</string>
 </resources>

@@ -1,0 +1,345 @@
+/* subpage-mine.css — 「我的」及其余子页面统一视觉语言（subui2 / t50）
+ * 全部规则作用域在 .sp（页面 / 弹层包裹容器）或 #dlg.sp 内，不覆盖任何既有全局规则。
+ * 目标环境 Chrome 91 WebView：不用嵌套 / :is() / :where() / 容器查询 / color-mix() / oklch() /
+ * @property / :has() / clip-path:path() / @layer；动效只动 transform 与 opacity。
+ */
+
+/* ---------- 标尺：间距三档 / 圆角四档 / 阴影三档 / 字号三档 ---------- */
+.sp{
+  --sp-gutter:16px;                                   /* 页边距 */
+  --sp-gap-block:20px;                                /* 区块间距 */
+  --sp-gap-row:12px;                                  /* 行内间距 */
+  --sp-gap-tight:8px;
+  --sp-sh-1:0 1px 2px rgba(16,24,40,.05);             /* 贴地 */
+  --sp-sh-2:0 6px 18px rgba(16,24,40,.09);            /* 悬浮 */
+  --sp-sh-3:0 14px 40px rgba(16,24,40,.20);           /* 弹层 */
+  display:block;
+}
+.sp-page{padding-bottom:16px}
+
+/* ---------- 页面级标题区（子页专用；整页 tab 不设标题） ---------- */
+.sp-hd{padding:14px var(--sp-gutter) 10px}
+.sp-hd b{display:block;font:700 18px/1.25 var(--serif);color:var(--ink);letter-spacing:.01em}
+.sp-hd span{display:block;margin-top:4px;font-size:12px;line-height:1.55;color:var(--ink3)}
+
+/* ---------- 分区标题：区块之间给一条发丝线，层次不再和卡片同档 ---------- */
+.sp .sec{padding:16px var(--sp-gutter) 8px;font:700 14px/1.3 var(--serif);color:var(--ink2);letter-spacing:.03em}
+.sp-page > .sec{position:relative;padding-top:var(--sp-gap-block)}
+.sp-page > .sec::before{content:"";position:absolute;left:var(--sp-gutter);right:var(--sp-gutter);top:9px;height:1px;background:var(--line2)}
+.sp-page > .sec:first-child{padding-top:12px}
+.sp-page > .sec:first-child::before{display:none}
+.sp .list .sec{padding:14px var(--sp-gutter) 8px}
+
+/* ---------- 面板 / 卡片 / 列表 ---------- */
+.sp .card{margin:0 var(--sp-gutter) var(--sp-gap-row);padding:14px 15px;border-radius:var(--r-md);box-shadow:var(--sp-sh-1)}
+.sp .card h3{margin:0 0 4px;font:700 16px/1.3 var(--serif);color:var(--ink)}
+.sp .card p{margin:4px 0;font-size:13px;line-height:1.55;color:var(--ink2)}
+.sp .list.boxed{margin:0 var(--sp-gutter);border-radius:var(--r-md);box-shadow:var(--sp-sh-1)}
+.sp .pad{padding:0 var(--sp-gutter)}
+.sp .hint{padding:4px var(--sp-gutter) 10px;font-size:11.5px;line-height:1.5;color:var(--ink3)}
+.sp .morewrap{padding:14px var(--sp-gutter) 6px}
+.sp .foot{padding:14px var(--sp-gutter) 26px}
+
+/* ---------- 键值行 ---------- */
+.sp .kv{padding:10px 0;gap:var(--sp-gap-row)}
+.sp .kv>span:first-child{font-size:13.5px;line-height:1.45;color:var(--ink2)}
+.sp .kv>span:last-child{font-size:13.5px;line-height:1.45}
+.sp .kv .sel{height:36px;min-height:44px;padding:0 12px;font-size:13.5px;border-radius:var(--r-sm)}
+.sp .kv .sel::after{font-size:11px}
+.sp-kv-col{display:block;padding:10px 0;border-bottom:1px solid var(--line2)}
+.sp-kv-col:last-child{border-bottom:0}
+.sp-kv-col>span{display:block;margin-bottom:8px;font-size:13.5px;line-height:1.45;color:var(--ink2)}
+.sp-kv-col>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp-kv-col em{font-style:normal;font-size:12.5px;color:var(--ink3)}
+
+/* ---------- 列表行 ---------- */
+.sp .row{padding:12px var(--sp-gutter);min-height:64px}
+.sp .un-row{padding:12px var(--sp-gutter);min-height:48px}
+.sp .un-row.hot{min-height:66px;padding-top:13px;padding-bottom:13px}
+.sp .un-row .ur-l{gap:4px}
+.sp .un-row .ur-l b{font:600 15px/1.35 var(--sans);color:var(--ink)}
+.sp .un-row .ur-l small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  white-space:normal;font-size:12px;line-height:1.45;color:var(--ink3)}
+.sp .un-row .ar{flex:none;margin-left:var(--sp-gap-tight);font-size:13px}
+.sp .row .nm .sp-meta{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--ink3)}
+.sp .row.sp-row{cursor:pointer}
+
+/* ---------- 额度账号行 ---------- */
+.sp .acct-row{gap:var(--sp-gap-row);min-height:58px;padding-top:10px;padding-bottom:10px}
+/* app.css 的 .acct-r 是 flex:none：右栏一句长文案会把左栏账号名挤到 20px 宽，这里改成两边都可收缩 + 省略号 */
+.sp .acct-l{flex:1 1 auto;min-width:0}
+.sp .acct-l b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp .acct-l small{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp .acct-r{flex:0 1 auto;min-width:0;max-width:58%}
+.sp .acct-r b{font-size:16px}
+.sp .acct-r small{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp .acct-row.is-idle .acct-r b{color:var(--ink3)}
+.sp .acct-row.is-err{background:var(--zhu-soft)}
+
+/* ---------- 空态 / 加载态 / 错误态 ---------- */
+.sp .empty{padding:26px 20px 22px;text-align:center;color:var(--ink2)}
+.sp .empty b{font:700 15px/1.35 var(--serif);color:var(--ink);margin-bottom:6px}
+.sp .empty p{max-width:260px;margin:0 auto;font-size:12.5px;line-height:1.6;color:var(--ink3)}
+.sp .empty .btns{justify-content:center;margin-top:14px}
+/* 额度账号空态：图标 + 文案并排、按钮通栏，卡片从改前的 187px 压到 ~150px（首屏不再被一张空卡吃掉） */
+.sp .card.sp-empty-card{padding:0}
+/* 特异性要压过 #page .sp .empty（榜单/价格那套 30px padding），否则空态卡又鼓回去 */
+#page .sp .card.sp-empty-card .empty{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;row-gap:12px;
+  align-items:center;padding:14px 15px;text-align:left}
+.sp-empty-card .empty .sp-ico{margin:0}
+.sp-empty-card .sp-empty-tx{min-width:0}
+.sp-empty-card .sp-empty-tx b{margin-bottom:4px}
+.sp-empty-card .sp-empty-tx p{max-width:none;margin:0}
+.sp-empty-card .empty .btns{grid-column:1 / -1;margin-top:0}
+.sp-empty-card .empty .btns .btn{width:100%}
+.sp-ico{display:grid;place-items:center;width:44px;height:44px;margin:0 auto 10px;border-radius:50%;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--ink3);font-size:20px;line-height:1}
+.sp-load{display:flex;align-items:center;justify-content:center;gap:6px;padding:22px 16px;color:var(--ink3);font-size:12.5px}
+.sp-load i{width:6px;height:6px;border-radius:50%;background:var(--ink3);opacity:.35;animation:spPulse 1s ease-in-out infinite}
+.sp-load i:nth-child(2){animation-delay:.15s}
+.sp-load i:nth-child(3){animation-delay:.3s}
+@keyframes spPulse{50%{opacity:1;transform:scale(1.25)}}
+.sp .alert-bar{margin:0 var(--sp-gutter) var(--sp-gap-row);padding:10px 12px;border-radius:var(--r-md);font-size:12.5px;line-height:1.55}
+.sp-note{margin:8px 0 0;padding:9px 11px;border-radius:var(--r-sm);background:var(--surface-2);
+  border:1px solid var(--line2);color:var(--ink2);font-size:12px;line-height:1.55}
+.sp-note.bad{border-color:rgba(197,40,47,.2);background:var(--zhu-soft);color:var(--zhu)}
+
+/* ---------- 表单控件：input / select / textarea ---------- */
+.sp .fld{margin:0 0 14px}
+.sp .fld>span{margin-bottom:6px;font-size:12.5px;color:var(--ink2)}
+.sp .fld input,.sp .fld select,.sp .fld .sel.full{height:44px;padding:0 12px;border-radius:var(--r-sm);background:var(--paper);font-size:14px}
+.sp .fld .sel.full{justify-content:space-between;color:var(--ink)}
+.sp .fld small{margin-top:5px;font-size:11.5px;line-height:1.5;color:var(--ink3)}
+.sp .search{height:40px;min-height:44px;border-radius:var(--r-md);background:var(--surface-2);font-size:14px}
+.sp .inline-num{width:84px;height:36px;min-height:44px;border-radius:var(--r-sm);font-size:14px}
+.sp .inline-num.sm{width:64px}
+.sp textarea,.sp .cfg-box{width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--paper);color:var(--ink);font:13px/1.55 var(--mono);outline:0;resize:vertical}
+.sp .cfg-box{min-height:150px}
+
+/* ---------- 按钮 ---------- */
+.sp .btn{border-radius:var(--r-sm);font-size:13.5px}
+.sp .btns{gap:var(--sp-gap-tight);margin-top:14px}
+.sp .btns .btn{flex:1 1 auto}
+
+/* ---------- 进度条：只动 transform ---------- */
+.sp .ptrack{height:6px;border-radius:var(--r-xs);background:var(--line2);margin:12px 0 0;overflow:hidden}
+.sp .ptrack .pfill{display:block;width:100%;height:100%;border-radius:var(--r-xs);background:var(--zhu);
+  transform-origin:left center;transition:transform .18s cubic-bezier(.2,.8,.2,1)}
+.sp .card .dlmsg{margin:6px 0 0;font-size:12px;color:var(--ink2)}
+
+/* ---------- 榜单 / 价格子页（#page.rk 内，views-sub.js 渲染）：把间距标尺盖过 .rk 那一套 ---------- */
+#page .sp .hint{padding:6px var(--sp-gutter) 12px;font-size:11.5px;line-height:1.5;color:var(--ink3)}
+#page .sp .morewrap{padding:16px var(--sp-gutter) 8px}
+#page .sp .foot{padding:16px var(--sp-gutter) 28px}
+#page .sp .row{padding:12px var(--sp-gutter);min-height:66px}
+#page .sp .empty{padding:30px 20px 26px}
+#page .sp .list .sec{padding:14px var(--sp-gutter) 8px}
+
+/* ---------- 底部弹层（#sheet 内） ---------- */
+.sp-sheet{display:block}
+#sheet .sp-sheet h2{margin:0 0 4px;font:700 18px/1.3 var(--serif)}
+.sp-sheet .sp-sub{margin:0 0 12px;font-size:12.5px;line-height:1.55;color:var(--ink3)}
+.sp-sheet .sec{padding:14px 0 6px}
+.sp-sheet .sec::before{display:none}
+.sp-sheet .list.boxed{margin:0}
+.sp-sheet .row{padding:10px 12px;min-height:52px}
+.sp-sheet .btns{margin-top:16px}
+.sp-sheet .sp-p{margin:0;font-size:13px;line-height:1.6;color:var(--ink)}
+.sp-sheet .sp-p.mut{color:var(--ink2)}
+.sp-sheet .sp-cmp .row{gap:8px}
+.sp-sheet .sp-cmp .pn{min-width:52px;font-size:14px}
+.sp-sheet .sp-cmp .pn.big1{min-width:64px;font-size:16px}
+
+/* ---------- 居中对话框（#dlg.sp） ---------- */
+#dlg.sp h3{margin:0 0 6px;font:700 18px/1.3 var(--serif)}
+#dlg.sp .dgrp{margin:16px 0 8px;font-size:12px;font-weight:600;color:var(--ink2);letter-spacing:.02em}
+#dlg.sp .dgrp:first-of-type{margin-top:8px}
+#dlg.sp .dgrid{gap:8px}
+#dlg.sp .kv{padding:10px 0}
+#dlg.sp .dbtns{margin-top:18px}
+
+/* ---------- 插件工坊 ---------- */
+.sp .cm-bar{margin:0 var(--sp-gutter) 10px;padding:10px 12px;border-radius:var(--r-md)}
+.sp .cm-events{margin:0 var(--sp-gutter) 10px;border-radius:var(--r-md);box-shadow:var(--sp-sh-1)}
+.sp .cm-ev{padding:10px 12px}
+.sp .cm-sum{margin:0 var(--sp-gutter) var(--sp-gap-row);border-radius:var(--r-md);box-shadow:var(--sp-sh-1)}
+.sp .cm-sec{padding:10px 12px}
+.sp .cm-sum-hd{padding:10px 12px}
+.sp .cm-tag{border-radius:var(--r-xs)}
+.sp .cm-tools{padding:0 var(--sp-gutter) 10px}
+.sp .cm-src{padding:0 var(--sp-gutter) 10px;line-height:1.5}
+.sp .cm-meta{margin-top:4px;gap:4px 10px}
+.sp-back{display:flex;align-items:center;gap:var(--sp-gap-tight);padding:10px var(--sp-gutter) 8px}
+.sp-back .btn.sm.ghost{padding-left:8px;padding-right:10px}
+.sp-back b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 16px/1.25 var(--serif);color:var(--ink)}
+.sp-back small{flex:none;font-size:12px;color:var(--ink3)}
+
+/* 工坊行右侧状态字（已安装 / 不兼容 / 使用中） */
+.sp-state{flex:none;margin-left:var(--sp-gap-tight);font-size:12px;line-height:1.4;color:var(--ink3);white-space:nowrap}
+.sp-state.on{color:var(--dian);font-weight:500}
+.sp .btns.sp-btns-c{justify-content:center;margin-top:10px}
+.sp .btns.sp-btns-c .btn{flex:0 0 auto}
+.sp .card .sec{padding:0 0 8px;margin-top:2px;font:700 13px/1.3 var(--serif);color:var(--ink2);letter-spacing:.03em}
+.sp .card .sec::before{display:none}
+
+/* ---------- 赞赏页 ---------- */
+.sp .thanks-page{padding:18px 24px 28px}
+.sp .thanks-qr{border-radius:var(--r-md);box-shadow:var(--sp-sh-1)}
+
+/* ---------- app.js 平台选择弹层（#sheet #pl）：行内按钮没有 class，只能靠 #pl 定位 ---------- */
+/* 改前每个平台名按钮只有 21px 高，点不准；这里把整行拉到 44px 触摸目标 */
+#sheet #pl .kv{gap:10px;padding:4px 0}
+#sheet #pl .kv>button[data-v]{min-width:0;min-height:44px;padding:8px 12px;border:0;border-radius:var(--r-sm);background:none;
+  color:var(--ink);font:500 14.5px/1.3 var(--sans);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sheet #pl .kv>button[data-v]:active{background:var(--surface-2)}
+#sheet #pl .kv>button[data-t]{flex:none;min-height:44px}
+
+/* ---------- 触摸设备：输入框字号 >= 16px，避免聚焦时页面被放大 ---------- */
+@media (pointer:coarse){
+  .sp .fld input,.sp .fld select,.sp .fld .sel.full,.sp .search,.sp .inline-num,.sp textarea,.sp .cfg-box{font-size:16px}
+  .sp .inline-num{width:92px}
+  .sp .inline-num.sm{width:72px}
+  .sp .kv .sel{font-size:15px}
+}
+
+/* ---------- 背景插件：面板跟着透明 ---------- */
+body.has-bg .sp .card,body.has-bg .sp .list,body.has-bg .sp .list.boxed,body.has-bg .sp .row,
+body.has-bg .sp .cm-events,body.has-bg .sp .cm-sum,body.has-bg .sp .sp-note{background:transparent}
+body.has-bg .sp .list.boxed,body.has-bg .sp .card{border-color:rgba(127,127,140,.25)}
+body.has-bg .sp .row{border-bottom-color:rgba(127,127,140,.18)}
+
+
+/* ---------- 用量统计（t74）：参考图风格 —— KPI 四格 + 柱状图 + 请求日志 ----------
+ * 参考图要点：深色圆角面板里 KPI 四格横排（选中格带底部横线、数字最粗），下方柱状图
+ * （标题在左上、Y 轴三档灰字 + 横向细网格线、柱体纯天蓝小圆角、柱距等距），再下面请求日志。
+ * 横坐标单位随跨度自适应（小时 / 天 / 周 / 月），当前单位写进图表标题与横轴下方说明行。
+ * 柱子用 <i>（不是 button / a），不参与 _smoke 的触摸目标审计。 */
+.sp .uc-chips{padding:2px var(--sp-gutter) 8px}
+.uc-demo-bar{margin:0 var(--sp-gutter) 10px;padding:9px 12px;border:1px dashed var(--line);border-radius:var(--r-md);
+  background:var(--surface-2);color:var(--ink2);font-size:12px;line-height:1.55}
+.uc-demo-bar b{display:inline-block;margin-right:8px;padding:1px 6px;border-radius:var(--r-xs);
+  background:var(--jin-soft);color:var(--jin);font-size:11px;font-weight:600}
+
+.uc-panel{margin:0 var(--sp-gutter) var(--sp-gap-row);border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--surface);box-shadow:var(--sp-sh-1);overflow:hidden}
+.uc-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line2)}
+.uc-kpi{display:block;min-width:0;min-height:68px;padding:11px 6px 10px;border:0;background:none;text-align:left}
+.uc-kpi span{display:block;min-height:29px;font-size:11px;line-height:1.3;color:var(--ink3)}
+.uc-kpi b{display:block;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:700 17px/1.2 var(--num);color:var(--ink2);font-variant-numeric:tabular-nums}
+.uc-kpi.on{box-shadow:inset 0 -2px 0 var(--ink)}
+.uc-kpi.on b{color:var(--ink)}
+.uc-kpi:active{background:var(--surface-2)}
+
+.uc-chart{padding:12px 12px 10px}
+.uc-ctitle{display:flex;align-items:center;gap:6px;font:600 12.5px/1.3 var(--sans);color:var(--ink2)}
+.uc-ctitle i{font-style:normal;padding:0 5px;border-radius:var(--r-xs);background:var(--jin-soft);
+  color:var(--jin);font-size:10.5px;font-weight:600}
+.uc-body{display:flex;align-items:flex-start;gap:6px;margin-top:12px}
+.uc-yaxis{position:relative;flex:none;width:42px;height:150px}
+.uc-yaxis span{position:absolute;right:0;transform:translateY(-50%);font:11px/1 var(--num);
+  color:var(--ink3);white-space:nowrap}
+.uc-yaxis span:nth-child(1){top:0}
+.uc-yaxis span:nth-child(2){top:50%}
+.uc-yaxis span:nth-child(3){top:100%}
+.uc-plotwrap{flex:1;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.uc-plotwrap::-webkit-scrollbar{display:none}
+.uc-plot{position:relative}
+.uc-area{position:relative;height:150px}
+.uc-grid{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;
+  justify-content:space-between;pointer-events:none}
+.uc-grid i{display:block;height:1px;background:var(--line2)}
+.uc-bars{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:flex-end}
+.uc-slot{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.uc-bar{display:block;width:62%;max-width:22px;min-width:1px;border-radius:3px 3px 0 0;background:#38BDF8;
+  transform-origin:center bottom;animation:ucGrow 240ms cubic-bezier(.22,1,.36,1) backwards}
+@keyframes ucGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.uc-plot.uc-dense .uc-bar{animation:none}
+.uc-xaxis{position:relative;height:16px;margin-top:6px}
+.uc-xaxis span{position:absolute;top:0;transform:translateX(-50%);font:10.5px/16px var(--num);
+  color:var(--ink3);white-space:nowrap}
+.uc-xaxis span.uc-xl-first{transform:none}
+.uc-xaxis span.uc-xl-last{transform:translateX(-100%)}
+.uc-unit{margin-top:8px;padding-top:8px;border-top:1px solid var(--line2);font-size:11.5px;line-height:1.5;color:var(--ink3)}
+
+.uc-log{margin:var(--sp-gap-row) var(--sp-gutter) 0;border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--surface);box-shadow:var(--sp-sh-1);overflow:hidden}
+.uc-tabs{display:flex;gap:2px;padding:0 6px;border-bottom:1px solid var(--line2);overflow-x:auto;scrollbar-width:none}
+.uc-tabs::-webkit-scrollbar{display:none}
+.uc-tab{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 8px;border:0;
+  background:none;font-size:13px;color:var(--ink2);white-space:nowrap}
+.uc-tab em{font-style:normal;padding:0 5px;border-radius:var(--r-xs);background:var(--surface-2);
+  color:var(--ink3);font:11px/1.5 var(--num)}
+.uc-tab.on{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--ink)}
+.uc-tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.uc-tbl{width:100%;min-width:520px;border-collapse:collapse;font:12px/1.4 var(--num);color:var(--ink2)}
+.uc-tbl th{padding:8px;text-align:right;font:500 11px/1.3 var(--sans);color:var(--ink3);
+  white-space:nowrap;border-bottom:1px solid var(--line2)}
+.uc-tbl td{padding:9px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line2)}
+.uc-tbl th:first-child,.uc-tbl td:first-child{text-align:left}
+.uc-tbl td.uc-m{color:var(--ink);font-weight:600}
+.uc-tbl tbody tr:last-child td{border-bottom:0}
+.uc-empty{padding:22px 16px;text-align:center;font-size:12.5px;color:var(--ink3)}
+.uc-agg{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;
+  border-bottom:1px solid var(--line2)}
+.uc-agg:last-child{border-bottom:0}
+.uc-agg b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:600 13px/1.35 var(--sans);color:var(--ink)}
+.uc-agg span{flex:none;font:12px/1.35 var(--num);color:var(--ink3)}
+body.has-bg .uc-panel,body.has-bg .uc-log{background:transparent}
+
+/* ---------- 进出场衔接（t43）：子页面 / 底部弹层 / 居中对话框 ----------
+ * 只动 transform 与 opacity；进场 fill 只用 backwards（播完不占合成层，也不压住 :active 的 scale），
+ * 退场用 both（跟着 #sheet.out / #dlg.out 一起收）。
+ * 时长：进场 160–180ms，退场 140–160ms —— 退场必须 ≤ 进场，且必须 ≤ 220ms（app.js hideAfter 的兜底定时器）。
+ * stagger：单项 20ms，总上限 120ms（第 8 项起全部并到 120ms，避免几十行各自错开把合成层打爆）。 */
+
+/* 1) 子页面根：主→子从右侧推入 / 子→主从左侧回来（旧页向右推出）/ 同级淡入淡出 */
+@keyframes spPushIn{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}
+@keyframes spPushBack{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:none}}
+@keyframes spFade{from{opacity:0}to{opacity:1}}
+.sp.sp-push-in{animation:spPushIn 180ms cubic-bezier(.22,1,.36,1) backwards}
+.sp.sp-push-back{animation:spPushBack 180ms cubic-bezier(.22,1,.36,1) backwards}
+.sp.sp-fade{animation:spFade 160ms ease-out backwards}
+
+/* 2) 列表项 stagger：只在换页 / 加载态→数据态时挂 sp-nav；同一视图内的局部重绘不重播。
+ * 选择器刻意多带一个 .sp 与 :nth-child() 伪类 → (1,4,0)，压过 pagelink.css 的
+ * #page.pg-fade .row:nth-child(-n+10) 与 app.css 的 #page.pg-fade .row（都是 1,3,0）；
+ * 否则 app.js 在 320ms 摘掉 pg-* 的那一帧，行会从 opacity:1 跳回 0 再播一遍。
+ * 只给前 12 项挂动画（长列表不新增合成层）；第 8 项起错峰封顶 120ms。 */
+@keyframes spIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes spOut{from{opacity:1;transform:none}to{opacity:0;transform:translateY(18px)}}
+#page .sp.sp-nav .list > *:nth-child(-n+12){animation:spIn 160ms cubic-bezier(.22,1,.36,1) backwards}
+#page .sp.sp-nav .list > *:nth-child(2){animation-delay:20ms}
+#page .sp.sp-nav .list > *:nth-child(3){animation-delay:40ms}
+#page .sp.sp-nav .list > *:nth-child(4){animation-delay:60ms}
+#page .sp.sp-nav .list > *:nth-child(5){animation-delay:80ms}
+#page .sp.sp-nav .list > *:nth-child(6){animation-delay:100ms}
+#page .sp.sp-nav .list > *:nth-child(7){animation-delay:120ms}
+#page .sp.sp-nav .list > *:nth-child(n+8){animation-delay:120ms}
+
+/* 3) 底部弹层内容：跟着 #sheet 自己的上滑一起进场，关闭时跟 #sheet.out 一起退场 */
+.sp-sheet > *{animation:spIn 160ms cubic-bezier(.22,1,.36,1) backwards}
+.sp-sheet > *:nth-child(2){animation-delay:20ms}
+.sp-sheet > *:nth-child(3){animation-delay:40ms}
+.sp-sheet > *:nth-child(4){animation-delay:60ms}
+.sp-sheet > *:nth-child(5){animation-delay:80ms}
+.sp-sheet > *:nth-child(6){animation-delay:100ms}
+.sp-sheet > *:nth-child(7){animation-delay:120ms}
+.sp-sheet > *:nth-child(n+8){animation-delay:120ms}
+#sheet.out .sp-sheet > *{animation:spOut 160ms ease-in both}
+
+/* 4) 居中对话框内容：整块 160ms 进场（不给逐项延迟，点选控件不等动画），退场 140ms */
+#dlg.sp > *{animation:spIn 160ms cubic-bezier(.22,1,.36,1) backwards}
+#dlg.sp.out > *{animation:spOut 140ms ease-in both}
+
+/* ---------- 降低动效 ---------- */
+@media (prefers-reduced-motion:reduce){
+  .sp .ptrack .pfill{transition:none}
+  .sp-load i{animation:none}
+  .uc-bar{animation:none}
+  .sp.sp-push-in,.sp.sp-push-back,.sp.sp-fade,
+  #page .sp.sp-nav .list > *,.sp-sheet > *,#dlg.sp > *,
+  #sheet.out .sp-sheet > *,#dlg.sp.out > *{animation:none!important;animation-delay:0s!important}
+}

@@ -69,8 +69,26 @@
   var curKind = '';          // 'article' | 'demo'
   var onCloseCb = null;
   var prevOverflow = '';
+  var scrollLocked = false;  // lockScroll 已经加锁：退场期间又被 show() 打开时，别把 'hidden' 当成原始值记下来
   var closeTimer = 0;
+  var lastFocus = null;     // 打开前持有焦点的元素：层真正收起后还回去
   var menuEl = null, moreBtn = null, menuOpen = false, menuTimer = 0;
+  // ---------- 内容态切换衔接（只动 transform / opacity） ----------
+  var curStage = null;      // 当前在屏的内容节点（.vw-stage）；body 里同一时刻只有一个
+  var swapTimer = 0;        // 退场定时器：旧内容淡完（140ms）才把新内容挂上去
+  var swapNodes = [];       // 正在淡出的旧内容节点，退场结束 / 被打断时一把清掉
+  var freshOpen = false;    // 刚从关闭态打开：首屏内容直接上屏，交给层自身的进场过渡
+  var stageAt = 0;          // 当前内容节点挂进 DOM 的时刻：同一拍里连着换时不做淡出
+
+  /** 掐掉退场定时器并摘掉所有正在淡出的旧节点（两个态绝不同屏）。 */
+  function clearSwap() {
+    if (swapTimer) { try { w.clearTimeout(swapTimer); } catch (e) { /* 句柄已失效 */ } swapTimer = 0; }
+    for (var i = 0; i < swapNodes.length; i++) {
+      var n = swapNodes[i];
+      if (n && n.parentNode) n.parentNode.removeChild(n);
+    }
+    swapNodes.length = 0;
+  }
 
   function ensure() {
     if (layer) return;
@@ -148,6 +166,8 @@
     });
     // 拦掉正文里任何 form 提交 / 媒体自动跳转
     body.addEventListener('submit', function (e) { e.preventDefault(); });
+    // P3-28：viewer:close 现在有真实监听者 —— 事件在「层真正收起」那一刻发，由它解锁滚动 + 归还焦点
+    w.addEventListener('viewer:close', function () { onLayerClosed(); });
   }
 
   function curUrl() {
@@ -200,10 +220,94 @@
     ttlEl.querySelector('small').textContent = sub || '';
     if (url) layer.setAttribute('data-url', url);
   }
-  function setBody(html, cls) {
-    body.className = 'vw-body' + (cls ? ' ' + cls : '');
-    body.innerHTML = html;
+  /** 用户把系统动效关掉了（prefers-reduced-motion）：内容切换直接换，不淡出也不淡入。 */
+  function reduced() {
+    try { return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+
+  /** 退场/打断时把挂起的那次切换立刻落地：新内容马上上屏，旧内容立刻摘掉（不让半截内容跟着层一起退场）。 */
+  function flushSwap() {
+    if (swapTimer) { try { w.clearTimeout(swapTimer); } catch (e) { /* 句柄已失效 */ } swapTimer = 0; }
+    for (var i = 0; i < swapNodes.length; i++) {
+      var n = swapNodes[i];
+      if (n && n.parentNode) n.parentNode.removeChild(n);
+    }
+    swapNodes.length = 0;
+    var st = curStage;
+    if (!body || !st) return;
+    while (body.firstChild) body.removeChild(body.firstChild);
+    st.classList.remove('pre'); st.classList.remove('in'); st.classList.remove('on'); st.classList.remove('out');
+    body.appendChild(st);
+    stageAt = nowMs();
     body.scrollTop = 0;
+  }
+
+  function nowMs() { return Date.now ? Date.now() : (+new Date()); }
+
+  /** 换正文内容：旧内容原地淡出（140ms）→ 摘掉 → 新内容淡入（160ms + 8px 上浮）。任何时刻只有一个态可见。
+   *  新内容先以 .pre（display:none）挂在旧内容前面 —— 调用方立刻就能在里面找到按钮挂事件，
+   *  查询也先命中新内容，但旧内容淡完之前它不占位、不上屏（两个态绝不同屏）。
+   *  连续两次 setBody（退场没走完 / 同一拍里连着换）时直接顶掉，只给最终内容做淡入。返回新内容节点。 */
+  function setBody(html, cls) {
+    if (!body) return null;
+    var next = el('div', 'vw-stage', html);
+    body.className = 'vw-body' + (cls ? ' ' + cls : '');
+    var first = freshOpen || !curStage;   // 首屏：层自己在进场，内容直接上屏，不叠第二层动效
+    var pending = !!swapTimer;            // 上一轮退场还没走完
+    freshOpen = false;
+    if (pending) clearSwap();             // 掐掉退场定时器 + 摘掉正在淡出的旧节点
+    var old = curStage;
+    curStage = next;
+    var oldGone = !old || old.parentNode !== body || old.classList.contains('pre') || old.classList.contains('out');
+    var notShown = !oldGone && (nowMs() - stageAt) < 48;   // 同一拍里连着换：旧内容还没上屏，直接换，不做淡出
+    if (first || reduced()) {             // 不做衔接：首屏 / 用户关掉了动效
+      while (body.firstChild) body.removeChild(body.firstChild);
+      body.appendChild(next);
+      stageAt = nowMs();
+      body.scrollTop = 0;
+      return next;
+    }
+    if (pending || oldGone || notShown) { // 旧内容不在屏上：只给新内容做淡入
+      while (body.firstChild) body.removeChild(body.firstChild);
+      next.classList.add('in');
+      body.appendChild(next);
+      stageAt = nowMs();
+      body.scrollTop = 0;
+      void next.offsetWidth;
+      next.classList.add('on');
+      return next;
+    }
+    try {
+      var vs = old.querySelectorAll('video');
+      for (var i = 0; i < vs.length; i++) { try { vs[i].pause(); } catch (e) { /* 旧内容里的视频先停 */ } }
+    } catch (e2) { /* 没有 video 也无妨 */ }
+    old.classList.remove('in'); old.classList.remove('on');   // 摘掉淡入态，让 .out 的 140ms 淡出生效
+    old.classList.add('out');
+    swapNodes.push(old);
+    next.classList.add('pre');
+    body.insertBefore(next, old);         // 新内容排前面：查询先命中它（但 display:none，不可见）
+    var kids = body.children;
+    for (var j = kids.length - 1; j >= 0; j--) {
+      var k = kids[j];
+      if (k !== next && k !== old && k.parentNode) k.parentNode.removeChild(k);   // 清掉任何残留，绝不同屏
+    }
+    swapTimer = w.setTimeout(function () {
+      swapTimer = 0;
+      for (var i = 0; i < swapNodes.length; i++) {
+        var n = swapNodes[i];
+        if (n && n.parentNode) n.parentNode.removeChild(n);
+      }
+      swapNodes.length = 0;
+      if (!body || !curStage) return;
+      var st = curStage;
+      st.classList.remove('pre');
+      st.classList.add('in');
+      stageAt = nowMs();
+      body.scrollTop = 0;
+      void st.offsetWidth;
+      st.classList.add('on');
+    }, 150);
+    return next;
   }
   function busy(on) {
     if (!prog) return;
@@ -212,11 +316,15 @@
   function lockScroll(on) {
     var de = doc.documentElement, pg = doc.getElementById('page');
     if (on) {
+      if (scrollLocked) return;          // 重复加锁：prevOverflow 必须是加锁之前的值，否则解锁时会把 'hidden' 还回去
+      scrollLocked = true;
       prevOverflow = de.style.overflow || '';
       de.style.overflow = 'hidden';
       doc.body.classList.add('vw-open');
       if (pg) pg.style.overflow = 'hidden';
     } else {
+      if (!scrollLocked) return;         // 已经解锁过：别把别人后来设的 overflow 抹掉
+      scrollLocked = false;
       de.style.overflow = prevOverflow;
       doc.body.classList.remove('vw-open');
       if (pg) pg.style.overflow = '';
@@ -225,11 +333,13 @@
 
   function show(kind) {
     ensure();
-    clearTimeout(closeTimer);
+    clearTimeout(closeTimer); closeTimer = 0;
     closeMenu();
     curKind = kind || curKind;
     if (!open) {
+      try { lastFocus = doc.activeElement || null; } catch (e) { lastFocus = null; }
       open = true;
+      freshOpen = true;              // 进场过渡（220ms）期间内容直接上屏，不再叠内容淡入
       mask.hidden = false; layer.hidden = false;
       layer.classList.remove('out');
       mask.classList.remove('out');
@@ -247,18 +357,30 @@
     open = false;
     stack.length = 0;
     closeMenu();
+    var kind = curKind;
+    curKind = '';
     layer.classList.add('out');
     mask.classList.add('out');
-    try { var v = body.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } } catch (e) {}
+    flushSwap();               // 退场前把挂起的内容切换落地：新内容先上屏，再整体退场
+    try {
+      var vs = body.querySelectorAll('video');
+      for (var i = 0; i < vs.length; i++) { try { vs[i].pause(); vs[i].removeAttribute('src'); vs[i].load(); } catch (e2) { /* 已经停了 */ } }
+    } catch (e) { /* 没有 video 也无妨 */ }
+    clearTimeout(closeTimer);
+    // P3-25：退场过渡（.vw / .vw-mask 各 220ms）走完才解锁滚动，底页不许在遮罩还压着的时候先滚起来。
+    // P3-28：viewer:close 事件 + onClose 回调改到「层真正收起」这一刻发一次，不再是没人听的空派发。
     closeTimer = setTimeout(function () {
+      closeTimer = 0;
+      if (open) return;                 // 退场期间又被 show() 打开：定时器已被 show() 掐掉，这里只是兜底
       layer.hidden = true; mask.hidden = true;
       layer.classList.remove('out'); mask.classList.remove('out');
       body.innerHTML = ''; busy(false);
-    }, 200);
-    lockScroll(false);
-    try { w.dispatchEvent(new w.CustomEvent('viewer:close', { detail: { kind: curKind } })); } catch (e) {}
-    if (typeof onCloseCb === 'function') { try { onCloseCb(curKind); } catch (e) {} }
-    curKind = '';
+      curStage = null; clearSwap();
+      try {
+        w.dispatchEvent(new w.CustomEvent('viewer:close', { detail: { kind: kind } }));
+      } catch (e) { onLayerClosed(); }
+      if (typeof onCloseCb === 'function') { try { onCloseCb(kind); } catch (e) {} }
+    }, 230);
     return true;
   }
 
@@ -275,7 +397,25 @@
     return close({ all: true });
   }
 
-  function isOpen() { return !!open; }
+  /** 层真正收起后的收尾：解锁滚动 + 把焦点还给打开它的元素。由 viewer:close 监听者调用。 */
+  function onLayerClosed() {
+    lockScroll(false);
+    var f = lastFocus;
+    lastFocus = null;
+    if (!f || f === doc.body || !doc.body || !doc.body.contains(f)) return;
+    try { f.focus({ preventScroll: true }); } catch (e) { try { f.focus(); } catch (e2) {} }
+  }
+
+  /** P2-22：按 DOM 可见性判断，不看布尔标记 —— 退场过渡里层还盖在底页上、还在拦点击，这时必须算开着。 */
+  function isOpen() {
+    if (!layer || layer.hidden) return false;
+    var cs = null;
+    try { cs = w.getComputedStyle ? w.getComputedStyle(layer) : null; } catch (e) { cs = null; }
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    // 进场首帧 opacity 还是 0，但 display 已经回来、层已经在拦点击 → 算开着；退场（.out）只看 opacity 有没有真的归 0。
+    if (layer.classList.contains('out')) return cs ? parseFloat(cs.opacity) > 0 : true;
+    return true;
+  }
   function onClose(fn) { onCloseCb = fn; }
 
   // ---------- 正文抽取 ----------
@@ -442,13 +582,13 @@
     setTop(title, sub, url);
     busy(false);
     var sum = item && item.summary ? '<div class="vw-art vw-sum">' + mdHtml(item.summary) + '</div>' : '';
-    setBody(
+    var st = setBody(
       '<div class="vw-err"><b>没能把原文拉到应用内</b><p>' + esc(msg || '网络不通或对方站点拦了抓取') + '</p>' +
       '<div class="vw-btns"><button class="btn main" data-vw="ext">用系统浏览器打开</button>' +
       '<button class="btn" data-vw="retry">重试</button></div></div>' + sum +
       '<p class="vw-src">来源：' + esc(hostOf(url) || url) + '</p>', 'vw-b-err');
-    var b1 = body.querySelector('[data-vw=ext]'); if (b1) b1.onclick = function () { openExt(url); };
-    var b2 = body.querySelector('[data-vw=retry]'); if (b2) b2.onclick = function () { loadArticle(item, {}); };
+    var b1 = st.querySelector('[data-vw=ext]'); if (b1) b1.onclick = function () { openExt(url); };
+    var b2 = st.querySelector('[data-vw=retry]'); if (b2) b2.onclick = function () { loadArticle(item, {}); };
   }
 
   function loadArticle(item, opts) {
@@ -492,11 +632,11 @@
         return;
       }
       busy(false);
-      setBody('<h1 class="vw-h1">' + esc(item.title || ex2.title || title) + '</h1>' +
+      var st = setBody('<h1 class="vw-h1">' + esc(item.title || ex2.title || title) + '</h1>' +
         '<div class="vw-art">' + ex2.html + '</div>' +
         '<div class="vw-btns"><button class="btn" data-vw="ext">用系统浏览器打开原页</button></div>' +
         '<p class="vw-src">来源：' + esc(hostOf(url) || url) + ' · 正文约 ' + ex2.text + ' 字 · 抓取于 ' + nowText() + '</p>');
-      var b = body.querySelector('[data-vw=ext]'); if (b) b.onclick = function () { openExt(url); };
+      var b = st.querySelector('[data-vw=ext]'); if (b) b.onclick = function () { openExt(url); };
     }).catch(function (e) {
       if (token !== loadToken) return;
       renderErr(title, sub, url, (e && e.message) || '网络异常', item);
@@ -673,11 +813,11 @@
     var src = entry.page || model.url || '';
     setTop(name + ' · 实测', creditOf(entry), src);
     busy(false);
-    setBody(demoSourceHtml(entry, model), 'vw-b-demo');
+    var st = setBody(demoSourceHtml(entry, model), 'vw-b-demo');
     var su = searchUrls(name);
-    var b1 = body.querySelector('[data-vw=ext]'); if (b1) b1.onclick = function () { openExt(src); };
-    var b2 = body.querySelector('[data-vw=bili]'); if (b2) b2.onclick = function () { openExt(su.bili); };
-    var b3 = body.querySelector('[data-vw=dy]'); if (b3) b3.onclick = function () { openExt(su.douyin); };
+    var b1 = st.querySelector('[data-vw=ext]'); if (b1) b1.onclick = function () { openExt(src); };
+    var b2 = st.querySelector('[data-vw=bili]'); if (b2) b2.onclick = function () { openExt(su.bili); };
+    var b3 = st.querySelector('[data-vw=dy]'); if (b3) b3.onclick = function () { openExt(su.douyin); };
   }
 
   function renderDemo(model, demo, mode, src, fetchedAt) {
@@ -685,13 +825,12 @@
     var sub = (model.creatorName ? model.creatorName + ' · ' : '') + (creditOf(demo) ? creditOf(demo) + ' · ' : '') + (hostOf(src) || '应用内演示');
     setTop(title, sub, src);
     busy(false);
-    if (mode === 'video') setBody(demoVideoHtml(demo, src, fetchedAt), 'vw-b-demo');
-    else setBody(demoTextHtml(demo, src, fetchedAt), 'vw-b-demo');
-    var pic = body.querySelector('[data-vw=pic]');
+    var st = mode === 'video' ? setBody(demoVideoHtml(demo, src, fetchedAt), 'vw-b-demo') : setBody(demoTextHtml(demo, src, fetchedAt), 'vw-b-demo');
+    var pic = st.querySelector('[data-vw=pic]');
     if (pic) pic.onclick = function () { renderDemo(model, demo, 'text', src, fetchedAt); };
-    var ext = body.querySelector('[data-vw=ext]');
+    var ext = st.querySelector('[data-vw=ext]');
     if (ext) ext.onclick = function () { openExt(src); };
-    var rt = body.querySelector('[data-vw=retry]');
+    var rt = st.querySelector('[data-vw=retry]');
     if (rt) rt.onclick = function () { openDemo(model, { force: true }); };
   }
 
@@ -699,12 +838,12 @@
     var title = (model.releaseName || model.name || '模型') + ' · 实测';
     setTop(title, model.creatorName || '', src);
     busy(false);
-    setBody('<div class="vw-err"><b>没能把实测效果拉到应用内</b><p>' + esc(msg || '网络不通或对方站点拦了抓取') + '</p>' +
+    var st = setBody('<div class="vw-err"><b>没能把实测效果拉到应用内</b><p>' + esc(msg || '网络不通或对方站点拦了抓取') + '</p>' +
       '<div class="vw-btns"><button class="btn main" data-vw="ext">用系统浏览器打开</button>' +
       '<button class="btn" data-vw="retry">重试</button></div></div>' +
       '<p class="vw-src">来源：' + esc(hostOf(src) || src || '—') + '</p>', 'vw-b-err');
-    var b1 = body.querySelector('[data-vw=ext]'); if (b1) b1.onclick = function () { openExt(src); };
-    var b2 = body.querySelector('[data-vw=retry]'); if (b2) b2.onclick = function () { openDemo(model, { force: true }); };
+    var b1 = st.querySelector('[data-vw=ext]'); if (b1) b1.onclick = function () { openExt(src); };
+    var b2 = st.querySelector('[data-vw=retry]'); if (b2) b2.onclick = function () { openDemo(model, { force: true }); };
   }
 
   /** 打开模型成果展示器。model 是 aa.json 的模型对象。opts.html 直接给页面 HTML（本地验证用）。 */

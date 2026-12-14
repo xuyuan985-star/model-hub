@@ -1,9 +1,9 @@
 /* game.js — 模型抽卡（卡包 / 成就 / 奖励 三个板块）。玩法与「100 张卡」网页一致，抽的是 AI 模型。
- * 卡图：暂用厂商 logo 占位。替换时把图放进 web/assets/cards/<slug>.webp，slug 规则见 slugOf()。
- * 稀有度按综合智能指数排名：UR 前 3，SSR 前 15，SR 前 55，其余 R。
- * 进度：抽到 R +1 格，SR +2，SSR +4，UR +7；满 10 格升一级并送 1 个基础卡包。
- * 概率刻意压得极低：基础 R ≈99.5 / SR 0.5 / SSR 0.005 / UR 0.001，每升一级 UR 加 0.001、SSR 加 0.005（UR 封顶 0.05，SSR 封顶 0.5），
- * 提升幅度极小，整体游玩周期按月计。
+ * 卡图四层：按模型 key 登记的补图（vcardOf，w.PX_VCARD）/ 像素小人（pxCard）/ Seedream 立绘（illOf）/ 厂家 logo 兜底（cardImg）；后三层按模型名归到 7 个家族。
+ * 稀有度按综合智能指数排名：UR 前 3，SSR 前 15，SR 前 55，其余 R（无指数池 / 媒体池各有自己的阈值）。
+ * 进度：抽到 R +1 格，SR +2，SSR +5，UR +8（CELLS）；满 10 格升一级，升级礼包手动领 2 个基础卡包（LV_GIFT_BASIC）。
+ * 概率随等级平滑成长、渐近收敛：t = 1 - exp(-(level - 1) / 28)，UR 0.25→1.80、SSR 1.60→8.00、SR 10.50→27.00，R 取余
+ * （Lv1 实测 R 87.65 / SR 10.50 / SSR 1.60 / UR 0.25）。保底：SR 10 包 / SSR 45 包 / UR 80 包内必出（PITY_LIMIT）。
  * 时间奖励只在应用前台时累计。ES2019，面向 Chrome 91 WebView。
  */
 (function (w) {
@@ -167,6 +167,9 @@
       drawn: 0, opens: 0,
       collected: {},   // 模型 key -> 厂家名
       skin: {},        // 模型 key -> 当前选中的像素皮肤下标
+      illOff: {},      // 【旧字段·只留兼容】模型 key -> 1 = 用户在详情里明确选了像素小人；新默认就是像素优先，读档不再据此决策
+      artIll: {},      // 模型 key -> 1 = 用户在详情里明确选了立绘（默认像素优先，只有这里记了才展示立绘）
+      bookArt: 'auto', // 图鉴格子展示哪一层：'auto' 跟随每张卡自己的选择（默认像素优先）/ 'px' 强制像素小人 / 'ill' 强制立绘
       ach: {}, got: {},
       timeAcc: 0, timePending: 0,
       notified: 0,       // 已停用：保留字段只为存档兼容（不再推任何通知）
@@ -179,7 +182,13 @@
       days: [],        // 最近 30 个登录日（YYYY-MM-DD），用于连续登录与近 7 天柱状图
       opensByDay: {},  // YYYY-MM-DD -> 当天开包数
       skinsUsed: {},   // 换过皮肤的模型 key -> 1
-      memSeen: {}      // 纪念成就里已经看过「已达成」动画的 id
+      memSeen: {},     // 纪念成就里已经看过「已达成」动画的 id
+      // —— 抽卡细节打磨：星辰（重复卡回收）/ 收藏 / 保底计数 / 十连偏好 ——
+      stardust: 0,     // 星辰：重复卡自动折算，可换卡包
+      dupe: {},        // 模型 key -> 累计重复次数
+      favorites: {},   // 模型 key -> 1
+      pity: { since: { SR: 0, SSR: 0, UR: 0 }, best: { SR: 0, SSR: 0, UR: 0 } },   // since：距上次出该稀有度又开了几包；best：历史最长间隔
+      tenMode: 0       // 1 = 长按蓄满默认连开 10 包
     };
   }
   var S = (function () {
@@ -189,6 +198,10 @@
     Object.keys(f).forEach(function (k) { if (s[k] === undefined) s[k] = f[k]; });
     s.packs = Object.assign({}, f.packs, s.packs || {}); s.packs.v = s.packs.v || {};
     s.counts = Object.assign({}, f.counts, s.counts || {});
+    // 图鉴形象选择：新增字段的形状与取值兜底（旧存档没有这两个字段，上面已经按 fresh() 补成默认值）
+    if (!s.artIll || typeof s.artIll !== 'object' || Array.isArray(s.artIll)) s.artIll = {};
+    if (!s.illOff || typeof s.illOff !== 'object' || Array.isArray(s.illOff)) s.illOff = {};
+    if (s.bookArt !== 'px' && s.bookArt !== 'ill') s.bookArt = 'auto';
     // 老存档一次性补齐：只加到 STARTER_PACKS 为止，不叠加，标记后不再补
     if (!s.starter) {
       if (s.packs.basic < STARTER_PACKS) s.packs.basic = STARTER_PACKS;
@@ -196,7 +209,93 @@
     }
     return s;
   })();
-  function save() { C.store.set(STORE, S); }
+  function save() { C.store.set(STORE, S); dropMemApi(); }
+
+  // ---------- 细节打磨：音效 / 演出桥 / 星辰 / 保底 / 收藏 ----------
+  // game-sound.js、game-polish.js 都在 game.js 之后加载，所以一律在运行时取，调用全部 try/catch 包住：
+  // 演出或音效出任何岔子都不能影响开包主流程，也绝不能往控制台抛错。
+  function sfx(kind, tier) {
+    try { var G = w.GameSound; if (G && G.sfx) G.sfx(kind, tier); } catch (e) { /* 静默 */ }
+  }
+  function tearSnd(fn, arg) {
+    try { var G = w.GameSound; if (G && G[fn]) G[fn](arg); } catch (e) { /* 静默 */ }
+  }
+  function pol(name, a, b, c, d) {
+    try { var P = w.GamePolish; if (P && P[name]) P[name](a, b, c, d); } catch (e) { /* 静默 */ }
+  }
+  function soundOn() {
+    try { return !w.GameSound || !w.GameSound.isEnabled || w.GameSound.isEnabled(); } catch (e) { return true; }
+  }
+  // 重复卡折算星辰：按稀有度给，越稀有回得越多
+  var STARDUST = { R: 1, SR: 2, SSR: 5, UR: 20 };
+  // 保底：这么多包内必出该档或更高档（计数器停在「差一包」的位置，下一包必定触发）
+  var PITY_LIMIT = { SR: 10, SSR: 45, UR: 80 };
+  // 星辰商店价目（give 走 grant()；vend 随机挑一家）
+  var SHOP = [
+    { id: 'basic', name: '基础卡包', sub: '随机 1 张', price: 10, give: { basic: 1 } },
+    { id: 'sr', name: 'SR 卡包', sub: '保底 SR 以上', price: 30, give: { sr: 1 } },
+    { id: 'ssr', name: 'SSR 卡包', sub: '保底 SSR 以上', price: 120, give: { ssr: 1 } },
+    { id: 'ur', name: 'UR 卡包', sub: '必出 UR', price: 600, give: { ur: 1 } },
+    { id: 'ten', name: '基础十连', sub: '一次给 10 包', price: 90, give: { basic: 10 } },
+    { id: 'vend', name: '厂家卡包', sub: '随机一家', price: 20, give: { v: 1 } }
+  ];
+  var HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6s-7.6-4.7-7.6-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.6 3c0 5.5-7.6 10.2-7.6 10.2z"/></svg>';
+  var HEART_SVG_S = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.2s-5.2-3.3-5.2-7.2A2.9 2.9 0 0 1 8 5a2.9 2.9 0 0 1 5.2 2c0 3.9-5.2 7.2-5.2 7.2z"/></svg>';
+  function isFav(key) { return !!(S.favorites && S.favorites[key]); }
+  function toggleFav(key) {
+    S.favorites = S.favorites || {};
+    if (S.favorites[key]) delete S.favorites[key]; else S.favorites[key] = 1;
+    save();
+    return !!S.favorites[key];
+  }
+  function pityState() {
+    var p = S.pity;
+    // 形状不对就整体重建成默认值，绝不抛：since / best 不是对象时（存档里写成 5 / 'x'），
+    // 原来那版会在 'use strict' 下对基元赋属性抛 TypeError（Cannot create property 'SR' on number '5'），
+    // 抽卡页整页砖掉，而且页内没有任何自救入口。
+    if (!p || typeof p !== 'object' || Array.isArray(p)) p = S.pity = {};
+    if (!p.since || typeof p.since !== 'object' || Array.isArray(p.since)) p.since = {};
+    if (!p.best || typeof p.best !== 'object' || Array.isArray(p.best)) p.best = {};
+    ['SR', 'SSR', 'UR'].forEach(function (k) {
+      var s = +p.since[k], b = +p.best[k];
+      // 计数必须是非负整数且停在「差一包」：否则 pityLeft() 会给负数、pityFloor() 会永不到期
+      p.since[k] = (isFinite(s) && s >= 0) ? Math.min(Math.floor(s), PITY_LIMIT[k] - 1) : 0;
+      p.best[k] = (isFinite(b) && b >= 0) ? Math.floor(b) : 0;
+    });
+    return p;
+  }
+  // 记一张卡进保底计数：出到该档或更高档就清零（best 留下历史最长间隔），否则 +1 并停在「差一包」
+  function advancePity(rar) {
+    var p = pityState(), i = RARITY.indexOf(rar);
+    [['SR', 1], ['SSR', 2], ['UR', 3]].forEach(function (it) {
+      var k = it[0];
+      if (i >= it[1]) { if (p.since[k] > p.best[k]) p.best[k] = p.since[k]; p.since[k] = 0; }
+      else p.since[k] = Math.min(p.since[k] + 1, PITY_LIMIT[k] - 1);
+    });
+  }
+  // 下一包必须出的最低档位下标（-1 = 没有保底到期）
+  function pityFloor() {
+    var p = pityState();
+    for (var i = RARITY.length - 1; i >= 1; i--) {
+      var k = RARITY[i];
+      if (p.since[k] + 1 >= PITY_LIMIT[k]) return i;
+    }
+    return -1;
+  }
+  function pityLeft(k) { return Math.max(1, PITY_LIMIT[k] - pityState().since[k]); }
+  // 卡包档位 → 撕封条音效的 tier（0..4）
+  function packTier(type, vendor) {
+    if (vendor) return 2;
+    return type === 'ur' ? 4 : type === 'ssr' ? 3 : type === 'sr' ? 2 : 1;
+  }
+  // 揭晓演出的档位：R 0 / SR 1 / SSR 2 / 闪 SSR 3 / UR 4
+  function revealTier(m) {
+    if (!m) return 0;
+    if (m.rarity === 'UR') return 4;
+    if (m.rarity === 'SSR') return isFlash(m) ? 3 : 2;
+    if (m.rarity === 'SR') return 1;
+    return 0;
+  }
 
   // ---------- 日期键 ----------
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -204,13 +303,14 @@
   function monthKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
   function weekKey(d) { var m = new Date(d.getTime()); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return dayKey(m); }
 
-  // ---------- 概率（随等级变化，刻意压得极低：SSR 从 0.005% 起） ----------
+  // ---------- 概率（随等级平滑成长：前期升级明显提升体感，中后期渐近收敛防失控） ----------
   function rates(level) {
-    var k = Math.max(0, level - 1);
-    var ur = Math.min(0.05, 0.001 + 0.001 * k);
-    var ssr = Math.min(0.5, 0.005 + 0.005 * k);
-    var sr = 0.5;
-    return { R: +(100 - sr - ssr - ur).toFixed(4), SR: sr, SSR: ssr, UR: ur };
+    var k = Math.max(0, (level || 1) - 1);
+    var t = 1 - Math.exp(-k / 28);
+    var ur = +(0.25 + 1.55 * t).toFixed(3);
+    var ssr = +(1.60 + 6.40 * t).toFixed(3);
+    var sr = +(10.50 + 16.50 * t).toFixed(2);
+    return { R: +(100 - sr - ssr - ur).toFixed(3), SR: sr, SSR: ssr, UR: ur };
   }
   function pct(v) {
     if (v >= 99.9) return '≈100%';
@@ -288,8 +388,10 @@
     ms.forEach(function (m) {
       if (m.intelligenceIndex == null) return;
       var key = m.releaseName || m.name;
+      // 无名行直接不进池：key === undefined 会以 "undefined" 落键并照常定档，抽到时 cardArtSvg 读 m.name.length 直接抛
+      if (!key) return;
       if (!best[key] || m.intelligenceIndex > best[key].score) {
-        best[key] = { key: key, name: key, creator: m.creatorName || '未知厂家', score: m.intelligenceIndex, raw: m, pool: 'main' };
+        best[key] = { key: key, name: String(key), creator: m.creatorName || '未知厂家', score: m.intelligenceIndex, raw: m, pool: 'main' };
       }
     });
     var list = Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b.score - a.score; });
@@ -299,8 +401,9 @@
     ms.forEach(function (m) {
       if (m.intelligenceIndex != null) return;
       var key = m.releaseName || m.name;
+      if (!key) return;   // 无名行不进池（同池 1）
       if (haveKeys[key] || unrated[key]) return;
-      unrated[key] = { key: key, name: key, creator: m.creatorName || '未知厂家', score: unratedScore(m, key), raw: m, pool: 'unrated', tags: unratedTags(m, key) };
+      unrated[key] = { key: key, name: String(key), creator: m.creatorName || '未知厂家', score: unratedScore(m, key), raw: m, pool: 'unrated', tags: unratedTags(m, key) };
     });
     var unratedList = Object.keys(unrated).map(function (k) { return unrated[k]; }).sort(function (a, b) { return b.score - a.score; });
     unratedList.forEach(function (x, i) {
@@ -453,10 +556,15 @@
     var rt = rates(S.level), out = [], g = GUARANTEE[type];
     for (var i = 0; i < CARDS_PER_PACK; i++) {
       var rar = wpick(rt);
-      // 保底：最后一张若低于保底档位，就在保底档位及以上按同样概率重抽
-      if (g && i === CARDS_PER_PACK - 1 && RARITY.indexOf(rar) < RARITY.indexOf(g)) {
+      // 保底：最后一张若低于保底档位，就在保底档位及以上按同样概率重抽。
+      // 另外叠加「星辰保底」计数（pityFloor）：某一档太久没出时，下一包必定不低于该档。
+      var floor = -1;
+      if (g && i === CARDS_PER_PACK - 1) floor = RARITY.indexOf(g);
+      var pf = pityFloor();
+      if (pf > floor) floor = pf;
+      if (floor > 0 && RARITY.indexOf(rar) < floor) {
         var cond = {};
-        RARITY.slice(RARITY.indexOf(g)).forEach(function (k) { cond[k] = rt[k]; });
+        RARITY.slice(floor).forEach(function (k) { cond[k] = rt[k]; });
         rar = wpick(cond);
       }
       var m = pickCard(rar, vendor);
@@ -498,7 +606,9 @@
       }
       take(type, vendor);
       opened += 1;
-      for (var c = 0; c < got.length; c++) cards.push(got[c]);
+      // 保底计数必须跟着抽包逐张推进：drawPack() 里的 pityFloor() 读的是「此刻」的 since，
+      // 整批抽完再统一推进的话，批次内第 2..n 包看到的永远是批次开始时的值，连开时星辰保底整批失效。
+      for (var c = 0; c < got.length; c++) { cards.push(got[c]); advancePity(got[c].rarity); }
     }
     var now = new Date(), wk = weekKey(now), mk = monthKey(now), dk = dayKey(now);
     if (S.week.k !== wk) S.week = { k: wk, n: 0 };
@@ -506,8 +616,20 @@
     S.week.n += opened; S.month.n += opened; S.opens += opened;
     touchDay(dk);
     S.opensByDay[dk] = (S.opensByDay[dk] || 0) + opened;
-    var ups = [], gained = 0;
+    var ups = [], gained = 0, fresh = [], sd = [], sdTotal = 0;
     cards.forEach(function (m) {
+      // 先判新卡 / 重复，再落账：重复卡折成星辰（不额外给经验），新卡记首次获得时间
+      var owned = !!S.collected[m.key];
+      if (owned) {
+        var gain = STARDUST[m.rarity] || 1;
+        sd.push(gain); sdTotal += gain;
+        S.stardust = (S.stardust || 0) + gain;
+        S.dupe = S.dupe || {}; S.dupe[m.key] = (S.dupe[m.key] || 0) + 1;
+        fresh.push(0);
+      } else {
+        sd.push(0);
+        fresh.push(1);
+      }
       S.drawn += 1; S.counts[m.rarity] += 1; S.collected[m.key] = m.creator;
       if (!S.firstAt[m.key]) S.firstAt[m.key] = now.getTime();
       var g = CELLS[m.rarity];
@@ -520,7 +642,7 @@
       if (S.level >= LV_MAX) S.cells = Math.min(S.cells, 9);
     });
     save();
-    return { cards: cards, ups: ups, gained: gained };
+    return { cards: cards, ups: ups, gained: gained, fresh: fresh, sd: sd, sdTotal: sdTotal };
   }
   // 登录日登记：只在真正开包或进页面时调用，保留最近 30 天
   function touchDay(dk) {
@@ -574,6 +696,9 @@
   // ---------- 纪念成就（v1.1.5：定义表在 game-ach.js，状态存在 S.ach / S.skinsUsed / S.days） ----------
   var MEM = w.GAME_ACH || null;
   var memApi = null;
+  /** 纪念成就的计数是 buildMemApi() 那一刻的快照（keys 在闭包里冻住）：
+   *  任何一次落盘 / 换档 / 导入之后都必须作废，否则成就进度永远停在第一次渲染时的值。 */
+  function dropMemApi() { memApi = null; }
   function buildMemApi() {
     var c = catalog();
     var byKey = {};
@@ -715,9 +840,9 @@
 
   /** 改成静默累计后的唯一一次说明：只在第一次进抽卡页时给一次，之后永远不再打扰 */
   function quietTip() {
-    if (S.quietTold || seg !== 'pack' || !deps.toast) return;
+    // 需求 13：去掉多余的小字提示，这条一次性说明气泡不再弹。函数保留为空实现，调用点不用改
+    if (S.quietTold) return;
     S.quietTold = 1; save();
-    setTimeout(function () { toastFn('5 分钟冷却奖励改成静默累计：攒好了去「奖励」页领，不再弹通知'); }, 700);
   }
 
   // ---------- 时间累计（按真实时间累计，满 5 分钟攒 1 个，最多攒 6 个；倒计时实时刷新） ----------
@@ -859,10 +984,51 @@
     if (!bg) return '';
     return '<img class="gp-d-bg" src="assets/bg/' + esc(key) + '.' + esc(bg) + '" alt="" loading="lazy">';
   }
+  // Seedream 立绘（web/assets/cards/<家族>-<稀有度>.webp，1080×1440 透明底）：只有 px-bg.js 的 PX_CARD 登记过才请求，
+  // 没登记就退回像素小人 / 厂家 logo，不发请求、不刷 404。S.illOff[key] = 1 是用户在详情里手动切回了像素小人。
+  function illOf(m) {
+    var fam = pxFamily(m);
+    if (!fam) return '';
+    var key = fam.toLowerCase() + '-' + m.rarity, ext = w.PX_CARD && w.PX_CARD[key];
+    return ext ? key + '.' + ext : '';
+  }
+  // 按模型 key 登记的补图（web/assets/vcards/<file>.webp，540×720）：px-bg.js 的 PX_VCARD[模型 key] = 不带扩展名的文件名。
+  // 登记过的模型直接压在家族立绘前面（「形象对不上」与「完全没有形象」两类）；没登记的模型走原来的三层，一个字节都不变。
+  function vcardOf(m) {
+    var k = m ? m.key : '', v = (k != null && w.PX_VCARD && Object.prototype.hasOwnProperty.call(w.PX_VCARD, k)) ? w.PX_VCARD[k] : '';
+    return (typeof v === 'string' && v) ? v : '';
+  }
+  // 最终展示哪一层形象：'px' = 像素小人，'ill' = 立绘 / 补图，'' = 两层都没有（退回厂家 logo）。
+  // 默认像素优先：两层都有时，只有用户在详情里明确选了立绘（S.artIll[key] = 1）才展示立绘。
+  // forBook = true（图鉴格子）时先看全局开关 S.bookArt：'px' / 'ill' 强制那一层，'auto' 跟随每张卡自己的选择。
+  // 没有像素小人的模型（pxFamily 认不出的那批）永远走立绘，不会因为新默认退化成厂家 logo。
+  function artLayer(m, forBook) {
+    var px = pxCard(m), art = vcardOf(m) || illOf(m);
+    if (!px && !art) return '';
+    if (!art) return 'px';
+    if (!px) return 'ill';
+    var wantIll = !!(S.artIll && S.artIll[m.key]);
+    if (forBook) {
+      if (S.bookArt === 'ill') wantIll = true;
+      else if (S.bookArt === 'px') wantIll = false;
+    }
+    return wantIll ? 'ill' : 'px';
+  }
+  // 卡面 / 详情现在展示的是不是立绘（不吃图鉴全局开关）
+  function illOn(m) { return artLayer(m) === 'ill'; }
   function cardImg(m) {
-    var px = pxCard(m);
-    if (px) return '<span class="gp-img gp-img-px"><img src="assets/px/' + esc(px.f) + '.png" alt="" loading="lazy"></span>';
-    // 没有像素人物时直接用厂家 logo（web/assets/cards/ 这个目录并不存在，别去请求它，否则每个模型都刷一条 404）
+    var lay = artLayer(m), vc, ill, px;
+    if (lay === 'ill') {
+      vc = vcardOf(m);
+      if (vc) return '<span class="gp-img gp-ill"><img src="assets/vcards/' + esc(vc) + '.webp" alt="" loading="lazy" onerror="this.onerror=null;this.parentNode.style.display=\'none\'"></span>';
+      ill = illOf(m);
+      if (ill) return '<span class="gp-img gp-ill"><img src="assets/cards/' + esc(ill) + '" alt="" loading="lazy" onerror="this.onerror=null;this.parentNode.style.display=\'none\'"></span>';
+    }
+    if (lay === 'px') {
+      px = pxCard(m);
+      if (px) return '<span class="gp-img gp-img-px"><img src="assets/px/' + esc(px.f) + '.png" alt="" loading="lazy"></span>';
+    }
+    // 两层形象都没有时直接用厂家 logo
     var f = w.LOGOS && w.LOGOS[m.creator];
     var head = esc((m.creator || '?').slice(0, 1));
     if (f) return '<span class="gp-img"><i class="gp-ph">' + head + '</i><img src="assets/logos/' + esc(f) + '" alt="" loading="lazy" onerror="this.onerror=null;this.style.visibility=\'hidden\'"></span>';
@@ -878,6 +1044,23 @@
     var word = { basic: 'R', sr: 'SR', ssr: 'SSR', ur: 'UR' }[key] || 'R';
     return '<i class="gp-cv-txt" style="--rc:' + PACK_COLOR[key] + '">' + word + '</i>';
   }
+  // 图鉴格子用缩略立绘（web/assets/cards/thumb/，144×192）：几百个格子同时铺开时，不至于解几百张 1080×1440。
+  // 取哪一层走 artLayer(m, true)：默认像素小人（有 64×64 的像素小人时，格子直接铺满，比缩到 34px 的立绘缩略图更合适），
+  // 用户在详情里选了立绘、或全局「图鉴展示」设成「立绘」时才用缩略立绘。
+  function cardThumb(m) {
+    var lay = artLayer(m, true), vc, ill, px;
+    if (lay === 'ill') {
+      vc = vcardOf(m);
+      if (vc) return '<span class="gp-img gp-ill"><img src="assets/vcards/thumb/' + esc(vc) + '.webp" alt="" loading="lazy" onerror="this.onerror=null;this.parentNode.style.display=\'none\'"></span>';
+      ill = illOf(m);
+      if (ill) return '<span class="gp-img gp-ill"><img src="assets/cards/thumb/' + esc(ill) + '" alt="" loading="lazy" onerror="this.onerror=null;this.parentNode.style.display=\'none\'"></span>';
+    }
+    if (lay === 'px') {
+      px = pxCard(m);
+      if (px) return '<span class="gp-img gp-img-px"><img src="assets/px/' + esc(px.f) + '.png" alt="" loading="lazy"></span>';
+    }
+    return cardImg(m);
+  }
   // 连开轻量卡背：只保留圆章底 + 厂家 logo / 首字，控制 10 连开 DOM 节点数
   function cardBackLite(m) {
     var f = w.LOGOS && w.LOGOS[m.creator];
@@ -889,7 +1072,7 @@
   // 连开轻量卡面：用 bgImg + cardImg，不画 cardArtSvg 的几十个圆与连线，保证 10 张流畅演出
   function cardFaceLite(m) {
     return '<span class="gp-c-in">' +
-      '<span class="gp-c-hd"><i class="gp-c-badge">' + m.rarity + '</i><b class="gp-nm">' + esc(m.name) + '</b></span>' +
+      '<span class="gp-c-hd"><i class="gp-c-badge">' + m.rarity + '</i><b class="gp-nm">' + esc(m.name || '未命名模型') + '</b></span>' +
       '<span class="gp-c-art">' + bgImg(m) + cardImg(m) + '<i class="gp-c-holo"></i></span>' +
       '</span>';
   }
@@ -928,6 +1111,19 @@
     ur: { a: '#ffa6d5', b: '#ec4899', c: '#480c4c' },
     v: { a: '#86f2e2', b: '#14b8a6', c: '#063238' }
   };
+  // 卡包实拍封面（web/assets/pack/body/pack-<key>.webp，900px 宽，袋身本体已裁掉影棚背景）：
+  // 只有 px-bg.js 的 PX_PACK 登记过才请求，否则退回程序化 SVG 印花，不发请求、不刷 404。
+  function packArt(key) {
+    var ext = w.PX_PACK && w.PX_PACK[key];
+    if (!ext) return packArtSvg(key);
+    return '<img class="gp-art-photo" src="assets/pack/body/pack-' + esc(key) + '.' + esc(ext) + '" alt="" onerror="this.onerror=null;this.style.display=\'none\'">';
+  }
+  // 架子上 36×47 的小卡包用缩略图（web/assets/pack/thumb/，180px 宽），不解 900px 大图
+  function packArtThumb(key) {
+    var ext = w.PX_PACK && w.PX_PACK[key];
+    if (!ext) return packArtSvg(key);
+    return '<img class="gp-art-photo" src="assets/pack/thumb/pack-' + esc(key) + '.' + esc(ext) + '" alt="" onerror="this.onerror=null;this.style.display=\'none\'">';
+  }
   function packArtSvg(key) {
     var p = PACK_ART[key] || PACK_ART.basic, id = 'pa' + (++svgSeq);
     return '<svg class="gp-art-svg" viewBox="0 0 216 284" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
@@ -962,8 +1158,8 @@
   // 卡面满版卡图：稀有度色天空 + 六边形网格 + 节点连线网络 + 光核 + 底部压暗（logo 徽章压在正中）
   function cardArtSvg(m) {
     var rc = RARITY_COLOR[m.rarity] || '#8a94a6', id = 'ca' + (++svgSeq);
-    var seed = 7, i, j;
-    for (i = 0; i < m.name.length; i++) seed = (seed * 31 + m.name.charCodeAt(i)) % 9973;
+    var seed = 7, i, j, nm = String(m.name || '');   // name 缺失 / 非字符串都不能让这里抛
+    for (i = 0; i < nm.length; i++) seed = (seed * 31 + nm.charCodeAt(i)) % 9973;
     var rnd = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed / 2147483648) * n; };
     var pts = [], links = '', nodes = '';
     for (i = 0; i < 18; i++) pts.push([10 + rnd(180), 10 + rnd(140)]);
@@ -1030,12 +1226,12 @@
     var scoreTxt = isMedia ? (typeof raw.elo === 'number' ? String(Math.round(raw.elo)) : '—') : m.score.toFixed(1);
     var scoreLab = isMedia ? 'Elo' : (m.pool === 'unrated' ? '推算' : '智能');
     return '<span class="gp-c-in">' +
-      '<span class="gp-c-hd"><i class="gp-c-badge">' + m.rarity + '</i><b class="gp-nm">' + esc(m.name) + '</b>' +
+      '<span class="gp-c-hd"><i class="gp-c-badge">' + m.rarity + '</i><b class="gp-nm">' + esc(m.name || '未命名模型') + '</b>' +
         '<span class="gp-card-score"><small>' + scoreLab + '</small><b>' + scoreTxt + '</b><i>★</i></span></span>' +
       '<span class="gp-c-sub">' + esc(m.creator) + (raw.releaseDate ? ' · ' + esc(raw.releaseDate) : '') + '</span>' +
       '<span class="gp-c-art">' + bgImg(m) + cardArtSvg(m) + cardImg(m) + '<i class="gp-c-holo"></i>' +
         (isMedia ? '<span class="gp-c-media">' + MEDIA[m.media].label + '</span>' : '') +
-        (px ? '<span class="gp-c-chname">' + esc(pxChar ? pxChar + ' · ' + px.n : px.n) + '</span>' : '') +
+        (artLayer(m) === 'px' ? '<span class="gp-c-chname">' + esc(pxChar ? pxChar + ' · ' + px.n : px.n) + '</span>' : '') +
         '<span class="gp-c-vendor">' + (f ? '<img class="gp-c-vlogo" src="assets/logos/' + esc(f) + '" alt="">' : '') + '<small>' + esc(m.creator) + '</small></span></span>' +
       (atk >= 0 ? '<span class="gp-c-atk"><i class="gp-c-orb"></i><i class="gp-c-orb"></i><b>' + axisName(atk) + '</b><em>' + m.axes[atk] + '</em></span>' : '') +
       (tags.length ? '<span class="gp-tags">' + tags.map(function (t) { return '<i class="gp-sm">' + esc(t) + '</i>'; }).join('') + '</span>' : '') +
@@ -1070,8 +1266,8 @@
     }
   }
   // 袋口周围的闪光：点击撕开时爆出，待机时随机冒出
-  function burstAround(parent, n, gold) {
-    spawn(parent, 'gp-spark' + (gold ? ' gold' : ''), n, function (el) {
+  function burstAround(parent, n, tone) {
+    spawn(parent, 'gp-spark' + (tone === 'pur' ? ' pur' : tone ? ' gold' : ''), n, function (el) {
       var a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 80;
       el.style.left = '50%'; el.style.top = '40%';
       el.style.setProperty('--dx', (Math.cos(a) * d).toFixed(1) + 'px');
@@ -1081,7 +1277,8 @@
   }
   function ambientSpark() {
     var box = document.getElementById('gpPackIn');
-    if (!box || busy || box.querySelectorAll('.gp-spark').length > 7) return;
+    if (!box || busy || !inGame || document.hidden) return;
+    if (box.querySelectorAll('.gp-spark').length > 7) return;
     spawn(box, 'gp-spark amb', 1, function (el) {
       el.style.left = (10 + Math.random() * 80).toFixed(0) + '%';
       el.style.top = (8 + Math.random() * 84).toFixed(0) + '%';
@@ -1090,89 +1287,502 @@
   }
   setInterval(ambientSpark, 520);
 
+  // ---------- 经验气泡栈（参考站 .exp-tag / expBubble）----------
+  // 每个气泡 fixed 到 body，不进 #gpOv，也不参与任何布局；--slot 决定它往上叠第几层。
+  var expStack = [];
+  function expReslot() {
+    for (var i = 0; i < expStack.length; i++) expStack[i].style.setProperty('--slot', i);
+  }
+  function expBubbleGone(el) {
+    if (!el || el._gone) return;
+    el._gone = true;
+    if (el._t) { clearTimeout(el._t); el._t = 0; }
+    var i = expStack.indexOf(el);
+    if (i >= 0) { expStack.splice(i, 1); expReslot(); }
+    el.classList.remove('in');
+    el.classList.add('out');
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 460);
+  }
+  function expClear() {
+    expStack.forEach(function (el) { if (el._t) clearTimeout(el._t); if (el.parentNode) el.parentNode.removeChild(el); });
+    expStack = [];
+  }
+  /** tier 0..3 = R/SR/SSR/UR；(x, y) 是气泡锚点（卡牌顶边中点） */
+  function expBubble(tier, name, gain, x, y) {
+    if (!(gain > 0)) return;
+    var vw = window.innerWidth || 360;
+    var el = document.createElement('div');
+    el.className = 'gp-exp-tag t' + (Math.max(0, Math.min(3, tier)) + 1);
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<i></i><span>' + esc(name) + '</span><b>+' + gain + '</b>';
+    // 左右各留 90px：气泡是 translate(-50%) 居中的，名字太长也不能把文档撑出横向溢出
+    el.style.left = Math.max(90, Math.min(vw - 90, x)).toFixed(0) + 'px';
+    el.style.top = Math.max(60, y).toFixed(0) + 'px';
+    document.body.appendChild(el);
+    expStack.unshift(el);
+    while (expStack.length > 4) {
+      var old = expStack.pop();
+      if (old._t) clearTimeout(old._t);
+      if (old.parentNode) old.parentNode.removeChild(old);
+    }
+    expReslot();
+    void el.offsetWidth;   // 强制回流，让 .in 的过渡真的跑起来
+    el.classList.add('in');
+    el._t = setTimeout(function () { expBubbleGone(el); }, 1500);
+  }
+  function expAt(btn, m) {
+    try {
+      var r = btn.getBoundingClientRect();
+      if (!r.width) return;
+      expBubble(RARITY.indexOf(m.rarity), m.name || '未命名模型', CELLS[m.rarity], r.left + r.width / 2, r.top - 8);
+    } catch (e) { /* 静默：气泡只是点缀，绝不能影响开包 */ }
+  }
+
   // ---------- 开包演出 ----------
   var busy = false;
+  // 开包链上的三个延迟句柄（doOpen 760ms / openBurst 380ms / tearDone 160ms）必须存模块级：
+  // 切 tab（leave）、换包（switchPack）、关演出层（closeOverlay）时才能掐掉，否则定时器到点会在
+  // 别的页面凭空 append 一个 #gpOv，或把演出打在已经被换掉的 detached 节点上。
+  var openT = 0, burstT = 0, tearOpenT = 0;
+
+  // ---------- 舞台态 + 铝箔溶解（参考站 .stage.opening / foil-wipe）----------
+  /** 蓄力中：地面投影跟着袋身一起停，别自己缩放 */
+  function stageHold(on) {
+    var st = document.querySelector('.gp-stage');
+    if (st) st.classList.toggle('hold', !!on);
+  }
+  /** 开包退场：袋身下沉淡出 + 铝箔自上而下溶解；burst = 连开走更短的版本 */
+  function setOpening(on, burst) {
+    var st = document.querySelector('.gp-stage');
+    if (!st) return;
+    st.classList.toggle('opening', !!on);
+    st.classList.toggle('burst', !!on && !!burst);
+    if (on) foilWipe(burst ? 300 : 460); else foilReset();
+  }
+  // Chrome 91 没有 @property，mask 的百分比不能交给 CSS 过渡 —— 改成 rAF 分档写 inline mask。
+  var foilRaf = 0;
+  function foilWipe(ms) {
+    var el = document.querySelector('#gpPack .gp-foil');
+    if (foilRaf) { cancelAnimationFrame(foilRaf); foilRaf = 0; }
+    if (!el) return;
+    var red = false;
+    try { red = !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { /* 静默 */ }
+    if (red) { el.classList.add('wiped'); return; }
+    el.classList.remove('wiped');
+    el.classList.add('dissolve');
+    var t0 = Date.now(), dur = ms || 460;
+    (function step() {
+      foilRaf = 0;
+      if (!el.parentNode) return;
+      var k = Math.min(1, (Date.now() - t0) / dur), p = -6 + k * 112;
+      var m = 'linear-gradient(180deg, transparent ' + Math.max(0, p - 6).toFixed(1) + '%, #000 ' + Math.min(100, p + 6).toFixed(1) + '%)';
+      el.style.setProperty('-webkit-mask-image', m);
+      el.style.setProperty('mask-image', m);
+      if (k < 1) { foilRaf = requestAnimationFrame(step); return; }
+      el.classList.add('wiped');
+    })();
+  }
+  function foilReset() {
+    if (foilRaf) { cancelAnimationFrame(foilRaf); foilRaf = 0; }
+    var el = document.querySelector('#gpPack .gp-foil');
+    if (!el) return;
+    el.classList.remove('dissolve', 'wiped');
+    el.style.removeProperty('-webkit-mask-image');
+    el.style.removeProperty('mask-image');
+  }
+
+  function clearOpenTimers() {
+    var hadOpen = false;
+    if (openT) { clearTimeout(openT); openT = 0; hadOpen = true; }
+    if (burstT) { clearTimeout(burstT); burstT = 0; hadOpen = true; }
+    if (tearOpenT) { clearTimeout(tearOpenT); tearOpenT = 0; }
+    // 开包延迟被掐掉 = 这次开包作废：busy 必须跟着放掉。
+    // 否则 leave() / switchPack() 掐掉定时器后 busy 永远停在 true，回到抽卡页再也开不了包。
+    if (hadOpen) busy = false;
+    setOpening(false);   // 退场动画被掐掉 = 这次开包作废，舞台不能停在「袋身已淡出」的状态
+  }
+  /** 蓄力光环常亮 + 3D 浮动永久冻住都是 .holding 造成的（game-polish3.css）：
+   *  任何一条「没开成」的分支都必须把它摘掉。 */
+  function dropHolding(pack) {
+    stageHold(false);
+    if (!pack || !pack.classList) return;
+    pack.classList.remove('holding');
+    clearShake(pack);
+    pack.style.setProperty('--charge', '0');
+  }
   var deps = { render: function () {}, toast: function () {} };
   var toastFn = function (t) { deps.toast(t); };
   function rerender() { deps.render(); }
 
+  // 分级揭晓：0 = 落位即卡面（R / SR）；1 = 先播景色动画、点击才出卡面（SSR）；2 = 点击翻面 + 专属特效（UR）
+  function revealMode(m) {
+    var r = m && m.rarity;
+    return r === 'UR' ? 2 : r === 'SSR' ? 1 : 0;
+  }
+  // SSR 景色动画「破晓」的整层 DOM：压在结果页之上、卡牌之下，不拦点击。
+  // 【v1.1.7 合成层预算】原来一次性把 10 个子元素全建出来（sky/stars/rays/sun/3×cloud/2×mtn/motes/cap），
+  // 真机上整层就是 10+ 张全屏合成层，把光栅预算打爆 —— 结果是 .gp-scn-fx / .scn-sky 的深色背景整块不上屏，
+  // 页面浅底从顶部透出来（「天空发白」）。现在只建外壳，子元素分批插拔：
+  //   首批只放 sky（决定整层底色）+ sun + 远山 + 标题（天亮得最快、也是最关键的 4 个）；
+  //   其余（stars / rays / motes / 云）在下一拍再插，且 stars 播完就摘。
+  function scnFxHtml() {
+    return '<div class="gp-scn-fx" aria-hidden="true">' +
+      '<i class="scn-sky"></i><i class="scn-sun"></i>' +
+      '<b class="scn-mtn b"></b><b class="scn-mtn f"></b>' +
+      '<b class="scn-cap">破晓</b></div>';
+  }
+  // 第二批：星光 + 放射光 + 浮尘 + 两朵云（星光的 2.4s 动画播完自动摘掉；c2 已砍）
+  function scnFxLate() {
+    return '<i class="scn-stars"></i><i class="scn-rays"></i><i class="scn-motes"></i>' +
+      '<i class="scn-cloud c1"></i><i class="scn-cloud c3"></i>';
+  }
+  // UR 专属特效：棱镜光柱 + 彩虹冲击环 + 虹彩碎片（压在结果页上，一次性，animationend 自动摘掉）
+  function urBurst(ov, btn) {
+    if (!ov) return;
+    spawn(ov, 'gp-ur-pillar', 1, function () {});
+    spawn(ov, 'gp-ur-ring', 1, function () {});
+    spawn(ov, 'gp-ur-shard', 6, function (el, i) {
+      var a = -Math.PI / 2 + (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      var d = 90 + Math.random() * 120;
+      el.style.left = '50%'; el.style.top = '46%';
+      el.style.background = ['#f472b6', '#fbbf24', '#34d399', '#60a5fa', '#a78bfa'][i % 5];
+      el.style.setProperty('--dx', (Math.cos(a) * d).toFixed(1) + 'px');
+      el.style.setProperty('--dy', (Math.sin(a) * d).toFixed(1) + 'px');
+      el.style.setProperty('--r', ((Math.random() - 0.5) * 720).toFixed(0) + 'deg');
+      el.style.animationDelay = (i * 0.02).toFixed(2) + 's';
+    });
+    if (btn) { btn.classList.remove('ur-pop'); void btn.offsetWidth; btn.classList.add('ur-pop'); }
+  }
+
   function reveal(name, res, burst) {
-    closeOverlay(); closeDetail();
-    var cards = res.cards;
-    var isTen = !!burst && cards.length > 1;
+    setOpening(false);
+    closeOverlay(); closeDetail(); purgeOut();
+    var cards = res.cards, n = cards.length;
+    // 多张卡：折叠成一叠，只有当前这张是真卡，其余是后面压着的牌背；左右划切下一张
+    var isStack = n > 1;
+    // 分级揭晓：R / SR 落位即卡面；SSR 先播景色、点一下才出卡面；UR 点了才翻，翻面那一刻放专属特效
+    var modes = cards.map(revealMode);
+    var top = cards[0], topTier = 0;
+    cards.forEach(function (m) { var t = revealTier(m); if (t > topTier) { topTier = t; top = m; } });
     var ov = document.createElement('div');
-    ov.id = 'gpOv'; ov.className = 'gp-ov' + (isTen ? ' ten' : '');
+    ov.id = 'gpOv'; ov.className = 'gp-ov' + (isStack ? ' stack' : '');
     ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', name + '开包结果');
-    // 演出舞台：放射光 + 卡牌本身。连开时加整屏爆破光、流星列偏移与轻量卡面
-    ov.innerHTML = (isTen ? '<div class="gp-ov-burst"></div>' : '') + '<div class="gp-ov-rays"></div>' +
+    // 演出舞台：放射光 + 卡牌本身。连开时加整屏爆破光
+    ov.innerHTML = (isStack ? '<div class="gp-ov-burst"></div>' : '') + '<div class="gp-ov-rays"></div>' +
       '<div class="gp-ov-box"><h3>' + esc(name) + '</h3>' +
-      '<div class="gp-cards">' + cards.map(function (m, i) {
-        // 4+4+2 排布：按所在行/列算流星起点偏移，让全部卡牌从画面正下方袋口呈扇形喷射落位
-        var mx = '';
-        if (isTen) {
-          var row = Math.floor(i / 4), col = i % 4, rowLen = Math.min(4, cards.length - row * 4);
-          var center = (rowLen - 1) / 2;
-          var dxPct = Math.round((center - col) * 110);
-          var dyPx = 190 - row * 38;
-          var rot = Math.round((col - center) * 18);
-          mx = ';--mx:' + dxPct + '%;--my:' + dyPx + 'px;--mr:' + rot + 'deg';
-        }
-        var cls = 'gp-card out' + (isTen ? '' : ' big') + (isFlash(m) ? ' flash' : '');
-        var back = isTen ? cardBackLite(m) : cardBack(m);
-        var face = isTen ? cardFaceLite(m) : cardFace(m);
-        return '<button class="' + cls + '" style="--i:' + i + ';--rc:' + RARITY_COLOR[m.rarity] + mx + '" data-i="' + i + '" aria-label="翻开第 ' + (i + 1) + ' 张卡牌"><span class="gp-card-in">' + back +
-          '<span class="gp-face-f">' + face + '</span></span></button>';
-      }).join('') + '</div>' +
-      '<p class="gp-ov-tip" id="gpTip" aria-live="polite">' + (isTen ? '轻点卡背揭晓 · 点空白处全翻' : '轻点卡背揭晓') + '</p></div>';
+      '<div class="gp-cards' + (isStack ? ' with-stack' : '') + '"></div>' +
+      '<p class="gp-ov-tip" id="gpTip" aria-live="polite">卡牌落位中…</p>' +
+      '<span class="gp-progress" id="gpProg"' + (isStack ? '' : ' hidden') + '></span></div>';
     document.body.appendChild(ov);
+    ov._res = res;   // 返回键收下时要靠它补跑 afterOpen
+    // 焦点移进对话框：读屏软件才能落到「开包结果」上（容器自己接焦点，别让 UA 默认焦点框把整屏描一圈）
+    ov.setAttribute('tabindex', '-1');
+    ov.style.outline = 'none';
+    try { ov.focus({ preventScroll: true }); } catch (e) { try { ov.focus(); } catch (e2) { /* 静默 */ } }
     var box = ov.querySelector('.gp-ov-box');
-    var settled = 0, done = false, flippingAll = false;
-    // 卡牌落位后才允许翻开
-    ov._landT = setTimeout(function () { ov.classList.add('landed'); }, isTen ? (260 + cards.length * 70 + 700) : (420 + cards.length * 120 + 620));
+    var stage = ov.querySelector('.gp-cards');
+    var tip = ov.querySelector('#gpTip');
+    var done = false, advancing = false, cur = 0, settled = 0;
+
+    // 单张卡的 DOM（只有当前这张存在，翻到下一张时整张换掉）
+    function cardHtml(i) {
+      var m = cards[i], mode = modes[i];
+      var cls = 'gp-card out big' + (isFlash(m) ? ' flash' : '') +
+        (mode === 0 ? ' rv-auto' : mode === 1 ? ' rv-ssr' : ' rv-ur') +
+        (m.rarity === 'SR' ? ' rv-sr fx-SR' : '');
+      var tag = '';
+      if (res.sd && res.sd[i] > 0) tag = '<i class="gp-c-dupe">+' + res.sd[i] + ' 星辰</i>';
+      else if (res.fresh && res.fresh[i]) tag = '<i class="gp-c-fresh">NEW</i>';
+      // 迷你景色放在 .gp-card-in 末尾：静止时压在卡背之上，翻面后被 backface-visibility 收掉
+      var mini = mode === 1 ? '<span class="gp-scn-mini"></span>' : '';
+      var lab = mode === 0 ? (m.rarity + ' ' + (m.name || '未命名模型')) : ('翻开第 ' + (i + 1) + ' 张卡牌');
+      return '<button class="' + cls + '" style="--i:0;--rc:' + RARITY_COLOR[m.rarity] + '" data-i="' + i + '" aria-label="' + esc(lab) + '"><span class="gp-card-in">' +
+        cardBack(m) + '<span class="gp-face-f">' + cardFace(m) + tag + '</span>' + mini + '</span></button>';
+    }
+    function curBtn() { return stage.querySelector('.gp-card'); }
+
+    // 后面压着的牌背（照参考站 renderCardStack：--stack-step-x / -y / --stack-overhang + --stack-depth）
+    var stackEl = null;
+    function renderStack(behind) {
+      if (!isStack) return;
+      if (!stackEl) { stackEl = document.createElement('div'); stackEl.className = 'gp-stack'; }
+      var stepX = Math.min(8, 28 / (n - 1)), stepY = Math.min(12, 40 / (n - 1));
+      stage.style.setProperty('--stack-step-x', stepX.toFixed(2) + 'px');
+      stage.style.setProperty('--stack-step-y', stepY.toFixed(2) + 'px');
+      stage.style.setProperty('--stack-overhang', (behind * stepY).toFixed(2) + 'px');
+      var html = '';
+      for (var k = 0; k < behind; k++) html += '<i class="gp-stack-sheet" style="--stack-depth:' + (behind - k) + '"></i>';
+      stackEl.innerHTML = html;
+      if (!stackEl.parentNode) stage.insertBefore(stackEl, stage.firstChild);
+    }
+
+    // SSR 景色动画：只在当前这张是 SSR 时铺开，点开 / 翻走时收场
+    var scn = null;
+    function endScn() {
+      if (!scn || scn._out) return;
+      scn._out = true;
+      var node = scn;
+      scn = null;
+      if (node._lateT) { clearTimeout(node._lateT); node._lateT = 0; }
+      // reduced-motion：全局禁动画，.gp-scn-fx.out 不会淡出，再等 700ms 就是白占一层全屏合成层 —— 直接摘
+      var reduced = false;
+      try { reduced = !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+      if (reduced) { if (node.parentNode) node.parentNode.removeChild(node); return; }
+      node.classList.add('out');
+      ov._scnT = setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 700);
+    }
+    function ensureScn(on) {
+      if (!on) { endScn(); return; }
+      if (scn && scn.parentNode) return;
+      var holder = document.createElement('div');
+      holder.innerHTML = scnFxHtml();
+      scn = holder.firstChild;
+      ov.insertBefore(scn, box);
+      // 第二批延后 120ms 再插：让 sky / sun / 山 先各自上屏，别和它们抢同一帧的光栅预算
+      var node = scn;
+      node._lateT = setTimeout(function () {
+        node._lateT = 0;
+        if (!node.parentNode || node._out) return;
+        var late = document.createElement('div');
+        late.innerHTML = scnFxLate();
+        // 【绘制顺序】这批子元素全是 absolute 且没有 z-index，DOM 顺序就是绘制顺序。
+        // 原来整批 insertBefore(firstChild) 会把星光 / 放射光 / 云全插到 sky 之前，
+        // 结果 sky 的深色渐变把它们整层盖掉（云变黑、光柱消失）。这里按原顺序逐个插到锚点前：
+        //   stars / rays → sun 之前（紧跟 sky）；云 → 远山之前；浮尘 → 标题之前。
+        var sun = node.querySelector('.scn-sun'), mtnB = node.querySelector('.scn-mtn.b'), cap = node.querySelector('.scn-cap');
+        var put = function (sel, anchor) {
+          var el = late.querySelector(sel);
+          if (!el) return;
+          if (anchor && anchor.parentNode === node) node.insertBefore(el, anchor);
+          else node.appendChild(el);
+        };
+        put('.scn-stars', sun);
+        put('.scn-rays', sun);
+        put('.scn-cloud.c1', mtnB);
+        put('.scn-cloud.c3', mtnB);
+        put('.scn-motes', cap);
+        // 星光只播 2.4s（.2s 延迟），播完立刻摘掉，别让它带着 opacity:0 常驻一层
+        var stars = node.querySelector('.scn-stars');
+        if (stars) {
+          var drop = function () { if (stars.parentNode) stars.parentNode.removeChild(stars); };
+          stars.addEventListener('animationend', drop, { once: true });
+          setTimeout(drop, 3200);
+        }
+      }, 120);
+    }
+
+    // 结果页进度胶囊（参考站 .result-progress）：只有多张卡才有意义，显示「第几张 / 共几张」。
+    // 挂在 .gp-ov-box 下沿之外（绝对定位），不挤卡牌；#gpTip 的文案一个字不改。
+    function syncProg() {
+      var pg = ov.querySelector('#gpProg');
+      if (!pg || !isStack) return;
+      pg.textContent = (cur + 1) + ' / ' + n;
+    }
+
+    function updateTip() {
+      syncProg();
+      if (!ov.classList.contains('landed')) { tip.textContent = '卡牌落位中…'; return; }
+      var b = curBtn(), left = n - 1 - cur;
+      var t;
+      if (b && !b.classList.contains('flip')) t = modes[cur] === 1 ? '轻点卡牌揭晓' : '轻点卡背揭晓';
+      else if (left > 0) t = '左右划切换卡片 · 还剩 ' + left + ' 张';   // advance() 已双向（到头不越界），文案别再写「切下一张」
+      else t = '点卡面看详情 · 点空白处收下';
+      tip.textContent = t;
+    }
+
+    // R / SR：落位即卡面 —— 落位那一刻直接算已揭晓（不用点），SR 再补一圈紫色火花
+    function settleOne(btn, i) {
+      if (!btn || btn.classList.contains('settled')) return;
+      var m = cards[i];
+      btn.classList.add('flip', 'settled', 'fx-' + m.rarity);
+      btn.setAttribute('aria-label', m.rarity + ' ' + (m.name || '未命名模型') + '，查看详情');
+      settled += 1;
+      if (m.rarity === 'SR') burstAround(btn, 6, 'pur');
+      sfx('reveal', revealTier(m));
+      if (m.rarity !== 'R') vib(15);
+      expAt(btn, m);
+    }
+
+    function showCard(i) {
+      cur = i;
+      syncProg();
+      var old = curBtn();
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var holder = document.createElement('div');
+      holder.innerHTML = cardHtml(i);
+      var btn = holder.firstChild;
+      stage.appendChild(btn);
+      // 卡面文字按卡宽缩放（参考站用 cqi，Chrome 91 没有容器查询，改成按实测宽度写变量）
+      // 必须用 offsetWidth：此刻 .gp-card.out 的 cardOut 关键帧还停在 0%（scale(.4) + both 填充），
+      // getBoundingClientRect() 量到的是被缩放后的宽度，永远打到 0.8 地板，大卡文字会整体小两成。
+      var cw = btn.offsetWidth;
+      if (cw > 0) btn.style.setProperty('--card-font-scale', Math.max(0.8, Math.min(1.12, cw / 250)).toFixed(3));
+      renderStack(n - 1 - i);
+      var mode = modes[i];
+      ensureScn(mode === 1);
+      pol('tilt', btn);
+      if (mode === 2) {
+        pol('ceremony', revealTier(cards[i]), {
+          art: detailBg(cards[i]) + cardImg(cards[i]).replace('gp-img', 'gp-img big'),
+          name: cards[i].name || '未命名模型', work: cards[i].creator, rar: cards[i].rarity, onDone: function () {}
+        });
+      } else if (mode === 1) { sfx('rise'); }
+      if (ov.classList.contains('landed')) {
+        if (mode === 0) settleOne(btn, i);
+        updateTip();
+      }
+    }
+
+    // 卡牌落位后才允许翻开 / 切下一张
+    ov._landT = setTimeout(function () {
+      ov.classList.add('landed');
+      var b = curBtn();
+      if (b && modes[cur] === 0) settleOne(b, cur);
+      updateTip();
+    }, isStack ? 620 : (420 + n * 120 + 620));
+
     function finish() {
       if (done) return;
       done = true;
+      clearTimeout(ov._scnT);
+      offSwipe();
+      pol('reset');
       closeDetail(); closeOverlay(); afterOpen(res);
     }
     function flipOne(btn) {
       if (!btn || btn.classList.contains('flip')) return;
       btn.classList.add('flip');
-      var m = cards[+btn.getAttribute('data-i')], rar = m.rarity;
-      $('#gpTip').textContent = '正在揭晓…';
+      var idx = +btn.getAttribute('data-i'), m = cards[idx], rar = m.rarity;
+      // SSR：点开的这一刻景色动画收场，卡面随后翻出来
+      if (modes[idx] === 1) endScn();
+      tip.textContent = '正在揭晓…';
+      pol('onFlip', btn, m, idx, { ov: ov });
       // 特效等卡背转过去再出现，避免在翻面前半程泄露稀有度。
       setTimeout(function () {
-        if (!document.body.contains(ov)) return;
+        if (ov._closing || !document.body.contains(ov)) return;
         btn.classList.add('fx-' + rar);
-        if (rar === 'SR') burstAround(btn, 5, false);
+        if (rar === 'SR') burstAround(btn, 5, 'pur');
         if (rar === 'SSR') { burstAround(btn, 8, true); vib(25); }
         if (rar === 'UR') {
           ov.classList.add('ur-burst');
           spawn(box, 'gp-flash', 1, function () {});
-          confetti(box, 18);
-          burstAround(btn, 12, true);
+          confetti(box, 8);
+          burstAround(btn, 6, true);
+          urBurst(ov, btn);   // UR 专属特效：棱镜光柱 + 彩虹冲击环 + 虹彩碎片
           vib(45);
         }
       }, 260);
       setTimeout(function () {
-        if (!document.body.contains(ov)) return;
+        if (ov._closing || !document.body.contains(ov)) return;
         btn.classList.add('settled'); settled += 1;
-        btn.setAttribute('aria-label', m.rarity + ' ' + m.name + '，查看详情');
-        $('#gpTip').textContent = settled >= cards.length
-          ? '点卡面看详情 · 点空白处收下'
-          : ('已揭晓 ' + settled + ' / ' + cards.length + ' · 点空白处全翻');
+        btn.setAttribute('aria-label', m.rarity + ' ' + (m.name || '未命名模型') + '，查看详情');
+        expAt(btn, m);
+        updateTip();
       }, 620);
     }
-    function flipAll() {
-      if (flippingAll) return;
-      flippingAll = true;
-      var rest = ov.querySelectorAll('.gp-card:not(.flip)');
-      Array.prototype.forEach.call(rest, function (btn, idx) {
-        setTimeout(function () {
-          if (document.body.contains(ov)) flipOne(btn);
-        }, idx * 35);
-      });
+
+    // ---------- 左右划切下一张（照参考站 resetCardSwipe / advanceResult） ----------
+    function resetSwipe(settle) {
+      var b = curBtn();
+      if (!b) return;
+      b.classList.toggle('swipe-reset', !!settle);
+      b.classList.remove('swiping');
+      b.style.removeProperty('--swipe-x');
+      b.style.removeProperty('--swipe-y');
+      b.style.removeProperty('--swipe-angle');
     }
+    function advance(dir) {
+      if (done || advancing || !ov.classList.contains('landed')) return;
+      var b = curBtn();
+      if (!b || !b.classList.contains('settled')) return;
+      // dir：+1 = 下一张（向左划），-1 = 上一张（向右划）；到头不越界
+      var step = dir < 0 ? -1 : 1, next = cur + step;
+      if (step < 0 && next < 0) { resetSwipe(true); return; }   // 第一张往回划：没得退了，卡片弹回原位
+      if (next > n - 1) { finish(); return; }                   // 最后一张：划走就是收下
+      advancing = true;
+      stage.classList.add('advancing');
+      sfx('flip');
+      var ran = false;
+      var run = function () {
+        if (ran) return; ran = true;
+        resetSwipe();
+        stage.classList.remove('advancing');
+        advancing = false;
+        if (done || ov._closing || !document.body.contains(ov)) return;
+        showCard(next);
+      };
+      var reduced = false;
+      try { reduced = !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+      if (!reduced && b.animate) {
+        var start = '';
+        try { start = getComputedStyle(b).transform; } catch (e) {}
+        // 卡片顺着手指的方向飞出去：下一张（dir=+1）往左飞，上一张（dir=-1）往右飞
+        var exit = -step * ((window.innerWidth || 360) + b.offsetWidth) / 2;
+        var anim = b.animate([
+          { transform: start, opacity: 1 },
+          { transform: 'translate3d(' + exit.toFixed(0) + 'px,16px,0) rotate(' + (-step * 13) + 'deg)', opacity: 0 }
+        ], { duration: 220, easing: 'cubic-bezier(.18,.65,.37,1)', fill: 'forwards' });
+        var fin = function () { try { anim.cancel(); } catch (e) {} run(); };
+        anim.onfinish = fin; anim.oncancel = fin;
+        setTimeout(fin, 420);   // 兜底：动画事件没来也要切过去
+      } else { setTimeout(run, 0); }
+    }
+    var swipe = null, blockUntil = 0;
+    function onDown(e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      if (document.getElementById('gpDetail')) return;
+      blockUntil = 0;
+      resetSwipe();
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, horizontal: false };
+    }
+    function onMove(e) {
+      if (!swipe || swipe.id !== e.pointerId) return;
+      var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      if (!swipe.horizontal) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+        if (Math.abs(dx) <= Math.abs(dy) * 1.25) { swipe = null; return; }
+        swipe.horizontal = true;
+      }
+      var b = curBtn();
+      if (!b) return;
+      b.classList.add('swiping');
+      b.style.setProperty('--swipe-x', dx.toFixed(1) + 'px');
+      b.style.setProperty('--swipe-y', (dy * 0.25).toFixed(1) + 'px');
+      b.style.setProperty('--swipe-angle', Math.max(-12, Math.min(12, dx * 0.075)).toFixed(2) + 'deg');
+    }
+    function onEnd(e) {
+      if (!swipe || swipe.id !== e.pointerId) return;
+      var g = swipe, dx = e.clientX - g.x, dy = e.clientY - g.y;
+      swipe = null;
+      var hrel = e.type === 'pointerup' && Math.abs(dx) > Math.abs(dy) * 1.5;
+      if (g.horizontal || (hrel && Math.abs(dx) > 50)) blockUntil = Date.now() + 400;
+      // 向左划 = 下一张，向右划 = 上一张
+      if (hrel && Math.abs(dx) > 50) advance(dx > 0 ? -1 : 1);
+      else resetSwipe(g.horizontal);
+    }
+    function offSwipe() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      ov.removeEventListener('pointerdown', onDown);
+      swipe = null;
+    }
+    ov.addEventListener('pointerdown', onDown, { passive: true });
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onEnd, { passive: true });
+    window.addEventListener('pointercancel', onEnd, { passive: true });
+    ov._swipeOff = offSwipe;
+    // 划走之后紧跟的那一下 click 要吃掉，别把「切下一张」当成「点卡牌」
+    ov.addEventListener('click', function (e) {
+      if (e.detail && Date.now() < blockUntil) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+
+    // 结果页装配：稀有度光晕 / 涟漪 / 顶部统计条（全是 CSS 钩子，不动 DOM 骨架）
+    pol('afterReveal', ov, { cards: cards, fresh: res.fresh || [], sd: res.sd || [] });
+    showCard(0);
+
     ov.onclick = function (e) {
+      if (Date.now() < blockUntil) return;
       var b = e.target.closest('.gp-card');
       if (b) {
         // 没翻 → 翻开；翻完 → 才允许看详情（不自动弹）
@@ -1180,8 +1790,10 @@
         else if (ov.classList.contains('landed')) flipOne(b);
         return;
       }
-      if (settled >= cards.length) finish();
-      else if (isTen && ov.classList.contains('landed')) flipAll();
+      if (!ov.classList.contains('landed')) return;
+      var c = curBtn();
+      if (c && !c.classList.contains('flip')) { flipOne(c); return; }
+      advance(1);
     };
   }
   function confetti(box, n) {
@@ -1195,7 +1807,32 @@
       el.style.animationDelay = (Math.random() * 0.25).toFixed(2) + 's';
     });
   }
-  function closeOverlay() { var ov = document.getElementById('gpOv'); if (ov) { clearTimeout(ov._landT); ov.remove(); } }
+  function isReduced() {
+    try { return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  /** 退场替身一律立刻摘掉：新一层进场前不留任何还在淡出的旧层（否则两层叠在一起 / 同 id 抢 getElementById） */
+  function purgeOut() {
+    var list = document.querySelectorAll('.gp-ov.out, .gp-detail.out');
+    for (var i = 0; i < list.length; i++) { var n = list[i]; if (n.parentNode) n.parentNode.removeChild(n); }
+  }
+  var OUT_MS = 180;   // 两层退场窗：与 game.css 的 .gp-ov.out / .gp-detail.out 时长一致
+  function closeOverlay() {
+    var ov = document.getElementById('gpOv');
+    if (!ov) return;
+    clearOpenTimers();   // 开包链上还没到点的延迟一并掐掉
+    clearTimeout(ov._landT); clearTimeout(ov._scnT);
+    if (ov._swipeOff) { try { ov._swipeOff(); } catch (e) {} ov._swipeOff = null; }
+    // 退场开始就置标志 + 摘 id + 断点击：退场窗里 reveal 内那几个裸 setTimeout 回调全部作废，
+    // getElementById('gpOv') 立刻为空（返回键 / 测试不会再命中一个「已经关了」的层）。
+    ov._closing = true;
+    ov.onclick = null;
+    ov.removeAttribute('id');
+    expClear();     // 经验气泡挂在 body 上，演出层关了就得一起收
+    pol('reset');   // 收掉可能还在跑的演出层，别让它悬在下一个结果页上
+    if (isReduced()) { if (ov.parentNode) ov.parentNode.removeChild(ov); return; }
+    ov.classList.add('out');
+    setTimeout(function () { if (ov.parentNode) ov.parentNode.removeChild(ov); }, OUT_MS);
+  }
 
   // ---------- 卡牌详情（大图、雷达、关键数据） ----------
   var AX_LABEL = ['智能', '速度', '响应', '省钱', '知识', '上下文'];
@@ -1228,17 +1865,22 @@
     if (typeof n !== 'number' || !isFinite(n)) return '—';
     return n >= 10000 ? (n / 10000).toFixed(1) + ' 万' : String(n);
   }
-  // 详情里的皮肤选择条：同一个模型分到的人物造型都列出来，点一下就换
+  // 详情里的形象选择条：这个模型能用的每一层都列出来（立绘 / 补图 + 分到的全部像素小人），点一下就换。
+  // 选择结果同时决定卡面、详情和图鉴格子展示哪一层（默认像素优先，只有选了立绘才 S.artIll[key] = 1）。
   function skinsHtml(m) {
-    var skins = pxSkins(m);
-    if (skins.length < 2) return '';
+    var skins = pxSkins(m), ill = illOf(m), vc = vcardOf(m), art = vc || ill;
+    if (!art && skins.length < 2) return '';
     var cur = (S.skin && typeof S.skin[m.key] === 'number') ? S.skin[m.key] : 0;
-    cur = ((cur % skins.length) + skins.length) % skins.length;
-    return '<div class="gp-d-skins"><div class="gp-d-skins-hd"><span>皮肤</span><small>' + (cur + 1) + ' / ' + skins.length + '</small></div>' +
-      '<div class="gp-d-skins-row">' + skins.map(function (s, i) {
-        return '<button class="gp-d-skin' + (i === cur ? ' on' : '') + '" data-skin="' + i + '" data-key="' + esc(m.key) + '">' +
-          '<img src="assets/px/' + esc(s.f) + '.png" alt="" loading="lazy"><i class="gp-d-skin-nm">' + esc(s.n) + '</i></button>';
-      }).join('') + '</div></div>';
+    cur = skins.length ? ((cur % skins.length) + skins.length) % skins.length : 0;
+    var now = illOn(m), total = skins.length + (art ? 1 : 0);
+    var pos = (art && now) ? 1 : (art ? Math.min(cur + 2, total) : cur + 1);   // 没有像素皮肤时 cur+2 会超过 total，夹住
+    return '<div class="gp-d-skins"><div class="gp-d-skins-hd"><span>形象</span><small>' + pos + ' / ' + total + '</small></div>' +
+      '<div class="gp-d-skins-row">' + (art ? '<button class="gp-d-skin gp-d-skin-ill' + (now ? ' on' : '') + '" data-ill="1" data-key="' + esc(m.key) + '">' +
+        '<img src="' + (vc ? 'assets/vcards/thumb/' + esc(vc) + '.webp' : 'assets/cards/thumb/' + esc(ill)) + '" alt="" loading="lazy"><i class="gp-d-skin-nm">立绘</i></button>' : '') +
+        skins.map(function (s, i) {
+          return '<button class="gp-d-skin' + (!now && i === cur ? ' on' : '') + '" data-skin="' + i + '" data-key="' + esc(m.key) + '">' +
+            '<img src="assets/px/' + esc(s.f) + '.png" alt="" loading="lazy"><i class="gp-d-skin-nm">' + esc(s.n) + '</i></button>';
+        }).join('') + '</div></div>';
   }
   function detailHtml(m) {
     var raw = m.raw || {};
@@ -1275,12 +1917,21 @@
     }
     var col = RARITY_COLOR[m.rarity];
     var flash = isFlash(m);
+    // 拥有信息条：抽到几张 / 重复折了多少星辰 / 首次获得日 / 图鉴编号
+    var own = '', dup = (S.dupe && S.dupe[m.key]) || 0, fa = S.firstAt[m.key];
+    var no = catalog().list.indexOf(m) + 1;
+    own += '<span>拥有 <b>' + (dup + 1) + '</b> 张</span>';
+    if (dup) own += '<span>重复折算 <b>' + (dup * (STARDUST[m.rarity] || 1)) + '</b> 星辰</span>';
+    if (fa) own += '<span>首次获得 <b>' + esc(dayKey(new Date(fa))) + '</b></span>';
+    if (no > 0) own += '<span>No.<b>' + pad3(no) + '</b></span>';
     return '<button class="gp-d-x" data-dclose="1" aria-label="关闭">×</button>' +
+      '<button class="gp-d-fav" type="button" data-fav="1" aria-pressed="' + (isFav(m.key) ? 'true' : 'false') + '" aria-label="收藏">' + HEART_SVG + '</button>' +
       '<div class="gp-d-card' + (m.rarity === 'UR' ? ' holo' : '') + (flash ? ' flash' : '') + '" style="--rc:' + col + '">' +
         '<div class="gp-d-top">' + detailBg(m) + cardImg(m).replace('gp-img', 'gp-img big') + '<span class="gp-rar">' + m.rarity + '</span>' +
           (flash ? '<span class="gp-d-flash">FLASH</span>' : '') + topDecorHtml(m) + '</div>' +
-        '<div class="gp-d-hd"><b class="gp-d-nm">' + esc(m.name) + '</b><span class="gp-d-score">' + scoreTxt + '</span></div>' +
+        '<div class="gp-d-hd"><b class="gp-d-nm">' + esc(m.name || '未命名模型') + '</b><span class="gp-d-score">' + scoreTxt + '</span></div>' +
         '<small class="gp-d-meta">' + esc(m.creator) + (raw.releaseDate ? ' · ' + esc(raw.releaseDate) + ' 发布' : '') + '</small>' +
+        '<div class="gp-d-own">' + own + '</div>' +
         radarSvg(m.axes || [], col, m.media ? MEDIA_AXES : null) +
         '<dl class="gp-d-kv">' + rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl>' +
         skinsHtml(m) +
@@ -1293,19 +1944,42 @@
   }
   function openDetail(m, onClose) {
     if (!m) return;
-    closeDetail();
+    closeDetail(); purgeOut();
     var d = document.createElement('div');
     d.id = 'gpDetail';
     // rar-* 给 game-detail.css 做分级光效；flash 给特殊款流光边框
     d.className = 'gp-detail rar-' + m.rarity + (m.rarity === 'UR' ? ' ur-burst' : '') + (isFlash(m) ? ' flash' : '');
     d.innerHTML = detailHtml(m);
-    // 点卡面以外的空白处（或 ×）关闭详情；点皮肤切换造型
+    // 点卡面以外的空白处（或 ×）关闭详情；点皮肤切换造型；点爱心收藏
     d.onclick = function (e) {
+      var fv = e.target.closest('[data-fav]');
+      if (fv) {
+        var nowFav = toggleFav(m.key);
+        fv.setAttribute('aria-pressed', nowFav ? 'true' : 'false');
+        fv.classList.remove('pop'); void fv.offsetWidth; fv.classList.add('pop');
+        sfx(nowFav ? 'fav' : 'unfav');
+        return;
+      }
+      var il = e.target.closest('[data-ill]');
+      if (il) {
+        // 明确选了立绘：artIll 记 1；illOff 是旧字段（1 = 选像素），同步清掉，保证导出的存档两边口径一致
+        var ikey = il.getAttribute('data-key');
+        S.artIll = S.artIll || {};
+        S.artIll[ikey] = 1;
+        if (S.illOff) delete S.illOff[ikey];
+        save();
+        d.innerHTML = detailHtml(m);
+        return;
+      }
       var sk = e.target.closest('[data-skin]');
       if (sk) {
+        // 明确选了某个像素小人：artIll 记 0（删键即默认像素），illOff 同步写 1
         var key = sk.getAttribute('data-key'), idx = +sk.getAttribute('data-skin');
         S.skin = S.skin || {};
         S.skin[key] = idx;
+        if (S.artIll) delete S.artIll[key];
+        S.illOff = S.illOff || {};
+        S.illOff[key] = 1;
         noteSkin(key);
         save();
         d.innerHTML = detailHtml(m);
@@ -1315,14 +1989,32 @@
       if (!e.target.closest('.gp-d-card')) closeDetail();
     };
     d._onClose = onClose || null;
+    // 对话框语义 + 焦点移入：详情页原来连 role 都没有，读屏软件当它是一段普通内容
+    d.setAttribute('role', 'dialog');
+    d.setAttribute('aria-modal', 'true');
+    d.setAttribute('aria-label', (m.name || '卡牌') + ' 详情');
+    d.setAttribute('tabindex', '-1');
+    d.style.outline = 'none';
     document.body.appendChild(d);
+    try { d.focus({ preventScroll: true }); } catch (e) { try { d.focus(); } catch (e2) { /* 静默 */ } }
+    pol('afterDetail', d, m);
+    sfx('sheet');
   }
   function closeDetail() {
     var d = document.getElementById('gpDetail');
     if (!d) return;
     var cb = d._onClose;
     d._onClose = null;
-    d.remove();
+    // 已经在退场（closeDetail 被连着叫了两次：返回键 + leave）：立刻摘，别再排一个退场窗
+    if (d._closing) { if (d.parentNode) d.parentNode.removeChild(d); if (cb) cb(); return; }
+    // 退场期间 id 必须留着：game-detail.css / game-fx.css / game-ill.css / game.css 有一整片 #gpDetail 规则，
+    // 摘掉 id 会让卡面退回 game.css 的 cardIn（整张翻着飞上来）并凭空冒出 .gp-d-next 按钮。
+    // 所以这里只挂 .out + 断点击，节点由定时器摘；新一层进场时 openDetail 里的 closeDetail() 会立刻摘掉它。
+    d._closing = true;
+    d.onclick = null;
+    if (isReduced()) { if (d.parentNode) d.parentNode.removeChild(d); if (cb) cb(); return; }
+    d.classList.add('out');
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, OUT_MS);
     if (cb) cb();
   }
   // skill / mcp 卡详情：复用 #gpDetail 这一层（返回键、遮罩、关闭按钮都白拿），
@@ -1330,7 +2022,7 @@
   // 所以这里用 .gsk-wrap 自己排版，不套 .gp-d-card。
   function openSkillDetail(card) {
     if (!card || !w.GAME_SKILL || !w.GAME_SKILL.skillHtml) return;
-    closeDetail();
+    closeDetail(); purgeOut();
     var d = document.createElement('div');
     d.id = 'gpDetail';
     d.className = 'gp-detail gsk-detail rar-' + card.rarity;
@@ -1341,14 +2033,44 @@
       if (!e.target.closest('.gsk-card')) closeDetail();
     };
     d._onClose = null;
+    d.setAttribute('role', 'dialog');
+    d.setAttribute('aria-modal', 'true');
+    d.setAttribute('aria-label', (card.name || card.title || '技能卡') + ' 详情');
+    d.setAttribute('tabindex', '-1');
+    d.style.outline = 'none';
     document.body.appendChild(d);
+    try { d.focus({ preventScroll: true }); } catch (e) { try { d.focus(); } catch (e2) { /* 静默 */ } }
   }
 
   // 开包结束：重绘页面，进度条跳动，升级横幅
   var pendingFx = null;
+  var luTok = 0, luTimer = 0;   // 升级弹窗的延迟 token：切走 / 再升级都会作废它
+  // 开包收尾（升级横幅 / 经验条逐格点亮 / 升级弹窗）挂的全是「没到点也可能糊在别的 tab 上」的延迟：
+  // 全部登记在模块级，leave() / 重置存档时一处清光，不再靠各自的回调自己判断。
+  var fxTimers = [], lvupT = 0;
+  function fxLater(fn, ms) {
+    var id = setTimeout(function () {
+      var i = fxTimers.indexOf(id);
+      if (i >= 0) fxTimers.splice(i, 1);
+      fn();
+    }, ms);
+    fxTimers.push(id);
+    return id;
+  }
+  function clearFxTimers() {
+    for (var i = 0; i < fxTimers.length; i++) clearTimeout(fxTimers[i]);
+    fxTimers.length = 0;
+    if (lvupT) { clearTimeout(lvupT); lvupT = 0; }
+  }
+  function clearFxDom() {
+    clearFxTimers();
+    var lv = document.getElementById('gpLvUp');
+    if (lv && lv.parentNode) lv.parentNode.removeChild(lv);
+  }
+  var inGame = false;            // 当前是否停在抽卡页（leave 置 false，enter 置 true）
   function afterOpen(res) {
     busy = false;
-    pendingFx = { gained: res.gained, ups: res.ups };
+    pendingFx = { gained: res.gained, ups: res.ups, sd: res.sdTotal || 0, cards: res.cards || [] };
     rerender();
   }
   function showLevelUp(lv) {
@@ -1358,40 +2080,93 @@
     el.id = 'gpLvUp'; el.className = 'gp-lvup';
     el.innerHTML = '<b>LEVEL UP</b><span>Lv.' + lv + '</span><small>UR ' + pct(r0.UR) + ' → ' + pct(r1.UR) + ' · SSR ' + pct(r0.SSR) + ' → ' + pct(r1.SSR) + '</small>';
     document.body.appendChild(el);
-    setTimeout(function () { el.remove(); }, 2300);
+    if (lvupT) clearTimeout(lvupT);
+    lvupT = setTimeout(function () { lvupT = 0; if (el.parentNode) el.parentNode.removeChild(el); }, 2300);
     vib(60);
+    sfx('levelUp');
+    pol('levelSplash', 'Lv.' + lv);
+    // 升级详情弹窗：逐行对比概率变化（参考站的升级仪式感）；已开着对话框就不叠
+    var P = w.GamePolish;
+    if (P && P.openDialog && !P.dialogOpen()) {
+      var rows = ['UR', 'SSR', 'SR', 'R'].map(function (k, i) {
+        var up = r1[k] > r0[k];
+        return '<div class="lu-row' + (up ? ' up' : '') + '" style="--i:' + i + '"><span>' + k + '</span><span class="lu-a">' + pct(r0[k]) + '</span>' +
+          '<span class="lu-arrow"><svg viewBox="0 0 36 14" aria-hidden="true"><path d="M2 7h30M26 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' +
+          '<span class="lu-b">' + pct(r1[k]) + '</span></div>';
+      }).join('');
+      // 升级弹窗是延迟弹的：玩家要是这 900ms 里已经切走（切 tab / 退出抽卡页），
+      // 就不能再糊在别的页面上——用 token 作废，setSeg / leave / 下次升级都会把它顶掉。
+      luTok++;
+      var tok = luTok;
+      clearTimeout(luTimer);
+      luTimer = setTimeout(function () {
+        if (tok !== luTok || P.dialogOpen() || !inGame || seg !== 'pack') return;
+        try {
+          P.openDialog({
+            cls: 'lu', title: 'LEVEL UP',
+            html: '<div class="lu-levels"><span class="lu-old">Lv.' + (lv - 1) + '</span>' +
+              '<svg viewBox="0 0 36 14" aria-hidden="true"><path d="M2 7h30M26 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+              '<span class="lu-new">Lv.' + lv + '</span></div>' +
+              '<div class="lu-rows">' + rows + '</div><small>升级礼包 +1，去点右上角的礼盒领取</small>',
+            ok: '继续'
+          });
+          sfx('levelParty');
+        } catch (e) { /* 静默 */ }
+      }, 900);
+    }
   }
 
   function doOpen(type, vendor, pack) {
-    if (busy) return;
+    if (busy) { dropHolding(pack); return; }
     var res = openPack(type, vendor);
     if (!res) {
       // 没开成（卡池还没加载等）：封条复原，允许重撕
       if (pack) { pack.removeAttribute('data-done'); pack.classList.remove('torn'); resetTear(); applyTear(pack); }
+      dropHolding(pack);
       return;
     }
     busy = true;
     resetTear();
-    if (pack) { pack.style.transform = ''; pack.classList.remove('holding'); pack.classList.add('tear'); burstAround(pack, 14, true); }
+    setOpening(true, false);
+    // 火花预算：单开 / 连开都收成 8 张（原来 14 张一次性合成层，真机上把光栅预算吃掉一半）
+    if (pack) { clearShake(pack); pack.classList.remove('holding'); pack.classList.add('tear'); burstAround(pack, 8, true); }
     vib(15);
+    tearSnd('tearStop');
+    sfx('burst', packTier(type, vendor));
     var name = vendor ? vendor + ' 卡包' : PACK_NAME[type];
-    setTimeout(function () { reveal(name, res); }, pack ? 760 : 60);
+    clearTimeout(openT);
+    openT = setTimeout(function () { openT = 0; reveal(name, res); }, pack ? 760 : 60);
   }
   function openBurst(pack, n) {
-    if (busy) return;
+    if (busy) { dropHolding(pack); return; }
     var res = openPack(cur.type, cur.vendor, n);
-    if (!res) return;
+    if (!res) {
+      // 没开成（卡包用完 / 卡池还没加载）：必须把 .holding 摘掉，否则蓄力光环常亮、3D 浮动永久冻住
+      dropHolding(pack);
+      return;
+    }
     busy = true;
     resetTear();
+    setOpening(true, true);
     if (pack) {
-      pack.style.transform = '';
+      clearShake(pack);
       pack.classList.remove('holding');
       pack.classList.add('gp-pack-shake');
+      // 播完就摘 class：留着的 animation 会让 .gp-pack 常驻一张合成层（三维姿态 + 抖动一直是两层）。
+      // 子元素（袋身 breathe / 侧壁浮动 / 箔面扫光）的 animationend 会冒泡上来，必须按 animationName 过滤，
+      // 否则摇摆在第一帧就被误摘；600ms 兜底保证节点被换掉 / 事件没来时也一定摘掉。
+      var offShake = function (ev) {
+        if (ev && ev.animationName && ev.animationName !== 'gpPackShake') return;
+        pack.classList.remove('gp-pack-shake');
+        pack.removeEventListener('animationend', offShake, false);
+      };
+      pack.addEventListener('animationend', offShake, false);
+      fxLater(offShake, 600);
       spawn(pack, 'gp-shockwave', 1, function () {});
       spawn(pack, 'gp-mouth-burst', 1, function () {});
-      burstAround(pack, 14, true);
-      spawn(pack, 'gp-shard', 18, function (el, i) {
-        var ang = -Math.PI * 0.9 + (i / 17) * Math.PI * 0.8 + (Math.random() - 0.5) * 0.22;
+      burstAround(pack, 8, true);
+      spawn(pack, 'gp-shard', 8, function (el, i) {
+        var ang = -Math.PI * 0.9 + (i / 7) * Math.PI * 0.8 + (Math.random() - 0.5) * 0.22;
         var dist = 75 + Math.random() * 125;
         el.style.setProperty('--dx', (Math.cos(ang) * dist).toFixed(1) + 'px');
         el.style.setProperty('--dy', (Math.sin(ang) * dist).toFixed(1) + 'px');
@@ -1399,8 +2174,11 @@
       });
     }
     vib(24);
+    tearSnd('tearStop');
+    sfx('impact', packTier(cur.type, cur.vendor));
     var name = (cur.vendor ? cur.vendor + ' 卡包' : PACK_NAME[cur.type]) + ' × ' + res.cards.length;
-    setTimeout(function () { reveal(name, res, true); }, pack ? 380 : 60);
+    clearTimeout(burstT);
+    burstT = setTimeout(function () { burstT = 0; reveal(name, res, true); }, pack ? 380 : 60);
   }
 
   // ---------- 图鉴 ----------
@@ -1424,21 +2202,44 @@
     });
     return out;
   }
-  function tileHtml(m) {
+  function tileHtml(m, idx) {
     var tags = (m.tags && m.tags.length) ? '<i class="gp-sm">' + esc(m.tags[0]) + '</i>' : '';
+    var fav = isFav(m.key) ? '<i class="gp-btile-fav">' + HEART_SVG_S + '</i>' : '';
     // rar-* 是给 CSS 用的稀有度钩子（UR 格的人物虹光靠它选），--rc 继续走内联变量
-    return '<button class="gp-btile rar-' + esc(m.rarity) + (m.media ? ' media' : '') + (isFlash(m) ? ' flash' : '') + '" data-book="' + esc(m.key) + '" style="--rc:' + RARITY_COLOR[m.rarity] + '">' +
-      cardImg(m) + '<b>' + esc(m.name) + '</b><span class="gp-btile-sub"><small>' + esc(m.creator) + '</small>' + tags + '</span></button>';
+    // --i：错峰进场序号（封顶 12，再往后全是同一档延迟，免得最后几格等上一秒多）
+    var ti = Math.max(0, Math.min(12, idx || 0));
+    return '<button class="gp-btile rar-' + esc(m.rarity) + (m.media ? ' media' : '') + (isFlash(m) ? ' flash' : '') + '" data-book="' + esc(m.key) + '" style="--rc:' + RARITY_COLOR[m.rarity] + ';--i:' + ti + '">' +
+      cardThumb(m) + fav + '<b>' + esc(m.name || '未命名模型') + '</b><span class="gp-btile-sub"><small>' + esc(m.creator) + '</small>' + tags + '</span></button>';
+  }
+  // 图鉴筛选条：全部 / 四档稀有度 / 仅收藏（只筛模型卡池段，技能书照常显示）
+  var bookFilter = 'ALL';
+  var BOOK_FILTERS = [['ALL', '全部', ''], ['UR', 'UR', 'UR'], ['SSR', 'SSR', 'SSR'], ['SR', 'SR', 'SR'], ['R', 'R', 'R'], ['FAV', '收藏', '']];
+  // 图鉴展示的三档：auto = 跟随每张卡自己的选择（默认像素优先）；px / ill = 整本图鉴强制那一层
+  var BOOK_ART = [['auto', '跟随每张卡'], ['px', '像素小人'], ['ill', '立绘']];
+  function bookFilterHtml() {
+    return '<div class="gp-book-tools" role="group" aria-label="筛选">' + BOOK_FILTERS.map(function (f) {
+      var on = bookFilter === f[0];
+      var cls = 'gp-chip' + (f[0] === 'FAV' ? ' gp-chip-fav' : '');
+      var st = (f[2] && on) ? ' style="--rc:' + RARITY_COLOR[f[2]] + '"' : '';
+      return '<button class="' + cls + '" type="button" data-bf="' + f[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + st + '>' + f[1] + '</button>';
+    }).join('') + '</div>';
   }
   function bookPage() {
     var c = catalog(), col = S.collected;
     if (!c.list.length) return '<p class="gp-legend" style="padding:24px 0">模型数据还没加载完，打开一次榜单后再来</p>';
     var n = c.list.filter(function (m) { return col[m.key]; }).length;
-    var html = '<div class="gp-book-hd"><b>' + n + '</b><span>已集齐</span></div>';
+    var html = '<div class="gp-book-hd"><b>' + n + '</b><span>已集齐</span></div>' + bookFilterHtml();
     if (!n) return html + '<p class="gp-legend" style="padding:24px 0">还没有抽到卡，去撕一个卡包吧</p>';
+    var bf = bookFilter, shownAny = false;
     c.pools.forEach(function (p) {
-      var all = c.list.filter(function (m) { return m.pool === p.id && col[m.key]; });
+      var all = c.list.filter(function (m) {
+        if (m.pool !== p.id || !col[m.key]) return false;
+        if (bf === 'FAV') return isFav(m.key);
+        if (bf !== 'ALL') return m.rarity === bf;
+        return true;
+      });
       if (!all.length) return;
+      shownAny = true;
       html += '<div class="gp-book-pool"><span>' + esc(p.name) + '</span><small>' + all.length + ' 张</small></div>';
       var limit = POOL_FOLD[p.id] || 0, shown = 0, hidden = 0;
       RARITY.slice().reverse().forEach(function (r) {
@@ -1447,7 +2248,7 @@
         var tiles = '';
         list.forEach(function (m) {
           if (limit && !poolOpen[p.id] && shown >= limit) { hidden++; return; }
-          shown++; tiles += tileHtml(m);
+          shown++; tiles += tileHtml(m, shown);
         });
         if (!tiles) return;
         html += '<div class="gp-book-rar" style="--rc:' + RARITY_COLOR[r] + '"><span class="gp-rar-badge">' + r + '</span><small>' + list.length + ' 张</small></div>';
@@ -1456,6 +2257,7 @@
       if (hidden) html += '<button class="gp-book-more" data-poolmore="' + p.id + '">展开其余 <b>' + hidden + '</b> 张</button>';
       else if (limit && poolOpen[p.id] && all.length > limit) html += '<button class="gp-book-more" data-poolmore="' + p.id + '">收起</button>';
     });
+    if (!shownAny) html += '<p class="gp-legend" style="padding:24px 0">' + (bf === 'FAV' ? '还没有收藏的卡，去详情页点右上角爱心' : '这一档还没有抽到卡') + '</p>';
     return html + gskBookHtml();
   }
 
@@ -1464,10 +2266,16 @@
   var standalone = false; // 从「我的」直达图鉴页：无 seg 栏，返回回「我的」
   var page = null;
   function segHtml() {
-    var items = [['pack', '卡包'], ['ach', '成就'], ['reward', '奖励']];
-    return '<div class="seg-wrap"><div class="seg">' + items.map(function (it) {
-      return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '">' + it[1] + '</button>';
-    }).join('') + '</div></div>';
+    var achN = memClaimable();
+    var rwN = (S.timePending > 0 ? 1 : 0) + (S.lvGift > 0 ? 1 : 0) +
+      rewardRows().filter(function (r) { return r.ok && !S.got[r.id]; }).length +
+      msRows().filter(function (x) { return x.done && !x.claimed; }).length;
+    var items = [['pack', '卡包', 0], ['ach', '成就', achN], ['reward', '奖励', rwN]];
+    return '<div class="seg-wrap" style="display:flex;align-items:center;gap:8px;"><div class="seg" style="flex:1">' + items.map(function (it) {
+      var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
+      return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
+    }).join('') + '</div>' +
+    '<button class="gp-tycoon-entry" type="button" data-tycoon="1" aria-label="进入星樱商业街">🌸商业街</button></div>';
   }
 
   // 当前选中的卡包（切特殊卡包只换主卡包，不直接开）
@@ -1476,6 +2284,8 @@
   var packSwap = false;
   // 封条撕开进度：起撕的那一侧撕完整条，松手不复原；中途不能换头
   var tear = { side: '', n: 0, pl: 0 };
+  // 概率面板展开态：写模块级，rerender（后台数据到达 / 领奖 / 买包 / grantPacks）之后 packPage() 按它渲染，不再被重绘收回
+  var oddsOpen = false;
 
   function packPage() {
     var c = catalog(), ready = c.list.length > 0;
@@ -1490,9 +2300,10 @@
     // 经验条上方的小字：还差几格升级 + 当前 x/10。满级（LV_MAX）时不再显示差值
     var need = 10 - S.cells;
     var xpTxt = S.level >= LV_MAX ? '已满级' : '还差 <b>' + need + '</b> 格升级';
-    var howto = cnt >= 2 ? ('撕开单抽 · 长按连开 ' + Math.min(10, cnt) + ' 包') : '撕开顶部封条 · 或按住卡包蓄力';
+    // 需求 13：去掉教人拆包的小字提示。保留 .gp-howto 空节点占位，尺寸靠 CSS visibility:hidden 保住，首屏布局一个字不动
+    var howto = '';
     return '<div class="gp-hud">' +
-        '<button class="gp-lv" data-odds="1" aria-expanded="false" aria-label="等级 ' + S.level + '，点击展开概率"><i>Lv</i><b>' + S.level + '</b></button>' +
+        '<button class="gp-lv" data-odds="1" aria-expanded="' + (oddsOpen ? 'true' : 'false') + '" aria-label="等级 ' + S.level + '，点击展开概率"><i>Lv</i><b>' + S.level + '</b></button>' +
         '<div class="gp-bar-wrap">' +
           '<div class="gp-xp"><span>' + xpTxt + '</span><small>' + S.cells + ' / 10</small></div>' +
           '<div class="gp-bar' + (pendingFx ? ' pulse' : '') + '" id="gpBar" style="--fill:' + (S.cells * 10) + '%">' + cells + '</div>' +
@@ -1502,16 +2313,29 @@
           (gift ? '<i class="gp-gift-n">' + (gift > 9 ? '9+' : gift) + '</i>' : '') + '</button>' +
       '</div>' +
       statsHtml() +
-      '<div class="gp-odds" id="gpOdds" hidden>' + ['R', 'SR', 'SSR', 'UR'].map(function (r) {
+      '<div class="gp-odds" id="gpOdds"' + (oddsOpen ? '' : ' hidden') + '>' + ['R', 'SR', 'SSR', 'UR'].map(function (r) {
         return '<span class="gp-ochip" style="--rc:' + RARITY_COLOR[r] + '"><b>' + r + '</b>' + pct(rates(S.level)[r]) + '</span>';
-      }).join('') + '</div>' +
+      }).join('') +
+        // 保底进度：再开几包必出该档（计数器停在「差一包」处，下一包必定触发）
+        '<div class="gp-pity" style="flex-basis:100%">' + ['UR', 'SSR', 'SR'].map(function (k) {
+          var left = pityLeft(k), hit = left <= 1;
+          return '<div class="gp-pity-row' + (hit ? ' is-hit' : '') + '" style="--rc:' + RARITY_COLOR[k] + '"><b>' + k + ' 保底</b>' +
+            '<em>' + (hit ? '下一包必出' : '再 ' + left + ' 包必出') + '</em></div>';
+        }).join('') +
+        '<p class="gp-pity-note">星辰 <b>' + (S.stardust || 0) + '</b> · 重复卡按稀有度折算 · 奖励页可换卡包</p></div>' +
+        '<div class="gp-odds-tools" style="flex-basis:100%">' +
+          '<button class="gp-snd" type="button" data-snd="1" aria-pressed="' + (soundOn() ? 'true' : 'false') + '" aria-label="音效开关">' +
+            '<svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' +
+            '<svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17 9.5l5 5M22 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' +
+            '<span>音效</span></button></div>' +
+      '</div>' +
       '<div class="gp-stage"><div class="gp-pack t-' + pt + (cnt > 0 && ready ? '' : ' off') + '" id="gpPack">' +
         '<i class="gp-curl c-l"></i><i class="gp-curl c-r"></i>' +
         '<i class="gp-strip-arw l"></i><i class="gp-strip-arw r"></i>' +
         '<div class="gp-strip" id="gpStrip"><i class="gp-crimp t"></i><i class="gp-notch l"></i><i class="gp-notch r"></i><span class="gp-strip-lab">撕 开</span></div>' +
         '<i class="gp-tear-edge"></i>' +
         '<div class="gp-pack-in" id="gpPackIn">' +
-          '<div class="gp-art">' + packArtSvg(pt) + '</div><i class="gp-foil"></i>' +
+          '<div class="gp-art">' + packArt(pt) + '</div><i class="gp-foil"></i>' +
           '<span class="gp-badge-red">MODEL HUB</span><span class="gp-badge-blk">补充包</span>' +
           '<span class="gp-seal gp-cv">' + coverHtml(pt, cur.vendor) + '</span><div class="gp-sheen"></div>' +
           '<span class="gp-band"><b>SERIES 01</b><i>内含 1 张 · 全稀有度</i></span>' +
@@ -1520,7 +2344,7 @@
           '<div class="gp-foot"><i></i><span>基础 · SR · SSR · UR 全收集</span><i></i></div>' +
           '<i class="gp-crimp b"></i>' +
         '</div></div></div>' +
-      '<p class="gp-howto">' + howto + '</p>' +
+      '<p class="gp-howto" aria-hidden="true">' + howto + '</p>' +
       shelfHtml();
   }
 
@@ -1539,16 +2363,24 @@
     ['sr', 'ssr', 'ur'].forEach(function (t) { if (S.packs[t] > 0) items.push({ key: t, vendor: null, n: S.packs[t] }); });
     Object.keys(S.packs.v).forEach(function (v) { if (S.packs.v[v] > 0) items.push({ key: 'v', vendor: v, n: S.packs.v[v] }); });
     var inner = !items.length ? '<div class="gp-shelf-empty"><i></i><i></i><i></i></div>'
-      : items.map(function (it) {
+      : items.map(function (it, idx) {
         var on = it.vendor ? cur.vendor === it.vendor : (!cur.vendor && cur.type === it.key);
         return '<button class="gp-sp' + (on ? ' on' : '') + '" data-shelf="' + it.key + '"' + (it.vendor ? ' data-vendor="' + esc(it.vendor) + '"' : '') +
-          ' style="--rc:' + PACK_COLOR[it.key] + '"><span class="gp-sp-pack r-' + it.key + '"><i class="gp-sp-art">' + packArtSvg(it.key) + '</i>' +
+          ' style="--rc:' + PACK_COLOR[it.key] + ';--i:' + idx + '"><span class="gp-sp-pack r-' + it.key + '"><i class="gp-sp-art">' + packArtThumb(it.key) + '</i>' +
           '<i class="gp-crimp t"></i><span class="gp-seal gp-cv">' + coverHtml(it.key, it.vendor) + '</span><i class="gp-crimp b"></i></span><b>' +
           esc(it.vendor || PACK_NAME[it.key]) + '</b><small>×' + it.n + '</small></button>';
       }).join('');
     var have = Object.keys(S.collected).length;
     return '<div class="gp-shelf-row"><div class="gp-shelf">' + inner + '</div>' +
       '<button class="gp-bookbtn" data-seg="book"><span>图鉴</span><small>' + have + ' 张</small></button></div>';
+  }
+
+  /** 卡架两侧渐隐（参考站 .tray 的 more-left / more-right）：只有真的还有内容可滚的那一侧才开。 */
+  function shelfEdges() {
+    var sh = page ? page.querySelector('.gp-shelf') : null;
+    if (!sh) return;
+    sh.classList.toggle('more-l', sh.scrollLeft > 2);
+    sh.classList.toggle('more-r', sh.scrollLeft + sh.clientWidth < sh.scrollWidth - 2);
   }
 
   // 动效收敛：每屏只让「第一个可领取」的按钮带呼吸 / 流光，其余可领取项保持静态强调色，
@@ -1718,7 +2550,280 @@
         html += (U && U.achRow) ? U.achRow(msAll[mi], { giveText: giveText }) : plainAchRow(msAll[mi]);
       }
     }
+    // 星辰商店入口：重复卡折成的星辰在这里换卡包
+    html += secHdHtml('星辰商店', 'star', String(S.stardust || 0));
+    html += '<div class="gp-row is-done"><div class="gp-row-mid"><b>用星辰换卡包</b><small>重复卡按稀有度折成星辰（' +
+      ['R', 'SR', 'SSR', 'UR'].map(function (k) { return k + ' +' + STARDUST[k]; }).join(' · ') + '）</small></div>' +
+      '<button class="btn sm main" type="button" data-shop="1">进入</button></div>';
+    // 图鉴展示：全局默认（跟随每张卡自己的选择 / 强制像素小人 / 强制立绘）
+    html += secHdHtml('图鉴展示', 'image', '');
+    html += '<p class="gp-hint gp-hint-sub">图鉴格子里展示哪一层形象。默认<b>跟随每张卡</b>：有像素小人就用像素小人，' +
+      '在详情里手动选了立绘的那张卡才用立绘。也可以在这里强制整本图鉴都用像素小人或立绘。</p>';
+    html += '<div class="gp-save-btns gp-artmode-btns" role="group" aria-label="图鉴展示">' + BOOK_ART.map(function (a) {
+      return '<button class="btn sm' + (S.bookArt === a[0] ? ' main' : '') + '" type="button" data-bookart="' + a[0] + '" aria-pressed="' +
+        (S.bookArt === a[0] ? 'true' : 'false') + '">' + esc(a[1]) + '</button>';
+    }).join('') + '</div>';
+    // 存档导出 / 导入
+    html += secHdHtml('存档', 'save', '');
+    html += '<div class="gp-save-btns"><button class="btn sm" type="button" data-saveexp="1">导出存档</button>' +
+      '<button class="btn sm" type="button" data-saveimp="1">导入存档</button>' +
+      '<button class="btn sm" type="button" data-savereset="1">重置存档</button></div>';
     return html;
+  }
+
+  // ---------- 星辰商店 / 存档（对话框） ----------
+  function shopHtml() {
+    var bal = S.stardust || 0;
+    return '<div class="gp-shop-bal"><span>当前星辰</span><b>' + bal + '</b></div>' +
+      '<div class="gp-shop-grid">' + SHOP.map(function (it) {
+        return '<button class="gp-shop-item" type="button" data-buy="' + it.id + '"' + (bal < it.price ? ' disabled' : '') + '>' +
+          '<b>' + esc(it.name) + '</b><small>' + esc(it.sub) + '</small><i>' + it.price + ' 星辰</i></button>';
+      }).join('') + '</div>' +
+      '<p class="gp-shop-note">星辰来自重复卡：R +1 · SR +2 · SSR +5 · UR +20。买来的卡包和抽到的一样计入保底与成就。</p>';
+  }
+  function buyShop(id) {
+    var it = SHOP.filter(function (x) { return x.id === id; })[0];
+    var P = w.GamePolish;
+    if (!it || !P) return;
+    var bal = S.stardust || 0;
+    if (bal < it.price) { sfx('tick'); toastFn('星辰不够，再抽几张重复卡'); return; }
+    S.stardust = bal - it.price;
+    if (it.give.v) {
+      var v = VENDORS[(Math.random() * VENDORS.length) | 0];
+      S.packs.v[v] = (S.packs.v[v] || 0) + it.give.v;
+      toastFn('换到 ' + v + ' 卡包 ×' + it.give.v);
+    } else {
+      var k = Object.keys(it.give)[0];
+      S.packs[k] = (S.packs[k] || 0) + it.give[k];
+      toastFn('换到 ' + it.name + ' ×' + it.give[k]);
+    }
+    save();
+    sfx('claim');
+    var body = P.dialogOpen() ? document.querySelector('#gpDlg .gp-dlg-body') : null;
+    if (body) body.innerHTML = shopHtml();
+    rerender();
+  }
+  /** 复制存档文本：原生桥 → clipboard API → execCommand（必须先 select()）三档依次退。
+   *  WebView 里 file:///android_asset 不是 secure context，clipboard API 常常直接抛错；
+   *  原生桥 Native.copy 是 void，只能按「没抛错即成功」处理（冒烟垫片下它是个返回 null 的函数）。 */
+  function copySaveText() {
+    var ta = document.getElementById('gpSaveTa'), msg = document.getElementById('gpSaveMsg');
+    if (!ta) return;
+    var text = ta.value || '';
+    // 点「复制」后对话框会被 game-polish 的 hideDialog 关掉，面板里的提示看不见，所以成功 / 失败都补一条 toast
+    var done = function () {
+      if (msg) { msg.className = 'gp-save-msg is-ok'; msg.textContent = '已复制到剪贴板'; }
+      toastFn('存档文本已复制到剪贴板');
+    };
+    var fail = function () {
+      try { ta.removeAttribute('readonly'); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (e) { /* 静默 */ }
+      if (msg) { msg.className = 'gp-save-msg is-err'; msg.textContent = '复制失败，请手动全选复制'; }
+      toastFn('复制失败，请手动全选复制');
+    };
+    var exec = function () {
+      try {
+        ta.removeAttribute('readonly');
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        if (document.execCommand('copy')) { done(); return; }
+      } catch (e3) { /* 静默 */ }
+      fail();
+    };
+    try {
+      if (w.Native && typeof w.Native.copy === 'function') { w.Native.copy(text); done(); return; }
+    } catch (e1) { /* 落到下一档 */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, exec);
+        return;
+      }
+    } catch (e2) { /* 落到下一档 */ }
+    exec();
+  }
+  function exportSave() {
+    var P = w.GamePolish;
+    if (!P || !P.openDialog) return;
+    var txt = '';
+    try { txt = JSON.stringify(S); } catch (e) { txt = ''; }
+    var box = '';
+    try { box = btoa(unescape(encodeURIComponent(txt))); } catch (e2) { box = ''; }
+    P.openDialog({
+      cls: 'save', title: '导出存档',
+      html: '<p class="gp-hint gp-hint-sub">复制下面这段文本保存好，换设备时用「导入存档」恢复。含卡包、图鉴、成就、星辰与保底进度。</p>' +
+        '<textarea class="gp-save-ta" id="gpSaveTa" readonly spellcheck="false" aria-label="存档文本">' + esc(box) + '</textarea>' +
+        '<p class="gp-save-msg" id="gpSaveMsg"></p>',
+      ok: '复制', cancel: '关闭',
+      onOk: function () { copySaveText(); }
+    });
+    // openDialog 是同步建 DOM 的（节点返回时已在文档里），文本已经写在 html 里，这里再兜一次
+    var ta0 = document.getElementById('gpSaveTa');
+    if (ta0 && ta0.value !== box) ta0.value = box;
+  }
+  /**
+   * 存档结构校验：任何一个字段的类型不对都拒绝导入，绝不写盘。
+   * 坏存档一旦落盘，render 里的 Object.keys(S.collected) / S.packs.v[vendor] 之类会直接抛错，
+   * 整个抽卡页变成「这个页面出错了」，而且抽卡页里没有任何自救入口。
+   */
+  function saveLooksOk(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+    var i, k;
+    var isObj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
+    var isCount = function (v) { return typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v; };
+    var isNum = function (v) { return typeof v === 'number' && isFinite(v); };
+    // packs：必须是对象；basic/sr/ssr/ur 必须是非负整数；v 必须是对象且每个值都是非负整数
+    if (!isObj(o.packs)) return false;
+    if (!isObj(o.packs.v)) return false;
+    var pk = ['basic', 'sr', 'ssr', 'ur'];
+    for (i = 0; i < pk.length; i++) { if (!isCount(o.packs[pk[i]])) return false; }
+    for (k in o.packs.v) {
+      if (!Object.prototype.hasOwnProperty.call(o.packs.v, k)) continue;
+      if (!isCount(o.packs.v[k])) return false;
+    }
+    // 等级 / 经验格：必须是非负整数（level 至少 1），否则 rates() 全变 NaN
+    if (!isCount(o.level) || o.level < 1) return false;
+    if (!isCount(o.cells)) return false;
+    // counts：四档必须齐全且是非负整数（缺键会让 openPack 里的 += 变 NaN）
+    if (!isObj(o.counts)) return false;
+    for (i = 0; i < RARITY.length; i++) { if (!isCount(o.counts[RARITY[i]])) return false; }
+    // 映射型字段：存在就必须是对象（null / 数组 / 字符串都会让 Object.keys 抛错或算错）
+    var maps = ['collected', 'skin', 'illOff', 'artIll', 'ach', 'got', 'firstAt', 'opensByDay', 'skinsUsed',
+      'memSeen', 'dupe', 'favorites', 'week', 'month', 'pity'];
+    for (i = 0; i < maps.length; i++) { if (o[maps[i]] !== undefined && !isObj(o[maps[i]])) return false; }
+    // 图鉴展示开关：只有三个合法取值，别的字符串会让 cardThumb 取不到图（artLayer 把它当 'auto' 也行，但不能是数字 / 数组）
+    if (o.bookArt !== undefined && o.bookArt !== 'auto' && o.bookArt !== 'px' && o.bookArt !== 'ill') return false;
+    // artIll：值必须是 1（0 / null / 'x' 之类会让「用户选了立绘」判断失真）
+    if (o.artIll !== undefined) {
+      for (k in o.artIll) {
+        if (!Object.prototype.hasOwnProperty.call(o.artIll, k)) continue;
+        if (o.artIll[k] !== 1) return false;
+      }
+    }
+    // pity 只过 isObj 不够：since / best 不是对象时 pityState() 会对基元赋属性抛 TypeError，整页砖掉
+    if (o.pity !== undefined) {
+      if (o.pity.since !== undefined && !isObj(o.pity.since)) return false;
+      if (o.pity.best !== undefined && !isObj(o.pity.best)) return false;
+    }
+    // week / month：k 必须是字符串、n 必须是非负整数，否则 rewardRows() 出 NaN、周奖励永久不可领
+    if (o.week !== undefined && (typeof o.week.k !== 'string' || !isCount(o.week.n))) return false;
+    if (o.month !== undefined && (typeof o.month.k !== 'string' || !isCount(o.month.n))) return false;
+    // firstAt：值必须是非负整数毫秒时间戳且能落到合法日期上，否则详情页显示「NaN-NaN-NaN」
+    if (o.firstAt !== undefined) {
+      for (k in o.firstAt) {
+        if (!Object.prototype.hasOwnProperty.call(o.firstAt, k)) continue;
+        if (!isCount(o.firstAt[k]) || isNaN(new Date(o.firstAt[k]).getTime())) return false;
+      }
+    }
+    // dupe：值必须是非负整数（否则详情页 dup + 1 变成字符串拼接）
+    if (o.dupe !== undefined) {
+      for (k in o.dupe) {
+        if (!Object.prototype.hasOwnProperty.call(o.dupe, k)) continue;
+        if (!isCount(o.dupe[k])) return false;
+      }
+    }
+    // opensByDay：键必须是 YYYY-MM-DD，值必须是非负整数
+    if (o.opensByDay !== undefined) {
+      for (k in o.opensByDay) {
+        if (!Object.prototype.hasOwnProperty.call(o.opensByDay, k)) continue;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !isCount(o.opensByDay[k])) return false;
+      }
+    }
+    // 数组型字段
+    if (o.days !== undefined && !Array.isArray(o.days)) return false;
+    if (o.days !== undefined) {
+      for (i = 0; i < o.days.length; i++) { if (typeof o.days[i] !== 'string') return false; }
+    }
+    // 数值型字段：存在就必须是有限数字
+    var nums = ['drawn', 'opens', 'lvGift', 'timeAcc', 'timePending', 'notified', 'notifiedAsk',
+      'quietTold', 'starter', 'stardust', 'tenMode'];
+    for (i = 0; i < nums.length; i++) { if (o[nums[i]] !== undefined && !isNum(o[nums[i]])) return false; }
+    return true;
+  }
+  /** 导入被拒：onOk 里拦不住 game-polish 的 hideDialog（点「导入」对话框一定会关），
+   *  所以错误提示同时走 toast，另外隔一拍把对话框原样重开，文本留着、错误挂在面板里。 */
+  function importRejected(raw, text) {
+    var msg = document.getElementById('gpSaveMsg');
+    if (msg) { msg.className = 'gp-save-msg is-err'; msg.textContent = text; }
+    toastFn(text);
+    setTimeout(function () { importSave(raw, text); }, 240);
+  }
+  function importSave(seedRaw, seedErr) {
+    var P = w.GamePolish;
+    if (!P || !P.openDialog) return;
+    P.openDialog({
+      cls: 'save', title: '导入存档',
+      html: '<p class="gp-hint gp-hint-sub">粘贴导出时得到的文本。会覆盖当前存档，导入后立即生效。</p>' +
+        '<textarea class="gp-save-ta" id="gpSaveTa" spellcheck="false" aria-label="粘贴存档文本"></textarea>' +
+        '<p class="gp-save-msg' + (seedErr ? ' is-err' : '') + '" id="gpSaveMsg">' + (seedErr ? esc(seedErr) : '') + '</p>',
+      ok: '导入', cancel: '取消',
+      onOk: function () {
+        var ta = document.getElementById('gpSaveTa');
+        var raw = ta ? ta.value.trim() : '', obj = null;
+        if (!raw) { importRejected(raw, '先粘贴存档文本'); return; }
+        try { obj = JSON.parse(raw); } catch (e) {
+          try { obj = JSON.parse(decodeURIComponent(escape(atob(raw)))); } catch (e2) { obj = null; }
+        }
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+          importRejected(raw, '存档文本看不懂，检查一下是否复制完整');
+          return;
+        }
+        if (!saveLooksOk(obj)) {
+          importRejected(raw, '存档内容不完整或已损坏，已拒绝导入，当前存档没有改动');
+          return;
+        }
+        var f = fresh();
+        Object.keys(f).forEach(function (k) { if (obj[k] === undefined) obj[k] = f[k]; });
+        obj.packs = Object.assign({}, f.packs, obj.packs || {});
+        obj.packs.v = obj.packs.v || {};
+        obj.counts = Object.assign({}, f.counts, obj.counts || {});
+        C.store.set(STORE, obj);
+        // 重新载入内存里的存档（S 是模块级引用，逐字段覆盖而不是重新赋值）
+        var cur2 = C.store.get(STORE, null) || obj;
+        Object.keys(S).forEach(function (k) { delete S[k]; });
+        Object.keys(cur2).forEach(function (k) { S[k] = cur2[k]; });
+        dropMemApi();
+        pol('reset');
+        rerender();
+        sfx('levelParty');
+        toastFn('存档已导入');
+      }
+    });
+    if (seedRaw) { var ta0 = document.getElementById('gpSaveTa'); if (ta0) ta0.value = seedRaw; }
+  }
+  /** 重置抽卡存档：只删 game.json 这一份，settings.json 和密钥一个字都不碰 */
+  function resetSave() {
+    var P = w.GamePolish;
+    if (!P || !P.openDialog) return;
+    P.openDialog({
+      cls: 'save', title: '重置存档',
+      html: '<p class="gp-hint gp-hint-sub">卡包、图鉴、成就、星辰、保底进度会全部清空，回到刚安装时的状态。' +
+        '<b>设置和密钥不受影响</b>，只删掉 game.json 这一份抽卡存档。</p>' +
+        '<p class="gp-save-msg" id="gpSaveMsg"></p>',
+      ok: '确认重置', cancel: '取消',
+      onOk: function () {
+        try { C.store.del(STORE); } catch (e) { /* 静默 */ }
+        // 内存里的状态一起换掉：逐字段覆盖（外部拿到的 S 引用不会失效）
+        var f = fresh();
+        Object.keys(S).forEach(function (k) { delete S[k]; });
+        Object.keys(f).forEach(function (k) { S[k] = f[k]; });
+        dropMemApi();
+        clearOpenTimers();
+        clearFxDom();   // 升级横幅 / 经验条定时器 / 升级弹窗延迟：重置存档一并清光
+        closeDetail();
+        closeOverlay();
+        stopGest(); stopReel(null); resetTear();
+        busy = false; pendingFx = null; achGroup = null; standalone = false;
+        cur = { type: 'basic', vendor: null };
+        pol('reset');
+        rerender();
+        toastFn('抽卡存档已重置');
+      }
+    });
+  }
+  function openShop() {
+    var P = w.GamePolish;
+    if (!P || !P.openDialog) return;
+    P.openDialog({ cls: 'shop', title: '星辰商店', html: shopHtml(), ok: '完成' });
   }
 
   // 封条逐节撕开：起撕的一侧撕完整条，进度按节累加，松手不复原（撕到哪停到哪，下次接着撕）
@@ -1760,6 +2865,7 @@
     if (finRaf) { cancelAnimationFrame(finRaf); finRaf = 0; }
     reeling = false; finishing = false;
     if (pack) { pack.classList.remove('reeling'); pack.classList.remove('finishing'); }
+    tearSnd('tearStop');
   }
   function reelTear(pack) {
     stopReel(pack);
@@ -1808,9 +2914,25 @@
   function tearDone(pack) {
     if (!pack || pack.getAttribute('data-done')) return;
     stopReel(pack);
+    tearSnd('tearSet', 1);
+    tearSnd('tearStop');
+    // 自动撕完那 110ms：持续音已被 finishTear 首行的 stopReel 掐掉，上面的 tearSet / tearStop 又都是 no-op，
+    // 补一声一次性撕纸声收尾（走现有 sfx 通道，不新增音频资源；不改任何时序）
+    sfx('tear', packTier(cur.type, cur.vendor));
     pack.setAttribute('data-done', '1');
     pack.classList.add('torn');
-    setTimeout(function () { openCurrent(pack); }, 160);
+    // 160ms 收尾延迟：句柄存模块级（换包 / 离开 / 关演出层时掐掉）；到点还要再确认一次
+    // 节点还在文档里、且当前卡包没被换掉，否则演出会落在 detached 节点上。
+    var key = cur.type + '|' + (cur.vendor || '');
+    clearTimeout(tearOpenT);
+    tearOpenT = setTimeout(function () {
+      tearOpenT = 0;
+      if (!pack || !document.body.contains(pack)) return;
+      if (pack !== $('#gpPack')) return;
+      if ((cur.type + '|' + (cur.vendor || '')) !== key) return;
+      if (pack.getAttribute('data-done') !== '1') return;
+      openCurrent(pack);
+    }, 160);
   }
   function openCurrent(pack) {
     if (busy) return;
@@ -1821,7 +2943,9 @@
     var nx = key === 'v' ? { type: 'basic', vendor: vendor || null } : { type: key, vendor: null };
     if (nx.type === cur.type && nx.vendor === cur.vendor) return;
     cur = nx;
+    stopGest();
     stopReel(null);
+    clearOpenTimers();   // 换包：还没到点的开包延迟全部作废，别让旧包的开包演出打到新节点上
     finishing = false;
     resetTear();
     // 架子是横向滚动的：重建 DOM 会把 scrollLeft 打回 0，划到后面点一下就被甩回最前面。
@@ -1849,28 +2973,110 @@
     clearTimeout(page._animT); page._animUntil = 0;
     page.className = page.className.replace(/(^|\s)pg-(?:fade|in-l|in-r)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
   }
+  // 手势状态放模块级：后台数据到达会整页重建 #page，#gpPack 节点会被换掉。
+  // 状态留在模块里，新节点 bindPack 后能接着同一次拖动继续撕，进度不丢、手感不断。
+  var gest = { down: false, mode: '', sx: 0, sy: 0, lx: 0, moved: 0, t0: 0, raf: 0, step: 20, id: -1 };
+  var GEST_STALE_MS = 20000;   // 超过这么久还没松手的手势视为陈旧，丢弃，别让一次误触卡住后续拖动
+  function livePack(fallback) { return $('#gpPack') || fallback; }
+  function stopGest() {
+    gest.down = false;
+    gest.id = -1;
+    if (gest.raf) { cancelAnimationFrame(gest.raf); gest.raf = 0; }
+    // 抓握期间冻结浮动（game-polish5.css §2）：所有收尾路径都走 stopGest，一处覆盖全部。
+    var gp = $('#gpPack');
+    if (gp) gp.classList.remove('gripped');
+  }
+  // 卡包立体建模：袋身后面叠几层真实厚度的侧壁（translateZ），配合整体的 rotateX / rotateY 就是一件立着的实物。
+  // 节点在 bindPack 里补，packPage() 的首屏骨架一个字都不动。
+  // 【v1.1.7 合成层预算】8 -> 3：每层 slab 在 .gp-pack 的 preserve-3d 里都是一张独立合成层，
+  // 8 层在真机上直接把光栅预算吃掉。层数降到 3 后由 game-polish3.css 把每层的 -Z 步长
+  // 从 1.7px 放大到 4.5px，总厚度（13.5px）不变，侧壁外观一致。
+  var PK_SLABS = 3;
+  function addPackSlabs(pack) {
+    if (!pack || pack.querySelector('.gp-pk-slab')) return;
+    var frag = document.createDocumentFragment();
+    for (var i = PK_SLABS; i >= 1; i--) {
+      var el = document.createElement('i');
+      el.className = 'gp-pk-slab' + (i === PK_SLABS ? ' last' : (i % 2 ? ' a' : ' b'));
+      el.style.setProperty('--d', i);
+      frag.appendChild(el);
+    }
+    pack.insertBefore(frag, pack.firstChild);
+  }
+  /** 封条上的拖拽引导圆点（尾巴走空闲的 .gp-strip::before，行程由 --pk-w 决定） */
+  function addHintDot(pack) {
+    var st = pack.querySelector('.gp-strip');
+    if (!st || st.querySelector('.gp-hint-dot')) return;
+    var d = document.createElement('i');
+    d.className = 'gp-hint-dot';
+    d.setAttribute('aria-hidden', 'true');
+    st.appendChild(d);
+  }
+  /** 袋口光带（参考站 .mouth）：撕封条时跟着 --pl / --pr 亮起来，撕满 / 开包退场收掉。
+   *  纯装饰节点，position:absolute，不参与 .gp-stage 的高度计算。 */
+  function addMouth(pack) {
+    if (!pack || pack.querySelector('.gp-mouth')) return;
+    var m = document.createElement('i');
+    m.className = 'gp-mouth';
+    m.setAttribute('aria-hidden', 'true');
+    pack.appendChild(m);
+  }
+  // 抖动一律写 CSS 变量（--pk-hx / --pk-hr），由袋身 / 封条两层各自 translate + rotate。
+  // 外层 .gp-pack 的浮动 + 三维姿态动画必须一直挂着（手势期间只 animation-play-state:paused），
+  // 直接写 inline transform 会被动画盖掉，手势一结束又会跳回原版平面 —— 那就是「单点抽搐」的根因。
+  function clearShake(pk) {
+    if (!pk) return;
+    pk.style.removeProperty('--pk-hx');
+    pk.style.removeProperty('--pk-hr');
+  }
+  var nudgeRaf = 0;
+  /** 轻点袋身：原地晃一下做提示（走 CSS 变量，不换动画，不会跳回平面姿态） */
+  function nudgeShake() {
+    if (nudgeRaf) { cancelAnimationFrame(nudgeRaf); nudgeRaf = 0; }
+    var t0 = Date.now(), DUR = 340;
+    (function step() {
+      nudgeRaf = 0;
+      var pk = $('#gpPack');
+      if (!pk) return;
+      var k = Math.min(1, (Date.now() - t0) / DUR);
+      var a = (1 - k) * 2.4;
+      pk.style.setProperty('--pk-hr', (Math.sin(k * Math.PI * 3) * a).toFixed(2) + 'deg');
+      if (k < 1) { nudgeRaf = requestAnimationFrame(step); return; }
+      pk.style.removeProperty('--pk-hr');
+    })();
+  }
+  /** 长按蓄力：每帧抖动 + 写 --charge，蓄满直接开袋 */
+  function holdFrame() {
+    gest.raf = 0;
+    if (!gest.down || gest.mode !== 'hold') return;
+    var pk = $('#gpPack');
+    if (!pk) { gest.down = false; return; }
+    var now = Date.now(), held = now - gest.t0, amp = Math.min(1, held / HOLD_MS);
+    var rot = Math.sin(now / 42) * amp * 5, tx = Math.sin(now / 66) * amp * 4;
+    pk.style.setProperty('--pk-hx', tx.toFixed(2) + 'px');
+    pk.style.setProperty('--pk-hr', rot.toFixed(2) + 'deg');
+    pk.style.setProperty('--charge', amp.toFixed(3));
+    if (held >= HOLD_MS) {
+      stopGest();
+      clearShake(pk); pk.style.setProperty('--charge', '0');
+      var left = packCount(cur.type, cur.vendor);
+      if (left >= 2) openBurst(pk, Math.min(10, left));
+      else openCurrent(pk);
+      return;
+    }
+    gest.raf = requestAnimationFrame(holdFrame);
+  }
   function bindPack() {
     var pack = $('#gpPack');
     if (!pack || pack.classList.contains('off')) return;
+    addPackSlabs(pack);
+    addHintDot(pack);
+    addMouth(pack);
     applyTear(pack);
-    var down = false, mode = '', sx = 0, lx = 0, moved = 0, t0 = 0, raf = 0, step = 20;
-    function frame() {
-      if (!down || mode !== 'hold') return;
-      var now = Date.now(), held = now - t0, amp = Math.min(1, held / HOLD_MS);
-      var rot = Math.sin(now / 42) * amp * 5, tx = Math.sin(now / 66) * amp * 4;
-      pack.style.transform = 'translate(' + tx.toFixed(2) + 'px,0) rotate(' + rot.toFixed(2) + 'deg)';
-      pack.style.setProperty('--charge', amp.toFixed(3));
-      if (held >= HOLD_MS) {
-        down = false; cancelAnimationFrame(raf);
-        pack.style.transform = ''; pack.style.setProperty('--charge', '0');
-        var left = packCount(cur.type, cur.vendor);
-        if (left >= 2) openBurst(pack, Math.min(10, left));
-        else openCurrent(pack);
-        return;
-      }
-      raf = requestAnimationFrame(frame);
-    }
     pack.addEventListener('pointerdown', function (e) {
+      // 只认主指针的左键 / 触摸：第二根手指、右键、触控笔侧键一律不响应
+      // （原来不校验，多指同时按会把 gest.sx / lx 来回改写，撕到一半直接跳到另一头）
+      if (!e.isPrimary || e.button !== 0) return;
       if (busy || reeling || finishing || pack.getAttribute('data-done')) return;
       // 全面屏侧滑返回手势保护：贴屏幕左右边缘 28px 的按下交给系统，不当成撕纸
       var vw = window.innerWidth || 360;
@@ -1879,55 +3085,85 @@
       // 起手前只掐掉「待触发的延迟回弹」定时器：进度必须留着，连点才能一节一节接着撕满。
       // （回弹动画真正在跑时上面 reeling 门禁已经挡住了，走不到这里。）
       stopReel(pack);
-      down = true; sx = lx = e.clientX; moved = 0; t0 = Date.now();
-      step = Math.max(8, pack.getBoundingClientRect().width / TEAR_STEPS);
-      mode = e.target.closest && e.target.closest('.gp-strip') ? 'tear' : 'hold';
+      stopGest();
+      var pkNow = livePack(pack);
+      if (pkNow) pkNow.classList.add('has-interacted');   // 引导只出现一次，交互过就永久收起
+      if (pkNow) pkNow.classList.add('gripped');          // 手指按在包上就别再漂了（stopGest 统一摘）
+      gest.down = true; gest.id = e.pointerId; gest.sx = gest.lx = e.clientX; gest.sy = e.clientY; gest.moved = 0; gest.t0 = Date.now();
+      gest.step = Math.max(8, pack.getBoundingClientRect().width / TEAR_STEPS);
+      gest.mode = e.target.closest && e.target.closest('.gp-strip') ? 'tear' : 'hold';
       if (pack.setPointerCapture) { try { pack.setPointerCapture(e.pointerId); } catch (err) {} }
-      if (mode === 'hold') { pack.classList.add('holding'); raf = requestAnimationFrame(frame); vib(8); }
+      if (gest.mode === 'hold') { stageHold(true); pack.classList.add('holding'); gest.raf = requestAnimationFrame(holdFrame); vib(8); sfx('charge', packTier(cur.type, cur.vendor)); }
+      else { tearSnd('tearStart', packTier(cur.type, cur.vendor)); tearSnd('tearSet', tear.n / TEAR_STEPS); }
     });
     pack.addEventListener('pointermove', function (e) {
-      if (!down) return;
-      moved = Math.max(moved, Math.abs(e.clientX - sx));
-      if (mode !== 'tear') return;
-      var dx = e.clientX - lx;
-      lx = e.clientX;
+      if (!gest.down || e.pointerId !== gest.id) return;
+      if (Date.now() - gest.t0 > GEST_STALE_MS) { stopGest(); tearSnd('tearStop'); return; }
+      var adx = Math.abs(e.clientX - gest.sx), ady = Math.abs(e.clientY - gest.sy);
+      gest.moved = Math.max(gest.moved, adx);
+      // 任何起点落在卡包身上的左右划都算「划开袋口」：长按蓄力中一旦出现横向位移就切成撕封条
+      if (gest.mode === 'hold') {
+        if (adx < 9) return;
+        if (adx <= ady * 1.25) return;                 // 纵向为主 → 仍然是长按蓄力
+        if (gest.raf) { cancelAnimationFrame(gest.raf); gest.raf = 0; }
+        gest.mode = 'tear';
+        var pk0 = livePack(pack);
+        pk0.classList.remove('holding');
+        stageHold(false);
+        clearShake(pk0);
+        gest.lx = e.clientX;
+        tearSnd('tearStart', packTier(cur.type, cur.vendor));
+        tearSnd('tearSet', tear.n / TEAR_STEPS);
+        return;
+      }
+      var dx = e.clientX - gest.lx;
+      gest.lx = e.clientX;
       if (!dx) return;
-      advanceTear(dx > 0 ? 'l' : 'r', Math.abs(dx), step);
-      applyTear(pack);
-      if (tearFull()) { down = false; cancelAnimationFrame(raf); tearDone(pack); return; }
+      var pk = livePack(pack);
+      advanceTear(dx > 0 ? 'l' : 'r', Math.abs(dx), gest.step);
+      applyTear(pk);
+      tearSnd('tearSet', tear.n / TEAR_STEPS);
+      if (tearFull()) { stopGest(); tearDone(pk); return; }
       // 撕到 90%：不用等松手，直接把剩下那一成带走
-      if (!finishing && tear.n >= AUTO_FINISH_STEPS) { down = false; cancelAnimationFrame(raf); finishTear(pack); return; }
+      if (!finishing && tear.n >= AUTO_FINISH_STEPS) { stopGest(); finishTear(pk); return; }
     });
-    function release() {
-      if (!down) return;
-      down = false; cancelAnimationFrame(raf);
-      pack.classList.remove('holding');
-      pack.style.transform = ''; pack.style.setProperty('--charge', '0');
-      var held = Date.now() - t0;
+    function release(e) {
+      if (!gest.down) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== gest.id) return;   // 别的指针松手不算这次手势结束
+      var pk = livePack(pack), mode = gest.mode, sx = gest.sx, step = gest.step, moved = gest.moved;
+      var held = Date.now() - gest.t0;
+      stopGest();
+      stageHold(false);
+      pk.classList.remove('holding');
+      clearShake(pk); pk.style.setProperty('--charge', '0');
       if (mode === 'tear') {
         // 轻点封条：点哪一侧就撕掉一节，不直接开袋；连点能连着撕
         if (moved < 8 && held < TAP_MS) {
-          var rect = pack.getBoundingClientRect();
+          var rect = pk.getBoundingClientRect();
           advanceTear(sx < rect.left + rect.width / 2 ? 'l' : 'r', step, step);
-          applyTear(pack);
-          if (tearFull()) { tearDone(pack); return; }
-          if (!finishing && tear.n >= AUTO_FINISH_STEPS) { finishTear(pack); return; }   // 第 9 节命中自动撕完，不再等第 10 次
-          scheduleReel(pack, REEL_HOLD_MS);   // 留一段连点窗口，超时没撕满就卷回去
+          applyTear(pk);
+          tearSnd('tearSet', tear.n / TEAR_STEPS);
+          if (tearFull()) { tearDone(pk); return; }
+          if (!finishing && tear.n >= AUTO_FINISH_STEPS) { finishTear(pk); return; }   // 第 9 节命中自动撕完，不再等第 10 次
+          scheduleReel(pk, REEL_HOLD_MS);   // 留一段连点窗口，超时没撕满就卷回去
           return;
         }
         // 拖到一半松手：没撕满就回弹，不留半拉口子卡手；已经过 90% 的直接撕完
-        if (!finishing && tear.n >= AUTO_FINISH_STEPS) { finishTear(pack); return; }
-        if (!tearFull()) reelTear(pack);
+        if (!finishing && tear.n >= AUTO_FINISH_STEPS) { finishTear(pk); return; }
+        if (!tearFull()) reelTear(pk);
         return;
       }
       // 轻点袋身只晃一下做提示，开袋要撕满或按住蓄满
-      if (moved < 8 && held < TAP_MS) { pack.classList.remove('nudge'); void pack.offsetWidth; pack.classList.add('nudge'); }
+      if (moved < 8 && held < TAP_MS) { nudgeShake(); sfx('tick'); }
+      tearSnd('tearStop');
     }
     pack.addEventListener('pointerup', release);
     pack.addEventListener('pointercancel', release);
-    // 手指滑出屏幕 / 被系统手势抢走时没有 pointerup：同样按「松手没撕满」处理，进度卷回去
+    // 手指滑出屏幕 / 被系统手势抢走时没有 pointerup：同样按「松手没撕满」处理，进度卷回去。
+    // 但节点若已被整页重建换掉，就不能卷：进度留在模块状态里，交给新节点接着撕。
     pack.addEventListener('lostpointercapture', function () {
-      if (!finishing && down && mode === 'tear' && !tearFull()) { down = false; cancelAnimationFrame(raf); reelTear(pack); }
+      if (!document.body.contains(pack)) return;
+      if (!finishing && gest.down && gest.mode === 'tear' && !tearFull()) { stopGest(); tearSnd('tearStop'); clearShake(livePack(pack)); reelTear(livePack(pack)); }
     });
   }
 
@@ -1942,6 +3178,8 @@
     var h = stage.clientHeight - (pv ? PACK_GAP : 0);
     var w = Math.min(330, window.innerWidth * 0.8, h * 216 / 284);
     if (w < 120) w = 120;
+    // 引导圆点的行程跟着卡包宽度走：必须写在下面的早退之前，宽度没变时也要更新
+    pack.style.setProperty('--pk-w', w.toFixed(1) + 'px');
     // 宽度不变就不重写 inline style：独立页里舞台高度跟着卡包走，反复写会来回抖
     var cur = parseFloat(pack.style.width) || 0;
     if (Math.abs(cur - w) < 0.5) return;
@@ -1956,6 +3194,7 @@
     if (stage) fitRO.observe(stage);
   }
 
+  var enteredSeg = {};
   function viewGame() {
     // 不只是换包会走到这里：app.js 的 C.on('data') 一收到后台数据（arena-live 合并完成、
     // aa / aa_t2i / aa_t2v 刷新）就整页 render()，而 page.innerHTML 一换，
@@ -1966,11 +3205,18 @@
     var keepLeft = shelf0 ? shelf0.scrollLeft : 0;
     var body = seg === 'pack' ? packPage() : seg === 'book' ? bookPage() : seg === 'ach' ? achPage() : rewardPage();
     var packView = seg === 'pack' && !standalone;
-    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + '">' + (standalone ? '' : segHtml()) + body + '</div>';
+    // 进场动画（view-in / tile-in）每个 seg 只播一次：viewGame 会被后台数据到达反复触发，
+    // 每次重建都重播的话图鉴格子会一直闪。参考站用 .home-entered 同样的办法防重播。
+    var seen = !!enteredSeg[seg];
+    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (standalone ? '' : segHtml()) + body + '</div>';
+    enteredSeg[seg] = true;
     page.onclick = onClick;
     if (keepTop > 0) page.scrollTop = keepTop;
     var shelf1 = page.querySelector('.gp-shelf');
     if (shelf1 && keepLeft > 0) shelf1.scrollLeft = keepLeft;
+    // 渐隐跟着实际可滚状态走：节点每次重建都换新，监听不会重复挂
+    if (shelf1) shelf1.addEventListener('scroll', shelfEdges, { passive: true });
+    shelfEdges();
     markFirstClaim();
     if (seg === 'pack') {
       bindPack();
@@ -1986,18 +3232,61 @@
       quietTip();
       if (pendingFx) {
         var fx = pendingFx; pendingFx = null;
-        setTimeout(function () {
+        fxLater(function () {
           var g = document.querySelector('.gp-float'); if (g) g.remove();
-          var b = document.getElementById('gpBar'); if (b) b.classList.remove('pulse');
+          var b = document.getElementById('gpBar'); if (b) b.classList.remove('pulse', 'up');
         }, 1400);
-        if (fx.ups && fx.ups.length) setTimeout(function () { showLevelUp(fx.ups[fx.ups.length - 1]); }, 120);
+        // 经验条闪光 + 逐格点亮（纯 CSS 动画钩子）
+        var bar = document.getElementById('gpBar');
+        if (bar) {
+          bar.classList.add('up');
+          var cells = bar.querySelectorAll('i');
+          for (var ci = 0; ci < cells.length; ci++) {
+            (function (el, idx) { fxLater(function () { el.classList.add('on'); }, 60 + idx * 45); })(cells[ci], ci);
+          }
+          if (fx.sd) { sfx('cell'); toastFn('重复卡折算 +' + fx.sd + ' 星辰'); }
+        }
+        if (fx.ups && fx.ups.length) fxLater(function () { showLevelUp(fx.ups[fx.ups.length - 1]); }, 120);
       }
     }
     tickUi();
   }
   function onClick(e) {
     var t = e.target;
-    var sg = t.closest('[data-seg]'); if (sg) { setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
+    if (t.closest('[data-tycoon]')) { sfx('nav'); if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); return; }
+    var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
+    // 图鉴筛选：只重绘本段，保留滚动位置
+    var bf = t.closest('[data-bf]');
+    if (bf) {
+      var nf = bf.getAttribute('data-bf');
+      if (nf !== bookFilter) { bookFilter = nf; sfx('nav'); }
+      var keepB = page.scrollTop;
+      rerender();
+      page.scrollTop = keepB;
+      return;
+    }
+    // 音效开关
+    var sd = t.closest('[data-snd]');
+    if (sd) {
+      var on = !soundOn();
+      try { if (w.GameSound && w.GameSound.setEnabled) w.GameSound.setEnabled(on); } catch (e2) { /* 静默 */ }
+      sd.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sfx('nav');
+      return;
+    }
+    // 星辰商店 / 存档
+    if (t.closest('[data-shop]')) { sfx('sheet'); openShop(); return; }
+    // 图鉴展示全局开关：只改 S.bookArt 一格，图鉴页下次重建就生效
+    var ba = t.closest('[data-bookart]');
+    if (ba) {
+      var bam = ba.getAttribute('data-bookart');
+      if (bam === 'auto' || bam === 'px' || bam === 'ill') { S.bookArt = bam; save(); sfx('nav'); }
+      rerender();
+      return;
+    }
+    if (t.closest('[data-saveexp]')) { sfx('sheet'); exportSave(); return; }
+    if (t.closest('[data-saveimp]')) { sfx('sheet'); importSave(); return; }
+    if (t.closest('[data-savereset]')) { sfx('sheet'); resetSave(); return; }
     var pm = t.closest('[data-poolmore]');
     if (pm) {
       var pid = pm.getAttribute('data-poolmore');
@@ -2029,28 +3318,55 @@
       return;
     }
     var sh = t.closest('[data-shelf]');
-    if (sh) { switchPack(sh.getAttribute('data-shelf'), sh.getAttribute('data-vendor')); return; }
+    if (sh) { sfx('nav'); switchPack(sh.getAttribute('data-shelf'), sh.getAttribute('data-vendor')); return; }
     var od = t.closest('[data-odds]');
     if (od) {
       var ob = document.getElementById('gpOdds');
-      if (ob) { ob.hidden = !ob.hidden; od.setAttribute('aria-expanded', String(!ob.hidden)); }
+      if (ob) {
+        oddsOpen = !!ob.hidden;  // 以 DOM 为准翻转（当前收起 → 点一下展开），再写回模块级：rerender 之后 packPage() 按它渲染
+        ob.hidden = !oddsOpen;
+        od.setAttribute('aria-expanded', oddsOpen ? 'true' : 'false');
+      }
+      sfx('nav');
       fitPack();   // 概率条展开/收起会改变舞台高度，卡包要跟着重算
       return;
     }
-    if (t.closest('[data-lvgift]')) { claimLvGift(); return; }
+    if (t.closest('[data-lvgift]')) { sfx('claim'); claimLvGift(); return; }
     var ag = t.closest('[data-achg]');
     if (ag) { achGroup = ag.getAttribute('data-achg'); rerender(); page.scrollTop = 0; return; }
     if (t.closest('[data-achback]')) { achGroup = null; rerender(); page.scrollTop = 0; return; }
-    var ac = t.closest('[data-ach]'); if (ac) { claimAch(ac.getAttribute('data-ach')); return; }
-    var mc = t.closest('[data-mem]'); if (mc) { claimMem(mc.getAttribute('data-mem')); return; }
-    var rw = t.closest('[data-rw]'); if (rw) { claimReward(rw.getAttribute('data-rw')); return; }
-    if (t.closest('[data-timeclaim]')) { claimTime(); return; }
+    var ac = t.closest('[data-ach]'); if (ac) { sfx('claim'); claimAch(ac.getAttribute('data-ach')); return; }
+    var mc = t.closest('[data-mem]'); if (mc) { sfx('claim'); claimMem(mc.getAttribute('data-mem')); return; }
+    var rw = t.closest('[data-rw]'); if (rw) { sfx('claim'); claimReward(rw.getAttribute('data-rw')); return; }
+    if (t.closest('[data-timeclaim]')) { sfx('claim'); claimTime(); return; }
   }
+
+  // Esc：详情层 / 开包演出层逐层关（#gpDlg 自己的 Esc 由 game-polish.js 管，这里不抢）
+  function onEscKey(e) {
+    var k = (e && e.key) || '';
+    if (k !== 'Escape' && k !== 'Esc' && !(e && e.keyCode === 27)) return;
+    try { if (w.GamePolish && w.GamePolish.dialogOpen && w.GamePolish.dialogOpen()) return; } catch (err) { /* 静默 */ }
+    if (document.getElementById('gpDetail')) { closeDetail(); return; }
+    var ov = document.getElementById('gpOv');
+    if (!ov) return;
+    var res = ov._res || null;
+    closeOverlay(); busy = false;
+    if (res) afterOpen(res); else rerender();
+  }
+  try { document.addEventListener('keydown', onEscKey); } catch (e4) { /* 静默 */ }
 
   // 后退键：先关开包演出；成就下钻先退回类型列表；图鉴独立入口（从「我的」进）返回回「我的」
   function handleBack() {
     if (document.getElementById('gpDetail')) { closeDetail(); return true; }
-    if (document.getElementById('gpOv')) { closeOverlay(); busy = false; rerender(); return true; }
+    var ovBack = document.getElementById('gpOv');
+    if (ovBack) {
+      // 返回键收下：存档在 openPack 里早就落盘了，但演出（升级弹窗 / 经验条逐格点亮 / 星辰 toast）
+      // 挂在 afterOpen 上，不走一遍就全丢 —— 这里补上，和点「收下」走同一条路。
+      var resBack = ovBack._res || null;
+      closeOverlay(); busy = false;
+      if (resBack) afterOpen(resBack); else rerender();
+      return true;
+    }
     if (achGroup) { achGroup = null; rerender(); page.scrollTop = 0; return true; }
     if (standalone) { standalone = false; deps.go && deps.go('mine'); return true; }
     return false;
@@ -2059,8 +3375,24 @@
   function leave() {
     standalone = false;
     achGroup = null;
+    inGame = false;
+    luTok++; clearTimeout(luTimer);   // 退出抽卡页：待弹的升级弹窗作废
+    clearOpenTimers();                // 退出抽卡页：没到点的开包延迟一并作废，别在别的 tab 凭空弹出 #gpOv
+    // 按住蓄力 / 封条回弹也是「还没到点的开包」：rAF 在别的页面会继续跑，蓄满那一刻照样把卡包开掉、
+    // 演出糊在别的 tab 上；reeling / finishing 标志留在 true 还会挡住回来之后的第一次按下。
+    stopGest();
+    var pkL = $('#gpPack');
+    if (pkL) dropHolding(pkL);
+    stopReel(null);
+    resetTear();                    // 离页把封条进度清零：模块级 tear.n 留在内存里，回抽卡页 bindPack() 会把旧进度画到新建的 #gpPack 上
+    applyTear($('#gpPack'));        // 节点可能已被重建或摘掉，applyTear 自己判空
+    clearFxDom();                   // 升级横幅 / 经验条逐格点亮 / 升级弹窗延迟：切 tab 立刻收掉
     if (document.getElementById('gpDetail')) closeDetail();
     if (document.getElementById('gpOv')) { closeOverlay(); busy = false; }
+    purgeOut();                      // 退场窗里的旧层一并立刻摘掉，别让它们淡到别的 tab 上
+    // 切 tab 也要关 #gpDlg：键盘 Enter 切 tab 只产生 click（没有 pointerdown，绕过 game-polish 的 dlgOutHandler），
+    // 对话框会留在新 tab 上，别的 tab 仍可点 [data-buy] 购买
+    if (w.GamePolish && w.GamePolish.dialogOpen && w.GamePolish.dialogOpen()) w.GamePolish.closeDialog();
   }
 
   // 冷却通知要系统授权（Android 13+）：已停用，不再申请通知权限
@@ -2084,6 +3416,8 @@
   }
 
   function enter(s, stand) {
+    inGame = true;
+    enteredSeg = {};   // 重新进抽卡页：进场动画再播一次
     if (['pack', 'book', 'ach', 'reward'].indexOf(s) >= 0) seg = s;
     standalone = !!stand;
     achGroup = null;   // 每次进抽卡页都回到「成就类型」首屏
@@ -2092,17 +3426,146 @@
   }
   function setSeg(s) {
     if (['pack', 'book', 'ach', 'reward'].indexOf(s) < 0) return;
-    if (s !== seg) achGroup = null;   // 切 tab 时收起成就下钻
+    if (s !== seg) { achGroup = null; luTok++; clearTimeout(luTimer); }   // 切 tab：收起成就下钻 + 作废待弹的升级弹窗
     seg = s;
   }
 
   function registerView(A) {
     page = A.page;
     deps = { render: A.render || function () {}, toast: A.toast || function () {}, go: A.go || null };
+    // 演出层 / 音效解锁 / 键盘焦点环：只装一次，toast 用最新注入的那个
+    pol('boot', { toast: function (t) { deps.toast(t); } });
+    if (w.GamePolish && w.GamePolish.onDialogClick && !w.GamePolish.__shopBound) {
+      w.GamePolish.__shopBound = true;
+      w.GamePolish.onDialogClick(function (btn, act) {
+        var id = btn.getAttribute('data-buy');
+        if (id) { buyShop(id); return true; }
+        return false;
+      });
+    }
     return { view: viewGame };
+  }
+
+  // ---------- 星樱商业街全量联动接口（无需退出商业街即可查看等级概率、保底、星辰商店并一键领完所有成就/冷却/升级奖励） ----------
+  function rewardSummary() {
+    var list = [];
+    if ((S.lvGift || 0) > 0) {
+      list.push({ kind: 'lvGift', id: '__lvGift', name: '抽卡升级礼包 ×' + S.lvGift, giveText: '基础卡包×' + (S.lvGift * LV_GIFT_BASIC) });
+    }
+    if ((S.timePending || 0) > 0) {
+      list.push({ kind: 'time', id: '__time', name: '5分钟冷却补给 ×' + S.timePending, giveText: '基础卡包×' + S.timePending });
+    }
+    rewardRows().forEach(function (r) {
+      if (r.ok && !S.got[r.id]) list.push({ kind: 'rw', id: r.id, name: r.name, giveText: giveText(r.give) });
+    });
+    achievements().forEach(function (a) {
+      if (!S.ach[a.id] && a.have >= a.need) list.push({ kind: 'ach', id: a.id, name: a.name, giveText: giveText(a.give) });
+    });
+    memList(false).forEach(function (m) {
+      if (m.done) list.push({ kind: 'mem', id: m.id, name: '成就·' + m.name, giveText: giveText(m.give) });
+    });
+    return {
+      totalCount: list.length,
+      items: list,
+      lvGift: S.lvGift || 0,
+      timePending: S.timePending || 0,
+      timeNextSec: S.timePending >= PEND_CAP ? 0 : Math.max(0, Math.ceil((PERIOD - S.timeAcc) / 1000))
+    };
+  }
+
+  function claimAllRewards() {
+    var gained = { basic: 0, sr: 0, ssr: 0, ur: 0, v: {} };
+    var count = 0;
+    function addGive(g) {
+      if (!g) return;
+      ['basic', 'sr', 'ssr', 'ur'].forEach(function (k) { if (g[k]) gained[k] += g[k]; });
+      if (g.v) Object.keys(g.v).forEach(function (v) { gained.v[v] = (gained.v[v] || 0) + g.v[v]; });
+    }
+    if ((S.lvGift || 0) > 0) {
+      var lg = S.lvGift * LV_GIFT_BASIC;
+      S.lvGift = 0; S.packs.basic += lg;
+      addGive({ basic: lg }); count++;
+    }
+    if ((S.timePending || 0) > 0) {
+      var tp = S.timePending;
+      S.timePending = 0; S.notified = 0; S.packs.basic += tp;
+      addGive({ basic: tp }); count++;
+    }
+    // 循环领取，自动把连续叠加解锁的下一档里程碑/等级奖励一并领完
+    var guard = 0, progressed = true;
+    while (progressed && guard < 40) {
+      progressed = false; guard++;
+      rewardRows().forEach(function (r) {
+        if (r.ok && !S.got[r.id]) {
+          S.got[r.id] = 1; grant(r.give); addGive(r.give); count++; progressed = true;
+        }
+      });
+      achievements().forEach(function (a) {
+        if (!S.ach[a.id] && a.have >= a.need) {
+          S.ach[a.id] = 1; grant(a.give); addGive(a.give); count++; progressed = true;
+        }
+      });
+    }
+    memList(false).forEach(function (m) {
+      if (m.done && !S.ach[m.id]) {
+        S.ach[m.id] = 1; grant(m.give); addGive(m.give); count++;
+      }
+    });
+    if (count > 0) {
+      save();
+      sfx('claim');
+      if (inGame) rerender();
+    }
+    return { count: count, gained: gained, text: giveText(gained) || '暂无新卡包' };
+  }
+
+  function buyStardustFromTycoon(shopId) {
+    var it = SHOP.filter(function (x) { return x.id === shopId; })[0];
+    if (!it) return { ok: false, error: '商品不存在' };
+    var bal = S.stardust || 0;
+    if (bal < it.price) return { ok: false, error: '星辰不足' };
+    S.stardust = bal - it.price;
+    var gotName = '';
+    if (it.give.v) {
+      var v = VENDORS[(Math.random() * VENDORS.length) | 0];
+      S.packs.v[v] = (S.packs.v[v] || 0) + it.give.v;
+      gotName = v + ' 卡包 ×' + it.give.v;
+    } else {
+      var k = Object.keys(it.give)[0];
+      S.packs[k] = (S.packs[k] || 0) + it.give[k];
+      gotName = it.name + ' ×' + it.give[k];
+    }
+    save();
+    sfx('claim');
+    if (inGame) rerender();
+    return { ok: true, text: gotName, stardust: S.stardust };
+  }
+
+  function gameStatus() {
+    return {
+      level: S.level,
+      cells: S.cells,
+      stardust: S.stardust || 0,
+      rates: rates(S.level),
+      pityLeft: { SR: pityLeft('SR'), SSR: pityLeft('SSR'), UR: pityLeft('UR') },
+      pityLimit: { SR: PITY_LIMIT.SR, SSR: PITY_LIMIT.SSR, UR: PITY_LIMIT.UR },   // 浅拷贝：别把模块级常量暴露给外部改写
+      shop: SHOP.slice(),
+      drawn: S.drawn,
+      opens: S.opens,
+      collectedCount: Object.keys(S.collected).length
+    };
   }
 
   w.Game = { registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
     catalog: catalog, pxFamily: pxFamily, pxCard: pxCard, pxSkins: pxSkins,
-    noScroll: function () { return seg === 'pack' && !standalone; } };
+    noScroll: function () { return seg === 'pack' && !standalone; },
+    collectedMap: function () { return Object.assign({}, S.collected); },
+    dupeMap: function () { return Object.assign({}, S.dupe || {}); },
+    packCounts: function () { return { basic: S.packs.basic || 0, sr: S.packs.sr || 0, ssr: S.packs.ssr || 0, ur: S.packs.ur || 0, v: Object.assign({}, S.packs.v || {}) }; },
+    grantPacks: function (give) { grant(give); save(); if (inGame) rerender(); },
+    quickOpenPack: function (type, vendor, count) { var r = openPack(type, vendor, count); if (r && inGame) rerender(); return r; },
+    status: gameStatus,
+    rewardSummary: rewardSummary,
+    claimAllRewards: claimAllRewards,
+    buyStardust: buyStardustFromTycoon };
 })(window);

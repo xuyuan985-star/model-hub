@@ -1,0 +1,1264 @@
+package app.modelhub.phone.a11y;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import app.modelhub.MainActivity;
+
+/**
+ * 悬浮控制岛：胶囊 ↔ 卡片 ↔ 小球三态，外加确认卡和屏幕边缘光带。
+ * 语义照抄 dsh-Go 的 ControlOverlay.kt（尺寸、闲置折叠、确认三档、穿透、截图隐藏），纯 Java 8、无 androidx。
+ *
+ * 没有 SYSTEM_ALERT_WINDOW 权限时 ask() 直接返回 null：悬浮确认卡画不出来，交给上层走网页确认。
+ */
+public final class ControlOverlay {
+
+    /** 控制岛上的用户动作往外送（工具层 / 网页层注册）。 */
+    public interface Listener {
+        void onStop();
+        void onPause(boolean paused);
+        void onSteer(String text);
+    }
+
+    private static final int CAPSULE_H_DP = 48;
+    private static final int RADIUS_DP = 24;
+    private static final int KEY_DP = 48;
+    private static final int DISC_DP = 36;
+    private static final int KEY_GAP_DP = 4;
+    private static final int MIN_DP = 120;
+    private static final int MAX_DP = 400;
+    private static final int STEP_DP = 8;
+    private static final int EDGE_DP = 12;
+    private static final int GAP_DP = 12;
+    private static final int BALL_DP = 48;
+    private static final int SHADOW_DP = 10;
+    private static final int CARD_W_DP = 320;
+    private static final int CONFIRM_W_DP = 472;
+    private static final int STEP_CAPACITY = 5;
+
+    private static final long IDLE_FOLD_MS = 3000L;
+    private static final long CARD_IDLE_MS = 8000L;
+    private static final long ARM_MS = 600L;
+    private static final long TICK_MS = 1000L;
+    private static final long SHOW_WAIT_MS = 1500L;
+    private static final long DEFAULT_CONFIRM_MS = 30000L;
+    private static final long FOLD_TICK_MS = 500L;
+
+    private static final String PREFS = "modelhub_phone_overlay";
+    private static final String KEY_SIDE = "ball_side";
+    private static final String KEY_FRACTION = "ball_fraction";
+
+    private static final int SURFACE = 0xF2191F2B;
+    private static final int MUTED = 0xFFA9B4C8;
+    private static final int TEXT = 0xFFFFFFFF;
+    private static final int DANGER = 0xFFFF6B6B;
+    private static final int ACCENT = 0xFF3D7AFF;
+
+    private enum Form { CAPSULE, CARD, BALL }
+
+    private final AccessibilityService service;
+    private final Context context;
+    private final WindowManager wm;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final float density;
+    private final Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final EdgeBeam beam;
+    private final SharedPreferences prefs;
+
+    private volatile Listener listener;
+    private volatile boolean destroyed;
+    private volatile boolean paused;
+    private volatile boolean editing;
+    private volatile boolean passThrough;
+    private volatile boolean captureHidden;
+    private volatile boolean active;
+    private volatile boolean waived;
+    private volatile String statusText = "";
+    private volatile String thoughtText = "";
+    private volatile String subText = "";
+    private volatile int imeTop = -1;
+    private volatile int confirmTop = -1;
+
+    private final List<String> steps = new ArrayList<String>();
+    private int stepCount;
+    private Form form = Form.CAPSULE;
+    private long lastTouchAt;
+    private boolean stopped;
+
+    private LinearLayout capsule;
+    private WindowManager.LayoutParams capsuleParams;
+    private ImageView capsuleIcon;
+    private TextView statusView;
+    private TextView subView;
+    private TextView pauseKey;
+    private TextView backKey;
+
+    private LinearLayout card;
+    private WindowManager.LayoutParams cardParams;
+    private EditText steerInput;
+
+    private TextView ball;
+    private WindowManager.LayoutParams ballParams;
+    private boolean ballTucked;
+
+    private FrameLayout confirmRoot;
+    private WindowManager.LayoutParams confirmParams;
+    private Pending pendingConfirm;
+    private Runnable confirmTick;
+
+    private final Runnable foldTick = new Runnable() {
+        @Override public void run() {
+            if (destroyed || !active) return;
+            long now = SystemClock.uptimeMillis();
+            if (form == Form.CAPSULE && !paused && pendingConfirm == null && !editing
+                    && now - lastTouchAt >= IDLE_FOLD_MS) {
+                foldToBall();
+            } else if (form == Form.CARD && !editing && pendingConfirm == null
+                    && now - lastTouchAt >= CARD_IDLE_MS) {
+                collapseToCapsule();
+            }
+            main.postDelayed(this, FOLD_TICK_MS);
+        }
+    };
+
+    public ControlOverlay(AccessibilityService service) {
+        this.service = service;
+        this.context = service;
+        this.wm = (WindowManager) service.getSystemService(Context.WINDOW_SERVICE);
+        this.density = service.getResources().getDisplayMetrics().density;
+        this.prefs = service.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.beam = new EdgeBeam(service, wm);
+    }
+
+    // ------------------------------------------------------------------ 状态
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public boolean paused() {
+        return paused;
+    }
+
+    public boolean editing() {
+        return editing;
+    }
+
+    public boolean available() {
+        if (destroyed || wm == null) return false;
+        return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context);
+    }
+
+    /** 胶囊第二行：应用名 + 第几步。 */
+    public void setProgress(String appLabel, int step) {
+        String app = appLabel == null ? "" : appLabel;
+        this.subText = step > 0 ? app + " · 第 " + step + " 步" : app;
+        post(new Runnable() {
+            @Override public void run() {
+                renderCapsule();
+            }
+        });
+    }
+
+    /** 免确认状态（卡片头部显示）。 */
+    public void setWaived(boolean waived) {
+        this.waived = waived;
+        post(new Runnable() {
+            @Override public void run() {
+                renderCapsule();
+                if (form == Form.CARD) buildCard();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ UserGate 面
+
+    /** 返回 "once" / "task" / "cancel"；悬浮卡画不出来或正为截图让路时返回 null（回落网页确认）。 */
+    public String ask(String title, String body, String detail, long timeoutMs) {
+        // R3-P1-3：截图隐藏期悬浮层不可用——确认卡会被拍进图里，也没法点；返回 null 让工具层回落网页 confirmId。
+        if (captureHidden) return null;
+        if (!available()) return null;
+        if (Looper.myLooper() == Looper.getMainLooper()) return null;
+
+        final Pending pending = new Pending();
+        Pending previous = pendingConfirm;
+        pendingConfirm = pending;
+        if (previous != null) previous.resolve("cancel");
+
+        long wait = timeoutMs > 0 ? timeoutMs : DEFAULT_CONFIRM_MS;
+        boolean shown = onMain(SHOW_WAIT_MS, new Runnable() {
+            @Override public void run() {
+                showConfirm(title, body, detail, pending, wait);
+            }
+        });
+        if (!shown) {
+            pending.resolve(null);
+            return null;
+        }
+        String decision;
+        try {
+            decision = pending.await(wait + SHOW_WAIT_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            pending.resolve("cancel");
+            decision = "cancel";
+        }
+        // R4-P1-3：只有窗口真的挂上了（pending.shown）才代表用户的选择。
+        // 没人答复时两者要分开：挂上过 = 超时 → "cancel"；根本没挂上（add 失败，resolve(null)）= 悬浮层不可用
+        // → null，让工具层回落网页 confirmId，不能当成用户取消。
+        // 已经带回来的真实答复（按钮 / stopAll / destroy / 被新卡顶掉）一律原样尊重。
+        if (decision == null) decision = pending.shown ? "cancel" : null;
+        main.post(new Runnable() {
+            @Override public void run() {
+                if (pendingConfirm == pending) dismissConfirm();
+            }
+        });
+        return decision;
+    }
+
+    public void say(final String status, final String thought) {
+        if (destroyed) return;
+        post(new Runnable() {
+            @Override public void run() {
+                if (status == null) {
+                    statusText = "";
+                    thoughtText = "";
+                    steps.clear();
+                    stepCount = 0;
+                    if (!active) hideIsland();
+                    return;
+                }
+                String line = status.trim();
+                if (line.startsWith("免确认")) {
+                    waived = true;
+                    int cut = line.indexOf('·');
+                    if (cut >= 0) line = line.substring(cut + 1).trim();
+                }
+                statusText = line;
+                if (thought != null) thoughtText = thought.trim();
+                if (!line.isEmpty() && (steps.isEmpty() || !steps.get(steps.size() - 1).equals(line))) {
+                    steps.add(line);
+                    while (steps.size() > STEP_CAPACITY) steps.remove(0);
+                    stepCount++;
+                }
+                lastTouchAt = SystemClock.uptimeMillis();
+                renderCapsule();
+                if (form == Form.CARD) buildCard();
+            }
+        });
+    }
+
+    public void onTask(final boolean taskActive, final String status, final boolean taskPaused) {
+        if (destroyed) return;
+        post(new Runnable() {
+            @Override public void run() {
+                active = taskActive;
+                paused = taskPaused;
+                if (status != null) statusText = status;
+                if (!taskActive) {
+                    hideIsland();
+                    beam.set(false, false);
+                    return;
+                }
+                stopped = false;
+                lastTouchAt = SystemClock.uptimeMillis();
+                if (form == Form.BALL) unfold();
+                renderCapsule();
+                syncBeam();
+                main.removeCallbacks(foldTick);
+                main.postDelayed(foldTick, FOLD_TICK_MS);
+            }
+        });
+    }
+
+    public void setPassThrough(final boolean on) {
+        if (destroyed) return;
+        if (!on) {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    applyPassThrough(false);
+                }
+            });
+            return;
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyPassThrough(true);
+            return;
+        }
+        boolean applied = onMain(500L, new Runnable() {
+            @Override public void run() {
+                applyPassThrough(true);
+            }
+        });
+        if (applied) SystemClock.sleep(80L);
+    }
+
+    public void hideForCapture(final boolean hide) {
+        if (destroyed) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyCaptureHidden(hide);
+            return;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        main.post(new Runnable() {
+            @Override public void run() {
+                applyCaptureHidden(hide);
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(500L, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (hide) SystemClock.sleep(120L);
+    }
+
+    /** 任务被叫停（屏幕关闭、用户按停止）：在等的确认卡按取消答。 */
+    public void stopAll(final String reason) {
+        post(new Runnable() {
+            @Override public void run() {
+                Pending pending = pendingConfirm;
+                pendingConfirm = null;
+                if (pending != null) pending.resolve("cancel");
+                dismissConfirm();
+                stopped = true;
+                paused = false;
+                editing = false;
+                if (reason != null) statusText = reason;
+                renderCapsule();
+                syncBeam();
+            }
+        });
+    }
+
+    public void destroy() {
+        destroyed = true;
+        active = false;
+        Pending pending = pendingConfirm;
+        pendingConfirm = null;
+        if (pending != null) pending.resolve("cancel");
+        main.removeCallbacks(foldTick);
+        main.post(new Runnable() {
+            @Override public void run() {
+                dismissConfirm();
+                remove(capsule);
+                remove(card);
+                remove(ball);
+                capsule = null;
+                card = null;
+                ball = null;
+                capsuleParams = null;
+                cardParams = null;
+                ballParams = null;
+                beam.detach(false);
+            }
+        });
+    }
+
+    /** 键盘弹出 / 收起时重新避让。 */
+    public void onWindowsChanged() {
+        if (destroyed) return;
+        int top = -1;
+        try {
+            List<AccessibilityWindowInfo> windows = service.getWindows();
+            if (windows != null) {
+                Rect rect = new Rect();
+                for (int i = 0; i < windows.size(); i++) {
+                    AccessibilityWindowInfo w = windows.get(i);
+                    if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                        w.getBoundsInScreen(rect);
+                        top = rect.top;
+                    }
+                    if (Build.VERSION.SDK_INT < 33) {
+                        try {
+                            w.recycle();
+                        } catch (Throwable ignored) {
+                            // 已回收。
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            top = -1;
+        }
+        imeTop = top;
+        post(new Runnable() {
+            @Override public void run() {
+                placeCapsule();
+                placeConfirm();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ 胶囊
+
+    private void renderCapsule() {
+        if (destroyed || !active) return;
+        if (form == Form.BALL) {
+            ensureBall();
+            placeBall();
+            return;
+        }
+        if (capsule == null) buildCapsule();
+        if (statusView == null) return;
+        statusView.setText(statusText.isEmpty() ? "正在操作" : statusText);
+        subView.setText(subText);
+        subView.setVisibility(subText.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean showKeys = !stopped;
+        pauseKey.setVisibility(showKeys ? View.VISIBLE : View.GONE);
+        backKey.setVisibility(showKeys ? View.VISIBLE : View.GONE);
+        pauseKey.setText(paused ? "▶" : "❚❚");
+        applyHidden(capsule);
+        placeCapsule();
+    }
+
+    private void buildCapsule() {
+        capsule = new LinearLayout(context);
+        capsule.setOrientation(LinearLayout.HORIZONTAL);
+        capsule.setGravity(Gravity.CENTER_VERTICAL);
+        capsule.setBackground(rounded(SURFACE, RADIUS_DP));
+        capsule.setElevation(dp(SHADOW_DP));
+
+        capsuleIcon = new ImageView(context);
+        capsuleIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Drawable icon = appIcon();
+        if (icon != null) capsuleIcon.setImageDrawable(icon);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(DISC_DP), dp(DISC_DP));
+        iconParams.leftMargin = dp(6);
+        capsule.addView(capsuleIcon, iconParams);
+
+        LinearLayout textBox = new LinearLayout(context);
+        textBox.setOrientation(LinearLayout.VERTICAL);
+        textBox.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = dp(KEY_GAP_DP);
+        textParams.rightMargin = dp(KEY_GAP_DP);
+
+        statusView = label("", 14, TEXT, true);
+        statusView.setSingleLine(true);
+        statusView.setEllipsize(TextUtils.TruncateAt.END);
+        textBox.addView(statusView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        subView = label("", 11, MUTED, false);
+        subView.setSingleLine(true);
+        subView.setEllipsize(TextUtils.TruncateAt.END);
+        textBox.addView(subView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        textBox.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                expand();
+            }
+        });
+        capsule.addView(textBox, textParams);
+
+        pauseKey = key("❚❚");
+        pauseKey.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                togglePause();
+            }
+        });
+        capsule.addView(pauseKey, keyParams());
+
+        backKey = key("↩");
+        backKey.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                backToApp();
+            }
+        });
+        capsule.addView(backKey, keyParams());
+
+        capsuleParams = params(dp(MIN_DP), dp(CAPSULE_H_DP), false);
+        add(capsule, capsuleParams);
+    }
+
+    private void placeCapsule() {
+        if (capsule == null || capsuleParams == null) return;
+        Area area = safeArea();
+        int width = widthPx(contentPx(), area.width);
+        int height = dp(CAPSULE_H_DP);
+        int y = area.top + dp(GAP_DP);
+        int obstacle = obstacleTop();
+        if (obstacle > 0 && y + height + dp(GAP_DP) > obstacle) {
+            y = Math.max(area.top + dp(GAP_DP), obstacle - dp(GAP_DP) - height);
+        }
+        capsuleParams.width = width;
+        capsuleParams.height = height;
+        capsuleParams.x = area.left + (area.width - width) / 2;
+        capsuleParams.y = y;
+        update(capsule, capsuleParams);
+    }
+
+    private int contentPx() {
+        int pad = dp(8);
+        int disc = dp(DISC_DP);
+        int gap = dp(KEY_GAP_DP);
+        int keys = stopped ? 0 : 2 * dp(KEY_DP) + 2 * gap;
+        int textWidth = Math.max(measureText(statusText, 14), measureText(subText, 11));
+        int room = dp(MAX_DP) - disc - keys - 4 * gap - 2 * pad;
+        if (textWidth > room) textWidth = room;
+        return pad + disc + gap + textWidth + (keys > 0 ? gap + keys : 0) + pad;
+    }
+
+    /** 胶囊宽度：[120, min(屏宽-24, 400)]，按 8dp 取整。 */
+    private int widthPx(int contentPx, int screenWidth) {
+        int step = dp(STEP_DP);
+        int want = ((contentPx + step - 1) / step) * step;
+        int max = Math.min(screenWidth - 2 * dp(EDGE_DP), dp(MAX_DP));
+        if (max < dp(MIN_DP)) max = dp(MIN_DP);
+        if (want < dp(MIN_DP)) want = dp(MIN_DP);
+        if (want > max) want = max;
+        return want;
+    }
+
+    private void togglePause() {
+        paused = !paused;
+        renderCapsule();
+        syncBeam();
+        Listener l = listener;
+        if (l != null) l.onPause(paused);
+    }
+
+    private void backToApp() {
+        try {
+            Intent intent = new Intent(context, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            context.startActivity(intent);
+        } catch (Throwable ignored) {
+            // 回到应用失败不影响当前任务。
+        }
+    }
+
+    // ------------------------------------------------------------------ 卡片
+
+    private void expand() {
+        if (form == Form.CARD) return;
+        form = Form.CARD;
+        buildCard();
+    }
+
+    private void collapseToCapsule() {
+        if (form != Form.CARD) return;
+        form = Form.CAPSULE;
+        endEditing();
+        remove(card);
+        card = null;
+        cardParams = null;
+        renderCapsule();
+    }
+
+    private void buildCard() {
+        remove(card);
+        Area area = safeArea();
+        int width = Math.min(area.width - dp(EDGE_DP), dp(CARD_W_DP));
+
+        card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(SURFACE, 20));
+        card.setElevation(dp(SHADOW_DP));
+        int pad = dp(16);
+        card.setPadding(pad, dp(14), pad, dp(14));
+
+        LinearLayout head = new LinearLayout(context);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView mode = label(waived ? "免确认 · 不再逐条询问" : "每一步都先问你", 12, waived ? ACCENT : MUTED, false);
+        head.addView(mode, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView fold = label("收起", 12, MUTED, false);
+        fold.setPadding(dp(8), dp(4), dp(4), dp(4));
+        fold.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                collapseToCapsule();
+            }
+        });
+        head.addView(fold);
+        card.addView(head);
+
+        TextView thought = label(thoughtText.isEmpty() ? "（暂无思考摘要）" : thoughtText, 14, TEXT, false);
+        thought.setMaxLines(4);
+        thought.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams thoughtParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        thoughtParams.topMargin = dp(8);
+        card.addView(thought, thoughtParams);
+
+        if (!steps.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < steps.size(); i++) {
+                if (i > 0) sb.append('\n');
+                sb.append("· ").append(steps.get(i));
+            }
+            TextView history = label(sb.toString(), 12, MUTED, false);
+            history.setMaxLines(5);
+            history.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            historyParams.topMargin = dp(8);
+            card.addView(history, historyParams);
+        }
+
+        LinearLayout steer = new LinearLayout(context);
+        steer.setOrientation(LinearLayout.HORIZONTAL);
+        steer.setGravity(Gravity.CENTER_VERTICAL);
+        steerInput = new EditText(context);
+        steerInput.setHint("插一句给模型");
+        steerInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        steerInput.setTextColor(TEXT);
+        steerInput.setHintTextColor(MUTED);
+        steerInput.setSingleLine(true);
+        steerInput.setBackground(rounded(0x33FFFFFF, 10));
+        steerInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        steerInput.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                if (hasFocus) startEditing();
+            }
+        });
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        steer.addView(steerInput, inputParams);
+        TextView send = label("发送", 14, ACCENT, true);
+        send.setPadding(dp(12), dp(8), dp(4), dp(8));
+        send.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                sendSteer();
+            }
+        });
+        steer.addView(send);
+        LinearLayout.LayoutParams steerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        steerParams.topMargin = dp(10);
+        card.addView(steer, steerParams);
+
+        TextView stop = label("停止", 14, DANGER, true);
+        stop.setGravity(Gravity.CENTER);
+        stop.setPadding(dp(8), dp(10), dp(8), dp(6));
+        stop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                lastTouchAt = SystemClock.uptimeMillis();
+                Listener l = listener;
+                if (l != null) l.onStop();
+            }
+        });
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stopParams.topMargin = dp(6);
+        card.addView(stop, stopParams);
+
+        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = card.getMeasuredHeight();
+
+        boolean opensDown = capsuleParams == null
+                || (capsuleParams.y + capsuleParams.height / 2) * 2 < area.top + area.bottom;
+        int capsuleTop = capsuleParams == null ? area.top : capsuleParams.y;
+        int capsuleBottom = capsuleParams == null ? area.top + dp(CAPSULE_H_DP)
+                : capsuleParams.y + capsuleParams.height;
+
+        cardParams = params(width, height, editing);
+        cardParams.x = area.left + (area.width - width) / 2;
+        cardParams.y = opensDown ? capsuleBottom + dp(GAP_DP) : capsuleTop - dp(GAP_DP) - height;
+        int minY = area.top + dp(GAP_DP);
+        int maxY = Math.max(minY, area.bottom - dp(GAP_DP) - height);
+        if (cardParams.y < minY) cardParams.y = minY;
+        if (cardParams.y > maxY) cardParams.y = maxY;
+        applyHidden(card);
+        add(card, cardParams);
+    }
+
+    private void startEditing() {
+        editing = true;
+        applyFocusable(card, cardParams, true);
+    }
+
+    private void endEditing() {
+        if (!editing) return;
+        editing = false;
+        applyFocusable(card, cardParams, false);
+    }
+
+    private void sendSteer() {
+        if (steerInput == null) return;
+        String text = steerInput.getText().toString().trim();
+        steerInput.setText("");
+        endEditing();
+        if (text.isEmpty()) return;
+        Listener l = listener;
+        if (l != null) l.onSteer(text);
+    }
+
+    // ------------------------------------------------------------------ 小球
+
+    private void foldToBall() {
+        if (form == Form.BALL) return;
+        form = Form.BALL;
+        remove(card);
+        card = null;
+        cardParams = null;
+        remove(capsule);
+        capsule = null;
+        capsuleParams = null;
+        capsuleIcon = null;
+        statusView = null;
+        subView = null;
+        pauseKey = null;
+        backKey = null;
+        ensureBall();
+        ballTucked = true;
+        placeBall();
+    }
+
+    private void unfold() {
+        if (form != Form.BALL) return;
+        form = Form.CAPSULE;
+        remove(ball);
+        ball = null;
+        ballParams = null;
+        renderCapsule();
+    }
+
+    private void ensureBall() {
+        if (ball != null) return;
+        ball = new TextView(context);
+        ball.setText("◈");
+        ball.setTextColor(TEXT);
+        ball.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        ball.setGravity(Gravity.CENTER);
+        ball.setBackground(rounded(ACCENT, BALL_DP / 2));
+        ball.setElevation(dp(SHADOW_DP));
+        ballParams = params(dp(BALL_DP), dp(BALL_DP), false);
+        final int[] start = new int[4];
+        final boolean[] moved = new boolean[1];
+        final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        ball.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (ballParams == null) return false;
+                lastTouchAt = SystemClock.uptimeMillis();
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        start[0] = ballParams.x;
+                        start[1] = ballParams.y;
+                        start[2] = (int) event.getRawX();
+                        start[3] = (int) event.getRawY();
+                        moved[0] = false;
+                        ballTucked = false;
+                        placeBall();
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int dx = (int) event.getRawX() - start[2];
+                        int dy = (int) event.getRawY() - start[3];
+                        if (Math.abs(dx) + Math.abs(dy) > slop) moved[0] = true;
+                        ballParams.x = start[0] + dx;
+                        ballParams.y = start[1] + dy;
+                        update(ball, ballParams);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        if (moved[0]) {
+                            snapBall();
+                        } else {
+                            unfold();
+                        }
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            }
+        });
+        applyHidden(ball);
+        add(ball, ballParams);
+    }
+
+    private void snapBall() {
+        Area area = safeArea();
+        int d = dp(BALL_DP);
+        int centre = ballParams.x + d / 2;
+        int side = centre * 2 < area.left + area.right ? -1 : 1;
+        float fraction = (float) (ballParams.y + d / 2) / (float) Math.max(area.height, 1);
+        if (fraction < 0.08f) fraction = 0.08f;
+        if (fraction > 0.9f) fraction = 0.9f;
+        prefs.edit().putInt(KEY_SIDE, side).putFloat(KEY_FRACTION, fraction).apply();
+        ballTucked = true;
+        placeBall();
+    }
+
+    private void placeBall() {
+        if (ball == null || ballParams == null) return;
+        Area area = safeArea();
+        int d = dp(BALL_DP);
+        int side = prefs.getInt(KEY_SIDE, 1);
+        float fraction = prefs.getFloat(KEY_FRACTION, 0.3f);
+        int hidden = ballTucked ? d / 2 : 0;
+        int x = side > 0 ? area.right - d + hidden : area.left - hidden;
+        int y = Math.round(fraction * area.height) - d / 2;
+        int minY = area.top + dp(4);
+        int maxY = Math.max(minY, area.bottom - d - dp(4));
+        if (y < minY) y = minY;
+        if (y > maxY) y = maxY;
+        ballParams.x = x;
+        ballParams.y = y;
+        ballParams.width = d;
+        ballParams.height = d;
+        update(ball, ballParams);
+    }
+
+    // ------------------------------------------------------------------ 确认卡
+
+    private void showConfirm(String title, String body, String detail, final Pending pending, long timeoutMs) {
+        dismissConfirm();
+        Area area = safeArea();
+        int width = Math.min(area.width - dp(EDGE_DP), dp(CONFIRM_W_DP));
+
+        confirmRoot = new FrameLayout(context);
+        confirmRoot.setPadding(dp(6), dp(8), dp(6), dp(6));
+
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(rounded(SURFACE, 24));
+        box.setElevation(dp(8));
+        box.setPadding(dp(18), dp(16), dp(18), dp(14));
+
+        final TextView head = label(headText(timeoutMs), 12, MUTED, false);
+        box.addView(head);
+
+        TextView titleView = label(title == null || title.isEmpty() ? "需要你确认" : title, 16, TEXT, true);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = dp(6);
+        box.addView(titleView, titleParams);
+
+        String text = body == null ? "" : body;
+        if (detail != null && !detail.isEmpty()) text = text + (text.isEmpty() ? "" : "\n") + detail;
+        ScrollView scroller = new ScrollView(context);
+        scroller.setVerticalScrollBarEnabled(false);
+        TextView bodyView = label(text, 15, TEXT, false);
+        bodyView.setMaxLines(8);
+        bodyView.setEllipsize(TextUtils.TruncateAt.END);
+        scroller.addView(bodyView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(dp(160), area.height / 3));
+        bodyParams.topMargin = dp(8);
+        box.addView(scroller, bodyParams);
+
+        final long armedAt = SystemClock.uptimeMillis() + ARM_MS;
+        final long deadline = SystemClock.uptimeMillis() + timeoutMs;
+
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(12);
+        row.addView(confirmButton("取消", MUTED, armedAt, pending, "cancel"));
+        row.addView(confirmButton("本轮允许", ACCENT, armedAt, pending, "task"));
+        row.addView(confirmButton("允许一次", TEXT, armedAt, pending, "once"));
+        box.addView(row, rowParams);
+
+        confirmRoot.addView(box, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        confirmRoot.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = confirmRoot.getMeasuredHeight();
+
+        confirmParams = params(width, height, false);
+        confirmParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        confirmParams.x = area.left + (area.width - width) / 2;
+        confirmParams.y = Math.max(area.top + dp(GAP_DP), area.bottom - dp(GAP_DP) - height);
+        confirmTop = confirmParams.y;
+        applyHidden(confirmRoot);
+        if (!add(confirmRoot, confirmParams)) {
+            confirmRoot = null;
+            confirmParams = null;
+            confirmTop = -1;
+            pending.resolve(null); // 画不出来：交网页确认
+            return;
+        }
+        pending.shown = true; // R4-P1-3：窗口挂上了，之后的答复才代表用户真实选择。
+
+        confirmTick = new Runnable() {
+            @Override public void run() {
+                long left = deadline - SystemClock.uptimeMillis();
+                if (left <= 0) {
+                    pending.resolve("cancel"); // 30 秒不选按取消
+                    if (pendingConfirm == pending) dismissConfirm();
+                    return;
+                }
+                head.setText(headText(left));
+                main.postDelayed(this, TICK_MS);
+            }
+        };
+        main.postDelayed(confirmTick, TICK_MS);
+        placeCapsule();
+    }
+
+    private String headText(long ms) {
+        long seconds = Math.max(0L, (ms + 999L) / 1000L);
+        return "模型行情 · " + seconds + " 秒后自动取消";
+    }
+
+    private TextView confirmButton(String text, int color, final long armedAt,
+                                   final Pending pending, final String decision) {
+        TextView button = label(text, 15, color, true);
+        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (SystemClock.uptimeMillis() < armedAt) return; // 防误触：刚弹出时点到
+                pending.resolve(decision);
+                if (pendingConfirm == pending) dismissConfirm();
+            }
+        });
+        return button;
+    }
+
+    private void dismissConfirm() {
+        if (confirmTick != null) {
+            main.removeCallbacks(confirmTick);
+            confirmTick = null;
+        }
+        remove(confirmRoot);
+        confirmRoot = null;
+        confirmParams = null;
+        confirmTop = -1;
+        placeCapsule();
+    }
+
+    private void placeConfirm() {
+        if (confirmRoot == null || confirmParams == null) return;
+        Area area = safeArea();
+        confirmParams.y = Math.max(area.top + dp(GAP_DP), area.bottom - dp(GAP_DP) - confirmParams.height);
+        confirmTop = confirmParams.y;
+        update(confirmRoot, confirmParams);
+        placeCapsule();
+    }
+
+    // ------------------------------------------------------------------ 窗口
+
+    private int obstacleTop() {
+        int top = -1;
+        int ime = imeTop;
+        if (ime > 0) top = ime;
+        int confirm = confirmTop;
+        if (confirm > 0 && (top < 0 || confirm < top)) top = confirm;
+        return top;
+    }
+
+    private void applyPassThrough(boolean on) {
+        if (passThrough == on) return;
+        passThrough = on;
+        applyFlags(capsule, capsuleParams);
+        applyFlags(card, cardParams);
+        applyFlags(ball, ballParams);
+        applyFlags(confirmRoot, confirmParams);
+        beam.setHidden(captureHidden || passThrough);
+    }
+
+    private void applyFlags(View view, WindowManager.LayoutParams lp) {
+        if (view == null || lp == null) return;
+        if (passThrough) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        update(view, lp);
+    }
+
+    private void applyFocusable(View view, WindowManager.LayoutParams lp, boolean focusable) {
+        if (view == null || lp == null) return;
+        if (focusable) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        else lp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        update(view, lp);
+    }
+
+    private void applyCaptureHidden(boolean hide) {
+        captureHidden = hide;
+        applyHidden(capsule);
+        applyHidden(card);
+        applyHidden(ball);
+        applyHidden(confirmRoot);
+        beam.setHidden(hide || passThrough);
+    }
+
+    private void applyHidden(View view) {
+        if (view == null) return;
+        view.setVisibility(captureHidden ? View.INVISIBLE : View.VISIBLE);
+    }
+
+    private void syncBeam() {
+        beam.set(active && !stopped, paused);
+        beam.setHidden(captureHidden || passThrough);
+    }
+
+    private void hideIsland() {
+        remove(capsule);
+        remove(card);
+        remove(ball);
+        capsule = null;
+        card = null;
+        ball = null;
+        capsuleParams = null;
+        cardParams = null;
+        ballParams = null;
+        capsuleIcon = null;
+        statusView = null;
+        subView = null;
+        pauseKey = null;
+        backKey = null;
+        steerInput = null;
+        form = Form.CAPSULE;
+        editing = false;
+    }
+
+    private WindowManager.LayoutParams params(int width, int height, boolean focusable) {
+        int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        if (!focusable) flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        if (passThrough) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(width, height,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+        return lp;
+    }
+
+    private boolean add(View view, WindowManager.LayoutParams lp) {
+        if (view == null || lp == null || wm == null) return false;
+        try {
+            wm.addView(view, lp);
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private void update(View view, WindowManager.LayoutParams lp) {
+        if (view == null || lp == null || wm == null) return;
+        try {
+            wm.updateViewLayout(view, lp);
+        } catch (Throwable ignored) {
+            // 窗口已被移除。
+        }
+    }
+
+    private void remove(View view) {
+        if (view == null || wm == null) return;
+        try {
+            wm.removeView(view);
+        } catch (Throwable ignored) {
+            // 已移除。
+        }
+    }
+
+    // ------------------------------------------------------------------ 工具
+
+    private static final class Area {
+        int width;
+        int height;
+        int left;
+        int top;
+        int right;
+        int bottom;
+    }
+
+    private Area safeArea() {
+        Area area = new Area();
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowMetrics metrics = wm.getCurrentWindowMetrics();
+            Rect bounds = metrics.getBounds();
+            Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            area.width = bounds.width();
+            area.height = bounds.height();
+            area.left = insets.left;
+            area.top = insets.top;
+            area.right = bounds.width() - insets.right;
+            area.bottom = bounds.height() - insets.bottom;
+            return area;
+        }
+        DisplayMetrics dm = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(dm);
+        area.width = dm.widthPixels;
+        area.height = dm.heightPixels;
+        int status = systemDimen("status_bar_height");
+        int nav = systemDimen("navigation_bar_height");
+        int rotation = wm.getDefaultDisplay().getRotation();
+        if (rotation == 1) {
+            area.left = nav;
+            area.right = area.width;
+            area.top = 0;
+            area.bottom = area.height;
+        } else if (rotation == 3) {
+            area.left = 0;
+            area.right = area.width - nav;
+            area.top = 0;
+            area.bottom = area.height;
+        } else {
+            area.left = 0;
+            area.right = area.width;
+            area.top = status;
+            area.bottom = area.height - nav;
+        }
+        return area;
+    }
+
+    private static int systemDimen(String name) {
+        try {
+            android.content.res.Resources res = android.content.res.Resources.getSystem();
+            int id = res.getIdentifier(name, "dimen", "android");
+            return id > 0 ? res.getDimensionPixelSize(id) : 0;
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * density);
+    }
+
+    private int measureText(String text, int sp) {
+        if (text == null || text.isEmpty()) return 0;
+        measure.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
+                context.getResources().getDisplayMetrics()));
+        return (int) Math.ceil(measure.measureText(text));
+    }
+
+    private TextView label(String text, int sp, int color, boolean bold) {
+        TextView view = new TextView(context);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        return view;
+    }
+
+    private TextView key(String text) {
+        TextView view = label(text, 16, TEXT, false);
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(rounded(0x22FFFFFF, KEY_DP / 2));
+        return view;
+    }
+
+    private LinearLayout.LayoutParams keyParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(KEY_DP), dp(KEY_DP));
+        params.leftMargin = dp(KEY_GAP_DP);
+        return params;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
+    }
+
+    private Drawable appIcon() {
+        try {
+            PackageManager pm = context.getPackageManager();
+            return pm.getApplicationIcon(context.getPackageName());
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private void post(Runnable runnable) {
+        main.post(runnable);
+    }
+
+    /** 在主线程跑并等它跑完；超时返回 false。 */
+    private boolean onMain(long timeoutMs, Runnable runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runnable.run();
+            return true;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        final boolean[] ok = new boolean[1];
+        main.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    runnable.run();
+                    ok[0] = true;
+                } catch (Throwable ignored) {
+                    ok[0] = false;
+                }
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return ok[0];
+    }
+
+    private static final class Pending {
+        private final CountDownLatch latch = new CountDownLatch(1);
+        private volatile String value;
+        private volatile boolean resolved;
+        /** R4-P1-3：确认卡窗口真的挂上了没有；false 表示画不出来（回落网页 confirmId）。 */
+        volatile boolean shown;
+
+        boolean resolve(String v) {
+            synchronized (this) {
+                if (resolved) return false;
+                resolved = true;
+                value = v;
+            }
+            latch.countDown();
+            return true;
+        }
+
+        String await(long ms) throws InterruptedException {
+            if (!latch.await(ms, TimeUnit.MILLISECONDS)) return null;
+            return value;
+        }
+    }
+}

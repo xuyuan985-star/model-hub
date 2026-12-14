@@ -123,12 +123,18 @@
   animation:fxSpin 2.4s linear infinite;
 }
 
-/* 斜向闪光扫过：40% 宽的白带，-140% → 240%，opacity 0 → .55 → 0 */
+/* 斜向闪光扫过：40% 宽的白带，-140% → 240%，opacity 0 → .55 → 0
+ *
+ * 【卡面被遮挡的根因】原来这条是 z-index:4，盖在 .gp-c-in（卡名 / 稀有度角标 / 立绘 / 说明文字）之上，
+ * 峰值 alpha .92 —— 一道白带每 1.8s 从卡面上横穿一次，卡名和立绘整条被洗白。
+ * 改成 z-index:-1：.gp-face-f 自带 transform:rotateY(180deg)（层叠上下文），负值仍留在卡面内、
+ * 压在卡面底色之上，但低于 .gp-c-in（position:absolute, z-index:auto）与 .gp-c-dupe / .gp-c-fresh（z-index:4）
+ * —— 扫光只剩金属边框那一圈在走，卡面内容一个像素都不被盖。峰值 alpha 同步 .92 → .55。 */
 .gp-card.flash .gp-face-f::after{
   content:"";
-  position:absolute;top:-20%;bottom:-20%;left:0;width:40%;z-index:4;
+  position:absolute;top:-20%;bottom:-20%;left:0;width:40%;z-index:-1;
   pointer-events:none;
-  background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.92), rgba(255,255,255,0));
+  background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.55), rgba(255,255,255,0));
   transform:translateX(-140%) skewX(-18deg);
   animation:fxSweep 1.8s ease-in-out infinite;
 }

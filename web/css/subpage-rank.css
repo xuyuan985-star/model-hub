@@ -1,0 +1,63 @@
+/* subpage-rank.css — 榜单「其他」五榜平级化 + 榜单子页面视觉统一（subui / t49）
+ * 只读 app.css 的变量与质感；规则全部带 .rk / .oth- / .cn- / .sc- 前缀作用域（另有一段挂在 #page.rk.pg-fade 上做榜单分段内容过渡），不覆盖 subpage-mine.css（.sp / #dlg.sp）。
+ * 面向 Chrome 91 WebView：只写扁平选择器，不用 CSS 嵌套、逻辑伪类、容器查询、颜色混合函数与新色彩空间、属性注册。
+ * 挂载位置：web/index.html 里 subpage-mine.css 之后、tycoon.css 之前（tycoon.css / motion.css 必须仍排最后）。
+ */
+
+/* ---------- 1. 顶部分段八段平级：整条横滚，不撑宽页面 ----------
+   .rk .rk-tabs .seg button 是 flex:0 0 auto + nowrap，八段约 560px，360px 视口放不下：
+   让 .seg 自己成为横向滚动容器（position:relative 供 app.js centerRankSeg() 用 offsetLeft 定位当前段）。 */
+.rk .rk-tabs{min-width:0;max-width:100%}
+.rk .rk-tabs .seg-wrap{min-width:0;max-width:100%}
+.rk .rk-tabs .seg{position:relative;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none}
+.rk .rk-tabs .seg::-webkit-scrollbar{display:none}
+.rk .rk-tabs .seg button{flex:0 0 auto}
+
+/* ---------- 2. 「全部榜单」目录页：行结构与主榜同构（.seal + .mid/.nm/.sub + 右侧箭头） ---------- */
+.rk .oth-list{background:var(--surface)}
+.rk .oth-row{min-height:64px}
+.rk .oth-ic{width:32px;height:32px;font:700 15px/1 var(--serif);letter-spacing:0}
+.rk .oth-go{flex:none;margin-left:auto;font-size:18px;line-height:1;color:var(--ink3)}
+
+/* ---------- 3. 中文评测榜：排序胶囊是直接切换，不带「▾」下拉箭头 ---------- */
+.rk .chips.cn-sorts .chip::after{content:none}
+.rk .chips.cn-sorts .chip{font-variant-numeric:tabular-nums}
+
+/* ---------- 4. 设计场景榜：场景胶囊 / 图表切换 / 图表卡片 ---------- */
+.rk .chips.sc-chips .chip::after,.rk .chips.sc-picks .chip::after{content:none}
+.rk .sc-chips .chip{gap:5px}
+.rk .sc-ic{display:inline-flex;align-items:center;flex:none}
+/* 图表切换：与价格子页的 .seg-wrap.pm 同一套轻量次级导航条 */
+.rk .sc-tabs{padding:0 16px 8px}
+.rk .sc-tabs .seg{display:flex;background:none;border:0;border-bottom:1px solid var(--line2);border-radius:0;padding:0 0 4px;gap:4px}
+.rk .sc-tabs .seg button{flex:1;height:32px;min-height:44px;border-radius:var(--r-sm);background:none;color:var(--ink2);font-size:13px;font-weight:500;box-shadow:none}
+.rk .sc-tabs .seg button.on{background:var(--surface);color:var(--zhu);font-weight:600;box-shadow:none}
+.rk .sc-body{padding-bottom:4px}
+.rk .sc-box{margin:0 16px 12px;padding:13px 15px}
+.rk .sc-box-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.rk .sc-box-hd b{font:700 14px/1.3 var(--serif);color:var(--ink)}
+.rk .sc-box-hd .mut{flex:none;font-size:11px}
+.rk .sc-box-sub{margin:0 0 8px;font-size:11.5px;line-height:1.5}
+.rk .sc-tip{min-height:18px;margin:6px 0 0;font-size:12px;line-height:1.5}
+.rk .chips.sc-picks{flex-wrap:wrap;overflow:visible;padding:6px 0 0}
+.rk .sc-heat{overflow:hidden}
+.rk .sc-heat .sc-heat-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- 5. 文本算费用「参数」弹层：app.js 注册 tokencalc 视图时没传 openDlg，
+   弹层退回底部 #sheet，而 .dsub / .dgrp / .dgrid / .dbtns 在 app.css 里只对 #dlg 生效，这里补一份同款 ---------- */
+#sheet .tc-params .dsub{margin:0 0 10px;color:var(--ink2);font-size:12.5px;line-height:1.5}
+#sheet .tc-params .dgrp{margin:12px 0 6px;color:var(--ink3);font-size:12px}
+#sheet .tc-params .dgrid{display:flex;flex-wrap:wrap;gap:7px}
+#sheet .tc-params .dgrid .chip{font-size:13px;padding:7px 13px;border-radius:var(--r-pill)}
+#sheet .tc-params .dgrid .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:500}
+#sheet .tc-params .dbtns{display:flex;gap:8px;margin-top:14px}
+#sheet .tc-params .dbtns .btn{flex:1;padding:10px 12px}
+
+/* ---------- 6. 榜单八段切换的内容过渡（纯 CSS，借 app.js 现有的 #page.pg-fade 窗口）
+   app.js render() 每次换段（viewSig 含 st.rankMode / st.priceMode / 筛选条件）都会给 #page 挂 pg-fade，320ms 后摘掉；
+   bindSeg 没有 class 钩子，过渡只能借这个窗口：分段条 .rk-tabs 自己不动，它后面的同级内容整块淡入并从下方 8px 归位。
+   旧内容由 app.js 的 innerHTML 重建同步销毁，「淡出上移」那一半纯 CSS 做不到；方向上与旧内容上移退出衔接。
+   150ms + 只动 opacity/transform + fill 只用 backwards：播完不占合成层，也不把 transform 压在元素上压住 :active 的 scale。
+   次级分段条（.seg-wrap：价格子页的 .pm、场景榜的 .sc-tabs）是导航不是内容，不参与。 */
+#page.rk.pg-fade .rk-tabs ~ *:not(.seg-wrap){animation:rkSegIn 150ms cubic-bezier(.22,1,.36,1) backwards}
+@keyframes rkSegIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

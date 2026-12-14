@@ -33,6 +33,8 @@
 
 /* 打开时锁住底层滚动 */
 body.vw-open { overflow: hidden; }
+/* 全局 #toast（app.css z-index 20）会被查看器遮罩 / 图层（40 / 41）整层盖住：打开期间抬到 46，且不拦点击 */
+body.vw-open #toast { z-index: 46; pointer-events: none; }
 
 /* ---------- 顶栏 ---------- */
 .vw-top {
@@ -184,8 +186,9 @@ body.vw-open { overflow: hidden; }
   height: 100%;
   background: var(--zhu);
   transform: translateX(-100%);
-  animation: vw-slide 1100ms linear infinite;
 }
+/* 无限循环的进度扫光只在进度条真的显示（.on）时才播：隐藏时（opacity 0）不占合成线程 */
+.vw-prog.on i { animation: vw-slide 1100ms linear infinite; }
 @keyframes vw-slide {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(260%); }
@@ -200,6 +203,15 @@ body.vw-open { overflow: hidden; }
   padding: 14px 16px 40px;
 }
 .vw-body.vw-b-err { padding-top: 22px; }
+
+/* 内容态切换衔接：旧内容原地淡出（140ms）→ 摘掉 → 新内容淡入（160ms + 8px 上浮）。
+   任何时刻只有一个态可见：新内容在旧内容淡完之前是 .pre（display:none，不占位、不上屏）。
+   只动 transform / opacity。 */
+.vw-stage { display: block; }
+.vw-stage.pre { display: none; }
+.vw-stage.in { opacity: 0; transform: translateY(8px); transition: opacity 160ms ease, transform 160ms ease; }
+.vw-stage.in.on { opacity: 1; transform: translateY(0); }
+.vw-stage.out { opacity: 0; transition: opacity 140ms ease; }
 
 .vw-h1 {
   margin: 2px 0 12px;
@@ -403,28 +415,6 @@ body.vw-open { overflow: hidden; }
 .vw-ds .vw-note { margin: 10px 0 0; }
 
 /* ---------- 快讯行右侧「⋯」：只开摘要 sheet，热区 44×44 ---------- */
-.news-more {
-  flex: none;
-  position: relative;
-  align-self: center;
-  width: 34px;
-  height: 34px;
-  margin: -4px -6px -4px 0;
-  padding: 0;
-  border: 1px solid var(--line2);
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--ink3);
-  font: 600 16px/1 var(--sans);
-  cursor: pointer;
-  transition: transform 120ms ease, opacity 120ms ease;
-}
-.news-more:active { transform: scale(.94); opacity: .7; }
-.news-more::after {
-  content: "";
-  position: absolute;
-  left: -7px; right: -7px; top: -7px; bottom: -7px;
-}
 .vw-empty {
   margin: 18px 0;
   color: var(--ink3);
@@ -486,6 +476,6 @@ body.vw-open { overflow: hidden; }
 
 /* ---------- 动效降级 ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .vw, .vw-mask, .vw-act, .vw-back, .vw-prog { transition: none; }
-  .vw-spin, .vw-prog i { animation: none; }
+  .vw, .vw *, .vw-mask, .vw-menu, .vw-prog, .vw-stage { transition: none !important; }
+  .vw-spin, .vw-prog i, .vw-prog.on i { animation: none !important; }
 }

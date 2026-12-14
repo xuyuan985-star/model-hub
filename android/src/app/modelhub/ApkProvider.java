@@ -27,8 +27,29 @@ public class ApkProvider extends ContentProvider {
         return new File(getContext().getCacheDir(), NAME);
     }
 
+    /**
+     * P3-15：这个 Provider 只服务一个固定 URI —— content://app.modelhub.files/update.apk。
+     * 以前 openFile / query / getType 都忽略传进来的 uri（谁带什么路径都能拿到那一个文件），
+     * 配合 exported=true 等于把「读缓存里那个包」的能力开放给了任意应用。
+     * 现在 URI 不是这个固定值就抛 SecurityException；写模式也一律拒绝。
+     */
+    private void requireFixedUri(Uri uri) {
+        if (uri == null) throw new SecurityException("只提供 " + NAME + "，uri 为空");
+        if (!AUTHORITY.equals(uri.getAuthority())) {
+            throw new SecurityException("authority 不对：" + uri.getAuthority());
+        }
+        String path = uri.getPath();
+        if (!("/" + NAME).equals(path)) {
+            throw new SecurityException("只提供 " + NAME + "，不提供：" + path);
+        }
+    }
+
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
+        requireFixedUri(uri);
+        if (mode != null && mode.indexOf('w') >= 0) {
+            throw new SecurityException("只读，不接受写模式：" + mode);
+        }
         File f = target();
         if (!f.exists()) throw new java.io.FileNotFoundException(uri.toString());
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
@@ -36,6 +57,7 @@ public class ApkProvider extends ContentProvider {
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        requireFixedUri(uri);
         File f = target();
         String[] cols = projection != null ? projection : new String[]{"_display_name", "_size"};
         MatrixCursor c = new MatrixCursor(cols, 1);
@@ -52,6 +74,7 @@ public class ApkProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        requireFixedUri(uri);
         return "application/vnd.android.package-archive";
     }
 

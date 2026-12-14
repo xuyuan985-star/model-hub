@@ -5,17 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="color-scheme" content="light dark">
 <title>模型行情</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151a2c'/%3E%3Cpath d='M16 5l3.1 7.4 8 .7-6.1 5.3 1.9 7.9L16 22l-6.9 4.3 1.9-7.9L4.9 13l8-.7z' fill='%23ffe600'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
+<!-- phone-agent.css 紧随 app.css：只读 app.css 的变量与质感，不覆盖抽卡样式 -->
+<link rel="stylesheet" href="css/phone-agent.css">
+<!-- llm.css 紧随 phone-agent.css：只读 app.css 的变量与质感，端侧模型图层 -->
+<link rel="stylesheet" href="css/llm.css">
 <link rel="stylesheet" href="css/game.css">
 <link rel="stylesheet" href="css/game-fx.css">
 <link rel="stylesheet" href="css/game-detail.css">
 <link rel="stylesheet" href="css/game-tear.css">
 <link rel="stylesheet" href="css/game-amb.css">
+<link rel="stylesheet" href="css/game-polish.css">
+<link rel="stylesheet" href="css/game-polish2.css">
+<link rel="stylesheet" href="css/game-polish3.css">
+<link rel="stylesheet" href="css/game-polish4.css">
+<link rel="stylesheet" href="css/game-polish5.css">
+<link rel="stylesheet" href="css/game-packskin.css">
+<link rel="stylesheet" href="css/game-ill.css">
+<link rel="stylesheet" href="css/game-video.css">
 <link rel="stylesheet" href="css/viewer.css">
 <link rel="stylesheet" href="css/chat.css">
 <link rel="stylesheet" href="css/community.css">
 <link rel="stylesheet" href="css/game-skill.css">
 <link rel="stylesheet" href="css/duel.css">
+<!-- news.css：AI 快讯页「X 大佬」分类专用样式，只补 app.css 里没有的类（#newsCats / .news-row.is-x） -->
+<link rel="stylesheet" href="css/news.css">
+<!-- subpage-mine.css：「我的」及其余子页面统一视觉语言（subui2 / t50），全部规则作用域在 .sp / #dlg.sp 内 -->
+<link rel="stylesheet" href="css/subpage-mine.css">
+<!-- subpage-rank.css：榜单「其他」五榜平级化后的子页面样式（subui / t49），作用域在 .rk / .oth- / .cn- / .sc- / #sheet .tc-params 内 -->
+<link rel="stylesheet" href="css/subpage-rank.css">
+<!-- tycoon.css 必须排在最后：《星樱商业街》整层盖在所有页面之上 -->
+<link rel="stylesheet" href="css/tycoon.css">
+<!-- game-fx2.css：特效层叠收口（卡面 / 详情页内容永远在最上），排在所有 game-*.css 之后、motion.css 之前 -->
+<link rel="stylesheet" href="css/game-fx2.css">
+<!-- pagelink.css：全站子页面衔接动效层（t41），排在 subpage-*/game-* 之后、motion.css 之前 -->
+<link rel="stylesheet" href="css/pagelink.css">
+<!-- motion.css 必须排在最后一个 <link>：整屏层进退场 + 底页 #page 的从属过渡，同特异性下靠后加载覆盖各模块声明 -->
+<link rel="stylesheet" href="css/motion.css">
 </head>
 <body>
 <div id="app">
@@ -35,6 +62,9 @@
 <div id="dlgMask" hidden></div>
 <section id="dlg" hidden role="dialog" aria-modal="true"></section>
 <div id="toast" hidden></div>
+<!-- sec N26：这三个 vendor 脚本的 sha384 完整性清单见 vendor/SRI-MANIFEST.json。
+     不在此处挂 integrity：主程序以 file:///android_asset/web/index.html 加载，Chromium 对 file:// 子资源一律拒绝 SRI 校验，
+     挂上后 markdownit / DOMPurify / dayjs 三个全局会整体缺失（实测，2026-12-13）。 -->
 <script src="vendor/markdown-it.min.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/dayjs.min.js"></script>
@@ -43,6 +73,7 @@
 <script src="js/aa-parse.js"></script>
 <script src="js/norm.js"></script>
 <script src="js/core.js"></script>
+<script src="js/game-sound.js"></script>
 <script src="js/aa-api.js"></script>
 <script src="js/aa-extra.js"></script>
 <script src="js/sources.js"></script>
@@ -81,13 +112,31 @@
 <script src="js/duel-data.js"></script>
 <script src="js/game-skill.js"></script>
 <script src="js/game.js"></script>
+<script src="js/game-packskin.js"></script>
+<script src="js/game-polish.js"></script>
+<script src="js/game-video.js"></script>
 <script src="js/views-more.js"></script>
 <script src="js/app.js"></script>
 <!-- chat.js 必须排在 app.js 之后：它在加载时包一层 window.__onBack，排在前面会被 app.js 的赋值整层覆盖，返回键就再也关不掉对话层 -->
 <script src="js/chat.js"></script>
+<!-- phone-agent.js 必须排在 chat.js 之后：它也要包一层 window.__onBack（返回键先收确认卡/手机层），排在前面会被 chat.js 的赋值整层覆盖 -->
+<script src="js/phone-agent.js"></script>
+<!-- llm-models.js / llm.js 必须排在 phone-agent.js 之后：llm.js 加载时还要再包一层 window.__onBack（返回键先收确认卡/端侧模型层），排在前面会被后面的赋值整层覆盖 -->
+<script src="js/llm-models.js"></script>
+<script src="js/llm.js"></script>
 <!-- duel-stage.js 为七圣召唤提供 Canvas 2D 实时战场与元素特效渲染，需在 duel.js 之前加载 -->
 <script src="js/duel-stage.js"></script>
 <!-- duel.js 必须排在 app.js / chat.js 之后：它加载时也要包一层 window.__onBack（返回键先收对战层），排在前面会被后面的赋值整层覆盖 -->
 <script src="js/duel.js"></script>
+<!-- tycoon*.js 排在最后：包一层 window.__onBack 与 window.__onResume，实现商业街返回键拦截与后台满速结算 -->
+<script src="js/tycoon-data.js"></script>
+<script src="js/tycoon-stage.js"></script>
+<script src="js/tycoon.js"></script>
+<!-- game-fxload.js：首屏空闲预热 4 段特效 mp4 + 4 张 poster，game-video.js 用 GameFxLoad.take() 取热节点 -->
+<script src="js/game-fxload.js"></script>
+<!-- pagelink.js：榜单分段/图鉴换页/#gpOv/#gpDetail 的 120ms 退场替身，排在 motion.js 之前 -->
+<script src="js/pagelink.js"></script>
+<!-- motion.js 必须排在最后一个 <script>：rAF 观察六个整屏层开合，给 #page 挂 transform:scale(.98) 的从属运动 -->
+<script src="js/motion.js"></script>
 </body>
 </html>

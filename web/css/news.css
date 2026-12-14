@@ -1,0 +1,21 @@
+/* news.css — AI 快讯页「X 大佬」分类专用样式。
+   只补 app.css 里没有的类：分类 chip 条的间距、X 卡片的作者行。
+   变量全部沿用 app.css 的主题变量，亮/暗两套皮肤都不用另写。 */
+
+/* 分类 chip 条：贴在搜索栏下面，和榜单页的 chip 间距保持一致 */
+#newsCats { padding: 0 16px 10px; }
+
+/* X 大佬卡片：作者行（@handle · 作者名）跟着标签走，时间固定靠右 */
+.news-row.is-x .news-meta { gap: 10px; }
+.news-row.is-x .news-author { font-weight: 500; }
+.news-row.is-x .news-title { margin-top: 2px; }
+
+/* 按压态：app.css 的 .chip / .sclr 只有底色变化，这里补 transform + opacity 反馈
+   （#newsCats 是 news.js 独有的 id 容器；清空键由 news.js 加 .news-sclr 限定在快讯页）。 */
+#newsCats .chip { transition: transform 120ms ease, opacity 120ms ease; }
+#newsCats .chip:active { transform: scale(.96); opacity: .8; }
+.news-sclr { transition: transform 120ms ease, opacity 120ms ease; }
+.news-sclr:active { transform: scale(.92); opacity: .7; }
+@media (prefers-reduced-motion: reduce) {
+  #newsCats .chip, .news-sclr { transition: none !important; }
+}

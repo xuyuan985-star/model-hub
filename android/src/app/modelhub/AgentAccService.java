@@ -2,16 +2,17 @@ package app.modelhub;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.content.ClipData;
-import android.content.ClipboardManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -21,34 +22,52 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.List;
+import app.modelhub.phone.a11y.ControlOverlay;
+import app.modelhub.phone.a11y.PhoneA11yDriver;
+import app.modelhub.phone.a11y.PhoneA11yGate;
+import app.modelhub.phone.a11y.PhoneA11ySystem;
+import app.modelhub.phone.a11y.ScreenMask;
+import app.modelhub.phone.a11y.SensitiveWords;
+import app.modelhub.phone.core.PhoneCore;
+import app.modelhub.phone.core.PhoneRegistry;
+import app.modelhub.phone.core.PhoneTasks;
 
 /**
  * 本机 Agent 辅助服务：
- * 1) 当用户在模型行情内触发「交给外部 App 执行」时，识别目标包窗口出现，自动将预设文本填进输入框并点击发送；
- * 2) 若开启悬浮窗权限，则在屏幕侧边显示「回传模型行情」悬浮胶囊，一键把目标页面最新回复（或剪贴板）带回对话页。
+ * 1) 手机操控的原生入口：服务连上时装配无障碍驱动、悬浮确认闸、系统动作，写进 PhoneRegistry；
+ * 2) 熄屏时停掉正在跑的任务；
+ * 3) 保留「回传模型行情」悬浮条：用户点它才读屏并把回复带回对话页。
+ * 不再替任何 App 填字或点发送——写操作只走工具层的安全闸（PhoneSafetyGate）。
  */
 public class AgentAccService extends AccessibilityService {
     private static AgentAccService instance = null;
-    private static String pendingPkg = "";
-    private static String pendingText = "";
-    private static long pendingUntil = 0L;
-    private static int injectStage = 0; // 0=idle, 1=wait input, 2=sent
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private View overlayView = null;
+
+    private ControlOverlay control = null;
+    private PhoneA11yGate gate = null;
+    private PhoneA11yDriver driver = null;
+    private boolean receiverRegistered = false;
+
+    private final BroadcastReceiver screenOffReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            stopForScreenOff();
+        }
+    };
 
     public static boolean isConnected() {
         return instance != null;
     }
 
+    /**
+     * 旧入口：只显示「回传模型行情」悬浮条，不再往目标 App 里填字或点发送。
+     * 保留这个签名是为了让 MainActivity 的调用点继续编译。
+     */
     public static void scheduleDispatch(String pkg, String text) {
-        pendingPkg = pkg == null ? "" : pkg;
-        pendingText = text == null ? "" : text;
-        pendingUntil = System.currentTimeMillis() + 20000L;
-        injectStage = 1;
         if (instance != null) {
-            instance.showOverlayBar(pendingPkg);
+            instance.showOverlayBar(pkg);
         }
     }
 
@@ -56,107 +75,166 @@ public class AgentAccService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        configureServiceInfo();
+        teardown();
+
+        final ControlOverlay overlay = new ControlOverlay(this);
+        final PhoneA11yGate newGate = new PhoneA11yGate(overlay);
+        final PhoneA11yDriver newDriver = new PhoneA11yDriver(this, newGate, getPackageName());
+        overlay.setListener(new ControlOverlay.Listener() {
+            @Override
+            public void onStop() {
+                // R4-P0-1：停止键在主线程被点，不能等 PhoneCore 的锁；改调 core 新增的无锁 requestStop。
+                PhoneCore.instance(AgentAccService.this).requestStop("user");
+            }
+
+            @Override
+            public void onPause(boolean paused) {
+                PhoneTasks tasks = tasksOf(PhoneCore.instance(AgentAccService.this));
+                if (tasks != null) tasks.setPaused(paused);
+            }
+
+            @Override
+            public void onSteer(String text) {
+                if (text == null || text.trim().isEmpty()) return;
+                PhoneTasks tasks = tasksOf(PhoneCore.instance(AgentAccService.this));
+                if (tasks != null) tasks.say("用户插话：" + clip(text, 40), text);
+            }
+        });
+
+        control = overlay;
+        gate = newGate;
+        driver = newDriver;
+        PhoneRegistry.driver = newDriver;
+        PhoneRegistry.gate = newGate;
+        PhoneRegistry.system = new PhoneA11ySystem(this);
+        // R4-P1-3：告诉工具层悬浮确认卡能不能画出来；没有悬浮窗权限时它继续走网页 confirmId 通道。
+        PhoneRegistry.overlayReady = overlay.available();
+
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(screenOffReceiver, filter);
+        }
+        receiverRegistered = true;
+    }
+
+    private void configureServiceInfo() {
         AccessibilityServiceInfo info = getServiceInfo();
-        if (info != null) {
-            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
-            info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
-            info.flags = AccessibilityServiceInfo.DEFAULT
-                    | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                    | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-            info.notificationTimeout = 150;
-            setServiceInfo(info);
+        if (info == null) return;
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                | AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                | AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                | AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+                | AccessibilityEvent.TYPE_VIEW_SCROLLED;
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+        // R3-P2-12：只加不覆盖——canPerformGestures / canTakeScreenshot / flagInputMethodEditor 由 XML 提供，
+        // 整体赋值会把它们抹掉。
+        info.flags |= AccessibilityServiceInfo.DEFAULT
+                | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+        info.notificationTimeout = 0;
+        setServiceInfo(info);
+    }
+
+    /** 熄屏：停任务、收悬浮层。 */
+    private void stopForScreenOff() {
+        String reason = "屏幕关闭了";
+        try {
+            PhoneTasks tasks = tasksOf(PhoneCore.instance(this));
+            if (tasks != null) tasks.stop(reason, PhoneTasks.StopSource.SCREEN_OFF);
+        } catch (Throwable t) {
+            // 工具层没起来时也要把悬浮层收掉。
+            // R4-P3-12：熄屏停任务失败要留痕，不能静默吞掉。
+            Log.w("ModelHub", "熄屏停任务失败：" + t);
+        }
+        if (gate != null) {
+            gate.stopAll(reason);
+            gate.onTask(false, reason, false);
+        }
+    }
+
+    /**
+     * R4-P1-4：取任务状态机。core 已补 public PhoneTasks tasks() 访问器，
+     * 这里不再反射读私有字段（一开混淆，暂停 / 插话 / 熄屏停任务会全部静默失效）。
+     */
+    private static PhoneTasks tasksOf(PhoneCore core) {
+        if (core == null) return null;
+        try {
+            return core.tasks();
+        } catch (Throwable t) {
+            // R3-P3-12：取任务态失败要留痕，不能静默吞掉。
+            Log.w("ModelHub", "tasksOf 失败：" + t);
+            return null;
         }
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || injectStage != 1) return;
-        if (System.currentTimeMillis() > pendingUntil) {
-            injectStage = 0;
-            return;
+        if (event == null) return;
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED && control != null) {
+            control.onWindowsChanged();
+            // R4-P1-3：悬浮窗权限可能在服务连上之后才给，工具层问确认卡前只看 PhoneRegistry.overlayReady，这里随手刷新。
+            PhoneRegistry.overlayReady = control.available();
         }
-        CharSequence pkgCs = event.getPackageName();
-        String pkg = pkgCs == null ? "" : pkgCs.toString();
-        if (pendingPkg.isEmpty() || !pendingPkg.equals(pkg)) return;
+    }
 
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
-        try {
-            AccessibilityNodeInfo edit = findEditable(root);
-            if (edit != null) {
-                Bundle args = new Bundle();
-                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pendingText);
-                boolean ok = edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-                if (ok) {
-                    injectStage = 2;
-                    handler.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            tryClickSend();
-                        }
-                    }, 260);
-                }
+    @Override
+    public void onInterrupt() {
+        // 系统要求打断反馈，不等于停任务。
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        teardown();
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        teardown();
+        removeOverlayBar();
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    /** 幂等：服务重连、解绑、销毁都会走一遍。 */
+    private void teardown() {
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(screenOffReceiver);
+            } catch (Throwable t) {
+                // 已经注销过。
+                // R3-P3-12：注销失败留痕。
+                Log.w("ModelHub", "注销熄屏广播失败：" + t);
             }
-        } catch (Throwable ignored) {
-        } finally {
-            try { root.recycle(); } catch (Throwable ignored) {}
+            receiverRegistered = false;
         }
+        // R3-P2-13：先收悬浮层（它的视图清理是 post 到主线程的），再清主线程队列。
+        if (gate != null) {
+            gate.destroy();
+            gate = null;
+        }
+        handler.removeCallbacksAndMessages(null);
+        // R4-P1-3：悬浮层已收，工具层必须退回网页 confirmId 通道（PhoneRegistry.clear() 不动这个字段）。
+        PhoneRegistry.overlayReady = false;
+        PhoneRegistry.clear();
+        if (driver != null) {
+            driver.close();
+            driver = null;
+        }
+        control = null;
     }
 
-    private void tryClickSend() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
-        try {
-            AccessibilityNodeInfo btn = findSendButton(root);
-            if (btn != null && btn.isClickable()) {
-                btn.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            try { root.recycle(); } catch (Throwable ignored) {}
-        }
+    private static String clip(String value, int cap) {
+        String v = value == null ? "" : value.trim();
+        return v.length() <= cap ? v : v.substring(0, cap - 1) + "…";
     }
 
-    private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node) {
-        if (node == null) return null;
-        if (node.isEditable() && node.isVisibleToUser()) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo ch = node.getChild(i);
-            if (ch == null) continue;
-            AccessibilityNodeInfo hit = findEditable(ch);
-            if (hit != null) return hit;
-        }
-        return null;
-    }
-
-    private AccessibilityNodeInfo findSendButton(AccessibilityNodeInfo root) {
-        String[] keys = new String[] { "发送", "Send", "提交", "提问" };
-        for (String k : keys) {
-            List<AccessibilityNodeInfo> list = root.findAccessibilityNodeInfosByText(k);
-            if (list != null) {
-                for (AccessibilityNodeInfo n : list) {
-                    if (n != null && n.isVisibleToUser() && (n.isClickable() || (n.getParent() != null && n.getParent().isClickable()))) {
-                        return n.isClickable() ? n : n.getParent();
-                    }
-                }
-            }
-        }
-        return findSendByDesc(root);
-    }
-
-    private AccessibilityNodeInfo findSendByDesc(AccessibilityNodeInfo node) {
-        if (node == null) return null;
-        CharSequence cd = node.getContentDescription();
-        if (cd != null && node.isVisibleToUser() && node.isClickable()) {
-            String s = cd.toString().toLowerCase();
-            if (s.contains("send") || s.contains("发送")) return node;
-        }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo hit = findSendByDesc(node.getChild(i));
-            if (hit != null) return hit;
-        }
-        return null;
-    }
+    // ------------------------------------------------------------------ 回传悬浮条
 
     private void showOverlayBar(String targetPkg) {
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return;
@@ -180,14 +258,24 @@ public class AgentAccService extends AccessibilityService {
                     backBtn.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            String txt = captureLastReplyText();
-                            if (txt != null && !txt.isEmpty()) {
-                                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Agent回复", txt));
-                                MainActivity.pendingAgentReturn = txt;
+                            // SEC-02：MainActivity.onResume 的闸要「来源包名 + 网页里授权过」两个条件同时成立才注入，
+                            // 这里以前只写 pendingAgentReturn、没写包名，白名单会 100% 拦下所有回传。
+                            String srcPkg = (targetPkg == null || targetPkg.isEmpty()) ? currentPackage() : targetPkg;
+                            if (srcPkg == null || srcPkg.isEmpty() || !MainActivity.isAgentReturnAllowed(srcPkg)) {
+                                Toast.makeText(AgentAccService.this, "这段屏幕文字来自没在网页里授权过的应用，已放弃回传", Toast.LENGTH_SHORT).show();
+                                return;
                             }
-                            android.content.Intent i = new android.content.Intent(AgentAccService.this, MainActivity.class);
-                            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                            String txt = captureLastReplyText(srcPkg);
+                            if (txt != null && !txt.isEmpty()) {
+                                // R3-N18：不再写系统剪贴板（别的 App 都读得到），只走 MainActivity 的包名白名单 + 脱敏注入。
+                                MainActivity.pendingAgentReturnPackage = srcPkg;
+                                MainActivity.pendingAgentReturn = txt;
+                            } else {
+                                Toast.makeText(AgentAccService.this, "没读到可回传的正文（屏幕上全是密码 / 验证码类文字，或还没回复）", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            Intent i = new Intent(AgentAccService.this, MainActivity.class);
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                             startActivity(i);
                             removeOverlayBar();
                         }
@@ -228,11 +316,34 @@ public class AgentAccService extends AccessibilityService {
         });
     }
 
-    private String captureLastReplyText() {
+    /** 当前前台窗口的包名；拿不到返回空串（调用方按「没授权」处理）。 */
+    private String currentPackage() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return "";
+            String p = "";
+            try { CharSequence c = root.getPackageName(); if (c != null) p = c.toString(); } catch (Throwable ignored) {}
+            try { root.recycle(); } catch (Throwable ignored) {}
+            return p;
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /**
+     * 抓当前窗口里够长的正文。
+     * 只抓 expectPkg 这个包（授权过的是那个应用，不是后来切过去的任意应用）；
+     * 密码框、输入框一律跳过，命中密码 / 验证码词的整行直接丢，身份证 / 银行卡先遮罩。
+     * MainActivity.sanitizeAgentReturn 还会再过一遍同样的闸，这里是前置双保险。
+     */
+    private String captureLastReplyText(String expectPkg) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return "";
         StringBuilder sb = new StringBuilder();
         try {
+            CharSequence pk = root.getPackageName();
+            String got = pk == null ? "" : pk.toString();
+            if (expectPkg != null && !expectPkg.isEmpty() && !expectPkg.equals(got)) return "";
             collectLongTexts(root, sb);
         } catch (Throwable ignored) {
         } finally {
@@ -243,12 +354,18 @@ public class AgentAccService extends AccessibilityService {
 
     private void collectLongTexts(AccessibilityNodeInfo node, StringBuilder sb) {
         if (node == null || !node.isVisibleToUser()) return;
+        if (sb.length() >= 4000) return;
         CharSequence t = node.getText();
-        if (t != null && !node.isEditable()) {
+        if (t != null && !node.isEditable() && !node.isPassword()) {
             String s = t.toString().trim();
             if (s.length() >= 8) {
-                if (sb.length() > 0) sb.append("\n");
-                sb.append(s);
+                try {
+                    if (SensitiveWords.secretHit(s, null, null) == null) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(ScreenMask.mask(s));
+                    }
+                } catch (Throwable ignored) {
+                }
             }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
@@ -264,17 +381,5 @@ public class AgentAccService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
         overlayView = null;
-    }
-
-    @Override
-    public void onInterrupt() {
-        removeOverlayBar();
-    }
-
-    @Override
-    public void onDestroy() {
-        removeOverlayBar();
-        if (instance == this) instance = null;
-        super.onDestroy();
     }
 }

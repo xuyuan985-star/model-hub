@@ -18,9 +18,16 @@
 .duel:not([hidden]) { transform: translateY(0); opacity: 1; }
 .duel.out { transform: translateY(18px); opacity: 0; }
 body.duel-open { overflow: hidden; }
+/* 全局 #toast（app.css z-index 20）会被对决层（39）整层盖住：对决层开着时抬到 46，且不拦点击 */
+body.duel-open #toast { z-index: 46; pointer-events: none; }
+/* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
+body.duel-open #page { overflow: hidden; }
 
 .duel button { min-width: 44px; min-height: 44px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .duel button:disabled { cursor: default; }
+/* 按压反馈：只动 transform / opacity；.off 态一律带 disabled（duel.js），不参与按压 */
+.duel button { transition: transform 120ms ease; }
+.duel button:not(:disabled):active { transform: scale(.95); opacity: .85; }
 .duel h3 { margin: 12px 0 4px; font: 700 12.5px/1.4 var(--sans); color: var(--ink); }
 .duel p { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: var(--ink2); }
 
@@ -64,7 +71,7 @@ body.duel-open { overflow: hidden; }
 .dl-ch-nm { flex: 1; min-width: 0; font: 700 11px/1.25 var(--sans); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-ch-cr { font-size: 9.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-hp { display: block; height: 5px; border-radius: 99px; background: var(--line2); overflow: hidden; }
-.dl-hp i { display: block; height: 100%; background: var(--good); transition: transform 200ms ease; transform-origin: left center; }
+.dl-hp i { display: block; height: 100%; background: var(--good); }
 .dl-ch-ft { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .dl-hpn { font: 700 10px/1 var(--num, system-ui); color: var(--ink2); }
 .dl-en { display: flex; gap: 2px; }
@@ -92,6 +99,8 @@ body.duel-open { overflow: hidden; }
   outline: 2px solid var(--ink2); outline-offset: 1px;
   transform: translateY(-3px);
 }
+/* 选中骰子的 -3px 抬起不能在按压时被 scale 顶掉（同特异性，声明在后） */
+.duel button.dl-die.mark:not(:disabled):active { transform: translateY(-3px) scale(.95); }
 .dl-dice-none, .dl-hand-none, .dl-none { font-size: 11px; color: var(--ink3); }
 .dl-sup { display: flex; flex-wrap: wrap; gap: 3px; }
 .dl-sp {
@@ -216,6 +225,16 @@ body.duel-open { overflow: hidden; }
 /* ───────── 规则 ───────── */
 .dl-help { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 12px 18px; }
 
+/* ───────── 阶段衔接：投骰 → 出牌 → 结算 ─────────
+ * render() 每次都整体重写 innerHTML，没有「旧内容」可淡出；duel.js 只在阶段真的变了的那一次渲染，
+ * 给被换掉的那几个区块挂 .dl-ph-in（160ms 淡入 + 8px 上浮）。同阶段内的点击不叠动效。
+ * 只动 transform / opacity。 */
+.dl-ph-in { animation: dlPhIn 160ms ease backwards; }
+@keyframes dlPhIn { from { opacity: 0; transform: translateY(8px); } }
+/* 结算卡自带 translate(-50%,-50%)，进场不能把它顶掉 */
+.dl-result.dl-ph-in { animation: dlResIn 180ms ease backwards; }
+@keyframes dlResIn { from { opacity: 0; transform: translate(-50%, -42%) scale(.96); } }
+
 /* ───────── 结算 ───────── */
 .dl-result {
   position: absolute; left: 50%; top: 46%; z-index: 3;
@@ -231,5 +250,5 @@ body.duel-open { overflow: hidden; }
 .dl-result-btns { display: flex; gap: 8px; width: 100%; margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .duel, .dl-hp i { transition: none; }
+  .duel, .duel * { transition: none !important; animation: none !important; }
 }

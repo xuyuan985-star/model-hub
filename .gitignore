@@ -19,3 +19,6 @@ tools/_*
 docs/shots/
 shots/
 out/
+
+# 调试构建中间产物（不入库）
+build-dbg/

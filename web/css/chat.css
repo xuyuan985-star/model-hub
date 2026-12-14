@@ -23,6 +23,11 @@
 .ch.out { transform: translateY(20px) scale(.985); opacity: 0; }
 
 body.ch-open { overflow: hidden; }
+/* 全局 #toast 在 app.css 里是 z-index 20，会被对话层（38）整层盖住：对话层开着时抬到 46，且不拦点击
+   （与 phone-agent.css / llm.css 的 body.pa-open / body.llm-open #toast 同一手法）。 */
+body.ch-open #toast { z-index: 46; pointer-events: none; }
+/* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
+body.ch-open #page { overflow: hidden; }
 
 /* ---------- 顶栏：☰ 侧边栏 / ‹ 返回 / 标题+模型+免责 / 新建 ---------- */
 .ch-top {
@@ -68,7 +73,9 @@ body.ch-open { overflow: hidden; }
   background: transparent;
   text-align: center;
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-ttl:active { transform: scale(.98); opacity: .75; }
 .ch-ttl-row {
   display: inline-flex;
   align-items: center;
@@ -296,7 +303,9 @@ body.ch-open { overflow: hidden; }
   color: var(--ink2);
   font: 500 11px/1 var(--sans);
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-codehd button:active { transform: scale(.95); opacity: .7; }
 .ch-codehd button::after { content: ''; position: absolute; left: -4px; top: -6px; right: -4px; bottom: -6px; }
 .ch-codebox pre {
   margin: 0;
@@ -346,7 +355,9 @@ body.ch-open { overflow: hidden; }
   color: var(--ink2);
   font-size: 12.5px;
   line-height: 1.5;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-think summary:active { transform: scale(.99); opacity: .7; }
 .ch-think summary::after { content: ''; position: absolute; left: -6px; top: -6px; right: -6px; bottom: -6px; }
 .ch-think .ch-md { margin-top: 2px; color: var(--ink2); font-size: 13px; }
 
@@ -452,9 +463,10 @@ body.ch-open { overflow: hidden; }
   font: 500 13.5px/1.3 var(--sans);
   text-align: left;
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
 .ch-pop-row:last-child { border-bottom: 0; }
-.ch-pop-row:active { background: var(--paper); }
+.ch-pop-row:active { background: var(--paper); transform: scale(.985); opacity: .8; }
 .ch-pop-row small { color: var(--ink3); font: 400 12px/1.3 var(--sans); max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-pop-row .ch-pop-ck { color: var(--zhu); font-weight: 700; }
 
@@ -514,10 +526,10 @@ body.ch-open { overflow: hidden; }
   background: var(--line2);
   color: var(--ink3);
   cursor: pointer;
-  transition: transform 160ms cubic-bezier(.22, 1, .36, 1), background-color 180ms ease, color 180ms ease;
+  transition: transform 160ms cubic-bezier(.22, 1, .36, 1);
 }
 .ch-action::after { content: ''; position: absolute; left: -3px; top: -3px; right: -3px; bottom: -3px; }
-.ch-action:active { transform: scale(.9); }
+.ch-action:active { transform: scale(.9); opacity: .85; }
 .ch-action.ready {
   background: var(--zhu);
   color: var(--surface);
@@ -638,7 +650,9 @@ body.ch-open { overflow: hidden; }
   background-clip: padding-box;
   box-shadow: inset 0 0 0 1px var(--line);
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-swbox input:active { transform: scale(.94); opacity: .8; }
 .ch-swbox input:checked {
   background-color: var(--zhu);
   box-shadow: inset 0 0 0 5px var(--surface);
@@ -678,7 +692,8 @@ body.ch-open { overflow: hidden; }
 }
 .ch-item:last-child { border-bottom: 0; }
 .ch-item.on { background: var(--paper); }
-.ch-item.ch-pick { cursor: pointer; }
+.ch-item.ch-pick { cursor: pointer; transition: transform 120ms ease, opacity 120ms ease; }
+.ch-item.ch-pick:active { transform: scale(.985); opacity: .8; }
 .ch-item .ch-it { flex: 1 1 auto; min-width: 0; }
 .ch-item .ch-it b { display: block; font: 500 13.5px/1.35 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-item .ch-it small { display: block; font: 400 11px/1.4 var(--sans); color: var(--ink3); }
@@ -689,7 +704,9 @@ body.ch-open { overflow: hidden; }
   flex-direction: column;
   justify-content: center;
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-it.ch-pick:active { transform: scale(.98); opacity: .8; }
 .ch-it.ch-pick::after { content: ''; position: absolute; left: -2px; top: -2px; right: -2px; bottom: -2px; }
 .ch-item .ch-ib { flex: 0 0 auto; display: flex; gap: 12px; }
 .ch-pick { width: 100%; text-align: left; }
@@ -709,19 +726,6 @@ body.ch-open { overflow: hidden; }
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-}
-.ch-side-usage { padding: 6px 10px 2px; }
-.ch-u-sec { padding: 4px 6px 4px; }
-.ch-u-sec small { font: 400 10.5px/1.2 var(--sans); color: var(--ink3); max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-usage-panel {
-  display: block;
-  padding: 8px 10px;
-  margin: 2px 0 6px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--ink2);
-  font-size: 12px;
 }
 .ch-urow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; border-bottom: 1px solid var(--line2); padding: 2px 0; }
 .ch-urow:last-child { border-bottom: 0; }
@@ -757,7 +761,9 @@ body.ch-open { overflow: hidden; }
 .ch-page-back {
   position: relative; width: 44px; height: 44px;
   border: 0; background: transparent; color: var(--ink); font-size: 26px; cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-page-back:active { transform: scale(.94); opacity: .7; }
 .ch-page-body { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px calc(22px + env(safe-area-inset-bottom)); }
 .ch-pcard {
   margin: 0 0 10px;
@@ -897,8 +903,9 @@ body.ch-open { overflow: hidden; }
   font: 400 13px/1.4 var(--sans);
   text-align: left;
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
-.ch-side-all:active { opacity: .7; }
+.ch-side-all:active { transform: scale(.985); opacity: .7; }
 
 /* 「最近」会话列表 */
 .ch-side-sec {
@@ -914,7 +921,9 @@ body.ch-open { overflow: hidden; }
   width: 44px; height: 32px;
   position: relative;
   border: 0; background: transparent; color: var(--ink3); font-size: 15px; cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-side-sec button:active { transform: scale(.94); opacity: .7; }
 .ch-side-sec button::after { content: ''; position: absolute; left: 0; top: -6px; right: 0; bottom: -6px; }
 .ch-slist {
   padding: 2px 10px 8px;
@@ -941,6 +950,7 @@ body.ch-open { overflow: hidden; }
   color: var(--ink);
   text-align: left;
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
 .ch-sopen-ic {
   flex: 0 0 auto;
@@ -955,7 +965,7 @@ body.ch-open { overflow: hidden; }
 .ch-sopen-tx { flex: 1 1 auto; min-width: 0; }
 .ch-sopen b { display: block; font: 500 13.5px/1.35 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-sopen small { display: block; font: 400 11px/1.35 var(--sans); color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ch-sopen:active { opacity: .7; }
+.ch-sopen:active { transform: scale(.99); opacity: .7; }
 .ch-smore {
   flex: 0 0 auto;
   position: relative;
@@ -967,6 +977,7 @@ body.ch-open { overflow: hidden; }
   color: var(--ink3);
   font: 600 16px/1 var(--sans);
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
 .ch-smore::after { content: ''; position: absolute; left: -4px; top: -4px; right: -4px; bottom: -4px; }
 .ch-smore:active { transform: scale(.94); opacity: .7; }
@@ -994,7 +1005,9 @@ body.ch-open { overflow: hidden; }
   background: transparent;
   text-align: left;
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
+.ch-acct:active { transform: scale(.985); opacity: .75; }
 .ch-acct-av {
   flex: 0 0 auto;
   width: 32px; height: 32px;
@@ -1018,16 +1031,41 @@ body.ch-open { overflow: hidden; }
   background: transparent;
   color: var(--ink2);
   cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
 }
-.ch-fbtn:active { opacity: .65; }
+.ch-fbtn:active { transform: scale(.94); opacity: .65; }
 .ch-fbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 
-/* 减弱动态效果：关闭对话图层、子面板、侧栏及三点等待动效 */
+/* ---------- 层内衔接（只动 transform / opacity，140–200ms，fill-mode 只用 backwards） ---------- */
+/* ① 会话列表向左侧退 → 对话从右侧进（.ch-body 由 chat.js 在切换会话时挂 .swap） */
+.ch-sub:not([hidden]).leaving { transform: translateX(-18px); opacity: 0; }
+.ch-mask:not([hidden]).leaving { opacity: 0; }
+.ch-body.swap { animation: chPaneInR 180ms cubic-bezier(.22, 1, .36, 1) backwards; }
+@keyframes chPaneInR {
+  from { transform: translateX(18px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+/* ④ 层内 tab / 分段切换：整页面板已可见时的内容换页（面板自身进退场 240ms 不动） */
+.ch-page.swap { animation: chPageSwap 160ms cubic-bezier(.22, 1, .36, 1) backwards; }
+@keyframes chPageSwap {
+  from { transform: translateX(18px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+/* ③ 新消息进场：stagger 由 chat.js 写 animation-delay（单项 ≤20ms、总上限 120ms）；历史消息不带 .in，不 stagger */
+.ch-msg.in { animation: chMsgIn 180ms cubic-bezier(.22, 1, .36, 1) backwards; }
+@keyframes chMsgIn {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* 减弱动态效果：图层、子面板、侧栏与全部可点元素的过渡 / 等待动效一律关掉（按压态保留瞬时反馈）。
+   .ch * 覆盖本层所有后代（含 .ch-typing i / .ch-stop-sq 两个无限循环动画）；
+   旧选择器里的 .ch-send / .ch-stop 在 chat.js 里不存在（实际类是 .ch-action / .ch-stop-sq），已换成真类名。 */
 @media (prefers-reduced-motion: reduce) {
-  .ch, .ch-mask, .ch-sub, .ch-shade, .ch-side, .ch-pop,
-  .ch-menu, .ch-back, .ch-act, .ch-mini, .ch-toend, .ch-q, .ch-dchip,
-  .ch-in-ico, .ch-send, .ch-stop, .ch-chip, .ch-btn, .ch-sico, .ch-sclose, .ch-snav, .ch-smore {
+  .ch, .ch *,
+  .ch-mask, .ch-sub, .ch-shade, .ch-side, .ch-pop, .ch-page {
     transition: none !important;
+    animation: none !important;
   }
-  .ch-typing i { animation: none !important; }
+  .ch-typing i, .ch-stop-sq { animation: none !important; }
 }

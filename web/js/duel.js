@@ -49,12 +49,16 @@
   /* ============================ 随机数 ============================ */
   function mkRng(seed) {
     var s = (seed >>> 0) || 1;
-    return function () {
+    var f = function () {
       s = (s + 0x6D2B79F5) | 0;
       var t = Math.imul(s ^ (s >>> 15), 1 | s);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    // P2-17：闭包里的 s 平时取不到，存档得靠它把随机数状态一起带走（恢复后骰子 / AI 决策才能接上）。
+    // s 可能是 int32 负数，restoreGame 里按 >>> 0 还原，位模式一致。
+    f.state = function () { return s; };
+    return f;
   }
   function pick(arr, rng) { return arr[Math.floor(rng() * arr.length) % arr.length]; }
   function shuffle(a, rng) {
@@ -809,6 +813,24 @@
   var marks = {}, sel = [null, null, null];
   var stat = { win: 0, lose: 0, draw: 0 };
   var cache = null;
+  var saved = null;          // P2-17：存档里没打完的那一局（{v,seed,marks,S}），open() 时接回来
+  var unsaved = false;       // 内存里的 saved 比磁盘新（写盘失败 / 没有 Native 桥）：loadStat 不许拿旧存档盖掉它
+  var timers = [];           // P1-6：open()/close() 起的所有定时器句柄，close() 必须能一把掐掉
+  var lastPhase = '';        // t45：上一帧渲染出的阶段（'' = 刚开层 / 刚关层，首屏不叠内容动效）
+
+  function later(fn, ms) {
+    var id = w.setTimeout(function () {
+      var i = timers.indexOf(id);
+      if (i >= 0) timers.splice(i, 1);   // 触发过就摘掉，长时间开着也不涨数组
+      fn();
+    }, ms);
+    timers.push(id);
+    return id;
+  }
+  function clearTimers() {
+    for (var i = 0; i < timers.length; i++) { try { w.clearTimeout(timers[i]); } catch (e) { /* 句柄已失效 */ } }
+    timers.length = 0;
+  }
 
   function modelMap() {
     if (cache) return cache;
@@ -826,13 +848,69 @@
       var o = JSON.parse(raw);
       if (o && typeof o.win === 'number') { stat.win = o.win; stat.lose = o.lose || 0; stat.draw = o.draw || 0; }
       if (o && o.sel && o.sel.length === 3) sel = o.sel.slice();
+      if (!unsaved) saved = (o && o.game && typeof o.game === 'object') ? o.game : null;
     } catch (e) { /* 存档坏了就当没有 */ }
   }
-  function saveStat() {
+  /** 写存档。game === undefined 表示只写战绩 / 阵容、不动对局快照；null 表示清掉快照；对象表示写入快照。 */
+  function persist(game) {
+    if (game !== undefined) { saved = game; unsaved = true; }   // 先更内存：就算没有 Native 桥，本会话内再开层也能接回来
     try {
       var N = w.Native;
-      if (N && N.writeFile) N.writeFile(FILE, JSON.stringify({ win: stat.win, lose: stat.lose, draw: stat.draw, sel: sel }));
+      if (!N || !N.writeFile) return;
+      N.writeFile(FILE, JSON.stringify({ win: stat.win, lose: stat.lose, draw: stat.draw, sel: sel, game: saved }));
+      unsaved = false;
     } catch (e) { /* 写不进去不影响对局 */ }
+  }
+  function saveStat() { persist(); }
+
+  /** P2-17：把内存里的对局压成可 JSON 的快照。rng / pool / fx 不进存档：rng 靠 state() 单独带，pool 恢复时重取，fx 是过场特效。 */
+  function snapNow() {
+    try {
+      if (!S || S.over) return null;
+      var c = {}, k;
+      for (k in S) { if (k === 'rng' || k === 'pool' || k === 'fx') continue; c[k] = S[k]; }
+      // 深拷贝：存档对象不能和活着的 S / marks 共用引用，否则后续写存档会把内存里的新状态一起带走
+      return { v: 1, seed: (S.rng && S.rng.state) ? S.rng.state() : 1, marks: JSON.parse(JSON.stringify(marks)), S: JSON.parse(JSON.stringify(c)) };
+    } catch (e) { return null; }
+  }
+  /** P2-17：关层 / 回菜单前把整局写回存档。内存里没有对局时别碰存档里的快照（换个阵容不等于放弃上一局）。 */
+  function saveGame() {
+    if (!S) { persist(); return; }
+    persist(S.over ? null : snapNow());
+  }
+  /** P2-17：把快照还原成能继续打的 S。任何一处形状不对就整份作废（宁可回菜单，也不要半截对局）。 */
+  function restoreGame(g) {
+    try {
+      if (!g || g.v !== 1 || !g.S) return null;
+      // 深拷贝一份再接回内存：存档对象（saved）不能和活着的 S 共用引用，否则后面写存档会把 rng / pool 一起序列化进去
+      var T = JSON.parse(JSON.stringify(g.S)), i, k;
+      if (T.over || !T.sides || T.sides.length !== 2) return null;
+      if (T.phase !== 'reroll' && T.phase !== 'action') return null;
+      if (typeof T.round !== 'number' || (T.first !== 0 && T.first !== 1)) return null;
+      var map = modelMap();
+      for (i = 0; i < 2; i++) {
+        var p = T.sides[i];
+        if (!p || !p.chars || p.chars.length !== 3) return null;
+        if (!p.hand || !p.deck || !p.discard || !p.supports || !p.dice || !p.mods) return null;
+        for (k = 0; k < 3; k++) {
+          var ch = p.chars[k];
+          if (!ch || typeof ch.hp !== 'number' || !(ch.maxHp > 0)) return null;
+          if (!ch.skills || ch.skills.length !== 3) {
+            var m = map[ch.key];
+            if (!m || !D.skillsOf) return null;
+            ch.skills = D.skillsOf(m);
+          }
+        }
+      }
+      T.rng = mkRng(typeof g.seed === 'number' ? g.seed : 1);
+      T.pool = pool();
+      T.fx = [];
+      if (!T.log) T.log = [];
+      if (!T.queue) T.queue = [];
+      if (!T.pending || T.pending.length !== 2) T.pending = [null, null];
+      if (!T.order || T.order.length !== 2) T.order = [T.first, 1 - T.first];
+      return T;
+    } catch (e) { return null; }
   }
 
   function ensure() {
@@ -1065,13 +1143,37 @@
       '</div>';
   }
 
+  /* t45：投骰 → 出牌 → 结算 三段衔接。render() 每次都整体重写 innerHTML，没有「旧内容淡出」的对象，
+   * 所以只在阶段真的变了的那一次渲染，给被换掉的那几个区块挂 160ms 进场（淡入 + 8px 上浮）。
+   * 同阶段内的点击（选骰 / 重掷 / 出牌 / 切人）prev === cur，一律不叠动效。 */
+  function phaseOf() {
+    if (sub) return 'sub';
+    if (!S) return 'menu';
+    if (S.over) return 'over';
+    return S.phase === 'reroll' ? 'reroll' : 'action';
+  }
+  function markPhase(prev, cur) {
+    if (!prev || prev === cur || !layer) return;
+    var sel = cur === 'over' ? '.dl-result'
+      : (cur === 'action' ? '.dl-acts, .dl-hand'
+        : (cur === 'reroll' ? '.dl-me .dl-dice, .dl-acts, .dl-hand' : ''));
+    if (!sel) return;                       // 菜单 / 选角 / 规则 / 选目标：整屏换内容，不在本轮衔接范围内
+    try {
+      var ns = layer.querySelectorAll(sel);
+      for (var i = 0; i < ns.length; i++) ns[i].classList.add('dl-ph-in');
+    } catch (e) { /* 动效挂不上不影响对局 */ }
+  }
+
   function render() {
     if (!layer) return;
+    var prevPhase = lastPhase;
     var h;
     if (sub) h = sub.kind === 'pick' ? pickHtml() : (sub.kind === 'target' ? targetHtml() : helpHtml());
     else if (!S) h = menuHtml();
     else h = playHtml();
     layer.innerHTML = h;
+    lastPhase = phaseOf();
+    markPhase(prevPhase, lastPhase);
     var lg = layer.querySelector('.dl-log');
     if (lg) lg.scrollTop = 1e9;
     var stageHost = layer.querySelector('#dlStageBox');
@@ -1096,6 +1198,7 @@
     S = newGame({ team0: t, mode0: null, mode1: 'greedy', seed: (Date.now() & 0x7fffffff) || 7 });
     marks = {};
     autoReroll(S, S.sides[1]);
+    saveGame();               // P2-17：新开一局立刻顶掉存档里的旧快照
     render();
   }
   function drain() {
@@ -1105,14 +1208,18 @@
       step(S, { type: 'end' }, aiAction(S, S.sides[1]));
     }
   }
-  function afterStep(r) {
-    if (S && S.phase === 'reroll' && !S.over) autoReroll(S, S.sides[1]);
+  /** 把对手没走完的行动补完；分出胜负就记一次战绩（每局只记一次）。 */
+  function settle() {
     drain();
     if (S && S.over && !S.tallied) {
       S.tallied = true;
       if (S.winner === 0) stat.win++; else if (S.winner === 1) stat.lose++; else stat.draw++;
-      saveStat();
+      persist(null);          // P2-17：打完的局不留快照，胜负已经记进战绩
     }
+  }
+  function afterStep(r) {
+    if (S && S.phase === 'reroll' && !S.over) autoReroll(S, S.sides[1]);
+    settle();
     render();
     return r;
   }
@@ -1153,7 +1260,7 @@
     }
     if (k === 'start') { startGame(); return; }
     if (k === 'again') { startGame(); return; }
-    if (k === 'menu') { S = null; marks = {}; render(); return; }
+    if (k === 'menu') { saveGame(); S = null; marks = {}; render(); return; }
     if (!S) return;
     if (k === 'die') {
       if (S.phase !== 'reroll') return;
@@ -1207,27 +1314,52 @@
   function handleBack() {
     if (!opened) return false;
     if (sub) { sub = null; render(); return true; }
-    if (S) { S = null; marks = {}; render(); return true; }
+    if (S) { saveGame(); S = null; marks = {}; render(); return true; }   // P2-17：回菜单也不丢这一局
     close();
     return true;
   }
   function open() {
     ensure();
     if (opened) return;
+    clearTimers();            // P1-6：先把上一轮残留的定时器掐掉，别让它们回来抹掉本次的状态
     opened = true;
+    lastPhase = '';           // t45：首屏不叠内容动效，层自己正在进场
     layer.hidden = false;
     doc.body.classList.add('duel-open');
     loadStat();
+    if (!S && saved) {
+      var g = restoreGame(saved);
+      if (g) {
+        S = g;
+        marks = (saved.marks && typeof saved.marks === 'object') ? JSON.parse(JSON.stringify(saved.marks)) : {};
+        settle();               // 对手没走完的行动补完；分出胜负就记战绩
+        if (S.phase !== 'reroll') marks = {};
+      } else { saved = null; persist(); }
+    }
     render();
-    w.setTimeout(function () { if (layer) layer.classList.remove('out'); }, 20);
+    later(function () { if (layer && opened) layer.classList.remove('out'); }, 20);
   }
   function close() {
     if (!opened) return;
-    opened = false; sub = null; S = null; marks = {};
+    opened = false; sub = null;
+    lastPhase = '';           // t45：关层后复位，下次开层首屏不叠内容动效
+    saveGame();               // P2-17：关层前先把整局（回合 / 双方状态 / 战绩）写回存档
+    S = null; marks = {};
     if (w.DuelStage && w.DuelStage.unmount) w.DuelStage.unmount();
     layer.classList.add('out');
     doc.body.classList.remove('duel-open');
-    w.setTimeout(function () { if (layer && !opened) { layer.hidden = true; layer.classList.remove('out'); } }, 200);
+    clearTimers();            // P1-6：open() 那个 20ms 的 remove('out') 必须跟着 close() 一起死
+    later(function () { if (layer && !opened) { layer.hidden = true; layer.classList.remove('out'); } }, 200);
+  }
+  /** P2-22：按 DOM 可见性判断，不看布尔标记 —— 退场过渡里层还盖在底页上、还在拦点击，这时必须算开着。 */
+  function isOpen() {
+    if (!layer || layer.hidden) return false;
+    var cs = null;
+    try { cs = w.getComputedStyle ? w.getComputedStyle(layer) : null; } catch (e) { cs = null; }
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    // 进场首帧 opacity 还是 0，但 display 已经回来、层已经在拦点击 → 算开着；退场（.out）只看 opacity 有没有真的归 0。
+    if (layer.classList.contains('out')) return cs ? parseFloat(cs.opacity) > 0 : true;
+    return true;
   }
 
   var prevBack = w.__onBack;
@@ -1237,7 +1369,7 @@
   };
 
   w.Duel = {
-    open: open, close: close, isOpen: function () { return opened; },
+    open: open, close: close, isOpen: isOpen,
     handleBack: handleBack, state: function () { return S; },
     newGame: newGame, step: step, sim: sim, aiAction: aiAction, autoReroll: autoReroll,
     legal: legal, costOf: costOf, canPay: canPay, pendingOf: pendingOf,

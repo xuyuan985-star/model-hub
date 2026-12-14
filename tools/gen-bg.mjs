@@ -1,4 +1,4 @@
-// tools/gen-bg.mjs — 用 dsh-connect-doubao 的 Seedream 生图能力批量生成
+// tools/gen-bg.mjs — 用 open-design 的 Seedream / Nano Banana 生图能力批量生成卡面背景
 //   · 28 张卡面 / 详情页卡图区背景（7 家族 × 4 稀有度）
 //   · 4 张卡背底纹（back-R / back-SR / back-SSR / back-UR）
 //
@@ -6,9 +6,12 @@
 //   node tools/gen-bg.mjs                      # 全量 32 张（已存在且 >2000B 的自动跳过）
 //   node tools/gen-bg.mjs --only gemini-SSR,back-UR
 //   node tools/gen-bg.mjs --dry                # 只打印计划，不请求
-//   node tools/gen-bg.mjs --convert-only       # 只把已有原图重压成 webp（不请求生图）
-//   node tools/gen-bg.mjs --out web/assets/bg --manifest tools/bg-manifest.json
-//   node tools/gen-bg.mjs --no-backfill        # 不回填 web/js/px-bg.js
+//   node tools/gen-bg.mjs --convert-only       # 不请求网络，只用 raw/ 里已有的候选图重新挑选 + 压 webp
+//   node tools/gen-bg.mjs --variants 3         # 每个 key 生成几张候选（默认 3），按「中央留白度」自动挑最好的一张
+//   node tools/gen-bg.mjs --models seedream-5.5,seedream-5.0-pro
+//   node tools/gen-bg.mjs --concurrency 3
+//   node tools/gen-bg.mjs --out web/assets/bg --no-backfill
+//   node tools/gen-bg.mjs --raw web/assets/bg/raw   # 候选原图改放仓库里（默认 E:/apk/.tmp/art-bg/raw）
 //
 // key 规则与 web/js/game.js 的 bgImg(m) / detailBg(m) 完全一致：
 //     卡面 / 详情：key = pxFamily(m).toLowerCase() + '-' + m.rarity
@@ -17,14 +20,22 @@
 // 落盘扩展名按真实字节判定（png / jpg / webp），因为 game.js 拼的是
 // 'assets/bg/' + key + '.' + PX_BG[key]（PX_BG 存的就是扩展名）。
 //
-// 断点续跑：目标文件已存在且 >2000B 就跳过；清单文件缺失时自动按内置主题写出来。
-// 风控：本地电路开着（db.W() > 0）或遇到 rateLimited 立刻停止、不重试，
-//       避免白烧时间（豆包 710022004 是人机验证滑块，插件绕不过去）。
-// 体积：生图原图先落在 web/assets/bg/raw/，再用本机 Chromium（Playwright）画到 canvas
-//       统一转成 webp 并按 ≤60KB 目标循环降 quality；Chromium 不可用时保留原图并给出提示。
+// 生成通道：POST https://amr-link.open-design.ai/v1/images/generations
+//   （API key 从 C:/Users/xuyua/.dsh/.credentials.yaml 的 refs 段读，只在内存里用，不打印、不落盘）
+//   模型白名单（1080x1440 实测可用）：seedream-5.5（约 28s/张，首选）/ seedream-5.0-pro（约 51s）/ seedream-5.0-flash（约 16s）
+//   1080x1440 下实测不可用：nano-banana-3 / nano-banana-3-lite（model_unpriced / tier_model_not_entitled）、
+//                             nano-banana-2 / nano-banana-2-lite（invalid_request）、seedream-5.0（provider_error）
+//   硬性禁用：任何 id 以 gpt- / claude- 开头的模型（8 折那一档）。
 //
-// 跑完自动把 web/js/px-bg.js 里 PX_BG:BEGIN/END 与 PX_BG_BACK:BEGIN/END 之间的登记表回填成实际存在的文件。
-import * as db from 'file:///C:/Users/xuyua/.dsh/profiles/desktop/node_modules/dsh-connect-doubao/lib/doubao-quota-DLh2lZvL.js';
+// 断点续跑：目标文件已存在且 >2000B 就跳过；raw/ 里已下载的候选图（<key>__vN.<ext>）也直接复用，
+//           不会重复烧配额。
+// 体积：原图先落在 web/assets/bg/raw/，再用本机 Chromium（Playwright）画到 canvas
+//       统一转成 webp（1080×1440，quality 0.88 起，单张 ≤500KB 目标循环降 quality）。
+// 挑选：每张候选算「中央留白度」= 中央区域边缘能量 / 外圈边缘能量，取比值最小的那张
+//       （卡面人物会叠在正中间，中央越空越好）。
+//
+// 回填：每落一张就立刻把 web/js/px-bg.js 里 PX_BG:BEGIN/END 与 PX_BG_BACK:BEGIN/END 之间的登记表
+//       同步成实际存在的文件（全部跑完再补一次），中途被打断也不会出现「图生成了但没登记」。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,14 +53,42 @@ function argOf(name, dflt) {
   return v == null || v.slice(0, 2) === '--' ? true : v;
 }
 const OUT = path.resolve(ROOT, String(argOf('--out', 'web/assets/bg')));
-const RAW = path.join(OUT, 'raw');
-const MANIFEST = path.resolve(ROOT, String(argOf('--manifest', 'tools/bg-manifest.json')));
+const TMP = 'E:/apk/.tmp/art-bg';
+// 候选原图（每张 2~3MB 的 png）默认放工作区外，避免把上百 MB 原始图打进仓库 / APK；
+// 需要留在仓库里时用 --raw web/assets/bg/raw 覆盖。
+const RAW = path.resolve(ROOT, String(argOf('--raw', path.join(TMP, 'raw'))));
+const REPORT = path.join(TMP, 'report.json');
 const ONLY = argOf('--only', '') === true ? '' : String(argOf('--only', ''));
 const DRY = argv.indexOf('--dry') >= 0;
 const CONVERT_ONLY = argv.indexOf('--convert-only') >= 0;
 const BACKFILL = argv.indexOf('--no-backfill') < 0;
+const VARIANTS = Math.max(1, parseInt(String(argOf('--variants', '3')), 10) || 3);
+const CONCURRENCY = Math.max(1, parseInt(String(argOf('--concurrency', '3')), 10) || 3);
+const MODELS = String(argOf('--models', 'seedream-5.5')).split(',')
+  .map(function (s) { return s.trim(); }).filter(Boolean);
 const MIN_BYTES = 2000;
-const MAX_BYTES = 60 * 1024;          // APK 体积敏感：单张压到 60KB 以内
+const MAX_BYTES = 500 * 1024;        // 单张上限 500KB（清晰度优先）
+const SIZE = '1080x1440';            // 原生请求尺寸（3:4），卡面与卡背同尺寸
+const W = 1080, H = 1440;
+const QUALITIES = [0.88, 0.84, 0.8, 0.74, 0.68, 0.6, 0.5];
+
+// 禁用模型（8 折那一档）
+const BANNED = /^(gpt-|claude-)/i;
+for (const m of MODELS) {
+  if (BANNED.test(m)) { console.error('模型被禁用（gpt- / claude- 开头）：' + m); process.exit(2); }
+}
+
+// ---------- 凭据（只读内存，不打印、不落盘）----------
+const CRED_FILE = 'C:/Users/xuyua/.dsh/.credentials.yaml';
+function readKey(name) {
+  const txt = fs.readFileSync(CRED_FILE, 'utf8');
+  const re = new RegExp('^\\s{2}' + name + ':\\s*(\\S+)\\s*$', 'gm');
+  const m = re.exec(txt);
+  if (!m) throw new Error('credentials.yaml 里找不到 ' + name);
+  return m[1];
+}
+const API_KEY = readKey('OPEN_DESIGN_API_KEY');
+const ENDPOINT = 'https://amr-link.open-design.ai/v1/images/generations';
 
 // ---------- 内置清单 ----------
 const FAMS = ['ChatGPT', 'Claude', 'DeepSeek', 'Doubao', 'GPT', 'Gemini', 'Qwen'];
@@ -73,6 +112,7 @@ const RAR_TONE = {
   UR: '加入粉紫色的极光与虹彩薄膜，散落的星芒与光斑，最为绚烂'
 };
 const TAIL = '像素风游戏卡牌插画背景，画面中央留出大片空白区域，' +
+  '所有细节只分布在画面四周的边缘地带，正中央是柔和的纯色渐变留白，' +
   '不要人物，不要文字，不要字母，不要水印，不要边框，' +
   '扁平卡通插画，色彩柔和，竖构图，3:4 画幅';
 // 卡背底纹：深色实物卡纸，只按稀有度分档
@@ -95,7 +135,7 @@ function buildManifest() {
         kind: 'face',
         fam: fam,
         rarity: rar,
-        w: 720, h: 960,
+        w: W, h: H,
         prompt: FAM_THEME[fam] + '。' + RAR_TONE[rar] + '。' + TAIL
       });
     });
@@ -106,29 +146,19 @@ function buildManifest() {
       kind: 'back',
       fam: '',
       rarity: rar,
-      w: 540, h: 720,
+      w: W, h: H,
       prompt: BACK_THEME[rar] + '。' + BACK_TAIL
     });
   });
   return list;
 }
 
-// ---------- 清单 ----------
+// ---------- 目录 ----------
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(RAW, { recursive: true });
-fs.mkdirSync(path.dirname(MANIFEST), { recursive: true });
-let LIST;
-if (fs.existsSync(MANIFEST)) {
-  try { LIST = JSON.parse(fs.readFileSync(MANIFEST, 'utf8')); } catch (e) {
-    console.error('清单解析失败，改用内置清单：', e.message);
-    LIST = null;
-  }
-}
-if (!Array.isArray(LIST) || !LIST.length) {
-  LIST = buildManifest();
-  fs.writeFileSync(MANIFEST, JSON.stringify(LIST, null, 2) + '\n');
-  console.log('已写出清单', path.relative(ROOT, MANIFEST), LIST.length + ' 条');
-}
+fs.mkdirSync(TMP, { recursive: true });
+
+let LIST = buildManifest();
 if (ONLY) {
   const want = ONLY.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
   LIST = LIST.filter(function (it) { return want.indexOf(it.key) >= 0; });
@@ -163,8 +193,19 @@ function extOf(buf, contentType) {
   if (ct.indexOf('webp') >= 0) return 'webp';
   return 'png';
 }
+function findRaw(key, v) {
+  for (const ext of EXTS) {
+    const f = path.join(RAW, key + '__v' + v + '.' + ext);
+    if (fs.existsSync(f)) {
+      let size = 0;
+      try { size = fs.statSync(f).size; } catch (e) {}
+      if (size > MIN_BYTES) return { ext: ext, file: f, size: size };
+    }
+  }
+  return null;
+}
 
-// ---------- webp 压缩（借本机 Chromium 的 canvas.toDataURL('image/webp')）----------
+// ---------- webp 压缩 + 中央留白度评分（借本机 Chromium 的 canvas）----------
 function loadPlaywright() {
   const tries = ['C:/Users/xuyua/tools/pw-mcp/', ROOT + '/', process.cwd() + '/'];
   for (const base of tries) {
@@ -189,14 +230,14 @@ let conv = null;   // { browser, page }
 async function openConverter() {
   if (conv) return conv;
   const pw = loadPlaywright();
-  if (!pw) { console.error('找不到 playwright，保留原图不压缩（体积会超 60KB，请手动压 webp）'); return null; }
+  if (!pw) { console.error('找不到 playwright，无法转 webp'); return null; }
   try {
     const browser = await pw.chromium.launch({ headless: true, executablePath: findChrome(pw) });
     const page = await browser.newPage();
     conv = { browser: browser, page: page };
     return conv;
   } catch (e) {
-    console.error('Chromium 起不来，保留原图不压缩：', e.message);
+    console.error('Chromium 起不来：', e.message);
     return null;
   }
 }
@@ -212,7 +253,7 @@ async function toWebp(buf, srcExt, w, h) {
   const mime = srcExt === 'jpg' ? 'image/jpeg' : (srcExt === 'webp' ? 'image/webp' : 'image/png');
   const dataUrl = 'data:' + mime + ';base64,' + buf.toString('base64');
   let best = null;
-  for (const q of [0.9, 0.82, 0.74, 0.66, 0.58, 0.5, 0.42, 0.34]) {
+  for (const q of QUALITIES) {
     const out = await c.page.evaluate(async (a) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = a.src; });
@@ -229,6 +270,46 @@ async function toWebp(buf, srcExt, w, h) {
     if (outBuf.length <= MAX_BYTES) break;
   }
   return best;
+}
+/** 中央留白度：中央区域边缘能量 / 外圈边缘能量，越小说明中央越空 */
+async function blankScore(buf, srcExt, w, h) {
+  const c = await openConverter();
+  if (!c) return null;
+  const mime = srcExt === 'jpg' ? 'image/jpeg' : (srcExt === 'webp' ? 'image/webp' : 'image/png');
+  const dataUrl = 'data:' + mime + ';base64,' + buf.toString('base64');
+  return await c.page.evaluate(async (a) => {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = a.src; });
+    const sw = 270, sh = 360;                 // 缩小到 270×360 再算，快
+    const cv = document.createElement('canvas');
+    cv.width = sw; cv.height = sh;
+    const g = cv.getContext('2d');
+    g.drawImage(img, 0, 0, sw, sh);
+    const d = g.getImageData(0, 0, sw, sh).data;
+    function lum(i) { return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
+    function edge(x0, y0, x1, y1) {
+      let s = 0, n = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1 - 1; x++) {
+          const i = (y * sw + x) * 4;
+          s += Math.abs(lum(i) - lum(i + 4));
+          n++;
+        }
+      }
+      return n ? s / n : 0;
+    }
+    const cx0 = Math.round(sw * 0.27), cx1 = Math.round(sw * 0.73);
+    const cy0 = Math.round(sh * 0.25), cy1 = Math.round(sh * 0.75);
+    const center = edge(cx0, cy0, cx1, cy1);
+    const band = 18;                          // 外圈带宽（像素）
+    let outer = 0, on = 0;
+    outer += edge(0, 0, sw, band); on += 1;
+    outer += edge(0, sh - band, sw, sh); on += 1;
+    outer += edge(0, band, band, sh - band); on += 1;
+    outer += edge(sw - band, band, sw, sh - band); on += 1;
+    outer = outer / on;
+    return { center: center, outer: outer, ratio: center / Math.max(outer, 0.5) };
+  }, { src: dataUrl });
 }
 
 // ---------- 回填 px-bg.js ----------
@@ -259,43 +340,138 @@ function backfill() {
   console.log('已回填 web/js/px-bg.js：卡面/详情', entriesOf('face').length, '张，卡背底纹', entriesOf('back').length, '张');
 }
 
-// 退出前先把 stdout 冲干净：管道里 process.exit() 会把还没 flush 的 console.log 吃掉，
-// 外面看到的输出就是空的（实测 --dry 走管道时一行都不打印）。
+// 退出前先把 stdout 冲干净：管道里 process.exit() 会把还没 flush 的 console.log 吃掉。
 async function flushExit(code) {
   try { await new Promise(function (res) { process.stdout.write('', res); }); } catch (e) { /* 忽略 */ }
   process.exit(code);
+}
+
+// ---------- 生图通道 ----------
+const stats = { retries: 0, fails: 0, errors: [] };
+async function genOnce(prompt, model) {
+  const t0 = Date.now();
+  const res = await fetch(ENDPOINT, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + API_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: model, prompt: prompt, size: SIZE, n: 1 })
+  });
+  const text = await res.text();
+  if (res.status !== 200) {
+    const e = new Error('HTTP ' + res.status + ' ' + text.slice(0, 200));
+    e.status = res.status;
+    throw e;
+  }
+  let j;
+  try { j = JSON.parse(text); } catch (e) { throw new Error('响应不是 JSON：' + text.slice(0, 200)); }
+  const url = j && j.data && j.data[0] && j.data[0].url;
+  if (!url) throw new Error('响应里没有 data[0].url：' + text.slice(0, 200));
+  return { url: url, model: (j.model || model), ms: Date.now() - t0 };
+}
+async function genWithRetry(prompt, model, key, v) {
+  let last = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await genOnce(prompt, model);
+    } catch (e) {
+      last = e;
+      stats.retries++;
+      const wait = e.status === 429 ? 15000 : 4000;
+      console.log('  retry', key, 'v' + v, model, 'attempt ' + (attempt + 1), (e && e.message) || String(e));
+      await new Promise(function (r) { setTimeout(r, wait); });
+    }
+  }
+  stats.fails++;
+  stats.errors.push({ key: key, v: v, model: model, err: (last && last.message) || String(last) });
+  return null;
+}
+async function download(url) {
+  // TOS 直链不稳定：空 UA 会 ECONNRESET，偶发 CONNECT_TIMEOUT，必须带 UA / Accept 并重试
+  let last = null;
+  for (let i = 0; i < 5; i++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' } });
+      if (!res.ok) throw new Error('下载失败 HTTP ' + res.status);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length <= MIN_BYTES) throw new Error('下载内容过小 ' + buf.length + 'B');
+      const ct = res.headers && res.headers.get ? res.headers.get('content-type') : '';
+      return { buf: buf, ct: ct };
+    } catch (e) {
+      last = e;
+      stats.retries++;
+      await new Promise(function (r) { setTimeout(r, 1500 * (i + 1)); });
+    }
+  }
+  throw last;
 }
 
 // ---------- 主流程 ----------
 const total = LIST.length;
 const todo = LIST.filter(function (it) { return !isDone(it.key); });
 console.log('清单', total, '条，已完成', total - todo.length, '条，待生成', todo.length, '条 → 输出目录', OUT);
+console.log('模型', MODELS.join(', '), '| 每 key 候选', VARIANTS, '张 | 并发', CONCURRENCY, '| 尺寸', W + 'x' + H);
 if (DRY) {
   todo.forEach(function (it) { console.log('  TODO', it.key, '(' + it.kind + ')'); });
   console.log('dry-run 结束');
   await flushExit(0);
 }
 
-// --convert-only：只把 raw/ 里的原图重压成 webp
-if (CONVERT_ONLY) {
-  let n = 0;
-  for (const it of LIST) {
-    const hit = EXTS.map(function (e) { return path.join(RAW, it.key + '.' + e); }).filter(function (f) { return fs.existsSync(f); })[0];
-    if (!hit) continue;
-    const buf = fs.readFileSync(hit);
-    if (buf.length <= MIN_BYTES) continue;
-    const ext = extOf(buf, '');
-    const r = await toWebp(buf, ext, it.w, it.h);
-    if (!r) break;
-    const target = path.join(OUT, it.key + '.webp');
-    fs.writeFileSync(target, r.buf);
-    console.log('convert', it.key, buf.length + 'B →', r.buf.length + 'B', 'q=' + r.q, it.w + 'x' + it.h);
-    n++;
+const report = {};
+let picked = 0;
+
+async function handle(item) {
+  const cands = [];
+  for (let v = 1; v <= VARIANTS; v++) {
+    const hit = findRaw(item.key, v);
+    if (hit) { cands.push({ v: v, file: hit.file, ext: hit.ext, model: 'cached', ms: 0 }); continue; }
+    if (CONVERT_ONLY) continue;
+    const model = MODELS[(v - 1) % MODELS.length];
+    const g = await genWithRetry(item.prompt, model, item.key, v);
+    if (!g) continue;
+    try {
+      const dl = await download(g.url);
+      if (dl.buf.length <= MIN_BYTES) { console.log('  TOOSMALL', item.key, 'v' + v, dl.buf.length + 'B'); continue; }
+      const ext = extOf(dl.buf, dl.ct);
+      const rawFile = path.join(RAW, item.key + '__v' + v + '.' + ext);
+      fs.writeFileSync(rawFile, dl.buf);
+      cands.push({ v: v, file: rawFile, ext: ext, model: g.model, ms: g.ms, raw: dl.buf.length });
+      console.log('  gen', item.key, 'v' + v, model, (g.ms / 1000).toFixed(1) + 's', dl.buf.length + 'B');
+    } catch (e) {
+      console.log('  DLERR', item.key, 'v' + v, (e && e.message) || String(e));
+    }
   }
-  await closeConverter();
+  if (!cands.length) { console.log('FAIL', item.key, '没有可用候选'); return; }
+
+  // 转 webp + 评分，挑中央最空的那张
+  let best = null;
+  for (const c of cands) {
+    const buf = fs.readFileSync(c.file);
+    const sc = await blankScore(buf, c.ext, item.w, item.h);
+    const wb = await toWebp(buf, c.ext, item.w, item.h);
+    if (!wb) { console.log('FAIL', item.key, 'Chromium 不可用'); return; }
+    c.score = sc ? sc.ratio : null;
+    c.center = sc ? sc.center : null;
+    c.outer = sc ? sc.outer : null;
+    c.webp = wb.buf;
+    c.q = wb.q;
+    c.outBytes = wb.buf.length;
+    if (!best || (c.score != null && (best.score == null || c.score < best.score))) best = c;
+  }
+  const target = path.join(OUT, item.key + '.webp');
+  fs.writeFileSync(target, best.webp);
+  picked++;
+  // 每落一张就立刻回填登记表：中途被打断 / 手动 kill 时，已经生成的图也能被 game.js 的 bgImg() 查到
   if (BACKFILL) backfill();
-  console.log('convert-only 完成，共', n, '张');
-  await flushExit(0);
+  report[item.key] = {
+    kind: item.kind, file: path.basename(target), bytes: best.outBytes, q: best.q,
+    model: best.model, variant: best.v, ms: best.ms, rawBytes: best.raw || null,
+    blankRatio: best.score == null ? null : Number(best.score.toFixed(4)),
+    candidates: cands.map(function (c) {
+      return { v: c.v, model: c.model, score: c.score == null ? null : Number(c.score.toFixed(4)), outBytes: c.outBytes, q: c.q };
+    })
+  };
+  console.log('ok', item.key, 'v' + best.v, best.model, best.outBytes + 'B', 'q=' + best.q,
+    'blank=' + (best.score == null ? '?' : best.score.toFixed(3)),
+    best.score == null ? '' : ('(center ' + best.center.toFixed(2) + ' / outer ' + best.outer.toFixed(2) + ')'));
 }
 
 if (!todo.length) {
@@ -304,79 +480,27 @@ if (!todo.length) {
   await flushExit(0);
 }
 
-// 风控电路还开着就别试了，直接退出（省时间）
-try {
-  const left = typeof db.W === 'function' ? db.W() : 0;
-  if (left > 0) {
-    console.error('本地风控电路还开着，剩余约 ' + Math.ceil(left / 60000) + ' 分钟 —— 现在重试只会白烧时间。');
-    console.error('人机验证通过后可执行清除冷却的命令，或等冷却结束后再跑本脚本。');
-    await flushExit(3);
-  }
-} catch (e) { /* 读不到就当没开 */ }
-
-const cred = db._t();
-if (!cred.ok) { console.error('credentials FAIL:', cred.reason); await flushExit(2); }
-
-let ok = 0, fail = 0, skipped = total - todo.length, stopped = '';
-for (const item of todo) {
-  const ac = new AbortController();
-  const timer = setTimeout(function () { ac.abort(); }, 240000);
-  try {
-    const r = await db.G(item.prompt, {
-      skill: 'imageGen',
-      modelKey: 'image-gen',
-      credentials: cred,
-      signal: ac.signal
-    });
-    const img = (r.images || [])[0];
-    if (!img || !img.url) {
-      console.log('NOIMAGE', item.key, '| text:', JSON.stringify(r.text || '').slice(0, 160));
-      fail++;
-      continue;
+// 并发池
+let idx = 0;
+async function worker() {
+  while (idx < todo.length) {
+    const item = todo[idx++];
+    try { await handle(item); } catch (e) {
+      console.log('ERR', item.key, (e && e.message) || String(e));
     }
-    const res = await fetch(img.url);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length <= MIN_BYTES) {
-      console.log('TOOSMALL', item.key, buf.length + 'B');
-      fail++;
-      continue;
-    }
-    const ext = extOf(buf, res.headers && res.headers.get ? res.headers.get('content-type') : '');
-    // 原图先存 raw/，再压成 webp 落到 OUT
-    const rawFile = path.join(RAW, item.key + '.' + ext);
-    fs.writeFileSync(rawFile, buf);
-    const conv2 = await toWebp(buf, ext, item.w, item.h);
-    if (conv2) {
-      const target = path.join(OUT, item.key + '.webp');
-      fs.writeFileSync(target, conv2.buf);
-      console.log('ok', item.key, buf.length + 'B →', conv2.buf.length + 'B', 'q=' + conv2.q,
-        item.w + 'x' + item.h, 'webp', 'n=' + (r.images || []).length);
-    } else {
-      const target = path.join(OUT, item.key + '.' + ext);
-      fs.writeFileSync(target, buf);
-      console.log('ok', item.key, buf.length + 'B', (img.width || '?') + 'x' + (img.height || '?'), ext, '（未压缩）');
-    }
-    ok++;
-  } catch (e) {
-    const code = e && e.code != null ? e.code : '';
-    const rl = !!(e && e.rateLimited);
-    console.log('ERR', item.key, code, rl ? '[rateLimited]' : '', (e && e.message) || String(e));
-    fail++;
-    if (rl) {
-      stopped = 'rateLimited';
-      console.log('--- 触发风控，立刻停止，不重试 ---');
-      try {
-        const left = typeof db.W === 'function' ? db.W() : 0;
-        if (left > 0) console.log('本地冷却剩余约 ' + Math.ceil(left / 60000) + ' 分钟');
-      } catch (e2) {}
-      break;
-    }
-    if (e && e.name === 'AbortError') { stopped = 'timeout'; console.log('--- 单张超时，停止 ---'); break; }
-  } finally {
-    clearTimeout(timer);
   }
 }
+const workers = [];
+for (let i = 0; i < Math.min(CONCURRENCY, todo.length); i++) workers.push(worker());
+await Promise.all(workers);
+
 await closeConverter();
 if (BACKFILL) backfill();
-console.log('done ok=' + ok + ' fail=' + fail + ' skipped=' + skipped + (stopped ? ' stopped=' + stopped : ''));
-await flushExit(ok > 0 || !stopped ? 0 : 4);
+try {
+  let prev = {};
+  if (fs.existsSync(REPORT)) { try { prev = JSON.parse(fs.readFileSync(REPORT, 'utf8')); } catch (e) {} }
+  fs.writeFileSync(REPORT, JSON.stringify(Object.assign({}, prev, report), null, 2) + '\n');
+} catch (e) { console.log('报告写盘失败：', e.message); }
+console.log('done picked=' + picked + ' retries=' + stats.retries + ' fails=' + stats.fails +
+  (stats.errors.length ? ' errors=' + JSON.stringify(stats.errors).slice(0, 600) : ''));
+await flushExit(0);

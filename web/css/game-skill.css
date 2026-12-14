@@ -41,6 +41,7 @@
   background:var(--surface);
   border:1px solid var(--rc,#8a94a6);
   color:var(--ink);
+  transition:opacity 180ms ease;
 }
 .gsk-face.rar-SR{border-width:2px}
 .gsk-face.rar-SSR{border-width:2px}
@@ -134,6 +135,8 @@
 }
 .gsk-face.rar-SSR .gsk-shine{opacity:1;animation:gskSweep 3.2s ease-in-out infinite}
 .gsk-face.rar-UR .gsk-shine{opacity:1;animation:gskSweep 2.2s ease-in-out infinite}
+/* 卡背翻开后卡面 opacity 0 不可见：停掉扫光，别让隐藏的卡面继续跑无限循环 */
+.gsk-card.back-on .gsk-shine{animation:none}
 @keyframes gskSweep{
   0%{transform:translateX(-130%);opacity:0}
   20%{opacity:1}
@@ -156,7 +159,7 @@
 .gsk-back.rar-SSR{border-width:2px}
 .gsk-back.rar-UR{border-width:3px}
 .gsk-card.back-on .gsk-back{opacity:1;transform:none;pointer-events:auto}
-.gsk-card.back-on .gsk-face{opacity:0;transition:opacity 180ms ease}
+.gsk-card.back-on .gsk-face{opacity:0}
 
 /* 四角回纹（多重背景画在四个角上，不占 DOM） */
 .gsk-back::after{
@@ -253,5 +256,6 @@
 .gsk-more b{font-family:var(--num,system-ui);color:var(--ink2)}
 
 @media (prefers-reduced-motion:reduce){
-  .gsk-shine,.gsk-tile::after{animation:none;opacity:0}
+  .gsk-shine,.gsk-tile::after{animation:none!important;opacity:0!important}
+  .gsk-face,.gsk-back{transition:none!important}
 }

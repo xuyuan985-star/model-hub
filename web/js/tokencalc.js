@@ -150,7 +150,7 @@
             : (o.b > 0 ? Math.max(6, 100 * minT / o.b) : 100);
           var sub = (pr.source === 'platform' ? esc(pr.platform) : '官方标价') +
             (inTok > 0 && r.one ? ' · 单次 ' + K.money(r.one.total) + (r.one.noCachePrice ? ' · 无缓存价' : '') : ' · 入 ' + C.money(pr.i) + ' / 出 ' + C.money(pr.o));
-          return '<button class="row calc-row" data-tci="' + i + '">' + seal(i + 1) +
+          return '<button class="row calc-row' + (i < 3 ? ' pod pod-' + (i + 1) : '') + '" data-tci="' + i + '">' + seal(i + 1) +
             '<div class="mid"><div class="nm">' + logo(o.creator) + '<span class="nt">' + esc(o.name) + (o.fav ? ' ★' : '') + '</span></div>' +
             '<div class="sub">' + sub + '</div>' +
             '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
@@ -160,24 +160,36 @@
         if ($('#tcToPlan')) $('#tcToPlan').onclick = function () { st.rankMode = 'price'; st.priceMode = 'calc'; if (setCalcMode) setCalcMode('plan'); render(); };
         resBox.onclick = function (e) {
           var b = e.target.closest('[data-tci]'); if (!b) return;
-          var item = shown[+b.getAttribute('data-tci')];
+          var idx = +b.getAttribute('data-tci'), item = shown[idx];
           if (!item) return;
           var o = item.o, one = item.one;
-          openSheet('<h2>' + esc(o.name) + '</h2>' +
-            '<p class="mut" style="margin:-4px 0 10px">' + esc(o.creator) + ' · ' + (o.price.source === 'platform' ? esc(o.price.platform) + ' 报价' : '官方标价') + '</p>' +
+          // 名次 / 比最贵便宜多少：与中文榜、设计场景榜的详情页同一套「左大数字 + 右三行」头部
+          var pr = shown.length > 1 ? Math.round(shown.filter(function (x) { return (x.totalN || x.o.b) > (item.totalN || o.b); }).length / (shown.length - 1) * 100) : 0;
+          var src = o.price.source === 'platform' ? esc(o.price.platform) + ' 报价' : '官方标价';
+          openSheet('<h2 class="h2lg">' + logo(o.creator) + '<span>' + esc(o.name) + '</span></h2>' +
+            '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(o.creator) + ' · ' + src + '</p>' +
+            '<div class="ar-hero"><div class="ar-hero-l"><b>' + (inTok > 0 ? K.money(item.totalN) : C.money(o.b)) + '</b><small>' + (inTok > 0 ? n.toLocaleString() + ' 次' : '混合价') + '</small></div>' +
+            '<div class="ar-hero-r"><span>第 ' + (idx + 1) + ' 名 · 共 ' + shown.length + ' 个</span><span>比最贵便宜 ' + pr + '%</span>' +
+            '<span>' + (inTok > 0 ? '1 次 ' + (one ? K.money(one.total) : '—') : '入 ' + C.money(o.price.i) + ' / 出 ' + C.money(o.price.o)) + '</span></div></div>' +
+            '<div class="sec ar-sec" style="padding-left:0">计价明细</div>' +
             '<div class="kv"><span>文本估算输入</span><span>' + inTok.toLocaleString() + ' token</span></div>' +
             '<div class="kv"><span>推算输出（' + ratio.toFixed(1) + 'x）</span><span>' + outTok.toLocaleString() + ' token</span></div>' +
             '<div class="kv"><span>1 次调用</span><span>' + (one ? K.money(one.total) : '—') + '</span></div>' +
             '<div class="kv"><span>' + n.toLocaleString() + ' 次调用</span><span>' + (one ? K.money(item.totalN) : '—') + '</span></div>' +
             (one && one.cacheSaved > 0 ? '<div class="kv"><span>缓存省下</span><span>' + K.money(one.cacheSaved) + ' / 次</span></div>' : '') +
-            '<div class="btns"><button class="btn main" id="cl">关闭</button></div>', function () { $('#cl').onclick = closeSheet; });
+            '<div class="btns"><button class="btn main" id="cl">关闭</button></div>',
+          function (el) { var c = (el || document).querySelector('#cl'); if (c) c.onclick = closeSheet; });
         };
       }
       paintRes();
 
       function tcParamsDlg() {
-        if (!openDlg) return;
-        var htmlDlg = '<h3>文本算费用参数</h3>' +
+        // app.js 注册本视图时只传了 openSheet / closeSheet，没传 openDlg / closeDlg：
+        // 以前这里直接 return，「参数」按钮点了没反应。优先用居中对话框，没传就退回底部 sheet。
+        var opener = openDlg || openSheet, closer = openDlg ? closeDlg : closeSheet;
+        if (!opener) return;
+        var htmlDlg = '<div class="tc-params">' + (openDlg ? '<h3>' : '<h2>') + '文本算费用参数' + (openDlg ? '</h3>' : '</h2>') +
+          '<p class="dsub">按粘贴的文本估算 token，再乘真实报价；估算误差 ±10~15%，仅作量级参考。</p>' +
           '<p class="dgrp">估算模式</p><div class="dgrid">' +
           '<button class="chip" data-cm="plan">按月用量算</button>' +
           '<button class="chip on" data-cm="token">按文本算</button></div>' +
@@ -186,12 +198,13 @@
           '<p class="dgrp">缓存命中率</p><div class="dgrid" id="tcCc">' + CACHE_CHIPS.map(function (v) {
             return '<button class="chip' + (Math.round(tc.cache) === v ? ' on' : '') + '" data-ch="' + v + '">' + v + '%</button>';
           }).join('') + '</div>' +
-          '<div class="dbtns"><button class="btn main" id="fCl">完成</button></div>';
-        openDlg(htmlDlg, function (d) {
+          '<div class="dbtns"><button class="btn main" id="fCl">完成</button></div></div>';
+        opener(htmlDlg, function (d) {
+          if (!d) d = document;
           d.onclick = function (e) {
             var cm = e.target.closest('[data-cm]');
             if (cm && cm.getAttribute('data-cm') === 'plan') {
-              closeDlg(); st.rankMode = 'price'; st.priceMode = 'calc'; if (setCalcMode) setCalcMode('plan'); render(); return;
+              closer(); st.rankMode = 'price'; st.priceMode = 'calc'; if (setCalcMode) setCalcMode('plan'); render(); return;
             }
             var ch = e.target.closest('[data-ch]');
             if (ch) {
@@ -199,7 +212,7 @@
               Array.prototype.forEach.call(d.querySelectorAll('#tcCc .chip'), function (x) { x.classList.toggle('on', +x.getAttribute('data-ch') === Math.round(tc.cache)); });
               paintRes(); return;
             }
-            if (e.target.id === 'fCl') closeDlg();
+            if (e.target.id === 'fCl') closer();
           };
           ['tcIn', 'tcOut', 'tcReqs'].forEach(function (id) {
             var el = $('#' + id, d); if (!el) return;

@@ -33,9 +33,21 @@
     try { reduced = !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { reduced = false; }
   }
 
-  /** 为角色寻找像素立绘或厂商 logo 图片（带内存缓存，不重复加载） */
-  function spriteOf(c) {
-    if (!c) return null;
+  // ==================== vcard 补图接入（与 game.js vcardOf 同口径） ====================
+  // px-bg.js 的 PX_VCARD[模型 key] = 不带扩展名的文件名。对决卡槽里的立绘只有 ≤36px，
+  // 所以走缩略图 assets/vcards/thumb/<file>.webp（144×192），不拉 540×720 主图。
+  var warned = {};
+  function warnOnce(key, msg) {
+    if (warned[key]) return;
+    warned[key] = 1;
+    try { if (w.console && w.console.warn) w.console.warn(msg); } catch (e) {}
+  }
+  function vcardOf(c) {
+    var k = c ? c.key : '';
+    var v = (k != null && w.PX_VCARD && Object.prototype.hasOwnProperty.call(w.PX_VCARD, k)) ? w.PX_VCARD[k] : '';
+    return (typeof v === 'string' && v) ? v : '';
+  }
+  function legacySprite(c) {
     var src = '';
     try {
       if (w.Game && typeof w.Game.pxCard === 'function') {
@@ -44,14 +56,38 @@
       }
       if (!src && w.LOGOS && w.LOGOS[c.creator]) src = 'assets/logos/' + w.LOGOS[c.creator];
     } catch (e) {}
-    if (!src) return null;
-    if (imgCache[src]) return imgCache[src].ok ? imgCache[src].img : null;
-    var rec = { img: new Image(), ok: false };
+    return src;
+  }
+
+  /** 为角色寻找补图 / 像素立绘 / 厂商 logo（带内存缓存，不重复加载）。
+   *  返回 { img, ok, src }：有角色就一定有记录（不再因为「既没像素小人也没 logo」而永久空白）；
+   *  img 要等 ok 为真才能 drawImage。补图文件缺失时自动回落原图并 warn 一次。 */
+  function spriteOf(c) {
+    if (!c) return null;
+    var vc = '', src = '';
+    try {
+      vc = vcardOf(c);
+      if (vc) src = 'assets/vcards/thumb/' + vc + '.webp';
+      if (!src) src = legacySprite(c);
+    } catch (e) {}
+    if (!src) return { img: null, ok: false, src: '' };
+    if (imgCache[src]) return imgCache[src];
+    var rec = { img: new Image(), ok: false, src: src, usedFb: false, dead: false };
     imgCache[src] = rec;
     rec.img.onload = function () { rec.ok = true; };
-    rec.img.onerror = function () { rec.ok = false; };
+    rec.img.onerror = function () {
+      if (!vc || rec.usedFb) { rec.dead = true; return; }
+      rec.usedFb = true;
+      warnOnce(src, '[duel-stage] 补图缺失，回落原图：' + src);
+      var alt = legacySprite(c);
+      if (!alt) { rec.dead = true; return; }
+      var im2 = new Image();
+      im2.onload = function () { rec.img = im2; rec.ok = true; rec.src = alt; };
+      im2.onerror = function () { rec.dead = true; };
+      im2.src = alt;
+    };
     rec.img.src = src;
-    return null;
+    return rec;
   }
 
   /** 计算某个角色卡槽在画布上的中心坐标 */
@@ -209,13 +245,20 @@
     g.strokeStyle = p.act ? elCol : 'rgba(255,255,255,0.16)';
     g.stroke();
 
-    // 像素立绘 / 厂商 logo
+    // 补图 / 像素立绘 / 厂商 logo
     var sp = spriteOf(c);
     var sz = Math.min(36, cardH * 0.52);
-    if (sp) {
+    if (sp && sp.ok && sp.img) {
+      // 像素小人与 logo 是方形；补图是 144×192 竖版，按原图宽高比收进 sz×sz 的框里
+      var iw = sp.img.naturalWidth || sp.img.width || sz;
+      var ih = sp.img.naturalHeight || sp.img.height || sz;
+      var bw = sz, bh = sz;
+      if (iw && ih && iw !== ih) {
+        if (iw > ih) { bh = Math.round(sz * ih / iw); } else { bw = Math.round(sz * iw / ih); }
+      }
       g.save();
-      g.imageSmoothingEnabled = false;
-      g.drawImage(sp, p.x - sz / 2, y + 6, sz, sz);
+      g.imageSmoothingEnabled = sp.src.indexOf('assets/vcards/') === 0;   // 只有补图走平滑，像素小人保持硬边
+      g.drawImage(sp.img, p.x - bw / 2, y + 6 + (sz - bh) / 2, bw, bh);
       g.restore();
     } else {
       g.fillStyle = 'rgba(255,255,255,0.12)';

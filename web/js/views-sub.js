@@ -49,6 +49,16 @@
     var page = A.page, st = A.st, toast = A.toast, openSheet = A.openSheet, closeSheet = A.closeSheet;
     var confirmSheet = A.confirmSheet, render = A.render, debounce = A.debounce, modelSheet = A.modelSheet;
     var openDlg = A.openDlg, closeDlg = A.closeDlg;
+    // ---------- 子页面衔接（t43）：换榜 / 加载态→数据态 才给列表项开 stagger ----------
+    var lastSub = '', lastSubKind = '';
+    function subNav(kind) {
+      var key = (st.rankMode || '') + '|' + (st.priceMode || '');
+      var nav = key !== lastSub || (kind === 'data' && lastSubKind === 'load');
+      lastSub = key; lastSubKind = kind;
+      return nav ? ' sp-nav' : '';
+    }
+    /** 局部重绘（算费用结果区）不再重播入场 */
+    function disarmNav() { var r = page.querySelector('.sp'); if (r) r.classList.remove('sp-nav'); }
 
     /**
      * 子榜的筛选面板（t11 权重布局）：地区 / 排序从页面头部收进这一个 wide 弹窗。
@@ -84,7 +94,7 @@
           }
           if (e.target.id === 'fCl') closeDlg();
         };
-      }, 'wide');
+      }, 'wide sp');
     }
     /** 筛选按钮：有生效条件时高亮并带小红点（与大语言榜 / 智能体榜同一套交互） */
     function fBtn(kind) {
@@ -114,9 +124,9 @@
       var s = C.sources.aa_providers;
       if (!s.data && !s.refreshing && !s.error) C.refresh('aa_providers', false);
       if (!s.data) {
-        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + (s.error
-          ? '<div class="empty"><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryP">重试</button></div></div>'
-          : '<div class="empty"><b>正在获取供应商速度榜…</b><p>拉取各家 API 托管商的实测吐字速度、首字延迟与报价。</p></div>');
+        page.innerHTML = '<div class="sp' + subNav('load') + '"><div class="rk-tabs">' + topSeg + '</div>' + (s.error
+          ? '<div class="empty"><i class="sp-ico">!</i><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryP">重试</button></div></div>'
+          : '<div class="empty"><div class="sp-load"><i></i><i></i><i></i></div><b>正在获取供应商速度榜…</b><p>拉取各家 API 托管商的实测吐字速度、首字延迟与报价。</p></div>') + '</div>';
         if ($('#retryP')) $('#retryP').onclick = function () { C.refresh('aa_providers', true); render(); };
         bindSeg('.seg', 'data-rm', 'rankMode');
         return;
@@ -135,7 +145,7 @@
       var maxV = shown.length ? Math.max.apply(null, shown.map(function (r) { return pSort === 'speed' ? r.speed : pSort === 'ttft' ? r.ttft : r.pBlend; })) : 1;
       var minV = shown.length ? Math.min.apply(null, shown.map(function (r) { return pSort === 'speed' ? r.speed : pSort === 'ttft' ? r.ttft : r.pBlend; })) : 1;
 
-      var html =
+      var html = '<div class="sp' + subNav('data') + '">' +
         '<div class="rk-search">' + searchBox('provQ', st.provQ, '搜模型或托管商（如 DeepSeek、Groq）') + fBtn('prov') + '</div>' +
         '<div class="rk-tabs">' + topSeg + '</div>' +
         '<div class="hint"><span>' + rows.length + ' 个托管节点</span><span>按模型搜可比各家速度</span></div>';
@@ -148,8 +158,9 @@
           '<div class="sub">' + esc(r.host) + (r.pBlend != null ? ' · ' + C.money(r.pBlend) : '') + (r.ttft != null ? ' · 首字 ' + fmtNum(r.ttft, 1) + 's' : '') + '</div>' +
           '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
           '<div class="val">' + val + '<small>' + unit + '</small></div></button>';
-      }).join('') + '</div>' : '<div class="empty"><b>没有匹配的节点</b></div>';
+      }).join('') + '</div>' : '<div class="empty"><i class="sp-ico">?</i><b>没有匹配的节点</b><p>换个地区或排序，或清掉搜索词。</p></div>';
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreP">再看 ' + Math.min(40, rows.length - shown.length) + ' 条</button></div>';
+      html += '</div>';
 
       page.innerHTML = html;
       bindSeg('.seg', 'data-rm', 'rankMode');
@@ -161,13 +172,13 @@
       if (lst) lst.addEventListener('click', function (e) {
         var b = e.target.closest('[data-pi]'); if (!b) return;
         var r = shown[+b.getAttribute('data-pi')];
-        openSheet('<h2>' + esc(r.model) + '</h2><p class="mut" style="margin:-4px 0 10px">托管商：' + esc(r.host) + (r.creator ? ' · 原厂 ' + esc(r.creator) : '') + '</p>' +
+        openSheet('<div class="sp sp-sheet"><h2>' + esc(r.model) + '</h2><p class="sp-sub">托管商：' + esc(r.host) + (r.creator ? ' · 原厂 ' + esc(r.creator) : '') + '</p>' +
           '<div class="kv"><span>吐字速度</span><span>' + (r.speed != null ? fmtNum(r.speed, 1) + ' 字/秒' : '—') + '</span></div>' +
           '<div class="kv"><span>首字延迟</span><span>' + (r.ttft != null ? fmtNum(r.ttft, 2) + ' 秒' : '—') + '</span></div>' +
           '<div class="kv"><span>输入 / 输出（每百万字）</span><span>' + C.money(r.pIn) + ' / ' + C.money(r.pOut) + '</span></div>' +
           '<div class="kv"><span>上下文窗口</span><span>' + fmtCtx(r.ctx) + '</span></div>' +
           (r.ii != null ? '<div class="kv"><span>原模型智能指数</span><span>' + fmtNum(r.ii, 1) + '</span></div>' : '') +
-          '<div class="btns"><button class="btn main" id="sameM">同模型换别家比速</button><button class="btn" id="cl">关闭</button></div>', function () {
+          '<div class="btns"><button class="btn main" id="sameM">同模型换别家比速</button><button class="btn" id="cl">关闭</button></div></div>', function () {
           $('#sameM').onclick = function () { st.provQ = r.model.replace(/\([^)]*\)/g, '').trim(); closeSheet(); render(); };
           $('#cl').onclick = closeSheet;
         });
@@ -181,9 +192,9 @@
       var sid = 'aa_' + kind, s = C.sources[sid];
       if (!s.data && !s.refreshing && !s.error) C.refresh(sid, false);
       if (!s.data) {
-        page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + (s.error
-          ? '<div class="empty"><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryM">重试</button></div></div>'
-          : '<div class="empty"><b>正在获取' + (kind === 't2i' ? '生图' : '视频') + '榜…</b></div>');
+        page.innerHTML = '<div class="sp' + subNav('load') + '"><div class="rk-tabs">' + topSeg + '</div>' + (s.error
+          ? '<div class="empty"><i class="sp-ico">!</i><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryM">重试</button></div></div>'
+          : '<div class="empty"><div class="sp-load"><i></i><i></i><i></i></div><b>正在获取' + (kind === 't2i' ? '生图' : '视频') + '榜…</b></div>') + '</div>';
         if ($('#retryM')) $('#retryM').onclick = function () { C.refresh(sid, true); render(); };
         bindSeg('.seg', 'data-rm', 'rankMode');
         return;
@@ -196,7 +207,7 @@
       }
       var shown = rows.slice(0, st.rankLimit || 60);
       var maxE = rows.length ? rows[0].elo : 1300, minE = rows.length ? Math.max(800, rows[rows.length - 1].elo - 40) : 900;
-      var html =
+      var html = '<div class="sp' + subNav('data') + '">' +
         '<div class="rk-search">' + searchBox('mediaQ', st.mediaQ, '搜索' + (kind === 't2i' ? '生图' : '视频') + '模型或厂商') + fBtn(kind) + '</div>' +
         '<div class="rk-tabs">' + topSeg + '</div>' +
         '<div class="hint"><span>Artificial Analysis ' + (kind === 't2i' ? '文生图 Elo' : '文生视频 Elo') + ' · ' + rows.length + ' 款</span><span>' + (s.data.source === 'api' ? '官方接口' : '公开榜') + '</span></div>';
@@ -207,8 +218,9 @@
           '<div class="sub">' + [r.creator, r.price != null ? C.money(r.price) + r.priceUnit : '', r.ow ? '开源' : '', r.rd || ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
           '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
           '<div class="val">' + r.elo + '<small>Elo</small></div></button>';
-      }).join('') + '</div>' : '<div class="empty"><b>没有符合的模型</b></div>';
+      }).join('') + '</div>' : '<div class="empty"><i class="sp-ico">?</i><b>没有符合的模型</b><p>换个地区，或清掉搜索词。</p></div>';
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreM">再看 ' + Math.min(40, rows.length - shown.length) + ' 款</button></div>';
+      html += '</div>';
 
       page.innerHTML = html;
       bindSeg('.seg', 'data-rm', 'rankMode');
@@ -220,13 +232,13 @@
       if (lst) lst.addEventListener('click', function (e) {
         var b = e.target.closest('[data-mi]'); if (!b) return;
         var r = shown[+b.getAttribute('data-mi')];
-        openSheet('<h2 class="h2lg">' + logo(r.creator, 'lg2') + '<span>' + esc(r.name) + '</span></h2>' +
+        openSheet('<div class="sp sp-sheet"><h2 class="h2lg">' + logo(r.creator, 'lg2') + '<span>' + esc(r.name) + '</span></h2>' +
           '<div class="kv"><span>Arena Elo</span><span>' + r.elo + '</span></div>' +
           '<div class="kv"><span>厂商</span><span>' + esc(r.creator || '—') + '</span></div>' +
           '<div class="kv"><span>参考价</span><span>' + (r.price != null ? C.money(r.price) + r.priceUnit : '—') + '</span></div>' +
           '<div class="kv"><span>发布日期</span><span>' + esc(r.rd || '—') + '</span></div>' +
           (r.appearances ? '<div class="kv"><span>盲测投票数</span><span>' + r.appearances + '</span></div>' : '') +
-          '<div class="btns"><button class="btn" id="cl">关闭</button></div>', function () { $('#cl').onclick = closeSheet; });
+          '<div class="btns"><button class="btn" id="cl">关闭</button></div></div>', function () { $('#cl').onclick = closeSheet; });
       });
     }
 
@@ -255,14 +267,14 @@
           if (e.target.id === 'fClr') { st.cmpSort = 'hot'; st.cmpPinOnly = false; st.cmpQ = ''; st.rankLimit = 50; render(); repaint(); return; }
           if (e.target.id === 'fCl') closeDlg();
         };
-      }, 'wide');
+      }, 'wide sp');
     }
 
     function viewPriceCompare(ctx) {
       var hdr = typeof ctx === 'string' ? function (s) { return ctx + '<div class="tools">' + s + '</div>'; } : ctx.header;
       var gv = ctx && ctx.guessVendor ? ctx.guessVendor : function (n) { return n; };
       var list = getCmpIndex();
-      if (!list.length) { page.innerHTML = hdr(searchBox('cmpQ', st.cmpQ, '搜模型名比全网价')) + '<div class="empty"><b>正在整理比价数据</b></div>'; bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
+      if (!list.length) { page.innerHTML = '<div class="sp' + subNav('load') + '">' + hdr(searchBox('cmpQ', st.cmpQ, '搜模型名比全网价')) + '<div class="empty"><div class="sp-load"><i></i><i></i><i></i></div><b>正在整理比价数据</b></div></div>'; bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode'); return; }
       var rows = list.slice();
       if (st.cmpPinOnly) rows = rows.filter(function (g) { return g.pinCount > 0; });
       if (st.cmpQ) {
@@ -276,7 +288,7 @@
       var fOn = sort !== 'hot' || !!st.cmpPinOnly;
       var maxSave = shown.reduce(function (m, g) { return Math.max(m, g.savePct || 0); }, 10);
 
-      var html = hdr(
+      var html = '<div class="sp' + subNav('data') + '">' + hdr(
         searchBox('cmpQ', st.cmpQ, '搜索跨平台比价模型') + '<button class="rk-fbtn' + (fOn ? ' on' : '') + '" id="fBtn">' + icoSteer() + '筛选' + (fOn ? '<i class="rk-fdot"></i>' : '') + '</button>',
         '<div class="hint"><span>' + rows.length + ' 款跨平台比价 · 混合 ' + C.settings.blend + ':1</span><span>点击查看各平台价差</span></div>'
       );
@@ -288,9 +300,9 @@
           '<div class="sub">' + g.offers.length + ' 家在售 · 最低 ' + esc(g.best.pname) + (g.savePct >= 5 ? ' · 省 ' + g.savePct + '%' : '') + '</div>' +
           '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
           '<div class="val">' + (g.minB > 0 ? C.money(g.minB) : '—') + '<small>最低混合</small></div></button>';
-      }).join('') + '</div>' : '<div class="empty"><b>没找到这个模型</b></div>';
+      }).join('') + '</div>' : '<div class="empty"><i class="sp-ico">?</i><b>没找到这个模型</b><p>换个关键词，或清掉筛选条件。</p></div>';
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreG">再看 ' + Math.min(40, rows.length - shown.length) + ' 款</button></div>';
-      html += '<p class="foot">共 ' + rows.length + ' 款模型 · 同模型跨平台按混合价从低到高对比</p>';
+      html += '<p class="foot">共 ' + rows.length + ' 款模型 · 同模型跨平台按混合价从低到高对比</p></div>';
 
       page.innerHTML = html;
       bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
@@ -302,28 +314,28 @@
       if (lst) lst.addEventListener('click', function (e) {
         var b = e.target.closest('[data-gi]'); if (!b) return;
         var g = shown[+b.getAttribute('data-gi')];
-        openSheet('<h2>' + esc(g.name) + '</h2><p class="mut" style="margin:-4px 0 10px">共 ' + g.offers.length + ' 家平台在售，按混合价（' + C.settings.blend + ':1 输入输出）从低到高排</p>' +
-          '<div class="list boxed" style="margin:0">' + cmpOffers(g).slice(0, 30).map(function (o, idx) {
-            return '<div class="row" style="min-height:50px;padding:9px 12px"><div class="mid"><div class="nm"><span class="nt">' + esc(o.pname) +
+        openSheet('<div class="sp sp-sheet"><h2>' + esc(g.name) + '</h2><p class="sp-sub">共 ' + g.offers.length + ' 家平台在售，按混合价（' + C.settings.blend + ':1 输入输出）从低到高排</p>' +
+          '<div class="list boxed sp-cmp">' + cmpOffers(g).slice(0, 30).map(function (o, idx) {
+            return '<div class="row"><div class="mid"><div class="nm"><span class="nt">' + esc(o.pname) +
               (o.pin ? ' <span class="tag good">常用</span>' : '') + (idx === 0 && o.b > 0 ? ' <span class="tag zhu">最低</span>' : '') +
               (o.b > 0 ? '' : ' <span class="tag">套餐 / 免费</span>') + '</span></div>' +
               '<div class="sub">' + esc(o.id) + (o.cr != null ? ' · 缓存读 ' + C.money(o.cr) : '') + '</div></div>' +
               '<div class="pn big1">' + C.money(o.b) + '<small>混合</small></div>' +
               '<div class="pn">' + C.money(o.i) + '<small>输入</small></div><div class="pn">' + C.money(o.o) + '<small>输出</small></div></div>';
-          }).join('') + '</div><div class="btns"><button class="btn" id="cl">关闭</button></div>', function () { $('#cl').onclick = closeSheet; });
+          }).join('') + '</div><div class="btns"><button class="btn" id="cl">关闭</button></div></div>', function () { $('#cl').onclick = closeSheet; });
       });
     }
 
     // ---------- 4) 价格子视图：od / cc / oc 及主流订阅套餐 ----------
     function addPlanSheet() {
-      openSheet('<h2>添加自定义套餐</h2>' +
+      openSheet('<div class="sp sp-sheet"><h2>添加自定义套餐</h2>' +
         '<label class="fld"><span>平台名</span><input id="pg" placeholder="例如：某中转站包月"></label>' +
         '<label class="fld"><span>档位名</span><input id="pn" placeholder="例如：Pro 月卡"></label>' +
         '<label class="fld"><span>月费（美元 $）</span><input id="pu" type="number" step="0.1" placeholder="10"></label>' +
         '<label class="fld"><span>包含额度（美元 $，可选）</span><input id="pc" type="number" step="1" placeholder="100"></label>' +
         '<label class="fld"><span>包含模型说明</span><input id="pm" placeholder="例如：DeepSeek / Claude / GPT"></label>' +
         '<label class="fld"><span>支持 API 调用</span><select id="pa"><option value="1">支持 API</option><option value="0">仅客户端/网页</option></select></label>' +
-        '<div class="btns"><button class="btn main" id="ps">保存套餐</button><button class="btn" id="cl">取消</button></div>', function () {
+        '<div class="btns"><button class="btn main" id="ps">保存套餐</button><button class="btn" id="cl">取消</button></div></div>', function () {
         $('#cl').onclick = closeSheet;
         $('#ps').onclick = function () {
           try {
@@ -356,7 +368,7 @@
           if (e.target.id === 'addPlanDlg') { closeDlg(); addPlanSheet(); return; }
           if (e.target.id === 'fCl') closeDlg();
         };
-      }, 'wide');
+      }, 'wide sp');
     }
 
     function viewPlans(ctx) {
@@ -379,7 +391,7 @@
       var fOn = curG !== '全部' || apiMode !== 'all';
       var maxCredit = shown.reduce(function (m, x) { return Math.max(m, x.credit || 0); }, 100);
 
-      var html = hdr(
+      var html = '<div class="sp' + subNav('data') + '">' + hdr(
         searchBox('planQ', st.planQ, '搜索套餐或包含模型') + '<button class="rk-fbtn' + (fOn ? ' on' : '') + '" id="fBtn">' + icoSteer() + '筛选' + (fOn ? '<i class="rk-fdot"></i>' : '') + '</button>',
         '<div class="hint"><span>' + shown.length + ' 个套餐 · ' + esc(curG) + '</span><span>点开看模型清单 · 可自定义</span></div>'
       );
@@ -393,8 +405,8 @@
           '<div class="sub">' + (x.firstUsd ? '首月 ' + C.money(x.firstUsd, 0) + ' · ' : '') + (x.credit ? '含 ' + C.money(x.credit, 0) + ' 额度' : '额度未标注') + (mt ? ' · ' + mt[1] + ' 款模型' : '') + '</div>' +
           '<div class="bar-track"><div class="bar" style="width:' + pct.toFixed(1) + '%"></div></div></div>' +
           '<div class="val">' + C.money(x.usd, 0) + '<small>每月</small></div></button>';
-      }).join('') + '</div>' : '<div class="empty"><b>没有符合的套餐</b></div>';
-      html += '<p class="foot">支持本地新增中转站或订阅方案 · <button class="linkbtn" id="addPlan">＋ 添加自定义套餐</button></p>';
+      }).join('') + '</div>' : '<div class="empty"><i class="sp-ico">?</i><b>没有符合的套餐</b><p>换个平台分组或调用方式。</p></div>';
+      html += '<p class="foot">支持本地新增中转站或订阅方案 · <button class="linkbtn" id="addPlan">＋ 添加自定义套餐</button></p></div>';
 
       page.innerHTML = html;
       bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
@@ -406,14 +418,14 @@
         var b = e.target.closest('[data-pl]'); if (!b) return;
         var x = shown[+b.getAttribute('data-pl')];
         if (!x) return;
-        openSheet('<h2>' + esc(x.grp + ' · ' + x.name) + '</h2>' +
+        openSheet('<div class="sp sp-sheet"><h2>' + esc(x.grp + ' · ' + x.name) + '</h2>' +
           '<div class="kv"><span>月费</span><span>' + C.money(x.usd, 0) + '</span></div>' +
           '<div class="kv"><span>首月价</span><span>' + (x.firstUsd ? C.money(x.firstUsd, 0) : '同月费') + '</span></div>' +
           '<div class="kv"><span>包含额度</span><span>' + (x.credit ? C.money(x.credit, 0) : '未标注') + '</span></div>' +
           '<div class="kv"><span>API 调用</span><span>' + (x.api ? '支持' : '仅客户端 / 网页') + '</span></div>' +
-          (x.models ? '<div class="sec">包含模型</div><p style="margin:0;color:var(--ink)">' + esc(x.models) + '</p>' : '') +
-          (x.note ? '<div class="sec">备注</div><p class="mut" style="margin:0">' + esc(x.note) + '</p>' : '') +
-          '<div class="btns">' + (x.url ? '<button class="btn" id="purl">官网定价</button>' : '') + (x.custom ? '<button class="btn" id="pdel">删除</button>' : '') + '<button class="btn main" id="cl">关闭</button></div>', function () {
+          (x.models ? '<div class="sec">包含模型</div><p class="sp-p">' + esc(x.models) + '</p>' : '') +
+          (x.note ? '<div class="sec">备注</div><p class="sp-p mut">' + esc(x.note) + '</p>' : '') +
+          '<div class="btns">' + (x.url ? '<button class="btn" id="purl">官网定价</button>' : '') + (x.custom ? '<button class="btn" id="pdel">删除</button>' : '') + '<button class="btn main" id="cl">关闭</button></div></div>', function () {
           $('#cl').onclick = closeSheet;
           if ($('#purl')) $('#purl').onclick = function () { w.Native.openUrl(x.url); };
           if ($('#pdel')) $('#pdel').onclick = function () { confirmSheet('删除这条自定义套餐？', '删除', function () { P.remove(x.id); closeSheet(); render(); toast('已删除'); }); };
@@ -435,7 +447,7 @@
       var cny = C.settings.currency === 'CNY', fx = C.fxRate();
       var CACHE_CHIPS = [0, 25, 50, 75, 90];
 
-      var html = hdr(
+      var html = '<div class="sp' + subNav('data') + '">' + hdr(
         searchBox('calcQ', st.calcQ, '搜索计价模型或厂商') + '<button class="rk-fbtn on" id="fBtn">' + icoSteer() + '参数<i class="rk-fdot"></i></button>',
         '<div class="chips" id="calcBar">' +
           [['plan', '按用量算'], ['token', '按文本算']].map(function (x) {
@@ -445,7 +457,7 @@
           '<button class="chip on" id="ccBtn">缓存 ' + Math.round(cs.cache) + '%</button>' +
         '</div>' +
         '<div id="calcHint"></div>'
-      ) + '<div id="calcRes"></div>';
+      ) + '<div id="calcRes"></div></div>';
 
       page.innerHTML = html;
       bindSeg('.seg-wrap.pm .seg', 'data-pm', 'priceMode');
@@ -458,8 +470,11 @@
       var resBox = $('#calcRes');
       var hintBox = $('#calcHint');
       var rows = [];
+      var painted = false;
       function paint() {
-        if (!aa) { resBox.innerHTML = '<div class="empty"><b>正在加载榜单数据</b></div>'; return; }
+        if (painted) disarmNav();
+        painted = true;
+        if (!aa) { resBox.innerHTML = '<div class="empty"><div class="sp-load"><i></i><i></i><i></i></div><b>正在加载榜单数据</b></div>'; return; }
         rows = K.costTable(aa, pd, { inM: cs.inM, outM: cs.outM, cache: cs.cache / 100, write: cs.write / 100, budgetUsd: cs.budgetUsd });
         if (st.calcQ) {
           var q = st.calcQ.toLowerCase();
@@ -467,7 +482,7 @@
         }
         if (!rows.length) {
           if (hintBox) hintBox.innerHTML = '<div class="hint"><span>0 款可用</span><span>请调整搜索词或参数</span></div>';
-          resBox.innerHTML = '<div class="empty"><b>没有符合的模型</b><p>试试清掉搜索词，或点右上角「参数」切换。</p></div>';
+          resBox.innerHTML = '<div class="empty"><i class="sp-ico">?</i><b>没有符合的模型</b><p>试试清掉搜索词，或点右上角「参数」切换。</p></div>';
           return;
         }
         var nIn = 0, noCacheN = 0, minCost = rows[0].c.total > 0 ? rows[0].c.total : 0.0001;
@@ -557,7 +572,7 @@
           if ($('#cbud', d)) $('#cbud', d).oninput = applyInp;
           if ($('#cin', d)) $('#cin', d).oninput = applyInp;
           if ($('#cout', d)) $('#cout', d).oninput = applyInp;
-        }, 'wide');
+        }, 'wide sp');
       }
 
       if ($('#fBtn')) $('#fBtn').onclick = calcParamsDlg;

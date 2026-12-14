@@ -1,0 +1,222 @@
+/* game-polish4.css —— 参考站 ani.linxy.dev 抽卡细节第 4 轮移植
+ * 范围：pack-out 开包退场 / hint 拖拽引导 /
+ *       pack-shadow 与浮动同频 / foil 箔溶解（JS 驱动 mask）/ exp-tag 经验气泡栈 /
+ *       卡面文字按卡宽缩放（--card-font-scale）/ tile-in · view-in 进场
+ * 约束：Chrome 91 WebView —— 不用 CSS 嵌套 / :is() / :where() / :has() / 容器查询 /
+ *       color-mix() / oklch() / @property / clip-path:path() / @layer；
+ *       关键帧只动 transform / opacity；mask 一律 -webkit-mask-image + mask-image 双写。
+ * 首屏骨架不动：packPage() 的 DOM 顺序与 fitPack() 的尺寸计算一个字不改，
+ *       新增节点全部 position:absolute，不参与 .gp-stage 的高度计算。
+ * 变量映射：参考站 --accent→var(--jin)、--panel→var(--surface)、--faint→var(--line)、--line-2→var(--line2)
+ */
+
+/* ============ §1 pack-out：开包退场（参考站 .stage.opening #pack3d）============ */
+.gp-stage.opening .gp-pack-in {
+  animation: gpPackOut .5s cubic-bezier(.5,0,.9,.4) both;
+}
+.gp-stage.opening.burst .gp-pack-in {
+  animation-duration: .34s;
+}
+@keyframes gpPackOut {
+  0%   { opacity: 1; transform: translateY(0) scale(1); }
+  35%  { opacity: 1; transform: translateY(-8px) scale(1.04); }
+  100% { opacity: 0; transform: translateY(110px) scale(.82); }
+}
+/* 袋口张开的光晕在退场时收掉（参考站 .stage.opening .mouth{opacity:0}） */
+.gp-stage.opening .gp-pack .gp-sheen,
+.gp-stage.opening .gp-pack .gp-foil { opacity: 0; transition: opacity .2s ease-out; }
+.gp-stage.opening::after { opacity: 0; transition: opacity .25s ease-out; }
+
+/* ============ §2 pack-shadow：地面投影与浮动同频（参考站 .pack-shadow / @keyframes shadow）============ */
+.gp-stage::after {
+  animation: gpPackShadow 4.2s ease-in-out infinite;
+}
+@keyframes gpPackShadow {
+  0%, 100% { transform: scale(1); opacity: .5; }
+  50%      { transform: scale(.84); opacity: .34; }
+}
+html[data-theme=dark] .gp-stage::after { animation-name: gpPackShadowDark; }
+@keyframes gpPackShadowDark {
+  0%, 100% { transform: scale(1); opacity: .35; }
+  50%      { transform: scale(.84); opacity: .22; }
+}
+/* 蓄力 / 手势期间包身浮动被 paused，投影也要跟着停，别自己缩放 */
+.gp-stage.hold::after,
+.gp-stage.opening::after { animation-play-state: paused; }
+
+/* ============ §3 hint：封条上的拖拽引导（参考站 .hint + @keyframes hint / hint-tail）============ */
+/* 尾巴：占用空闲的 .gp-strip::before，从左往右拉开再收回 */
+.gp-strip::before {
+  content: "";
+  position: absolute;
+  left: 5%;
+  top: 50%;
+  width: 89%;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.72) 18%, rgba(255,255,255,.72) 82%, rgba(255,255,255,0));
+  transform-origin: 0 50%;
+  pointer-events: none;
+  z-index: 3;
+  animation: gpHintTail 2.4s cubic-bezier(.5,0,.3,1) infinite;
+}
+@keyframes gpHintTail {
+  0%, 12%  { transform: scaleX(0); }
+  40%      { transform: scaleX(1); }
+  70%      { transform: scaleX(.5); }
+  84%, 100%{ transform: scaleX(0); }
+}
+/* 圆点：单独一层，用 translateX 走完封条宽度（--pk-w 由 fitPack 写，单位 px） */
+.gp-hint-dot {
+  position: absolute;
+  left: 5%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(255,255,255,.28), 0 0 10px rgba(255,255,255,.8);
+  pointer-events: none;
+  z-index: 4;
+  animation: gpHintDot 2.4s cubic-bezier(.5,0,.3,1) infinite;
+}
+@keyframes gpHintDot {
+  0%       { opacity: 0; transform: translateX(0); }
+  12%      { opacity: 1; transform: translateX(0); }
+  70%      { opacity: 1; transform: translateX(calc(var(--pk-w, 288px) * .89 - 10px)); }
+  84%, 100%{ opacity: 0; transform: translateX(calc(var(--pk-w, 288px) * .89 - 10px)); }
+}
+/* 一次交互之后永久隐藏（参考站 .has-interacted .hint / .torn .hint） */
+.gp-pack.has-interacted .gp-strip::before,
+.gp-pack.has-interacted .gp-hint-dot,
+.gp-pack.tear .gp-strip::before,
+.gp-pack.tear .gp-hint-dot,
+.gp-pack.torn .gp-strip::before,
+.gp-pack.torn .gp-hint-dot,
+.gp-pack.off .gp-strip::before,
+.gp-pack.off .gp-hint-dot { animation: none; opacity: 0; }
+
+/* ============ §6 foil 箔溶解（参考站 @property --wipe + foil-wipe）============
+ * Chrome 91 没有 @property，mask 的百分比不能交给 CSS 过渡。
+ * 这里只提供外壳，遮罩由 game.js 用 rAF 分 16 档写进 inline style（见 foilWipe()）。
+ */
+.gp-foil.dissolve { will-change: -webkit-mask-image, mask-image; }
+.gp-foil.dissolve::before { animation: none; opacity: 0; }
+.gp-foil.wiped { opacity: 0; transition: opacity .2s ease-out; }
+
+/* ============ §7 exp-tag：经验气泡栈（参考站 .exp-tag / expBubble）============ */
+.gp-exp-tag {
+  --c: #c9d2e0;
+  --c2: #eef2f8;
+  position: fixed;
+  z-index: 94;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 14px 0 11px;
+  border-radius: 15px;
+  white-space: nowrap;
+  color: #f3ead6;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  background: rgba(11,16,32,.86);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 6px 16px rgba(0,0,0,.42);
+  opacity: 0;
+  transform: translate(-50%, calc(-100% - var(--slot, 0) * 37px + 16px)) scale(.84);
+  transition: transform .55s cubic-bezier(.16,1,.3,1), opacity .28s ease-out;
+}
+.gp-exp-tag.in {
+  opacity: 1;
+  transform: translate(-50%, calc(-100% - var(--slot, 0) * 37px)) scale(1);
+}
+.gp-exp-tag.out {
+  opacity: 0;
+  transform: translate(-50%, calc(-100% - var(--slot, 0) * 37px - 22px)) scale(.94);
+  transition: transform .45s cubic-bezier(.4,0,.8,.4), opacity .4s ease-in;
+}
+.gp-exp-tag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 2px rgba(255,255,255,.16), 0 0 9px var(--c);
+  flex: none;
+}
+.gp-exp-tag b { font-weight: 750; color: var(--c2); font-variant-numeric: tabular-nums; }
+.gp-exp-tag.t1 { --c: #5aa2ff; --c2: #9cc9ff; }
+.gp-exp-tag.t2 { --c: #3b82f6; --c2: #93c8ff; }
+.gp-exp-tag.t3 { --c: #f59e0b; --c2: #fde68a; }
+.gp-exp-tag.t4 { --c: #ec4899; --c2: #fbcfe8; }
+.gp-exp-tag.drain { transition: transform .9s cubic-bezier(.16,1,.3,1), opacity .28s ease-out; }
+.gp-exp-tag.drain i { animation: gpExpDrain .7s ease-in-out infinite alternate; }
+@keyframes gpExpDrain { to { transform: scale(1.6); opacity: .6; } }
+
+/* ============ §8 卡面文字按卡宽缩放（参考站 cqi + --card-font-scale 的降级实现）============
+ * 容器查询在 Chrome 91 不可用，改由 game.js 在 showCard() 里按实测卡宽写 --card-font-scale。
+ */
+.gp-card { --card-font-scale: 1; }
+.gp-card.big .gp-c-badge  { font-size: calc(11px   * var(--card-font-scale, 1)); }
+.gp-card.big .gp-nm        { font-size: calc(11.5px * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-sub     { font-size: calc(10px   * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-atk b   { font-size: calc(12.5px * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-atk em  { font-size: calc(15px   * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-ribbon  { font-size: calc(10px   * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-abil i  { font-size: calc(9px    * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-abil b  { font-size: calc(12.5px * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-abil em { font-size: calc(15px   * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-info i  { font-size: calc(9px    * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-info b  { font-size: calc(10.5px * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-ft      { font-size: calc(9px    * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-chname  { font-size: calc(10px   * var(--card-font-scale, 1)); }
+.gp-card.big .gp-c-media   { font-size: calc(10px   * var(--card-font-scale, 1)); }
+/* 小卡（非 big）同样跟着缩，别让小卡上的字在窄屏溢出去 */
+.gp-card:not(.big) .gp-c-badge { font-size: calc(8.5px  * var(--card-font-scale, 1)); }
+.gp-card:not(.big) .gp-nm       { font-size: calc(11.5px * var(--card-font-scale, 1)); }
+.gp-card:not(.big) .gp-c-sub    { font-size: calc(8px    * var(--card-font-scale, 1)); }
+
+/* 卡包名：卡包被挤窄时不再折成三行（字号跟随 --pk-w） */
+.gp-face-pack b {
+  white-space: nowrap;
+  font-size: min(29px, calc(var(--pk-w, 288px) * .094));
+}
+
+/* ============ §9 tile-in / view-in 进场（参考站 §6.4）============ */
+.gp-book-hd, .gp-book-pool, .gp-book-rar { animation: gpViewIn .45s cubic-bezier(.2,.8,.2,1) both; }
+.gp-book-pool { animation-delay: .04s; }
+.gp-book-rar  { animation-delay: .08s; }
+.gp-book-more, .gp-shelf-row { animation: gpViewIn .45s cubic-bezier(.2,.8,.2,1) both; }
+.gp-btile {
+  animation: gpTileIn .42s cubic-bezier(.2,.8,.2,1) both;
+  animation-delay: calc(var(--i, 0) * 20ms);
+}
+@keyframes gpViewIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes gpTileIn {
+  from { opacity: 0; transform: translateY(14px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+/* 已经进过场的页面不再重播（参考站 .home-entered{animation:none}） */
+.gp.gp-entered .gp-book-hd,
+.gp.gp-entered .gp-book-pool,
+.gp.gp-entered .gp-book-rar,
+.gp.gp-entered .gp-book-more,
+.gp.gp-entered .gp-shelf-row,
+.gp.gp-entered .gp-btile { animation: none; }
+
+/* ============ §10 reduced-motion：逐条关掉（只关 transform / opacity 的那批）============ */
+@media (prefers-reduced-motion: reduce) {
+  .gp-stage.opening .gp-pack-in { animation: none; opacity: 0; }
+  .gp-stage::after { animation: none; }
+  .gp-strip::before, .gp-hint-dot { animation: none; opacity: 0; }
+  .gp-foil.dissolve, .gp-foil.wiped { animation: none; }
+  .gp-exp-tag, .gp-exp-tag.in, .gp-exp-tag.out, .gp-exp-tag.drain { transition: none; }
+  .gp-exp-tag.drain i { animation: none; }
+  .gp-book-hd, .gp-book-pool, .gp-book-rar, .gp-book-more, .gp-shelf-row, .gp-btile { animation: none; }
+}
