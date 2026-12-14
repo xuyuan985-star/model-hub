@@ -8,9 +8,8 @@
   var sheetOpen = false;
   /** sheet 开着时收到了新数据：先记账，等 sheet 关掉再补一次 render()（见 C.on('data') / flushData） */
   var dataDirty = false;
-  /** 与「智能体 / 价格」平级的 5 个子榜（中文 / 大语言 / 生图 / 视频 / 设计场景）。
-   *  返回键从这 5 个 mode 直接回智能体榜；「全部榜单」入口页（rankMode === 'other'）仍保留为总览。 */
-  var RANK_OTHER_MODES = ['scen', 'cn', 'aa', 't2i', 't2v'];
+  var RANK_OTHER_MODES = ['scen', 'cn', 'aa', 'prov', 't2i', 't2v'];
+  var RANK_SOURCES = { llm: 'arena', price: 'prices', cn: 'cn_bench', aa: 'aa', prov: 'aa_providers', t2i: 'aa_t2i', t2v: 'aa_t2v' };
 
   // ---------- 主题 ----------
   /** 系统是否夜间。
@@ -50,7 +49,18 @@
   function empty(t, d) { return '<div class="empty"><b>' + esc(t) + '</b>' + (d ? '<p>' + esc(d) + '</p>' : '') + '</div>'; }
   function fmtNum(v, d) { return v == null ? '—' : (+v).toFixed(d == null ? 1 : d); }
   function fmtCtx(n) { return !n ? '—' : n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'K'; }
-  function debounce(f, ms) { var t; return function (a) { var self = this; clearTimeout(t); t = setTimeout(function () { f.call(self, a); }, ms); }; }
+  function debounce(f, ms) {
+    var t;
+    return function (a) {
+      var self = this;
+      clearTimeout(t);
+      t = setTimeout(function () {
+        // 快速切页后，旧搜索框的延时回调不能重绘新页面或抢走键盘焦点。
+        if (a && a.target && !a.target.isConnected) return;
+        f.call(self, a);
+      }, ms);
+    };
+  }
 
   /** 厂商国旗小图（厂商名后面）；未收录国家的厂商不显示 */
   function flagImg(creator) {
@@ -112,7 +122,12 @@
     el._hideT = setTimeout(function () { fin(null); }, 220);   // 动画被系统关闭时的兜底
   }
   /** sheet 开着时来的新数据记在 dataDirty：sheet 一关就补一次 render()，不让旧页面一直留在底下 */
-  function flushData() { if (!dataDirty) return; dataDirty = false; render(); }
+  function flushData() {
+    if (!dataDirty || anyLayerOpen()) return;
+    var el = document.activeElement;
+    if (page.contains(el) && el.matches('input,textarea,[contenteditable]')) return;
+    render();
+  }
   // 整屏层正常退场（不是切 tab 强制收）时由 motion.js 在全部层收起后调用，补画被记账的那一次。
   // sheet / 居中对话框还开着时继续记账：它们收起时由 closeSheet / forceCloseLayers 自己 flush
   w.__flushData = function () {
@@ -122,9 +137,8 @@
   function closeSheet() {
     var s = $('#sheet'), m = $('#sheetMask');
     sheetOpen = false;
-    flushData();
-    if (s.hidden) { m.hidden = true; return; }
-    hideAfter(s, function () { s.hidden = true; });
+    if (s.hidden) { m.hidden = true; flushData(); return; }
+    hideAfter(s, function () { s.hidden = true; flushData(); });
     hideAfter(m, function () { m.hidden = true; });
   }
   function confirmSheet(title, okText, onOk) {
@@ -149,8 +163,8 @@
   function closeDlg() {
     var d = $('#dlg'), m = $('#dlgMask');
     dlgOpen = false;
-    if (d.hidden) { m.hidden = true; return; }
-    hideAfter(d, function () { d.hidden = true; });
+    if (d.hidden) { m.hidden = true; flushData(); return; }
+    hideAfter(d, function () { d.hidden = true; flushData(); });
     hideAfter(m, function () { m.hidden = true; });
   }
   $('#dlgMask').addEventListener('click', closeDlg);
@@ -442,9 +456,9 @@
       active = false;
       if (busy || dist <= THRESH) { show('', undefined); return; }
       busy = true; var my = ++gen; show('正在刷新…', 8);
-      C.refreshAll(true).then(function () {
+      C.refreshAll(true).then(function (results) {
         if (my !== gen || !barOn) return;   // 用户已经上滑收掉了：不再把条弹回来
-        show('已刷新', 8);
+        show(C.refreshMessage(results), 8);
         setTimeout(function () { if (my === gen && barOn) show('', undefined); }, 900);
       }, function () {
         if (my !== gen || !barOn) return;
@@ -465,6 +479,7 @@
   // 断网重连后再静默查一次更新：online 事件只在网络恢复那一刻发一次，正好当触发器
   // 全程不弹 UI，查到新版由 C.on('update') 决定要不要提示（同一版本 24 小时内不重复弹）
   w.addEventListener('online', function () {
+    C.refreshAll(false);
     if (w.Update && w.Update.autoCheck) w.Update.autoCheck(true);
   });
   // 每次打开应用都真查一次更新（force 穿透 30 分钟节流）。
@@ -485,7 +500,7 @@
     var b = document.querySelector('#tabs button[data-tab=news]');
     if (b && w.News) b.classList.toggle('hasupd', st.tab !== 'news' && w.News.hasUnseenPin());
   }
-  C.on('data', updateNewsBadge);
+  C.on('data', function (id) { if (id === 'news') updateNewsBadge(); });
 
   /** 把页面里的原生下拉换成按钮 + 居中选择器（原生下拉在手机上会弹出很大的系统抽屉） */
   function upgradeSelects(root) {
@@ -576,6 +591,7 @@
     page.classList.toggle('noscroll', !!lockScroll);
   }
   function render() {
+    dataDirty = false;
     page.onclick = null;
     var sig = viewSig();
     if (!navAnim && sig !== lastSig) navAnim = 'fade';
@@ -586,21 +602,53 @@
     renderCmpBar(); updateUsageBadge(); updateNewsBadge();
     playPageAnim();
   }
+  var tabs = $('#tabs');
+  function measureNav() { document.documentElement.style.setProperty('--app-nav-height', tabs.offsetHeight + 'px'); }
+  measureNav();
+  if (w.ResizeObserver) new ResizeObserver(measureNav).observe(tabs);
+  C.on('workVisible', function (visible) {
+    if (visible) tabs._previous = tabs.querySelector('.on');
+    var selected = visible ? tabs.querySelector('[data-tab=chat]') : tabs._previous;
+    if (selected) [].forEach.call(tabs.querySelectorAll('button'), function (b) { b.classList.toggle('on', b === selected); });
+    if (!visible) tabs._previous = null;
+  });
   $('#tabs').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     var t = b.getAttribute('data-tab');
     // 底栏第 2 颗是「对话」：它是盖在页面上的整层，不走 go()，否则会先把底下的页重画一遍
     if (t === 'chat') {
+      if (w.Chat && w.Chat.isOpen() && document.body.classList.contains('ch-open')) return;
       if (anyLayerOpen()) forceCloseLayers(true);
-      if (w.Chat && w.Chat.open) w.Chat.open(); else toast('对话模块还没加载好');
+      if (w.Chat && w.Chat.open) w.Chat.open(); else toast('AI 工作还没加载好');
       return;
     }
     go(t);
   });
 
-  // sheet / 整屏层开着时不重绘（会把底下的页面连同滚动位置一起换掉，整屏层开着时还会播一遍 pg-fade），
-  // 改成记账：收起时由 flushData() 补一次（sheet 走 closeSheet，整屏层走 forceCloseLayers 或 motion.js 的 w.__flushData）
-  C.on('data', function () { if (sheetOpen || anyLayerOpen()) { dataDirty = true; return; } render(); });
+  // 只更新正在展示的数据。同一帧合并多次通知，编辑中或弹层打开时等到退出再画。
+  function usesSource(id) {
+    if (st.tab === 'rank') {
+      if (id === RANK_SOURCES[st.rankMode]) return true;
+      if (id === 'fx') return (st.rankMode === 'llm' && st.arenaMetric === 'cost') ||
+        ['aa', 'price', 'prov', 't2i', 't2v'].indexOf(st.rankMode) >= 0;
+      return st.rankMode === 'price' && id === 'aa' && st.priceMode === 'calc';
+    }
+    if (st.tab === 'news') return ['news', 'aa', 'prices', 'fx'].indexOf(id) >= 0;
+    if (st.tab === 'game') return ['aa', 'aa_t2i', 'aa_t2v'].indexOf(id) >= 0;
+    if (st.tab === 'aasrc') return id === 'aa';
+    if (st.tab === 'misc') return id === 'prices' || id === 'aa' || id === 'fx';
+    return st.tab === 'storage';
+  }
+  function queueData(id) {
+    if (dataDirty || !usesSource(id)) return;
+    dataDirty = true;
+    requestAnimationFrame(flushData);
+  }
+  page.addEventListener('focusout', function () { if (dataDirty) requestAnimationFrame(flushData); });
+  C.on('data', queueData);
+  C.on('source', function (s) {
+    if (!s.data && s.error) queueData(s.def.id);
+  });
   C.on('settings', function () { applyTheme(); });
   C.on('update', function (l) {
     mineBadge.update = !!(l && l.newer);
@@ -848,13 +896,14 @@
   }
 
   /**
-   * 「全部榜单」入口页：五个子榜与智能体 / 价格平级后，这里只作为总览目录存在。
+   * 「全部榜单」入口页：包含只从目录进入的供应商速度榜。
    * 行结构与主榜完全一致（.seal + .mid/.nm/.sub + 右侧箭头），通栏 .list，不再用内联卡片样式。
    */
   function otherSheetHtml() {
     var items = [
       ['cn', '中文评测', '非线智能 ReLE 中文能力', '中'],
       ['aa', '大语言榜', 'Artificial Analysis 综合智能指数', '大'],
+      ['prov', '供应商速度', '比较托管商的吐字速度、首字延迟与报价', '速'],
       ['t2i', '生图', '文生图排名', '图'],
       ['t2v', '视频', '文生视频排名', '视'],
       ['scen', '设计场景', '各设计场景的模型得分（数据更新较慢）', '场']
@@ -871,7 +920,7 @@
       var b = e.target.closest('[data-oth]');
       if (b) {
         var m = b.getAttribute('data-oth');
-        if (RANK_OTHER_MODES.indexOf(m) < 0) return;   // 目录里只放这 5 个子榜
+        if (RANK_OTHER_MODES.indexOf(m) < 0) return;
         st.rankMode = m; render(); page.scrollTop = 0; return;
       }
       var seg = e.target.closest('[data-rm]');
@@ -890,7 +939,17 @@
   }
 
   VIEWS.rank = function () {
-    var topSeg = subMod.segHtml(RANK_TABS, st.rankMode, 'data-rm');
+    var topSeg = subMod.segHtml(RANK_TABS, st.rankMode === 'prov' ? 'other' : st.rankMode, 'data-rm');
+    var id = RANK_SOURCES[st.rankMode], src = id && C.sources[id];
+    if (src && !src.data && src.error && !src.def.lazy && !(st.rankMode === 'price' && st.priceMode !== 'prov')) {
+      page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' +
+        '<div class="empty" role="status"><b>' + esc(src.def.title) + '加载失败</b><p>请检查网络连接后重试。</p>' +
+        '<div class="btns"><button class="btn main sm" id="retryRank">重试</button></div></div>';
+      $('#retryRank').onclick = function () { C.refresh(id, true); render(); };
+      subMod.bindSeg('.seg', 'data-rm', 'rankMode');
+      centerRankSeg();
+      return;
+    }
     if (st.rankMode === 'other') { page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + otherSheetHtml(); bindOther(); centerRankSeg(); return; }
     // 价格页降为榜单页的次级页：与智能体榜保持完全一致的头部节奏（搜索框+操作钮 → 榜单切换 → 轻量价格切换 → 通栏列表）
     if (st.rankMode === 'price') {
@@ -1139,70 +1198,7 @@
   VIEWS.mine = moreMod.mine; VIEWS.misc = moreMod.misc;
   // ---------- 「手机」入口（网页层手机 agent） ----------
   // 不改 views-more.js：在这里给「我的」页的「常用」列表追加一行，模块没加载也只提示。
-  // 只碰 VIEWS.mine 的渲染后钩子，抽卡 tab 的任何逻辑都不动。
-  (function () {
-    var mineView = VIEWS.mine;
-    if (typeof mineView !== 'function') return;
-    VIEWS.mine = function () {
-      mineView();
-      try {
-        if (page.querySelector('#phoneOpen')) return;
-        // 「我的」页第一个 .list.boxed 是「额度账号」（views-more.js 的 usageHtml 有密钥时输出），
-        // 直接取第一个会把入口塞进账号列表。认准「常用」列表：里面有 #chatOpen / #tycoonOpen。
-        var list = null, boxes = page.querySelectorAll('.list.boxed');
-        for (var bi = 0; bi < boxes.length; bi++) {
-          if (boxes[bi].querySelector('#chatOpen') || boxes[bi].querySelector('#tycoonOpen')) { list = boxes[bi]; break; }
-        }
-        if (!list) list = boxes[0] || page.querySelector('.list');
-        if (!list) return;
-        var btn = document.createElement('button');
-        btn.className = 'un-row hot';
-        btn.id = 'phoneOpen';
-        btn.innerHTML = '<span class="ur-l"><b>手机</b><small>让本机 agent 替你操作手机：每一步都能拦</small></span><span class="ar">›</span>';
-        btn.onclick = function () {
-          var PA = w.PhoneAgent;
-          if (PA && PA.open) { PA.open(); return; }
-          toast('手机模块还没加载');
-        };
-        list.appendChild(btn);
-      } catch (e) {
-        try { console.warn('phone entry inject failed', e); } catch (e2) {}
-      }
-    };
-  })();
-  // ---------- 「端侧模型」入口（网页层端侧大模型） ----------
-  // 同样不改 views-more.js：给「我的」页追加一行，排在「手机」之后；模块没加载也只提示。
-  (function () {
-    var mineView2 = VIEWS.mine;
-    if (typeof mineView2 !== 'function') return;
-    VIEWS.mine = function () {
-      mineView2();
-      try {
-        if (page.querySelector('#llmOpen')) return;
-        // 与上面的「手机」入口同一条规则：认准含 #chatOpen / #tycoonOpen 的「常用」列表，
-        // 否则会把入口塞进「额度账号」那个 .list.boxed 里（密钥存在时它排在前面）。
-        var list2 = null, boxes2 = page.querySelectorAll('.list.boxed');
-        for (var bj = 0; bj < boxes2.length; bj++) {
-          if (boxes2[bj].querySelector('#chatOpen') || boxes2[bj].querySelector('#tycoonOpen') || boxes2[bj].querySelector('#phoneOpen')) { list2 = boxes2[bj]; break; }
-        }
-        if (!list2) list2 = boxes2[0] || page.querySelector('.list');
-        if (!list2) return;
-        var btn2 = document.createElement('button');
-        btn2.className = 'un-row hot';
-        btn2.id = 'llmOpen';
-        btn2.innerHTML = '<span class="ur-l"><b>端侧模型</b><small>在手机本机跑大模型：下载、载入、聊天都不联网</small></span><span class="ar">›</span>';
-        btn2.onclick = function () {
-          var LM = w.Llm;
-          if (LM && LM.open) { LM.open(); return; }
-          toast('端侧模型模块还没加载');
-        };
-        list2.appendChild(btn2);
-      } catch (e) {
-        try { console.warn('llm entry inject failed', e); } catch (e2) {}
-      }
-    };
-  })();
- VIEWS.setting = moreMod.setting; VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc; VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
+   VIEWS.setting = moreMod.setting; VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc; VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
   if (w.registerWorkshopView) { wsMod = w.registerWorkshopView({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go }); VIEWS.workshop = wsMod.view; }
   if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });

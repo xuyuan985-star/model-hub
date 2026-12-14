@@ -35,7 +35,7 @@ public class ApkProvider extends ContentProvider {
      */
     private void requireFixedUri(Uri uri) {
         if (uri == null) throw new SecurityException("只提供 " + NAME + "，uri 为空");
-        if (!AUTHORITY.equals(uri.getAuthority())) {
+        if (!(getContext().getPackageName()+".files").equals(uri.getAuthority())) {
             throw new SecurityException("authority 不对：" + uri.getAuthority());
         }
         String path = uri.getPath();

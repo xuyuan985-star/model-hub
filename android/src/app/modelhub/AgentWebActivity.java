@@ -27,7 +27,7 @@ import app.modelhub.phone.core.PhonePolicies;
 
 /**
  * 专属 Agent 页内嵌网页容器：
- * 保留目标端登录态（CookieManager 持久化），支持直接在模型行情窗口内给豆包 / DeepSeek / Kimi / 通义千问发消息；
+ * 保留目标端登录态（CookieManager 持久化），支持直接在灵搭窗口内给豆包 / DeepSeek / Kimi / 通义千问发消息；
  * 若手机同时安装了原生客户端，顶栏提供「原生 App」一键拉起补充。
  */
 public class AgentWebActivity extends Activity {
@@ -74,7 +74,7 @@ public class AgentWebActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(dark ? Color.parseColor("#13161D") : Color.parseColor("#F4F5F7"));
 
-        // 顶部轻量导航栏：返回模型行情 + Agent 名称 + 切原生 App 按钮
+        // 顶部轻量导航栏：返回灵搭 + Agent 名称 + 切原生 App 按钮
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -211,13 +211,13 @@ public class AgentWebActivity extends Activity {
 
     /**
      * R3-N17：把文本交给某个本机 App 之前，这个包名必须过一遍闸。
-     * 非法包名 / 模型行情自己 / 系统设置与安装器 / 支付银行券商 / 根本没装 —— 一律不放行。
+     * 非法包名 / 灵搭自己 / 系统设置与安装器 / 支付银行券商 / 根本没装 —— 一律不放行。
      * （与 MainActivity.agentPackageProblem 同口径；AgentWebActivity 是独立 Activity，各留一份。）
      */
     private String agentPackageProblem(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "没有指定要发给哪个应用";
         if (!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) return "应用包名不合法";
-        if (pkg.equals(getPackageName())) return "不能把内容发给模型行情自己";
+        if (pkg.equals(getPackageName())) return "不能把内容发给灵搭自己";
         if (PhonePolicies.isSystemPackage(pkg)) return "系统设置 / 权限 / 安装器类应用不碰";
         if (PhonePolicies.deniedNow(pkg)) return "支付 / 银行 / 券商类应用默认不碰";
         try {

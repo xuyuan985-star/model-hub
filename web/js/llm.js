@@ -300,14 +300,10 @@
     layer.innerHTML =
       '<header class="llm-top">' +
         '<button type="button" class="llm-back" data-llm="back" aria-label="返回">‹</button>' +
-        '<div class="llm-ttl"><i class="llm-seal">模</i><span><b>端侧模型</b><small id="llmSub"></small></span></div>' +
+        '<div class="llm-ttl"><i class="llm-seal">模</i><span><b>本地模型</b><small id="llmSub"></small></span></div>' +
         '<button type="button" class="llm-act" data-llm="refresh" aria-label="刷新状态">' + ICON_REFRESH + '</button>' +
       '</header>' +
       '<div class="llm-statbar"><div class="llm-stat" id="llmStat"></div></div>' +
-      '<nav class="llm-tabs" role="tablist">' +
-        '<button type="button" role="tab" data-llm="tab:models">模型</button>' +
-        '<button type="button" role="tab" data-llm="tab:chat">对话</button>' +
-      '</nav>' +
       '<div class="llm-body" tabindex="-1"></div>' +
       '<div class="llm-foot" hidden></div>' +
       '<div class="llm-cf-wrap" hidden></div>';
@@ -413,18 +409,12 @@
         h += '<p class="llm-hint">随安装包一起提供，不用下载；本机还没落盘时，首次载入会自动从安装包里解出来。</p>';
       }
       if (m.note) h += '<p class="llm-hint">' + esc(m.note) + '</p>';
-      if (m.path) h += '<p class="llm-path">' + esc(m.path) + '</p>';
-      if (loaded) h += '<p class="llm-hint">已载入，可以去「对话」页用了。</p>';
       h += '<div class="llm-row-act">';
       if (st.loadingId === m.id) {
         h += '<button type="button" class="btn sm' + (ldFresh ? ' llm-pop' : '') + '" disabled>载入中…</button>';
       } else if (m.installed) {
-        if (loaded) {
-          h += '<button type="button" class="btn sm main" data-llm="tab:chat">去对话</button>';
-          h += '<button type="button" class="btn sm" data-llm="unload">卸载模型</button>';
-        } else {
-          h += '<button type="button" class="btn sm main" data-llm="init:' + esc(m.id) + '">载入</button>';
-        }
+        h += '<button type="button" class="btn sm main" data-llm="use:' + esc(m.id) + '">在 AI 工作中使用</button>';
+        if (loaded) h += '<button type="button" class="btn sm" data-llm="unload">释放内存</button>';
       } else if (d && d.running) {
         h += '<button type="button" class="btn sm" data-llm="dlcancel:' + esc(m.id) + '">取消</button>';
       } else if (d && d.paused) {
@@ -1046,6 +1036,7 @@
     switch (kind) {
       case 'back': handleBack(); break;
       case 'refresh': refreshAll(); render(); toast('已刷新'); break;
+      case 'use': if (w.Chat && w.Chat.useLocal(arg)) close(); break;
       case 'tab': st.tab = arg === 'chat' ? 'chat' : 'models'; render(); break;
       case 'init': actInit(arg); break;
       case 'unload': askUnload(); break;
@@ -1091,7 +1082,7 @@
     layer.hidden = false;
     if (doc.body && doc.body.classList) doc.body.classList.add('llm-open');
     st.opened = true;
-    if (opts && opts.tab) st.tab = opts.tab === 'chat' ? 'chat' : 'models';
+    st.tab = 'models';
     lastTab = st.tab;                               // 进层不算切页：整屏层自己已有进场，不再叠一层横向滑入
     staggerArmed = true;                            // 模型卡片按 stagger 进一次场
     refreshAll();
@@ -1168,7 +1159,60 @@
     render();
   }
 
+  // AI 工作与下载页共享原生引擎。生成任务独立于下载页的开关和重绘。
+  var workJob = null;
+  function installed() {
+    refreshModels();
+    return st.models.filter(function (m) { return m.installed; });
+  }
+  function complete(id, messages, opt, onDelta) {
+    opt = opt || {};
+    if (workJob || st.gen) return Promise.resolve({ ok: false, error: '本地模型正在生成，请稍后再试' });
+    var start = Date.now(), prompt = messages[messages.length - 1].content;
+    var system = messages[0].role === 'system' ? messages[0].content + '\n\n' : '';
+    var history = '';
+    for (var i = messages.length - 2; i >= 0 && messages[i].role !== 'system'; i--) {
+      var line = (messages[i].role === 'assistant' ? '助手' : '用户') + '：' + messages[i].content + '\n';
+      if (history.length + line.length + system.length + prompt.length > 1500) break;
+      history = line + history;
+    }
+    prompt = system + (history ? history + '用户：' : '') + prompt;
+    var job = bridge('llmGenerate', [id, JSON.stringify({prompt: prompt, maxTokens: opt.maxTokens || st.maxTokens,
+      temperature: opt.temperature == null ? st.temperature : opt.temperature, threads: st.threads, stop: []})]);
+    if (job.ok === false || !job.jobId) return Promise.resolve({ok: false, error: job.error || NOBR});
+    return new Promise(function (resolve) {
+      var text = '', first = 0, timer;
+      function finish(result) {
+        clearTimeout(timer);
+        workJob = null;
+        resolve(result);
+      }
+      function cancel(error) {
+        bridge('llmCancel', [String(job.jobId)]);
+        finish({ok: false, error: error || '已停止生成'});
+      }
+      function poll() {
+        var o = bridge('llmPoll', [String(job.jobId)]);
+        if (o.missing || o.ok === false || o.cancelled || o.error) return finish({ok:false, error:o.error || '本地生成已中止'});
+        if (o.text && o.text !== text) {
+          if (!first) first = Date.now() - start;
+          if (onDelta) onDelta(o.text.slice(text.length));
+          text = o.text;
+        }
+        if (o.done) return finish({ok: !!text, text:text, ms:Date.now()-start, ttftMs:first, error:text ? '' : EMPTY_ERR,
+          prompt:prompt, tokens:o.tokens});
+        if (Date.now() - start > (opt.timeoutMs || 300000)) return cancel('本地生成超时，请缩短输入后重试');
+        timer = setTimeout(poll, 110);
+      }
+      workJob = {cancel:cancel};
+      poll();
+    });
+  }
+
   var Llm = {
+    installed: installed,
+    complete: complete,
+    cancelWork: function () { if (workJob) workJob.cancel(); },
     boot: boot,
     open: open,
     close: close,

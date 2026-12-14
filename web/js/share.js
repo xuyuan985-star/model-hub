@@ -51,7 +51,7 @@
     g.fillText('榜', pad + 20, 57);
 
     g.fillStyle = '#191F2B'; g.font = 'bold 30px serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('模型行情 · 横向对比', pad + 54, 54);
+    g.fillText('灵搭 · 横向对比', pad + 54, 54);
     g.fillStyle = '#636C7C'; g.font = '18px sans-serif';
     var dt = new Date();
     var dstr = dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
@@ -104,7 +104,7 @@
 
     // 页脚
     g.fillStyle = '#949CA9'; g.font = '16px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('绿字为该项更优值 · 由「模型行情」生成', pad, H - footH / 2);
+    g.fillText('绿字为该项更优值 · 由「灵搭」生成', pad, H - footH / 2);
 
     var dataUrl = cv.toDataURL('image/png');
     var fname = '模型对比_' + dstr + '_' + String(Date.now()).slice(-4) + '.png';

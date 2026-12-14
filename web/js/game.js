@@ -1,5 +1,5 @@
 /* game.js — 模型抽卡（卡包 / 成就 / 奖励 三个板块）。玩法与「100 张卡」网页一致，抽的是 AI 模型。
- * 卡图四层：按模型 key 登记的补图（vcardOf，w.PX_VCARD）/ 像素小人（pxCard）/ Seedream 立绘（illOf）/ 厂家 logo 兜底（cardImg）；后三层按模型名归到 7 个家族。
+ * 卡面与图鉴共用型号专属像素立绘，详情可切换保留的备选插画。
  * 稀有度按综合智能指数排名：UR 前 3，SSR 前 15，SR 前 55，其余 R（无指数池 / 媒体池各有自己的阈值）。
  * 进度：抽到 R +1 格，SR +2，SSR +5，UR +8（CELLS）；满 10 格升一级，升级礼包手动领 2 个基础卡包（LV_GIFT_BASIC）。
  * 概率随等级平滑成长、渐近收敛：t = 1 - exp(-(level - 1) / 28)，UR 0.25→1.80、SSR 1.60→8.00、SR 10.50→27.00，R 取余
@@ -889,77 +889,59 @@
     var h = 5381; for (var i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) | 0;
     return 'k' + (h >>> 0).toString(16);
   }
-  // 像素人物卡池：按模型名/厂家归到 7 个家族（ChatGPT / GPT / Claude / DeepSeek / Gemini / Qwen / Doubao）。
-  // 同一个模型可以有多个人物造型（皮肤）：同一家族同一稀有度的模型按 key 排序后轮流领用，保证素材平均分掉、不重样。
-  var PX_BY_CREATOR = {
-    'OpenAI': 'GPT', 'Anthropic': 'Claude', 'DeepSeek': 'DeepSeek',
-    'Google': 'Gemini', 'Alibaba': 'Qwen', 'ByteDance Seed': 'Doubao',
-    'Alibaba-ATH': 'Qwen', 'Microsoft': 'GPT', 'Microsoft AI': 'GPT', 'Meta': 'GPT',
-    'Baidu': 'Qwen', 'Tencent': 'Qwen', 'Bytedance': 'Doubao', 'Meituan': 'Doubao',
-    'NVIDIA': 'Gemini', 'Apple': 'Gemini', 'Amazon': 'GPT'
-  };
-  function pxFamily(m) {
-    var n = String(m.name || ''), c = String(m.creator || '');
-    if (/chatgpt/i.test(n)) return 'ChatGPT';
-    if (/gpt/i.test(n)) return 'GPT';
+  // 按参考图鉴中的模型名归属，避免把 Llama 分给 GPT、文心分给千问。
+  function guideFamily(m) {
+    if (!m) return '';
+    var art = modelArt(m);
+    if (art && art[1].indexOf('ref-') === 0) return art[0];
+    var n = String(m.name || m.key || '');
+    if (/deepseek|深度求索/i.test(n)) return 'DeepSeek';
+    if (/qwen|千问|qwq|qvq/i.test(n)) return 'Qwen';
     if (/claude/i.test(n)) return 'Claude';
-    if (/gemini/i.test(n)) return 'Gemini';
-    if (/qwen/i.test(n)) return 'Qwen';
-    if (/deepseek/i.test(n)) return 'DeepSeek';
-    if (/doubao/i.test(n)) return 'Doubao';
-    return PX_BY_CREATOR[c] || '';
+    if (/chatgpt|\bgpt|^o[134](?:\b|-)/i.test(n)) return 'GPT';
+    if (/gemini|nano banana/i.test(n)) return 'Gemini';
+    if (/grok/i.test(n)) return 'Grok';
+    if (/kimi|moonshot/i.test(n)) return 'Kimi';
+    if (/glm|智谱|cogview|cogvideo/i.test(n)) return 'GLM';
+    if (/doubao|豆包/i.test(n)) return 'Doubao';
+    if (/^(?:dreamina )?seed(?:ream|ance|edit|[- .\d]|$)/i.test(n)) return 'Seed';
+    if (/minimax|hailuo|海螺/i.test(n)) return 'MiniMax';
+    if (/mistral|mixtral|codestral|devstral|ministral|magistral|pixtral/i.test(n)) return 'Mistral';
+    if (/llama/i.test(n)) return 'Llama';
+    if (/perplexity|sonar/i.test(n)) return 'Perplexity';
+    if (/ernie|文心/i.test(n)) return 'Ernie';
+    return ({ 'OpenAI':'GPT', 'Anthropic':'Claude', 'DeepSeek':'DeepSeek', 'Google':'Gemini',
+      'Alibaba':'Qwen', 'Alibaba-ATH':'Qwen', 'ByteDance Seed':'Seed', 'Baidu':'Ernie',
+      'Z AI':'GLM', 'Zhipu AI':'GLM', 'Kimi':'Kimi', 'Moonshot AI':'Kimi', 'MiniMax':'MiniMax',
+      'xAI':'Grok', 'SpaceXAI':'Grok', 'Mistral':'Mistral', 'Perplexity':'Perplexity' })[m.creator] || '';
   }
-  // 皮肤卡：把 632 张像素人物平均分给模型，一个模型可以有多个人物造型。
-  // 分配规则：
-  //   1) 家族内把四个稀有度的素材合成一个池（ChatGPT 家族没有任何模型命中，并进 GPT），保证 632 张全部用上；
-  //   2) 第一轮：每个模型先领一张「同稀有度」的造型（按顺序取，不重复），保证每个模型至少有一张；
-  //   3) 第二轮：剩下的造型按模型顺序轮流发，发完为止 —— 模型少的家族每个模型能拿到多张。
-  var PX_FAM_ALIAS = { ChatGPT: 'GPT' };
-  var pxMap = null, pxMapVer = null;
+  // 已收录的卡优先按 ID 查找。新上线型号先使用同家族或同类型的基础造型。
+  function modelArt(m) {
+    var index = w.PX_MODELS || {};
+    var hit = index[m.key] || index[m.name];
+    return Array.isArray(hit) ? hit : null;
+  }
+  function originalFamily(m) {
+    var name = String(m.name || m.key || '');
+    if (/music|audio|speech/i.test(name)) return 'Music';
+    if (m.media === 't2v' || /^t2v:/.test(m.key) || /video/i.test(name)) return 'Director';
+    if (m.creator === 'Black Forest Labs') return 'Forest';
+    if (m.media === 't2i' || /^t2i:/.test(m.key) || /image/i.test(name)) return 'Paint';
+    if (/code|coder/i.test(name)) return 'Code';
+    return ({Microsoft:'Office', NVIDIA:'Chip', 'Liquid AI':'Aqua', Amazon:'Parcel', Tencent:'Ink',
+      StepFun:'Summit', Upstage:'Solar', IBM:'Lab', Meta:'Music', InclusionAI:'Ink'})[m.creator] || 'Library';
+  }
+  function pxFamily(m) {
+    var art = modelArt(m);
+    return art ? art[0] : guideFamily(m) || originalFamily(m);
+  }
   function pxSkins(m) {
-    var fam = pxFamily(m), all = w.PX_POOL;
-    if (!fam || !all || !all[fam]) return [];
-    var c = catalog();
-    if (!pxMap || pxMapVer !== c.ver) {
-      pxMap = {}; pxMapVer = c.ver;
-      // 归并后的家族 -> 全部造型（带稀有度）
-      var famPool = {};
-      Object.keys(all).forEach(function (f) {
-        var dst = famPool[PX_FAM_ALIAS[f] || f] = famPool[PX_FAM_ALIAS[f] || f] || [];
-        Object.keys(all[f]).forEach(function (r) {
-          (all[f][r] || []).forEach(function (s) { dst.push({ s: s, r: r }); });
-        });
-      });
-      var byKey = {};
-      c.list.forEach(function (x) { byKey[x.key] = x; });
-      Object.keys(famPool).forEach(function (f) {
-        var arr = famPool[f];
-        var keys = c.list.filter(function (x) { return (PX_FAM_ALIAS[pxFamily(x)] || pxFamily(x)) === f; })
-          .map(function (x) { return x.key; }).sort();
-        if (!keys.length || !arr.length) return;
-        keys.forEach(function (k) { pxMap[k] = []; });
-        // 第一轮：同稀有度优先，每个模型一张
-        var used = {};
-        keys.forEach(function (k) {
-          var want = byKey[k].rarity, pick = -1, i;
-          for (i = 0; i < arr.length; i++) if (arr[i].r === want && !used[i]) { pick = i; break; }
-          if (pick < 0) for (i = 0; i < arr.length; i++) if (!used[i]) { pick = i; break; }
-          if (pick < 0) return;
-          used[pick] = 1;
-          pxMap[k].push(arr[pick].s);
-        });
-        // 第二轮：剩下的轮流发
-        var rest = [];
-        for (var j = 0; j < arr.length; j++) if (!used[j]) rest.push(arr[j].s);
-        var idx = 0;
-        while (idx < rest.length) {
-          keys.forEach(function (k) {
-            if (idx < rest.length) { pxMap[k].push(rest[idx]); idx++; }
-          });
-        }
-      });
-    }
-    return pxMap[m.key] || [];
+    var art = modelArt(m), fam = pxFamily(m);
+    var file = art ? art[1] : (guideFamily(m) ? 'ref-' : 'orig-') + fam.toLowerCase();
+    return [{f:file, n:w.PX_CHAR[fam] || fam, pending:!art}];
+  }
+  function pxUrl(file) {
+    return 'assets/px/' + file + (/^model-/.test(file) ? '.webp' : '.png');
   }
   function pxCard(m) {
     var skins = pxSkins(m);
@@ -987,6 +969,7 @@
   // Seedream 立绘（web/assets/cards/<家族>-<稀有度>.webp，1080×1440 透明底）：只有 px-bg.js 的 PX_CARD 登记过才请求，
   // 没登记就退回像素小人 / 厂家 logo，不发请求、不刷 404。S.illOff[key] = 1 是用户在详情里手动切回了像素小人。
   function illOf(m) {
+    if (guideFamily(m)) return '';
     var fam = pxFamily(m);
     if (!fam) return '';
     var key = fam.toLowerCase() + '-' + m.rarity, ext = w.PX_CARD && w.PX_CARD[key];
@@ -995,6 +978,7 @@
   // 按模型 key 登记的补图（web/assets/vcards/<file>.webp，540×720）：px-bg.js 的 PX_VCARD[模型 key] = 不带扩展名的文件名。
   // 登记过的模型直接压在家族立绘前面（「形象对不上」与「完全没有形象」两类）；没登记的模型走原来的三层，一个字节都不变。
   function vcardOf(m) {
+    if (m && guideFamily(m)) return '';
     var k = m ? m.key : '', v = (k != null && w.PX_VCARD && Object.prototype.hasOwnProperty.call(w.PX_VCARD, k)) ? w.PX_VCARD[k] : '';
     return (typeof v === 'string' && v) ? v : '';
   }
@@ -1026,7 +1010,8 @@
     }
     if (lay === 'px') {
       px = pxCard(m);
-      if (px) return '<span class="gp-img gp-img-px"><img src="assets/px/' + esc(px.f) + '.png" alt="" loading="lazy"></span>';
+      if (px) return '<span class="gp-img gp-img-px"><img src="' + esc(pxUrl(px.f)) + '" alt="' + esc(m.name || m.key) + '" loading="lazy">' +
+        (px.pending ? '<small class="gp-pending">待补专属</small>' : '') + '</span>';
     }
     // 两层形象都没有时直接用厂家 logo
     var f = w.LOGOS && w.LOGOS[m.creator];
@@ -1057,7 +1042,8 @@
     }
     if (lay === 'px') {
       px = pxCard(m);
-      if (px) return '<span class="gp-img gp-img-px"><img src="assets/px/' + esc(px.f) + '.png" alt="" loading="lazy"></span>';
+      if (px) return '<span class="gp-img gp-img-px"><img src="' + esc(pxUrl(px.f)) + '" alt="' + esc(m.name || m.key) + '" loading="lazy">' +
+        (px.pending ? '<small class="gp-pending">待补专属</small>' : '') + '</span>';
     }
     return cardImg(m);
   }
@@ -1231,7 +1217,7 @@
       '<span class="gp-c-sub">' + esc(m.creator) + (raw.releaseDate ? ' · ' + esc(raw.releaseDate) : '') + '</span>' +
       '<span class="gp-c-art">' + bgImg(m) + cardArtSvg(m) + cardImg(m) + '<i class="gp-c-holo"></i>' +
         (isMedia ? '<span class="gp-c-media">' + MEDIA[m.media].label + '</span>' : '') +
-        (artLayer(m) === 'px' ? '<span class="gp-c-chname">' + esc(pxChar ? pxChar + ' · ' + px.n : px.n) + '</span>' : '') +
+        (artLayer(m) === 'px' ? '<span class="gp-c-chname">' + esc(pxChar && pxChar !== px.n ? pxChar + ' · ' + px.n : px.n) + '</span>' : '') +
         '<span class="gp-c-vendor">' + (f ? '<img class="gp-c-vlogo" src="assets/logos/' + esc(f) + '" alt="">' : '') + '<small>' + esc(m.creator) + '</small></span></span>' +
       (atk >= 0 ? '<span class="gp-c-atk"><i class="gp-c-orb"></i><i class="gp-c-orb"></i><b>' + axisName(atk) + '</b><em>' + m.axes[atk] + '</em></span>' : '') +
       (tags.length ? '<span class="gp-tags">' + tags.map(function (t) { return '<i class="gp-sm">' + esc(t) + '</i>'; }).join('') + '</span>' : '') +
@@ -1879,7 +1865,7 @@
         '<img src="' + (vc ? 'assets/vcards/thumb/' + esc(vc) + '.webp' : 'assets/cards/thumb/' + esc(ill)) + '" alt="" loading="lazy"><i class="gp-d-skin-nm">立绘</i></button>' : '') +
         skins.map(function (s, i) {
           return '<button class="gp-d-skin' + (!now && i === cur ? ' on' : '') + '" data-skin="' + i + '" data-key="' + esc(m.key) + '">' +
-            '<img src="assets/px/' + esc(s.f) + '.png" alt="" loading="lazy"><i class="gp-d-skin-nm">' + esc(s.n) + '</i></button>';
+            '<img src="' + esc(pxUrl(s.f)) + '" alt="" loading="lazy"><i class="gp-d-skin-nm">' + esc(s.n) + '</i></button>';
         }).join('') + '</div></div>';
   }
   function detailHtml(m) {
@@ -2275,7 +2261,7 @@
       var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
     }).join('') + '</div>' +
-    '<button class="gp-tycoon-entry" type="button" data-tycoon="1" aria-label="进入星樱商业街">🌸商业街</button></div>';
+    '<div class="gp-play"><button type="button" data-duel-start>对决</button><button type="button" data-tycoon="1">商业街</button></div></div>';
   }
 
   // 当前选中的卡包（切特殊卡包只换主卡包，不直接开）
@@ -2312,7 +2298,6 @@
           '<span class="gp-gift-t">' + (gift ? '领取' : '礼包') + '</span>' +
           (gift ? '<i class="gp-gift-n">' + (gift > 9 ? '9+' : gift) + '</i>' : '') + '</button>' +
       '</div>' +
-      statsHtml() +
       '<div class="gp-odds" id="gpOdds"' + (oddsOpen ? '' : ' hidden') + '>' + ['R', 'SR', 'SSR', 'UR'].map(function (r) {
         return '<span class="gp-ochip" style="--rc:' + RARITY_COLOR[r] + '"><b>' + r + '</b>' + pct(rates(S.level)[r]) + '</span>';
       }).join('') +
@@ -2346,14 +2331,6 @@
         '</div></div></div>' +
       '<p class="gp-howto" aria-hidden="true">' + howto + '</p>' +
       shelfHtml();
-  }
-
-  // 收集概览条：环形收集进度 + 稀有度分布条。GAME_UI 没加载时返回空串（不影响开包）
-  function statsHtml() {
-    var U = w.GAME_UI;
-    if (!U || !U.statsBar) return '';
-    var c = catalog();
-    return U.statsBar({ collected: Object.keys(S.collected).length, total: c.list.length, drawn: S.drawn, counts: S.counts });
   }
 
   // 卡包架子：拥有的卡包都在这里（基础包也在，方便切回），点一下切换主卡包，用完即从架子上消失；右侧是图鉴入口
@@ -3253,6 +3230,7 @@
   }
   function onClick(e) {
     var t = e.target;
+    if (t.closest('[data-duel-start]')) { if (w.Duel && w.Duel.open) w.Duel.open(); return; }
     if (t.closest('[data-tycoon]')) { sfx('nav'); if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); return; }
     var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
     // 图鉴筛选：只重绘本段，保留滚动位置
@@ -3557,7 +3535,7 @@
   }
 
   w.Game = { registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
-    catalog: catalog, pxFamily: pxFamily, pxCard: pxCard, pxSkins: pxSkins,
+    catalog: catalog, pxFamily: pxFamily, guideFamily: guideFamily, pxUrl: pxUrl, pxCard: pxCard, pxSkins: pxSkins,
     noScroll: function () { return seg === 'pack' && !standalone; },
     collectedMap: function () { return Object.assign({}, S.collected); },
     dupeMap: function () { return Object.assign({}, S.dupe || {}); },

@@ -63,6 +63,7 @@ public class Http {
         if (host == null) return false;
         String h = host.trim().toLowerCase(java.util.Locale.ROOT);
         if (h.isEmpty()) return false;
+        if ("amr-link.open-design.ai".equals(h)) return true;
         for (int i = 0; i < KEY_HOSTS.length; i++) {
             String k = KEY_HOSTS[i];
             if (h.equals(k) || h.endsWith("." + k)) return true;
@@ -318,7 +319,8 @@ public class Http {
         if (!scheme.equalsIgnoreCase("https")) return "明文 http 已停用，请改用 https";
         String host = u.getHost();
         if (host == null || host.trim().isEmpty()) return "网址缺少主机名";
-        if (url.indexOf('@') >= 0) return "网址里不能带账号密码";
+        // jsDelivr 的仓库路径含有 @main，只有主机前面的用户信息才表示账号。
+        if (u.getRawUserInfo() != null) return "网址里不能带账号密码";
         int port = u.getPort();
         if (port != -1 && port != 80 && port != 443) return "只允许 80 / 443 端口，已拒绝端口 " + port;
         if (keyed && !scheme.equalsIgnoreCase("https")) return "带密钥的请求只能用 https";
@@ -409,17 +411,21 @@ public class Http {
         java.net.InetAddress[] pins = resolvedPinned(target.getHost());
         java.net.InetAddress pin = pins[0];
         String realHost = target.getHost();
-        HttpURLConnection c = (HttpURLConnection) new URL(pinnedUrl(target, pin)).openConnection();
+        // Android 的部分 TLS 实现会用 URL 中的 IP 覆盖 SNI。固定服务地址按域名使用系统 HTTPS 和证书校验。
+        boolean amr = "amr-link.open-design.ai".equalsIgnoreCase(realHost)
+                && "https".equalsIgnoreCase(target.getScheme())
+                && (target.getPort() == -1 || target.getPort() == 443);
+        HttpURLConnection c = (HttpURLConnection) (amr ? target.toURL() : new URL(pinnedUrl(target, pin))).openConnection();
         try {
             c.setRequestMethod(method);
             c.setConnectTimeout(Math.min(timeout, 15000));
             c.setReadTimeout(timeout);
-            if (c instanceof javax.net.ssl.HttpsURLConnection) {
+            if (!amr && c instanceof javax.net.ssl.HttpsURLConnection) {
                 pinTls((javax.net.ssl.HttpsURLConnection) c, pin, realHost);
             }
             // 带密钥的请求一律不跟随重定向：HttpURLConnection 跨域跳转时会把 Authorization 头原样带过去，
             // 中转站或被劫持的跳转就能拿到密钥（见 D-1）。公开数据请求仍按原样跟随跳转。
-            c.setInstanceFollowRedirects(!keyed);
+            c.setInstanceFollowRedirects(!keyed && !amr);
             c.setRequestProperty("Accept-Encoding", "gzip");
             try {
                 c.setRequestProperty("Host", hostHeader(target));

@@ -119,35 +119,12 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1002;
     private static final int REQ_OVERLAY = 1003;
     private static final int REQ_NOTIFY = 1004;
-    private static final int REQ_BOOT_PERMS = 1005;
-
-    // SEC-08：网页层可读文件白名单在 WebFiles 里（纯 Java，冒烟可直接断言）。
-
-    /**
-     * R3-N21：启动只申请应用自己推送要用的通知权限；麦克风 / 相机 / 媒体读取一律按需申请
-     * （网页层走 N.requestPermission('record_audio' | 'camera' | 'storage')，真用到才弹窗）。
-     *
-     * P2-19：以前是「先置位 perms_asked_v1 再弹窗」，用户拒绝一次就永不再问。
-     * 现在只有用户明确拒绝之后才置位（见 onRequestPermissionsResult 的 REQ_BOOT_PERMS 分支），
-     * 拒绝次数也记下来；已授权时 checkSelfPermission 直接放行，不需要标记。
-     */
-    private void requestStartupPermissionsIfNeeded() {
-        if (Build.VERSION.SDK_INT < 33) return;
-        android.content.SharedPreferences sp = getSharedPreferences("boot_prefs", Context.MODE_PRIVATE);
-        if (sp.getBoolean("notify_denied_v1", false)) return;
-        String p = "android.permission.POST_NOTIFICATIONS";
-        if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return;
-        try {
-            requestPermissions(new String[] { p }, REQ_BOOT_PERMS);
-        } catch (Throwable ignored) {
-            warn("MainActivity requestStartupPermissionsIfNeeded: " + ignored);
-        }
-    }
-
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        studio = new TrialStudio(this);
+        runtime = new LingdaRuntime(this);
         store = new Store(this);
         http = new Http(store);
         web = new WebView(this);
@@ -240,7 +217,8 @@ public class MainActivity extends Activity {
                 }
                 MainActivity.this.filePathCallback = callback;
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.setType("*/*");
+                String[] types=params==null?null:params.getAcceptTypes();
+                intent.setType(types!=null && types.length==1 && "image/*".equals(types[0])?"image/*":"*/*");
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
                     startActivityForResult(intent, REQ_FILE);
@@ -255,6 +233,12 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                if ("studio.lingda.invalid".equals(req.getUrl().getHost())) return studio.serve(req);
+                return null;
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if ("file".equals(u.getScheme())) return false;
@@ -263,12 +247,6 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("file:///android_asset/web/index.html");
-        web.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                requestStartupPermissionsIfNeeded();
-            }
-        }, 450);
     }
 
     private boolean isNight() {
@@ -321,7 +299,9 @@ public class MainActivity extends Activity {
         return web != null && !webDead && !isFinishing() && !isDestroyed();
     }
 
-    private void js(final String code) {
+    private TrialStudio studio;
+    private LingdaRuntime runtime;
+    void js(final String code) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -392,13 +372,13 @@ public class MainActivity extends Activity {
 
     /**
      * R3-N17：把文本交给某个本机 App 之前，这个包名必须过一遍闸。
-     * 非法包名 / 模型行情自己 / 系统设置与安装器 / 支付银行券商 / 根本没装 —— 一律不放行。
+     * 非法包名 / 灵搭自己 / 系统设置与安装器 / 支付银行券商 / 根本没装 —— 一律不放行。
      * （与 AgentWebActivity.agentPackageProblem 同口径；两个 Activity 各留一份。）
      */
     private String agentPackageProblem(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "打不开这个应用";
         if (!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) return "应用包名不合法";
-        if (pkg.equals(getPackageName())) return "不能把内容发给模型行情自己";
+        if (pkg.equals(getPackageName())) return "不能把内容发给灵搭自己";
         if (PhonePolicies.isSystemPackage(pkg)) return "系统设置 / 权限 / 安装器类应用不碰";
         if (PhonePolicies.deniedNow(pkg)) return "支付 / 银行 / 券商类应用默认不碰";
         try {
@@ -413,6 +393,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if(runtime!=null)runtime.pause();
         // P2-16：熄屏（不可交互）时收回全部回传授权。切到目标 App 是正常流程，不能在这里清。
         try {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -469,18 +450,6 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_BOOT_PERMS) {
-            // P2-19：用户明确拒绝之后才置位，拒绝次数也记下来；不再「弹之前就置位」
-            boolean granted = grantResults != null && grantResults.length > 0
-                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (!granted) {
-                android.content.SharedPreferences sp = getSharedPreferences("boot_prefs", Context.MODE_PRIVATE);
-                int n = sp.getInt("notify_denied_n", 0) + 1;
-                sp.edit().putBoolean("notify_denied_v1", true).putInt("notify_denied_n", n).apply();
-            }
-            js("window.__permResult && window.__permResult(\"boot\"," + granted + ")");
-            return;
-        }
         if (requestCode == REQ_NOTIFY) {
             boolean ok = grantResults != null && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             js("window.__permResult && window.__permResult(\"notifications\"," + ok + ")");
@@ -492,6 +461,16 @@ public class MainActivity extends Activity {
         String name = pendingPermissionName == null ? "" : pendingPermissionName;
         pendingPermissionName = null;
         js("window.__permResult && window.__permResult(" + JSONObject.quote(name) + "," + granted + ")");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (PhoneTaskService.owns(intent)) {
+            PhoneCore.instance(this).pauseTask(true);
+            PhoneTaskService.sync(true);
+            js("window.PhoneAgent && PhoneAgent.open({tab:'run'})");
+        }
     }
 
     @Override
@@ -518,8 +497,8 @@ public class MainActivity extends Activity {
                             + JSONObject.quote(from) + ")");
                 }
                 // P2-16：授权一次性。这段回传已经注入（或已判拒），立刻收回授权；
-                // 再点一次「回传模型行情」必须重新走 launchAgent 的包名闸 + 真实触摸。
-                // 只在真的消费了一段回传时清 —— 用户只是切回模型行情（pending 为空）时不能清，
+                // 再点一次「回传灵搭」必须重新走 launchAgent 的包名闸 + 真实触摸。
+                // 只在真的消费了一段回传时清 —— 用户只是切回灵搭（pending 为空）时不能清，
                 // 否则刚授的权会被洗掉，悬浮条上的回传按钮从此失效。
                 clearAgentReturnAllowed();
             }
@@ -547,8 +526,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (runtime != null) runtime.close();
         // P2-14：先让后台回调停下来（webDead 挡住所有 js()），再拆 WebView
         webDead = true;
+        PhoneTaskService.end(this);
         clearAgentReturnAllowed();
         pool.shutdownNow();
         if (web != null) {
@@ -614,7 +595,40 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Android 13+ 通知需要运行时授权；返回是否已授权，网页据此决定要不要提示用户去开。 */
+        @JavascriptInterface
+        public boolean trialBuild() {return studio.trial;}
+
+        @JavascriptInterface
+        public void studio(final String id,final String payload) {
+            if(!studio.trial || id==null || !id.matches("m[0-9]+") || payload==null || payload.length()>24000)return;
+            pool.execute(()->{
+                String result=studio.handle(payload);
+                js("window.__studioDone("+JSONObject.quote(id)+","+result+")");
+            });
+        }
+
+        @JavascriptInterface
+        public String workState() { return runtime.state(); }
+
+        @JavascriptInterface
+        public void workOp(String id, String op, String args) {
+            runtime.request(id, op, args);
+        }
+
+        @JavascriptInterface
+        public boolean guideAvailable(){return true;}
+        @JavascriptInterface
+        public void permissionSettings(final String kind){
+            runOnUiThread(()->{
+                try{
+                    if("notifications".equals(kind)&&Build.VERSION.SDK_INT>=26){
+                        startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
+                    }else{
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+                    }
+                }catch(Exception ignored){}
+            });
+        }
         @JavascriptInterface
         public boolean canNotify() {
             try {
@@ -815,7 +829,7 @@ public class MainActivity extends Activity {
                         if (!safe.isEmpty()) {
                             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                             // R3-N18：系统剪贴板任何 App 都读得到，写进去的必须先遮罩 + 丢密码 / 验证码行。
-                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("模型行情指令", safe));
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("灵搭指令", safe));
                             // SEC-02 / P2-16：过了包名闸 + 真实触摸，用户显式点名发给它，才记为回传授权来源。
                             setAgentReturnAllowed(pkg, true);
                             AgentAccService.scheduleDispatch(pkg, safe);
@@ -894,7 +908,11 @@ public class MainActivity extends Activity {
                         }
                         pendingPermissionName = "overlay";
                         Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-                        startActivityForResult(i, REQ_OVERLAY);
+                        try{startActivityForResult(i, REQ_OVERLAY);}
+                        catch(RuntimeException e){
+                            pendingPermissionName = null;
+                            js("window.__permResult && window.__permResult('overlay',false)");
+                        }
                         return;
                     }
                     if ("accessibility".equals(safeName)) {
@@ -903,8 +921,12 @@ public class MainActivity extends Activity {
                             return;
                         }
                         pendingPermissionName = "accessibility";
-                        Toast.makeText(MainActivity.this, "请在无障碍列表开启「模型行情 · 本机 Agent 协作助手」", Toast.LENGTH_LONG).show();
-                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        Toast.makeText(MainActivity.this, "请在无障碍列表开启「灵搭 · 本机 Agent 协作助手」", Toast.LENGTH_LONG).show();
+                        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+                        catch(RuntimeException e){
+                            pendingPermissionName = null;
+                            js("window.__permResult && window.__permResult('accessibility',false)");
+                        }
                         return;
                     }
                     String perm = permissionFor(safeName);
@@ -949,7 +971,7 @@ public class MainActivity extends Activity {
                 public void run() {
                     String out;
                     try {
-                        out = http.run(req);
+                        out = studio.trial && req.contains("{{secret:lingda_trial}}") ? studio.chat(req) : http.run(req);
                     } catch (Throwable t) {
                         warn("MainActivity run: " + t);
                         try {
@@ -977,23 +999,29 @@ public class MainActivity extends Activity {
             return store.read(name);
         }
 
+        /** 仅允许读取预制人格卡的本机 PNG。 */
+        @JavascriptInterface
+        public String personaImage(String id) {
+            if (id == null || !id.matches("[a-z]{2,16}")) return null;
+            try (java.io.InputStream in = getAssets().open("web/assets/px/ref-" + id + ".png");
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (out.size() + n > 512 * 1024) return null;
+                    out.write(buf, 0, n);
+                }
+                return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+            } catch (java.io.IOException e) { return null; }
+        }
+
         /** 读取随 App 打包的文件（只允许 web/seed 下的快照）。 */
         @JavascriptInterface
         public String readAsset(String name) {
             if (name == null || !name.startsWith("web/seed/") || name.contains("..")) return null;
-            try {
-                // P3-2：seed 快照不设上限的话，一个大文件就能把 WebView 的 JS 堆撑爆。
-                android.content.res.AssetFileDescriptor afd = getAssets().openFd(name);
-                long len = afd.getLength();
-                afd.close();
-                if (len > (4L << 20)) return null;
-                java.io.InputStream in = getAssets().open(name);
-                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(1 << 20);
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-                in.close();
-                return bo.toString("UTF-8");
+            // APK 里的 JSON 通常是压缩的，openFd 只支持未压缩条目。
+            try (java.io.InputStream in = getAssets().open(name)) {
+                return Store.readUtf8(in, Store.MAX_SNAPSHOT_BYTES);
             } catch (Exception e) {
                 warn("MainActivity readAsset: " + e);
                 return null;
@@ -1067,7 +1095,7 @@ public class MainActivity extends Activity {
                         if (safe.isEmpty()) return;
                         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         if (cm == null) return;
-                        cm.setPrimaryClip(ClipData.newPlainText("模型行情", safe));
+                        cm.setPrimaryClip(ClipData.newPlainText("灵搭", safe));
                     } catch (Throwable ignored) {
                         warn("MainActivity run: " + ignored);
                     }
@@ -1168,7 +1196,7 @@ public class MainActivity extends Activity {
                 String mime = imageMimeOf(bytes);
                 if (mime == null) return false;
                 android.content.ContentValues v = new android.content.ContentValues();
-                v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safeDisplayName(displayName, "模型行情.png"));
+                v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safeDisplayName(displayName, "灵搭.png"));
                 v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime);
                 v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/模型行情");
                 Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
@@ -1291,7 +1319,7 @@ public class MainActivity extends Activity {
                                 lastPush = tnow;
                                 js("window.__apkProgress(" + JSONObject.quote(id) + "," + got + "," + total + ")");
                             }
-                            if (got > 200L * 1024 * 1024) throw new java.io.IOException("文件过大");
+                            if (got > 900L * 1024 * 1024) throw new java.io.IOException("文件过大");
                         }
                         o.close();
                         in.close();
@@ -1356,7 +1384,7 @@ public class MainActivity extends Activity {
                     out.put("need", "permission");
                     return out.toString();
                 }
-                Uri u = Uri.parse("content://" + ApkProvider.AUTHORITY + "/update.apk");
+                Uri u = Uri.parse("content://" + getPackageName() + ".files/update.apk");
                 Intent i = new Intent(Intent.ACTION_VIEW);
                 i.setDataAndType(u, "application/vnd.android.package-archive");
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1463,6 +1491,17 @@ public class MainActivity extends Activity {
             }
         }
 
+        @JavascriptInterface
+        public boolean phoneTaskBegin() {
+            return phoneAvailable() && PhoneTaskService.begin(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void phoneTaskEnd() { PhoneTaskService.end(MainActivity.this); }
+
+        @JavascriptInterface
+        public boolean phoneTaskCancelled() { return PhoneTaskService.cancelled; }
+
         // 1. phoneAvailable() -> boolean
         @JavascriptInterface
         public boolean phoneAvailable() {
@@ -1480,6 +1519,37 @@ public class MainActivity extends Activity {
             PhoneCore core = phoneCore();
             if (core == null) return "{\"tools\":[]}";
             return core.toolsJson();
+        }
+
+        @JavascriptInterface
+        public void phonePause(boolean pause) {
+            PhoneCore core = phoneCore();
+            if (core != null && core.tasks().isActive()) {
+                core.pauseTask(pause);
+                PhoneTaskService.sync(pause);
+            }
+        }
+
+        @JavascriptInterface
+        public boolean phoneAsyncReady() { return true; }
+
+        @JavascriptInterface
+        public void phoneExec(final String id, final String name, final String args) {
+            if (id == null || !id.matches("pa_[0-9]+")) return;
+            final PhoneCore core = phoneCore();
+            final long owner = core == null ? -1L : core.tasks().lifecycle();
+            pool.execute(() -> {
+                String result;
+                try {
+                    if (core == null || core.tasks().lifecycle() != owner || core.tasks().isStopped())
+                        result = phoneError("任务已停止");
+                    else result = core.runTool(name, args);
+                } catch (RuntimeException e) {
+                    result = phoneError("手机工具执行失败");
+                }
+                js("window.__phoneResult && window.__phoneResult(" + JSONObject.quote(id)
+                    + "," + JSONObject.quote(result) + ")");
+            });
         }
 
         // 3. phoneRun(name, argsJson) -> ToolOutput JSON

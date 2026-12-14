@@ -61,11 +61,7 @@ public final class LlmDownloader {
      * {@code us.aws.cdn.hf.co}（证据见 E:/apk/.tmp/llm-native/redirect-hosts.json：
      * hf-mirror.com[308] → huggingface.co[302] → us.aws.cdn.hf.co[206]）。</p>
      *
-     * <p>2026-12-13 captain 收紧：原先第三项是 {@code hf.co}，它按 {@code endsWith(".hf.co")}
-     * 会放行整个 {@code *.hf.co} 域（HF 全部 CDN 落点），而实测链只到 {@code us.aws.cdn.hf.co}。
-     * 现改成精确落点；匹配口径见 {@link #hostAllowed}，仍是「精确或 .后缀」，
-     * 所以 {@code x.us.aws.cdn.hf.co} 这类同前缀子域仍放行，其它 hf.co 域一律拒绝（fail closed）。
-     * 换 CDN 落点时必须同步这里，否则下载会以「不在白名单」明确报错而不是静默放行。</p>
+     * <p>HF 的大文件也会通过 cas-bridge.xethub.hf.co 分发，只添加该精确主机。</p>
      */
     private static final String[] HOST_ALLOW = { "hf-mirror.com", "huggingface.co", "us.aws.cdn.hf.co" };
     private static final int MAX_REDIRECTS = 5;
@@ -104,6 +100,7 @@ public final class LlmDownloader {
         if (host == null) return false;
         String h = host.trim().toLowerCase(java.util.Locale.ROOT);
         if (h.isEmpty()) return false;
+        if ("cas-bridge.xethub.hf.co".equals(h)) return true;
         for (int i = 0; i < HOST_ALLOW.length; i++) {
             String k = HOST_ALLOW[i];
             if (h.equals(k) || h.endsWith("." + k)) return true;
@@ -133,7 +130,7 @@ public final class LlmDownloader {
         String host = u.getHost();
         if (host == null || host.trim().isEmpty()) return null; // 缺主机交给 Http.hostProblem 报
         if (!hostAllowed(host)) {
-            return "「" + host + "」不在模型下载主机白名单里（只允许 hf-mirror.com / huggingface.co 与 us.aws.cdn.hf.co）";
+            return "「" + host + "」不在模型下载主机白名单里，请更新模型下载源";
         }
         return null;
     }

@@ -95,10 +95,32 @@
     });
   }
 
+  // 部分远程快照只有普通快讯。保留两周内的 X 原帖，并为它们预留展示名额。
+  function retainPosts(rows, previous) {
+    var cutoff = Date.now() - 14 * 86400000, seen = Object.create(null), posts = [];
+    function collect(list) {
+      (list || []).forEach(function (x) {
+        if (!isX(x) || !x.url || seen[x.url] || !(tsOf(x) >= cutoff)) return;
+        seen[x.url] = true;
+        posts.push(x);
+      });
+    }
+    collect(rows);
+    collect(previous);
+    if (!posts.length) {
+      var seed = C.store.asset('web/seed/news.json');
+      collect(seed && seed.data && seed.data.items);
+    }
+    posts.sort(function (a, b) { return tsOf(b) - tsOf(a); });
+    posts = posts.slice(0, 24);
+    return rows.filter(function (x) { return !isX(x); }).slice(0, 100 - posts.length).concat(posts);
+  }
+
   // 注册 news 数据源：优先走国内免梯 CDN 读仓库 web/seed/news.json（内置 snapshots 秒开）
   C.defSource({
     id: 'news', title: 'AI 快讯', ttlMin: 90,
-    fetch: function () {
+    valid: function (d) { return Array.isArray(d.items) && d.items.length > 0; },
+    fetch: function (source) {
       var baseP = C.fetchMirrorSeed ? C.fetchMirrorSeed('news') : Promise.reject(new Error('无镜像'));
       return Promise.all([baseP.catch(function (e) { return { err: e }; }), fetchAllCustom()]).then(function (res) {
         var r0 = res[0], extra = res[1] || [];
@@ -107,11 +129,12 @@
           throw (r0 && r0.err) || new Error('快讯获取失败');
         }
         var seen = {}, items = [];
-        baseItems.concat(extra).forEach(function (x) {
+        (baseItems.length ? baseItems : (source.data && source.data.items || [])).concat(extra).forEach(function (x) {
           if (!x || !x.title || seen[x.url || x.id]) return;
           seen[x.url || x.id] = 1;
           items.push(x);
         });
+        items = retainPosts(items, source.data && source.data.items);
         items.sort(function (a, b) {
           return (Number(!!b.pin) - Number(!!a.pin)) || (Number(!!b.urgent) - Number(!!a.urgent)) || ((b.at || 0) - (a.at || 0));
         });
@@ -122,6 +145,9 @@
       });
     }
   });
+
+  var initial = C.sources.news;
+  if (initial.data) initial.data.items = retainPosts(initial.data.items);
 
   /** 把本机监测到的调价/上新记录转成快讯卡片条目，融合进「模型与调价」分类。 */
   function localPriceItems() {
@@ -263,9 +289,14 @@
             (c.k === 'all' ? '' : ' <span style="opacity:.6;font-size:11.5px">' + n + '</span>') + '</button>';
         }).join('') + '</div>';
 
+      if (cat === 'x') {
+        var newest = remote.filter(isX).reduce(function (t, x) { return Math.max(t, tsOf(x)); }, 0);
+        html += '<div class="x-freshness"><span>' + (newest ? '最新原帖 · ' + esc(C.ago(newest)) : '等待原帖更新') +
+          '</span><button id="xRefresh" type="button">刷新</button></div>';
+      }
       if (!shown.length) {
         // 「X 大佬」分类本身一条都没有时显示「暂无」
-        html += (cat === 'x' && !counts.x)
+        html += (cat === 'x' && !st.newsQ && !counts.x)
           ? '<div class="empty"><b>暂无</b><p>还没抓到 X 大佬的帖子，下拉刷新或稍后再来。</p></div>'
           : '<div class="empty"><b>没有符合的快讯</b><p>换个关键词或分类试试，或下拉刷新。</p></div>';
       } else {
@@ -302,6 +333,17 @@
         var q = $('#newsQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
       }, 250));
       var clr = page.querySelector('[data-clr="newsQ"]'); if (clr) clr.onclick = function () { st.newsQ = ''; render(); };
+      var refreshX = $('#xRefresh', page);
+      if (refreshX) refreshX.onclick = function () {
+        refreshX.disabled = true; refreshX.textContent = '正在刷新…';
+        var before = remote.filter(isX).map(function (x) { return x.url; });
+        C.refresh('news', true).then(function (ok) {
+          var count = (s.data && s.data.items || []).filter(function (x) { return isX(x) && before.indexOf(x.url) < 0; }).length;
+          refreshX.disabled = false; refreshX.textContent = '刷新';
+          if (st.tab === 'news' && st.newsCat === 'x') toast(!ok ? '更新失败，保留上次的原帖' :
+            count ? '已更新 ' + count + ' 条原帖' : '暂无新原帖，保留已有内容');
+        });
+      };
       var catBar = page.querySelector('#newsCats');
       if (catBar) catBar.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('[data-ncat]') : null;

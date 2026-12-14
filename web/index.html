@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="color-scheme" content="light dark">
-<title>模型行情</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151a2c'/%3E%3Cpath d='M16 5l3.1 7.4 8 .7-6.1 5.3 1.9 7.9L16 22l-6.9 4.3 1.9-7.9L4.9 13l8-.7z' fill='%23ffe600'/%3E%3C/svg%3E">
+<title>灵搭</title>
+<link rel="icon" href="assets/lingda.svg">
 <link rel="stylesheet" href="css/app.css">
 <!-- phone-agent.css 紧随 app.css：只读 app.css 的变量与质感，不覆盖抽卡样式 -->
 <link rel="stylesheet" href="css/phone-agent.css">
@@ -43,6 +43,8 @@
 <link rel="stylesheet" href="css/pagelink.css">
 <!-- motion.css 必须排在最后一个 <link>：整屏层进退场 + 底页 #page 的从属过渡，同特异性下靠后加载覆盖各模块声明 -->
 <link rel="stylesheet" href="css/motion.css">
+<link rel="stylesheet" href="css/work.css">
+<link rel="stylesheet" href="css/access-guide.css">
 </head>
 <body>
 <div id="app">
@@ -51,7 +53,7 @@
   <div id="cmpBar" hidden></div>
   <nav id="tabs" aria-label="主导航">
     <button data-tab="rank"><b>榜</b><span>榜单</span></button>
-    <button data-tab="chat"><b>话</b><span>对话</span></button>
+    <button data-tab="chat"><b>工</b><span>AI 工作</span></button>
     <button data-tab="game"><b>抽</b><span>抽卡</span></button>
     <button data-tab="news"><b>讯</b><span>快讯</span></button>
     <button data-tab="mine"><b>我</b><span>我的</span></button>
@@ -79,6 +81,7 @@
 <script src="js/sources.js"></script>
 <script src="js/news.js"></script>
 <script src="js/demo-sources.js"></script>
+<script src="js/player.js"></script>
 <script src="js/viewer.js"></script>
 <script src="js/update.js"></script>
 <script src="js/usage.js"></script>
@@ -118,6 +121,10 @@
 <script src="js/views-more.js"></script>
 <script src="js/app.js"></script>
 <!-- chat.js 必须排在 app.js 之后：它在加载时包一层 window.__onBack，排在前面会被 app.js 的赋值整层覆盖，返回键就再也关不掉对话层 -->
+<script src="js/personas.js"></script>
+<script src="js/trial.js"></script>
+<script src="js/remote.js"></script>
+<script src="js/workbench.js"></script>
 <script src="js/chat.js"></script>
 <!-- phone-agent.js 必须排在 chat.js 之后：它也要包一层 window.__onBack（返回键先收确认卡/手机层），排在前面会被 chat.js 的赋值整层覆盖 -->
 <script src="js/phone-agent.js"></script>
@@ -136,6 +143,7 @@
 <script src="js/game-fxload.js"></script>
 <!-- pagelink.js：榜单分段/图鉴换页/#gpOv/#gpDetail 的 120ms 退场替身，排在 motion.js 之前 -->
 <script src="js/pagelink.js"></script>
+<script src="js/access-guide.js"></script>
 <!-- motion.js 必须排在最后一个 <script>：rAF 观察六个整屏层开合，给 #page 挂 transform:scale(.98) 的从属运动 -->
 <script src="js/motion.js"></script>
 </body>

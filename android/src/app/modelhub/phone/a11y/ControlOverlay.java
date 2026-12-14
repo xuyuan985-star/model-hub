@@ -17,7 +17,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -73,7 +72,7 @@ public final class ControlOverlay {
     private static final int CONFIRM_W_DP = 472;
     private static final int STEP_CAPACITY = 5;
 
-    private static final long IDLE_FOLD_MS = 3000L;
+    private static final long IDLE_FOLD_MS = 3500L;
     private static final long CARD_IDLE_MS = 8000L;
     private static final long ARM_MS = 600L;
     private static final long TICK_MS = 1000L;
@@ -182,8 +181,9 @@ public final class ControlOverlay {
     }
 
     public boolean available() {
-        if (destroyed || wm == null) return false;
-        return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context);
+        // DSH Go ControlOverlay.kt: this service owns TYPE_ACCESSIBILITY_OVERLAY.
+        // addView still has to succeed; a failed presentation falls back to the app.
+        return !destroyed && wm != null;
     }
 
     /** 胶囊第二行：应用名 + 第几步。 */
@@ -289,6 +289,7 @@ public final class ControlOverlay {
         if (destroyed) return;
         post(new Runnable() {
             @Override public void run() {
+                boolean starting = taskActive && !active;
                 active = taskActive;
                 paused = taskPaused;
                 if (status != null) statusText = status;
@@ -298,8 +299,10 @@ public final class ControlOverlay {
                     return;
                 }
                 stopped = false;
-                lastTouchAt = SystemClock.uptimeMillis();
-                if (form == Form.BALL) unfold();
+                if (starting || taskPaused) {
+                    lastTouchAt = SystemClock.uptimeMillis();
+                    if (form == Form.BALL) unfold();
+                }
                 renderCapsule();
                 syncBeam();
                 main.removeCallbacks(foldTick);
@@ -512,6 +515,7 @@ public final class ControlOverlay {
         capsule.addView(backKey, keyParams());
 
         capsuleParams = params(dp(MIN_DP), dp(CAPSULE_H_DP), false);
+        capsuleParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         add(capsule, capsuleParams);
     }
 
@@ -563,6 +567,7 @@ public final class ControlOverlay {
     }
 
     private void backToApp() {
+        if (active && !paused) togglePause();
         try {
             Intent intent = new Intent(context, MainActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -701,6 +706,7 @@ public final class ControlOverlay {
                 : capsuleParams.y + capsuleParams.height;
 
         cardParams = params(width, height, editing);
+        cardParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         cardParams.x = area.left + (area.width - width) / 2;
         cardParams.y = opensDown ? capsuleBottom + dp(GAP_DP) : capsuleTop - dp(GAP_DP) - height;
         int minY = area.top + dp(GAP_DP);
@@ -772,6 +778,7 @@ public final class ControlOverlay {
         ball.setBackground(rounded(ACCENT, BALL_DP / 2));
         ball.setElevation(dp(SHADOW_DP));
         ballParams = params(dp(BALL_DP), dp(BALL_DP), false);
+        ballParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         final int[] start = new int[4];
         final boolean[] moved = new boolean[1];
         final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -941,7 +948,7 @@ public final class ControlOverlay {
 
     private String headText(long ms) {
         long seconds = Math.max(0L, (ms + 999L) / 1000L);
-        return "模型行情 · " + seconds + " 秒后自动取消";
+        return "灵搭 · " + seconds + " 秒后自动取消";
     }
 
     private TextView confirmButton(String text, int color, final long armedAt,

@@ -54,7 +54,7 @@
     } catch (e) {}
     try {
       if (w.navigator && typeof w.navigator.share === 'function') {
-        var p = w.navigator.share({ title: t || '模型行情', text: t, url: url });
+        var p = w.navigator.share({ title: t || '灵搭', text: t, url: url });
         if (p && typeof p.catch === 'function') p.catch(function () {});
         return;
       }
@@ -753,9 +753,7 @@
 
   function demoVideoHtml(demo, src, fetchedAt) {
     // 无论有没有封面都包一层 figure：note（演示说明）不该因为缺 poster 就丢掉
-    var h = '<figure class="vw-fig"><div class="vw-video"><video controls playsinline preload="metadata"' +
-      (demo.poster ? ' poster="' + esc(demo.poster) + '"' : '') +
-      ' src="' + esc(demo.mp4) + '"></video></div>' +
+    var h = '<figure class="vw-fig">'+w.LingdaPlayer.html(demo.mp4,demo.poster)+
       (demo.note ? '<figcaption class="vw-cap">' + esc(demo.note) + '</figcaption>' : '') + '</figure>';
     h += '<div class="vw-btns"><button class="btn" data-vw="pic">切换为图文</button>' +
       '<button class="btn" data-vw="ext">用系统浏览器打开</button></div>';
@@ -796,8 +794,7 @@
       '<p class="vw-ds-t">' + esc(entry.title || (name + ' 实测')) + '</p>' +
       (entry.note ? '<p class="vw-note">' + esc(entry.note) + '</p>' : '') + '</div>';
     if (entry.mp4) {
-      h += '<figure class="vw-fig"><div class="vw-video"><video controls playsinline preload="metadata"' +
-        (entry.poster ? ' poster="' + esc(entry.poster) + '"' : '') + ' src="' + esc(entry.mp4) + '"></video></div></figure>';
+      h += '<figure class="vw-fig">'+w.LingdaPlayer.html(entry.mp4,entry.poster)+'</figure>';
     } else {
       // WebView 的 shouldOverrideUrlLoading 会把所有 http(s) 导航交给 openExternal，
       // 所以播放页绝不能 iframe / location.href 内嵌 —— 只能给按钮跳系统浏览器。

@@ -105,7 +105,7 @@ fi
 
 echo "[3/6] 打包清单和资源"
 "$BT/aapt2.exe" link -o "$B/base.apk" -I "$AJAR" --manifest android/AndroidManifest.xml \
-  --min-sdk-version 24 --target-sdk-version 31 --version-code "$VCODE" --version-name "$VER" \
+  --min-sdk-version 24 --target-sdk-version 33 --version-code "$VCODE" --version-name "$VER" \
   $AAPT_FLAGS $AAPT_NOCOMPRESS -A "$B/assets" -R "$B/res.zip" --auto-add-overlay
 
 echo "[4/6] 编译 Java"

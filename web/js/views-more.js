@@ -152,7 +152,7 @@
       }
       html += '<div class="btns">' +
         '<button class="btn sm main" data-q="' + a.id + '">查询额度</button>' +
-        '<button class="btn sm" data-chat-acct="' + a.id + '">用于 AI 对话</button>' +
+        '<button class="btn sm" data-chat-acct="' + a.id + '">用于 AI 工作</button>' +
         '<button class="btn sm" data-p="' + a.id + '">测速</button>' +
         '<button class="btn sm" data-d="' + a.id + '">删除</button></div></div>';
       openSheet(html, function (el) {
@@ -354,15 +354,16 @@
 
     /** 设置索引页：全部条目化，点条目进各自子页 */
     function viewMisc() {
-      if (usageOpen) { viewUsage(); return; }
       page.innerHTML = '<div class="sp sp-page' + navCls('misc') + '"><div class="sp-hd"><b>设置</b><span>偏好、版本更新、数据源、存储备份与赞赏</span></div>' +
         '<div class="list boxed">' +
         '<button class="un-row" id="mSt"><span>偏好设置</span><span class="ar">›</span></button>' +
+        '<button class="un-row" id="mPermissions"><span>权限引导</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mUp"><span>版本更新</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mAa"><span>数据源</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mBg"><span>存储与备份</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mTh"><span>请作者喝杯茶</span><span class="ar">›</span></button></div></div>';
       $('#mSt').onclick = function () { go('setting'); };
+      $('#mPermissions').onclick=function(){w.AccessGuide.open();};
       $('#mUp').onclick = function () { go('update'); };
       $('#mAa').onclick = function () { go('aasrc'); };
       $('#mBg').onclick = function () { go('storage'); };
@@ -384,7 +385,6 @@
 
     /** 设置子页：偏好 */
     function viewSetting() {
-      usageOpen = false;
       page.innerHTML = '<div class="sp sp-page' + navCls('setting') + '"><div class="sp-hd"><b>偏好设置</b><span>显示币种、外观、榜单档位与数据线路</span></div>' +
         '<div class="card">' + prefRows() +
         '<div class="sp-kv-col"><span>低余额提醒阈值</span><div><input id="au" type="number" class="inline-num sm" value="' + (C.settings.alertUsd != null ? C.settings.alertUsd : 2) + '"><em>美元</em><input id="ac" type="number" class="inline-num sm" value="' + (C.settings.alertCny != null ? C.settings.alertCny : 10) + '"><em>人民币</em></div></div></div></div>';
@@ -398,7 +398,6 @@
 
     /** 设置子页：版本更新 */
     function viewUpdate() {
-      usageOpen = false;
       var l = w.Update && w.Update.latest;
       page.innerHTML = '<div class="sp sp-page' + navCls('update') + '"><div class="sp-hd"><b>版本更新</b><span>检查新版本、选择国内镜像线路</span></div>' +
         '<div class="card" id="upcard"></div>' +
@@ -409,14 +408,12 @@
 
     /** 设置子页：数据源 */
     function viewAa() {
-      usageOpen = false;
       page.innerHTML = '<div class="sp sp-page' + navCls('aasrc') + '"><div class="sp-hd"><b>数据源</b><span>榜单数据走公开页面还是官方接口</span></div><div class="card" id="aacard"></div></div>';
       aaCard();
     }
 
     /** 设置子页：存储与备份 */
     function viewStorage() {
-      usageOpen = false;
       var inf = C.info || {};
       var devStr = inf.device ? (esc(inf.device) + ' · Android ' + esc(inf.release || inf.sdk || '')) : '浏览器 / 非原生环境';
       page.innerHTML = '<div class="sp sp-page' + navCls('storage') + '"><div class="sp-hd"><b>存储与备份</b><span>本机缓存占用与配置导出导入</span></div>' +
@@ -424,7 +421,7 @@
         '<div class="kv"><span>当前设备</span><span>' + devStr + '</span></div>' +
         '<div class="kv"><span>本地缓存占用</span><span>' + (w.Native.dataSize() / 1048576).toFixed(1) + ' MB</span></div>' +
         '<div class="btns"><button class="btn sm" id="rf">刷新全部数据</button><button class="btn sm" id="cfg">导出 / 导入配置</button><button class="btn sm" id="cc">清空缓存和密钥</button></div></div></div>';
-      $('#rf').onclick = function () { toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(r.every(Boolean) ? '已刷新' : '部分数据未刷新成功'); render(); }); };
+      $('#rf').onclick = function () { toast('正在刷新…'); C.refreshAll(true).then(function (r) { toast(C.refreshMessage(r)); render(); }); };
       $('#cfg').onclick = function () {
         if (!w.Tools) return;
         var exported = w.Tools.exportConfig();
@@ -442,366 +439,20 @@
       $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData('清空全部数据'); toast('已清空，请重新打开应用'); }); };
     }
 
-    // ================= 用量统计（t74） =================
-    // 落点：chat.js 的「用量统计」全屏页不在写范围（chat.js 不可改），所以在「我的」家族里新做一页。
-    // 借 misc 这个已注册的二级视图位（app.js 的 TABS / go() / VIEWS 一律不动）：usageOpen 为真时
-    // viewMisc 改画本页；app.js 自带的返回键（misc → mine）与底栏高亮（hi='mine'）因此自动成立。
-    // 数据只读取用 chat.js 暴露的会话（Chat._internal.sessions）；chat.js 在本文件之后加载，运行时再取。
-    var usageOpen = false;
-    var uc = { range: 'today', metric: 'cost', tab: 'log', vendor: '' };
-    var HOUR = 36e5, DAY = 864e5;
-    var UC_RANGES = [['today', '今天'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['90d', '近 90 天'], ['1y', '近 1 年'], ['all', '全部']];
-    var UC_METRICS = [['cost', '总成本', '成本'], ['req', '总请求数', '请求数'], ['tok', '真实消耗 Tokens', 'Tokens'], ['hit', '缓存命中率', '缓存命中率']];
-    var UC_UNIT = { hour: '小时', day: '天', week: '周', month: '月' };
-
-    function ucPad(n) { return (n < 10 ? '0' : '') + n; }
-    function ucInt(v) { return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-    function ucCompact(v) {
-      var a = Math.abs(v);
-      if (a >= 1e9) return (v / 1e9).toFixed(a >= 1e10 ? 0 : 1) + 'B';
-      if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
-      if (a >= 1e3) return (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'K';
-      return String(Math.round(v));
-    }
-    function ucSym() { return C.settings && C.settings.currency === 'CNY' ? '\u00a5' : '\u0024'; }
-    function ucFx() { return (C.settings && C.settings.currency === 'CNY' && C.fxRate) ? C.fxRate() : 1; }
-    /** 金额（KPI / 日志）：按量级补小数位，小到 0.0001 也看得出 */
-    function ucMoney(v) {
-      var x = v * ucFx(), y = ucSym();
-      if (!(x > 0)) return y + '0';
-      if (x >= 1e6) return y + ucCompact(x);
-      var d = x >= 1000 ? 0 : x >= 1 ? 2 : x >= 0.01 ? 4 : 5;
-      return y + x.toFixed(d);
-    }
-    /** 纵轴刻度：尽量短 */
-    function ucAxis(v, metric) {
-      if (metric === 'hit') return Math.round(v) + '%';
-      if (metric === 'cost') {
-        var x = v * ucFx(), y = ucSym();
-        if (!(x > 0)) return y + '0';
-        return y + x.toFixed(x >= 10 ? 0 : x >= 1 ? 1 : x >= 0.1 ? 2 : x >= 0.01 ? 3 : 4);
-      }
-      return ucCompact(v);
-    }
-    function ucTime(at, unit) {
-      var d = new Date(at);
-      if (unit === 'hour') return ucPad(d.getHours()) + ':' + ucPad(d.getMinutes()) + ':' + ucPad(d.getSeconds());
-      return ucPad(d.getMonth() + 1) + '-' + ucPad(d.getDate()) + ' ' + ucPad(d.getHours()) + ':' + ucPad(d.getMinutes());
-    }
-
-    /** 报价索引：模型名 → {i,o,cr,cw}。口径照抄 chat.js:1064 modelSpecOf（先平台价表、再兜底 AA 标价），只读不改 chat.js */
-    var ucPriceCache = { key: '', idx: null };
-    function ucPriceIndex() {
-      var N = w.Norm, pr = C.sources && C.sources.prices, aa = C.sources && C.sources.aa;
-      if (!N) return {};
-      var key = (pr ? (pr.version || 0) : 0) + '|' + (aa ? (aa.version || 0) : 0);
-      if (ucPriceCache.key === key && ucPriceCache.idx) return ucPriceCache.idx;
-      var idx = {}, prData = pr && pr.data, aaData = aa && aa.data;
-      var put = function (k, p) { if (k && k.length >= 3 && !idx[k] && (p.i || p.o)) idx[k] = p; };
-      if (prData && prData.providers) {
-        Object.keys(prData.providers).forEach(function (pid) {
-          var pv = prData.providers[pid] || {};
-          (pv.models || []).forEach(function (m) {
-            if (!m || !(m.i || m.o)) return;
-            var p = { i: +m.i || 0, o: +m.o || 0, cr: +m.cr || 0, cw: +m.cw || 0 };
-            put(N.modelKey(m.id), p); put(N.modelKey(m.n), p);
-          });
-        });
-      }
-      if (aaData && aaData.models) {
-        aaData.models.forEach(function (m) {
-          if (!m || (m.priceInputPer1M == null && m.priceOutputPer1M == null)) return;
-          var p = { i: +m.priceInputPer1M || 0, o: +m.priceOutputPer1M || 0, cr: +m.priceCacheReadPer1M || 0, cw: +m.priceCacheWritePer1M || 0 };
-          [m.slug, m.releaseName, m.name].forEach(function (x) { put(N.modelKey(x), p); });
-        });
-      }
-      ucPriceCache.key = key; ucPriceCache.idx = idx;
-      return idx;
-    }
-    function ucCost(u, model) {
-      var N = w.Norm, k = N ? N.modelKey(model) : '', p = k ? ucPriceIndex()[k] : null;
-      if (!p) return { usd: 0, known: false };
-      var fresh = Math.max(0, u.inTok - u.cr - u.cw);
-      return { usd: (fresh * p.i + u.cr * (p.cr || p.i) + u.cw * (p.cw || p.i) + u.outTok * p.o) / 1e6, known: true };
-    }
-    /** chat.js 存进 m.use 的已经是 normUsage 归一化后的形状（inTok/outTok/cr/cw/total/est）；这里同时兼容原始字段名 */
-    function ucNorm(u) {
-      u = u || {};
-      var num = function (x) { var v = +x; return isFinite(v) && v > 0 ? v : 0; };
-      var pt = num(u.inTok) || num(u.prompt_tokens) || num(u.input_tokens);
-      var ct = num(u.outTok) || num(u.completion_tokens) || num(u.output_tokens);
-      var d = u.prompt_tokens_details || u.input_tokens_details || {};
-      var cr = num(u.cr) || num(d.cached_tokens) || num(u.cached_prompt_tokens) || num(u.cache_read_input_tokens);
-      var cw = num(u.cw) || num(d.cache_write_tokens) || num(u.cache_creation_input_tokens) || num(u.cached_write_tokens);
-      return { inTok: pt, outTok: ct, cr: cr, cw: cw, total: num(u.total) || num(u.total_tokens) || (pt + ct), est: !!u.est };
-    }
-    /** 真实用量：只读 chat.js 的会话，不估算、不改写 */
-    function ucRows() {
-      var Ch = w.Chat, ss = (Ch && Ch._internal && Ch._internal.sessions) ? Ch._internal.sessions() : null;
-      var rows = [];
-      if (!ss || !ss.length) return rows;
-      ss.forEach(function (s) {
-        (s.msgs || []).forEach(function (m) {
-          if (!m || m.role !== 'assistant' || m.err) return;
-          var u = ucNorm(m.use); if (!u.total) return;
-          var at = +m.at || +s.at || 0; if (!(at > 0)) return;
-          var c = ucCost(u, m.model);
-          rows.push({
-            at: at, model: String(m.model || '未知模型'), vendor: String(m.provider || '未知供应商'),
-            inTok: u.inTok, outTok: u.outTok, cr: u.cr, cw: u.cw, total: u.total, est: u.est,
-            usd: c.usd, known: c.known, ms: +m.ms || 0, ttft: +m.ttftMs || 0
-          });
-        });
-      });
-      rows.sort(function (a, b) { return a.at - b.at; });
-      return rows;
-    }
-    /** 演示用量：本机一条记录都没有时才用，页面上必须标「演示」（固定种子，跨 3 年，方便看四种横坐标单位） */
-    function ucDemoRows(now) {
-      var rows = [], seed = 20261214;
-      var rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-      var models = [['minimax-m4', '会话日志', 0.9], ['claude-sonnet-4', '会话日志', 3.2], ['gpt-5', '会话日志', 2.4], ['deepseek-v3', '会话日志', 0.3]];
-      var d0 = new Date(now), sod = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate()).getTime(), nowH = d0.getHours();
-      for (var d = 1100; d >= 0; d--) {
-        var base = sod - d * DAY, n = Math.floor(rnd() * 5);
-        if (d === 0) n = 9;
-        for (var i = 0; i < n; i++) {
-          var hour = d === 0 ? Math.floor(rnd() * (nowH + 1)) : Math.floor(rnd() * 24);
-          var mm = models[Math.floor(rnd() * models.length)];
-          var inTok = 800 + Math.floor(rnd() * 9000), outTok = 300 + Math.floor(rnd() * 3200);
-          rows.push({
-            at: base + hour * HOUR + Math.floor(rnd() * 3600) * 1000, model: mm[0], vendor: mm[1],
-            inTok: inTok, outTok: outTok, cr: Math.floor(inTok * (0.55 + rnd() * 0.4)), cw: 0, total: inTok + outTok, est: false,
-            usd: (inTok + outTok) / 1e6 * mm[2], known: true,
-            ms: 4000 + Math.floor(rnd() * 9000), ttft: 800 + Math.floor(rnd() * 4000), demo: true
-          });
-        }
-      }
-      rows.sort(function (a, b) { return a.at - b.at; });
-      return rows;
-    }
-    function ucBounds(rows, now) {
-      var d = new Date(now), sod = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), from;
-      if (uc.range === 'today') from = sod;
-      else if (uc.range === '7d') from = now - 7 * DAY;
-      else if (uc.range === '30d') from = now - 30 * DAY;
-      else if (uc.range === '90d') from = now - 90 * DAY;
-      else if (uc.range === '1y') from = now - 365 * DAY;
-      else from = rows.length ? Math.min(rows[0].at, sod) : sod;
-      return { from: from, to: now };
-    }
-    /** 横坐标单位随跨度自适应：不足 2 天按小时，不足 60 天按天，不足 2 年按周，否则按月 */
-    function ucUnitOf(span) {
-      if (span < 2 * DAY) return 'hour';
-      if (span < 60 * DAY) return 'day';
-      if (span < 730 * DAY) return 'week';
-      return 'month';
-    }
-    function ucFloor(t, unit) {
-      var d = new Date(t);
-      if (unit === 'hour') return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()).getTime();
-      if (unit === 'day') return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      if (unit === 'week') return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
-      return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-    }
-    function ucShift(t, unit, n) {
-      var d = new Date(t);
-      if (unit === 'hour') return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + n).getTime();
-      if (unit === 'day') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
-      if (unit === 'week') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * n).getTime();
-      return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime();
-    }
-    function ucLabel(t, unit) {
-      var d = new Date(t);
-      if (unit === 'hour') return ucPad(d.getHours()) + ':00';
-      if (unit === 'month') return d.getFullYear() + '-' + ucPad(d.getMonth() + 1);
-      return (d.getMonth() + 1) + '/' + d.getDate();
-    }
-    function ucNice(v) {
-      if (!(v > 0)) return 1;
-      var e = Math.floor(Math.log(v) / Math.LN10), f = v / Math.pow(10, e);
-      return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * Math.pow(10, e);
-    }
-    function ucVal(s, metric) {
-      if (metric === 'cost') return s.cost;
-      if (metric === 'req') return s.req;
-      if (metric === 'tok') return s.tok;
-      return s.inTok > 0 ? s.cr / s.inTok * 100 : 0;
-    }
-    function ucMetricName(metric) {
-      var hit = UC_METRICS.filter(function (m) { return m[0] === metric; })[0];
-      return hit ? hit[2] : '成本';
-    }
-    function ucKpiVal(metric, tot) {
-      if (metric === 'cost') return ucMoney(tot.usd);
-      if (metric === 'req') return tot.req >= 1e6 ? ucCompact(tot.req) : ucInt(tot.req);
-      if (metric === 'tok') return ucCompact(tot.total);
-      return tot.inTok > 0 ? (tot.cr / tot.inTok * 100).toFixed(1) + '%' : '—';
-    }
-
-    function viewUsage() {
-      var now = Date.now(), real = ucRows(), demo = !real.length;
-      var all = demo ? ucDemoRows(now) : real;
-      var vendorsAll = {};
-      all.forEach(function (r) { vendorsAll[r.vendor] = 1; });
-      var vendorNames = Object.keys(vendorsAll);
-      if (uc.vendor && !vendorsAll[uc.vendor]) uc.vendor = '';
-      var rows = uc.vendor ? all.filter(function (r) { return r.vendor === uc.vendor; }) : all;
-      var b = ucBounds(rows, now), unit = ucUnitOf(Math.max(0, b.to - b.from));
-
-      // 分桶：把 [from, to] 按单位铺满（没有数据的小时 / 天也留空位，柱距保持等距）
-      var start = ucFloor(b.from, unit), n = 0, t = start;
-      while (t <= b.to && n < 400) { t = ucShift(t, unit, 1); n++; }
-      if (n < 1) n = 1;
-      var list = [], map = {};
-      for (var i = 0; i < n; i++) {
-        var bt = ucShift(start, unit, i);
-        map[bt] = { t: bt, label: ucLabel(bt, unit), cost: 0, req: 0, tok: 0, cr: 0, inTok: 0 };
-        list.push(map[bt]);
-      }
-      var tot = { usd: 0, req: 0, total: 0, cr: 0, inTok: 0 }, inRange = [];
-      rows.forEach(function (r) {
-        if (r.at < b.from || r.at > b.to) return;
-        inRange.push(r);
-        tot.usd += r.usd; tot.req++; tot.total += r.total; tot.cr += r.cr; tot.inTok += r.inTok;
-        var s = map[ucFloor(r.at, unit)];
-        if (s) { s.req++; s.cost += r.usd; s.tok += r.total; s.cr += r.cr; s.inTok += r.inTok; }
-      });
-
-      var vals = list.map(function (s) { return ucVal(s, uc.metric); });
-      var max = ucNice(Math.max.apply(null, vals.concat([0])));
-      var step = Math.max(1, Math.ceil(n / 8)), bars = '', xls = '';
-      list.forEach(function (s, i) {
-        var v = vals[i], h = max > 0 ? Math.max(0, Math.min(100, v / max * 100)) : 0;
-        bars += '<div class="uc-slot">' + (v > 0 ? '<i class="uc-bar" style="height:' + h.toFixed(1) + '%"></i>' : '') + '</div>';
-        var last = i === n - 1, lab = i % step === 0 ||
-          (last && (n - 1 - Math.floor((n - 1) / step) * step) >= Math.ceil(step / 2));
-        if (!lab) return;
-        // 首尾刻度贴边对齐，避免文字被 .uc-plot 的边界切掉
-        var cls = i === 0 ? ' class="uc-xl-first"' : (last ? ' class="uc-xl-last"' : '');
-        xls += '<span' + cls + ' style="left:' + ((i + 0.5) / n * 100).toFixed(2) + '%">' + esc(s.label) + '</span>';
-      });
-
-      var kpis = UC_METRICS.map(function (m) {
-        return '<button class="uc-kpi' + (uc.metric === m[0] ? ' on' : '') + '" data-uc-metric="' + m[0] + '">' +
-          '<span>' + m[1] + '</span><b>' + esc(ucKpiVal(m[0], tot)) + '</b></button>';
-      }).join('');
-      var chart = '<div class="uc-chart">' +
-        '<div class="uc-ctitle">' + esc(ucMetricName(uc.metric)) + ' · 按' + UC_UNIT[unit] + (demo ? '<i>演示</i>' : '') + '</div>' +
-        '<div class="uc-body">' +
-        '<div class="uc-yaxis"><span>' + esc(ucAxis(max, uc.metric)) + '</span><span>' + esc(ucAxis(max / 2, uc.metric)) + '</span><span>' + esc(ucAxis(0, uc.metric)) + '</span></div>' +
-        '<div class="uc-plotwrap"><div class="uc-plot' + (n > 60 ? ' uc-dense' : '') + '" style="min-width:' + (n * 8) + 'px">' +
-        '<div class="uc-area"><div class="uc-grid"><i></i><i></i><i></i></div><div class="uc-bars">' + bars + '</div></div>' +
-        '<div class="uc-xaxis">' + xls + '</div></div></div></div>' +
-        '<div class="uc-unit">横坐标单位：' + UC_UNIT[unit] + '（每格 1 ' + UC_UNIT[unit] + '，共 ' + n + ' 格）</div>' +
-        '</div>';
-
-      // 请求日志 / 供应商 / 模型
-      var vAgg = {}, mAgg = {};
-      inRange.forEach(function (r) {
-        var v = vAgg[r.vendor] || (vAgg[r.vendor] = { name: r.vendor, req: 0, tok: 0, usd: 0 });
-        v.req++; v.tok += r.total; v.usd += r.usd;
-        var m = mAgg[r.model] || (mAgg[r.model] = { name: r.model, req: 0, tok: 0, usd: 0 });
-        m.req++; m.tok += r.total; m.usd += r.usd;
-      });
-      var aggRows = function (o) {
-        var ks = Object.keys(o).map(function (k) { return o[k]; }).sort(function (a, b2) { return b2.tok - a.tok; });
-        if (!ks.length) return '<div class="uc-empty">这个时间段没有记录</div>';
-        return ks.map(function (x) {
-          return '<div class="uc-agg"><b>' + esc(x.name) + '</b><span>' + ucInt(x.req) + ' 次 · ' + ucCompact(x.tok) + ' tok · ' + ucMoney(x.usd) + '</span></div>';
-        }).join('');
-      };
-      var recent = inRange.slice(-60).reverse();
-      var logBody = uc.tab === 'vendor' ? aggRows(vAgg) : uc.tab === 'model' ? aggRows(mAgg)
-        : (!recent.length ? '<div class="uc-empty">这个时间段没有请求记录</div>'
-          : '<div class="uc-tblwrap"><table class="uc-tbl"><thead><tr><th>时间</th><th>模型</th><th>成本</th><th>新增输入</th><th>输出</th><th>缓存命中</th><th>速度</th></tr></thead><tbody>' +
-            recent.map(function (r) {
-              var sp = r.ms > 0 && r.outTok > 0 ? Math.round(r.outTok / (r.ms / 1000)) : 0;
-              return '<tr><td>' + ucTime(r.at, unit) + '</td><td>' + esc(r.model) + '</td><td class="uc-m">' +
-                (r.known ? ucMoney(r.usd) : '—') + '</td><td>' + ucInt(r.inTok) + '</td><td>' + ucInt(r.outTok) +
-                '</td><td>' + ucCompact(r.cr) + '</td><td>' + (sp ? '≈' + sp + ' tok/s' : '—') + '</td></tr>';
-            }).join('') + '</tbody></table></div>');
-      var tabs = '<div class="uc-tabs">' +
-        '<button class="uc-tab' + (uc.tab === 'log' ? ' on' : '') + '" data-uc-tab="log">请求日志<em>' + ucInt(inRange.length) + '</em></button>' +
-        '<button class="uc-tab' + (uc.tab === 'vendor' ? ' on' : '') + '" data-uc-tab="vendor">供应商<em>' + Object.keys(vAgg).length + '</em></button>' +
-        '<button class="uc-tab' + (uc.tab === 'model' ? ' on' : '') + '" data-uc-tab="model">模型<em>' + Object.keys(mAgg).length + '</em></button></div>';
-
-      var rangeChips = UC_RANGES.map(function (r) {
-        return '<button class="chip' + (uc.range === r[0] ? ' on' : '') + '" data-uc-range="' + r[0] + '">' + r[1] + '</button>';
-      }).join('');
-      var vendorChips = vendorNames.length > 1 ? '<div class="chips uc-chips">' +
-        '<button class="chip' + (!uc.vendor ? ' on' : '') + '" data-uc-vendor="">全部</button>' +
-        vendorNames.map(function (v) {
-          return '<button class="chip' + (uc.vendor === v ? ' on' : '') + '" data-uc-vendor="' + esc(v) + '">' + esc(v) + '</button>';
-        }).join('') + '</div>' : '';
-
-      page.innerHTML = '<div class="sp sp-page' + navCls('usage') + '">' +
-        '<div class="sp-back"><button class="btn sm ghost" id="ucBack">‹ 返回</button><b>用量统计</b>' +
-        '<button class="btn sm ghost" id="ucSync">↻ 刚刚同步</button></div>' +
-        (demo ? '<p class="uc-demo-bar"><b>演示数据</b>本机还没有对话用量记录，下面是示意图；在「AI 对话」里聊几句后回到这里就是真实用量。</p>' : '') +
-        '<div class="chips uc-chips">' + rangeChips + '</div>' + vendorChips +
-        '<div class="uc-panel"><div class="uc-kpis">' + kpis + '</div>' + chart + '</div>' +
-        '<div class="uc-log">' + tabs + logBody + '</div>' +
-        '<p class="hint">成本按本机价格表估算，口径与「AI 对话」的用量统计一致。横坐标单位随时间跨度自动切换：不足 2 天按小时，不足 60 天按天，不足 2 年按周，更长按月。</p></div>';
-
-      page.onclick = function (e) {
-        var t = e.target.closest ? e.target.closest('#ucBack,#ucSync,[data-uc-range],[data-uc-metric],[data-uc-tab],[data-uc-vendor]') : null;
-        if (!t) return;
-        var v;
-        if (t.id === 'ucBack') { go('mine'); return; }
-        if (t.id === 'ucSync') { render(); toast('已同步'); return; }
-        if ((v = t.getAttribute('data-uc-range'))) { uc.range = v; uc.vendor = ''; viewUsage(); return; }
-        if ((v = t.getAttribute('data-uc-metric'))) { uc.metric = v; viewUsage(); return; }
-        if ((v = t.getAttribute('data-uc-tab'))) { uc.tab = v; viewUsage(); return; }
-        if (t.getAttribute('data-uc-vendor') !== null) { uc.vendor = t.getAttribute('data-uc-vendor'); viewUsage(); }
-      };
-    }
-
-    /**
-     * 我的页（t11 权重布局）：额度账号 → 常用（AI 对话 / 模型图鉴，给大行 + 一句说明）
-     * → 更多（插件工坊 / 设置，收成普通小行）。低权重模块只降占比，入口一律保留、id 不变。
-     */
     function viewMine() {
-      usageOpen = false;   // 离开用量统计后复位，免得下次进「设置」还停在用量页
-      var l = w.Update && w.Update.latest;
       page.innerHTML = '<div class="sp sp-page' + navCls('mine') + '">' +
         '<div class="sec">额度账号</div>' + usageHtml() +
-        '<div class="sec">常用</div>' +
-        '<div class="list boxed">' +
-        '<button class="un-row hot" id="tycoonOpen"><span class="ur-l"><b>🌸 星樱商业街</b><small>二次元模拟经营挂机 · 抽到的模型卡化身看板娘</small></span><span class="ar">›</span></button>' +
-        '<button class="un-row hot" id="chatOpen"><span class="ur-l"><b>AI 对话</b><small>填好 API Key 就能在应用内聊，不用跳浏览器</small></span><span class="ar">›</span></button>' +
-        '<button class="un-row hot" id="usageOpen"><span class="ur-l"><b>用量统计</b><small>成本、请求数与 Tokens 的时间柱状图</small></span><span class="ar">›</span></button>' +
-        '<button class="un-row hot" id="bookOpen"><span class="ur-l"><b>模型图鉴</b><small>抽到的卡都收在这里</small></span><span class="ar">›</span></button>' +
-        '<button class="un-row hot" id="duelOpen"><span class="ur-l"><b>模型对决</b><small>用榜单上的模型卡打一局七圣召唤式对战</small></span><span class="ar">›</span></button></div>' +
-        '<div class="sec">更多</div>' +
-        '<div class="list boxed">' +
+        '<div class="sec">工具与设置</div><div class="list boxed">' +
+        '<button class="un-row" id="phoneOpen"><span>手机助手</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="wsOpen"><span>插件工坊</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="miscOpen"><span>设置</span><span class="ar">›</span></button></div></div>';
       bindUsage(page);
-      $('#tycoonOpen').onclick = function () {
-        if (w.Tycoon && w.Tycoon.open) { w.Tycoon.open(); return; }
-        toast('商业街模块还没加载');
-      };
-      $('#usageOpen').onclick = function () { usageOpen = true; go('misc'); };
-      $('#bookOpen').onclick = function () { go('game', 'book'); };
+      $('#phoneOpen').onclick = function () { if (w.PhoneAgent) w.PhoneAgent.open(); };
       $('#wsOpen').onclick = function () { go('workshop'); };
-      // AI 对话：模块没加载也只提示，不报错（chat.js 由 index.html 引入）
-      $('#chatOpen').onclick = function () {
-        var Ch = w.Chat;
-        if (Ch && Ch.open) { Ch.open(); return; }
-        toast('对话模块还没加载');
-      };
-      // 模型对决：模块没加载也只提示，不报错（duel.js 由 index.html 引入）
-      $('#duelOpen').onclick = function () {
-        var D = w.Duel;
-        if (D && D.open) { D.open(); return; }
-        toast('对决模块还没加载');
-      };
       $('#miscOpen').onclick = function () { go('misc'); };
     }
 
     function viewThanks() {
-      usageOpen = false;
       page.innerHTML = '<div class="sp sp-page' + navCls('thanks') + '"><div class="thanks-page">' +
         '<h2>谢谢你用这个小工具</h2>' +
         '<p>个人做的公益小工具，没有广告，不收费，也不会收集你的任何数据。如果帮到了你，欢迎随意赞赏，完全自愿。</p>' +
@@ -812,6 +463,6 @@
       $('#bk').onclick = function () { go('misc'); };
     }
 
-    return { mine: viewMine, usage: viewUsage, misc: viewMisc, setting: viewSetting, update: viewUpdate, aasrc: viewAa, storage: viewStorage, thanks: viewThanks, upCard: upCard, setUpdateDlg: setUpdateDlg };
+    return { mine: viewMine, misc: viewMisc, setting: viewSetting, update: viewUpdate, aasrc: viewAa, storage: viewStorage, thanks: viewThanks, upCard: upCard, setUpdateDlg: setUpdateDlg };
   };
 })(window);

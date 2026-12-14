@@ -1,0 +1,44 @@
+{
+  "name": "local-lingda-text",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "灵搭文本",
+      "en": "Lingda Text"
+    },
+    "icon": "document",
+    "wants": [
+      "draft"
+    ],
+    "contributes": {
+      "composer.actions": [
+        {
+          "id": "json",
+          "label": {
+            "zh": "整理 JSON",
+            "en": "Format JSON"
+          }
+        },
+        {
+          "id": "outline",
+          "label": {
+            "zh": "提取大纲",
+            "en": "Outline"
+          }
+        }
+      ]
+    }
+  }
+}

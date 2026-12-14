@@ -182,7 +182,7 @@
     var a = U.accounts.filter(function (x) { return x.id === id; })[0]; if (!a) return Promise.resolve();
     return U.query(a).then(function (r) { U.results[id] = r; C.store.set('usage-results.json', U.results); C.emit('usage'); return r; });
   };
-  /** 返回支持 AI 对话的 BaseURL（由额度供应商映射到对应 OpenAI 兼容端点） */
+  /** 返回支持 AI 工作的 BaseURL（由额度供应商映射到对应 OpenAI 兼容端点） */
   U.chatBaseUrl = function (a) {
     if (!a) return '';
     var p = U.get(a.providerId);

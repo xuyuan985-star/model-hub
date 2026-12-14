@@ -36,11 +36,13 @@ import app.modelhub.phone.core.PhoneTasks;
  * 本机 Agent 辅助服务：
  * 1) 手机操控的原生入口：服务连上时装配无障碍驱动、悬浮确认闸、系统动作，写进 PhoneRegistry；
  * 2) 熄屏时停掉正在跑的任务；
- * 3) 保留「回传模型行情」悬浮条：用户点它才读屏并把回复带回对话页。
+ * 3) 保留「回传灵搭」悬浮条：用户点它才读屏并把回复带回对话页。
  * 不再替任何 App 填字或点发送——写操作只走工具层的安全闸（PhoneSafetyGate）。
  */
 public class AgentAccService extends AccessibilityService {
-    private static AgentAccService instance = null;
+    private static volatile AgentAccService instance = null;
+
+    static AgentAccService connected() { return instance; }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private View overlayView = null;
@@ -62,7 +64,7 @@ public class AgentAccService extends AccessibilityService {
     }
 
     /**
-     * 旧入口：只显示「回传模型行情」悬浮条，不再往目标 App 里填字或点发送。
+     * 旧入口：只显示「回传灵搭」悬浮条，不再往目标 App 里填字或点发送。
      * 保留这个签名是为了让 MainActivity 的调用点继续编译。
      */
     public static void scheduleDispatch(String pkg, String text) {
@@ -85,6 +87,7 @@ public class AgentAccService extends AccessibilityService {
             @Override
             public void onStop() {
                 // R4-P0-1：停止键在主线程被点，不能等 PhoneCore 的锁；改调 core 新增的无锁 requestStop。
+                PhoneTaskService.cancel(AgentAccService.this);
                 PhoneCore.instance(AgentAccService.this).requestStop("user");
             }
 
@@ -92,6 +95,7 @@ public class AgentAccService extends AccessibilityService {
             public void onPause(boolean paused) {
                 PhoneTasks tasks = tasksOf(PhoneCore.instance(AgentAccService.this));
                 if (tasks != null) tasks.setPaused(paused);
+                PhoneTaskService.sync(paused);
             }
 
             @Override
@@ -142,6 +146,7 @@ public class AgentAccService extends AccessibilityService {
 
     /** 熄屏：停任务、收悬浮层。 */
     private void stopForScreenOff() {
+        PhoneTaskService.cancel(this);
         String reason = "屏幕关闭了";
         try {
             PhoneTasks tasks = tasksOf(PhoneCore.instance(this));
@@ -166,7 +171,7 @@ public class AgentAccService extends AccessibilityService {
         try {
             return core.tasks();
         } catch (Throwable t) {
-            // R3-P3-12：取任务态失败要留痕，不能静默吞掉。
+            // 取任务态失败要留痕。
             Log.w("ModelHub", "tasksOf 失败：" + t);
             return null;
         }
@@ -177,7 +182,7 @@ public class AgentAccService extends AccessibilityService {
         if (event == null) return;
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED && control != null) {
             control.onWindowsChanged();
-            // R4-P1-3：悬浮窗权限可能在服务连上之后才给，工具层问确认卡前只看 PhoneRegistry.overlayReady，这里随手刷新。
+            // 窗口状态变化时同步确认卡可用性。
             PhoneRegistry.overlayReady = control.available();
         }
     }
@@ -189,12 +194,14 @@ public class AgentAccService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
+        PhoneTaskService.cancel(this);
         teardown();
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
+        if (instance == this) PhoneTaskService.cancel(this);
         teardown();
         removeOverlayBar();
         if (instance == this) instance = null;
@@ -252,7 +259,7 @@ public class AgentAccService extends AccessibilityService {
                     box.setPadding(pad * 2, pad, pad * 2, pad);
 
                     TextView backBtn = new TextView(AgentAccService.this);
-                    backBtn.setText("↩ 回传模型行情");
+                    backBtn.setText("↩ 回传灵搭");
                     backBtn.setTextColor(Color.WHITE);
                     backBtn.setTextSize(13f);
                     backBtn.setOnClickListener(new View.OnClickListener() {

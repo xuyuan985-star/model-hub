@@ -308,3 +308,8 @@
 #gpPack.gp-pack.torn::after{animation:tearFlyR .5s cubic-bezier(.25,.6,.3,1) both}
 
 
+
+/* 封条脱离后立刻停止绘制两面的箔层，避免省动效模式定格在第一帧。 */
+#gpPack.gp-pack[data-done]::before, #gpPack.gp-pack[data-done]::after { content: none; animation: none; }
+#gpPack[data-done] .gp-curl, #gpPack[data-done] .gp-tear-edge,
+#gpPack[data-done] .gp-strip, #gpPack[data-done] .gp-strip-arw { display: none; }

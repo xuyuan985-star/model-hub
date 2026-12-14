@@ -17,8 +17,6 @@
   var MERGE_FIELDS = ['idx', 'idxLo', 'idxHi', 'rank', 'sess', 'chat', 'code', 'work', 'task', 'net', 'praise', 'steer', 'bash', 'halluc', 'cost', 'tok'];
 
   var TIMEOUT_MS = 15000;
-  var AUTO_DELAY_MS = 1500;
-  var MAX_RETRY = 10;
 
   /* 运行时状态：at = 最近一次成功拉取（毫秒），state = idle | ok | fail */
   var W = { at: 0, state: 'idle', err: null, pulling: null };
@@ -182,6 +180,7 @@
       return Promise.resolve(false);
     }
     if (W.pulling) return W.pulling;
+    if (s.refreshing && s.promise) return s.promise;
     var p = Promise.resolve()
       .then(function () { return viaDef(s); })
       .then(function (json) {
@@ -225,36 +224,16 @@
   /** 'idle' | 'ok' | 'fail' */
   function status() { return W.state || 'idle'; }
 
-  /* 距上次成功拉取不足这个间隔就不再自动拉，避免每次启动都打一次网络 */
-  var AUTO_MIN_GAP_MS = 10 * 60 * 1000;
-
-  /** 数据是不是还新鲜：core 有 isStale 就听它的，否则按 AUTO_MIN_GAP_MS 自己算 */
-  function fresh(s) {
-    try {
-      if (typeof C.isStale === 'function') return !C.isStale(s);
-    } catch (e) {}
-    var t = s && s.fetchedAt != null ? s.fetchedAt : 0;
-    if (typeof t === 'string') { var p = Date.parse(t); t = isFinite(p) ? p : 0; }
-    if (typeof t !== 'number' || !isFinite(t) || t <= 0) return false;
-    return (Date.now() - t) < AUTO_MIN_GAP_MS;
-  }
-
-  function auto(n) {
-    try {
-      var s = src();
-      if (s) {
-        if (fresh(s)) { W.state = 'ok'; return; }
-        setTimeout(function () { pull(); }, AUTO_DELAY_MS);
-        return;
-      }
-      if (n >= MAX_RETRY) { warn('未找到 arena 数据源，放弃自动拉取'); return; }
-      setTimeout(function () { auto(n + 1); }, AUTO_DELAY_MS);
-    } catch (e) { warn('自动拉取启动失败：' + errText(e)); }
-  }
+  // 启动、回前台和定时更新统一由 Core.refreshAll 调度。保留手动合并入口。
+  if (src() && C.isStale && !C.isStale(src())) W.state = 'ok';
+  if (C.on) C.on('source', function (s) {
+    if (s !== src() || s.refreshing) return;
+    W.state = s.error ? 'fail' : 'ok';
+    W.err = s.error && s.error.message;
+  });
 
   try {
     w.ArenaLive = { pull: pull, lastAt: lastAt, status: status, ARENA_SNAPSHOT_URLS: ARENA_SNAPSHOT_URLS };
   } catch (e) { warn('挂载 ArenaLive 失败：' + errText(e)); }
 
-  try { auto(0); } catch (e) { warn('自动拉取启动失败：' + errText(e)); }
 })(window);

@@ -10,17 +10,11 @@
 
   C.defSource({
     id: 'cn_bench', title: '中文评测', ttlMin: 720,
+    valid: function (d) { return Array.isArray(d.rows) && d.rows.length > 0; },
     fetch: function () {
       return C.fetchMirrorSeed('cn_bench').then(function (r) {
         if (!r || !r.data || !Array.isArray(r.data.rows) || r.data.rows.length < 20) throw new Error('中文评测数据异常');
         return r;
-      }).catch(function (e) {
-        // 兜底：读内置快照，保证页面永远有数据
-        var seed = C.store.asset('web/seed/cn_bench.json');
-        if (seed && seed.data && seed.data.rows && seed.data.rows.length) {
-          return { data: seed.data, meta: { via: '内置数据' } };
-        }
-        throw e;
       });
     }
   });

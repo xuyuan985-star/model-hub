@@ -112,12 +112,24 @@
     }, LEAVE_HOLD);
   }
 
+  // 六个整屏层都挂在 body 下。只在挂载、卸载和显隐变化后检查一帧，
+  // 不监听层内的消息流、列表重绘或游戏动画。
+  var pending = false;
+  function schedule() {
+    if (pending || doc.hidden) return;
+    pending = true;
+    w.requestAnimationFrame(tick);
+  }
+  var changes = new MutationObserver(schedule);
   function tick() {
+    pending = false;
     if (!doc.hidden) {
+      changes.disconnect();
       var i, el, vis, out, any = false;
       for (i = 0; i < N; i++) {
         el = els[i];
         if (!el || !el.isConnected) el = els[i] = doc.querySelector(LAYERS[i].sel);
+        if (el) changes.observe(el, { attributes: true, attributeFilter: ['hidden', 'class'] });
         vis = !!el && !el.hidden;
         out = vis && el.classList.contains('out');
         if (vis) any = true;
@@ -137,7 +149,9 @@
       }
       wasAny = any;
     }
-    w.requestAnimationFrame(tick);
   }
-  w.requestAnimationFrame(tick);
+  var mounts = new MutationObserver(schedule);
+  mounts.observe(doc.body, { childList: true });
+  doc.addEventListener('visibilitychange', schedule);
+  tick();
 })(window);

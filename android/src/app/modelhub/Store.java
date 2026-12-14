@@ -11,6 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 
@@ -27,8 +29,9 @@ public class Store {
     private static final String KEY_ALIAS_V2 = "modelhub_secret_key_v2";
     /** 存储值前缀：v2:<iv>:<ct>。没有前缀的是旧格式 <iv>:<ct>。 */
     private static final String V2_TAG = "v2";
-    /** 单文件上限 1 MiB（与 phone/core/PhoneStore.java:17 对齐）。 */
+    /** 普通文件上限 1 MiB。只有两份大型行情快照允许到 4 MiB，仍计入目录总量。 */
     public static final long MAX_FILE_BYTES = 1024L * 1024L;
+    static final int MAX_SNAPSHOT_BYTES = 4 << 20;
     /** 目录总量上限 8 MiB（与 phone/core/PhoneStore.java:19 对齐）。 */
     public static final long MAX_TOTAL_BYTES = 8L * 1024L * 1024L;
 
@@ -61,21 +64,33 @@ public class Store {
     }
 
 
+    private static int fileLimit(String name) {
+        return "prices.json".equals(name) || "aa.json".equals(name)
+                ? MAX_SNAPSHOT_BYTES : (int) MAX_FILE_BYTES;
+    }
+
+    /** 按实际读到的解压后字节数限流，超限时不返回截断的 JSON。调用方关闭流。 */
+    static String readUtf8(InputStream in, int limit) throws IOException {
+        int hint = Math.min(limit, Math.max(32, in.available()));
+        ByteArrayOutputStream out = new ByteArrayOutputStream(hint);
+        byte[] buf = new byte[Math.min(65536, Math.max(4096, hint))];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            if (n > limit - out.size()) return null;
+            out.write(buf, 0, n);
+        }
+        return out.toString("UTF-8");
+    }
+
     public synchronized String read(String name) {
         try {
             File f = file(name);
             if (!f.exists()) return null;
             // P3-1：读也有上限，超限直接当没有（网页层拿不到半个文件）
-            if (f.length() > MAX_FILE_BYTES) return null;
-            FileInputStream in = new FileInputStream(f);
-            try {
-                ByteArrayOutputStream bo = new ByteArrayOutputStream((int) Math.max(f.length(), 32));
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-                return new String(bo.toByteArray(), StandardCharsets.UTF_8);
-            } finally {
-                in.close();
+            int limit = fileLimit(name);
+            if (f.length() > limit) return null;
+            try (FileInputStream in = new FileInputStream(f)) {
+                return readUtf8(in, limit);
             }
         } catch (Exception e) {
             warn("Store read: " + e);
@@ -88,7 +103,7 @@ public class Store {
      *
      * 旧实现是「先 delete 再 renameTo」，rename 一失败旧数据就没了（P2-7）。
      * 现在任何一步失败旧文件都还在；顶替失败会从 .bak 回滚。
-     * 单文件 1 MiB / 目录总量 8 MiB 上限（P1-5），防网页层写爆磁盘。
+     * 单文件按 fileLimit 限制，目录总量 8 MiB。
      */
     public synchronized boolean write(String name, String text) {
         File tmp = null;
@@ -98,7 +113,7 @@ public class Store {
             if (text == null) return false;
             File f = file(name);
             byte[] data = text.getBytes(StandardCharsets.UTF_8);
-            if (data.length > MAX_FILE_BYTES) return false;
+            if (data.length > fileLimit(name)) return false;
             long old = f.exists() ? f.length() : 0L;
             if (totalSize() - old + (long) data.length > MAX_TOTAL_BYTES) return false;
             // P2-7：tmp 名必须唯一。两个线程 / 两次写共用一个 tmp 名时，后一个会覆盖前一个正在 fsync 的文件，

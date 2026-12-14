@@ -8,12 +8,12 @@
   var FAMILIES = {
     Doubao: {
       id: 'Doubao',
-      name: '番茄小厨',
+      name: '豆包',
       tag: '料理元气娘',
       specialty: 'food',
       specName: '美食料理业态',
       color: '#ff6b8b',
-      defaultPx: 'doubao-SSR-02',
+      defaultPx: 'ref-doubao',
       lines: [
         '“店长早上好呀！刚出炉的舒芙蕾松饼，第一口先喂给你——啊~♡”',
         '“哼哼，只要有本大厨在，整条街的香味都能飘过三个路口！”',
@@ -23,12 +23,12 @@
     },
     Claude: {
       id: 'Claude',
-      name: '赭墨书灵',
+      name: '克劳德娘',
       tag: '文艺眼镜娘',
       specialty: 'culture',
       specName: '文创书咖业态',
       color: '#c084fc',
-      defaultPx: 'claude-SSR-01',
+      defaultPx: 'ref-claude',
       lines: [
         '“午安，店长。手冲咖啡的水温刚刚好在92度，要边看财报边品尝吗？”',
         '“二楼同人新刊的陈列动线我已经优化过了，客单价提升了三成哦。”',
@@ -38,12 +38,12 @@
     },
     DeepSeek: {
       id: 'DeepSeek',
-      name: '鲸语',
+      name: '鲸鱼娘',
       tag: '治愈女仆姬',
       specialty: 'maid',
       specName: '女仆茶饮业态',
       color: '#38bdf8',
-      defaultPx: 'deepseek-SSR-03',
+      defaultPx: 'ref-deepseek',
       lines: [
         '“欢迎归来，主人大人♡ 深海特调海盐冰茶已经为您冰镇好啦~”',
         '“呼呼…摸头的话女仆发带会歪掉的…不过如果是店长的话，再摸一下也可以哦。”',
@@ -53,12 +53,12 @@
     },
     Gemini: {
       id: 'Gemini',
-      name: '星语猫姬',
+      name: '双子娘',
       tag: '傲娇双子偶像',
       specialty: 'idol',
       specName: '潮玩演艺业态',
       color: '#fbbf24',
-      defaultPx: 'gemini-SSR-01',
+      defaultPx: 'ref-gemini',
       lines: [
         '“喵哼~才不是特意在事务所门口等你呢！只是顺便占卜一下今日客流罢了！”',
         '“星盘显示今天九宫格彩票有紫微星闪耀哦…赚到星钻记得给我换新衣服！”',
@@ -68,12 +68,12 @@
     },
     ChatGPT: {
       id: 'ChatGPT',
-      name: '白金龙娘',
+      name: '白龙娘',
       tag: '全能会长姬',
       specialty: 'tech',
       specName: '科技旗舰业态',
       color: '#34d399',
-      defaultPx: 'chatgpt-SSR-08',
+      defaultPx: 'ref-gpt',
       lines: [
         '“商业街各街区现金流运转正常！店长，这是我为您整理的最优扩建路线。”',
         '“身为首席秘书，无论是电玩城赛事还是CBD并购谈判，我绝不会让您失望！”',
@@ -83,12 +83,12 @@
     },
     GPT: {
       id: 'GPT',
-      name: '翡翠织思',
+      name: '白龙娘',
       tag: '天才机关师',
       specialty: 'tech',
       specName: '科技旗舰业态',
       color: '#2dd4bf',
-      defaultPx: 'gpt-SSR-03',
+      defaultPx: 'ref-gpt',
       lines: [
         '“收银自动化与全息橱窗校准完毕，预计坪效提升百分之四十二点七。”',
         '“创投市场的K线波动我已经建模追踪了，抓住+8%止盈点就能稳拿星钻。”',
@@ -98,12 +98,12 @@
     },
     Qwen: {
       id: 'Qwen',
-      name: '紫云灵',
+      name: '千问大小姐',
       tag: '国风高定大小姐',
       specialty: 'fashion',
       specName: '音像高定业态',
       color: '#a78bfa',
-      defaultPx: 'qwen-SSR-01',
+      defaultPx: 'ref-qwen',
       lines: [
         '“流云织锦，霓裳羽衣。店长你看这季橱窗的新款汉服洋装可还入眼？”',
         '“买手店的贵宾沙龙已经满座了，大家都在打听幕后老板是谁呢~”',
@@ -113,6 +113,20 @@
     }
   };
 
+  // 新形象沿用同一业态的经营规则，保留独立家族用于羁绊计数。
+  var specialties = {
+    GPT:['Grok','Seed','Chip','Code','Lab'], Qwen:['Ink','Mistral','Forest'],
+    DeepSeek:['Kimi','Llama','Aqua'], Claude:['GLM','Ernie','Perplexity','Library','Office','Paint'],
+    Doubao:['Parcel','Summit'], Gemini:['MiniMax','Film','Director','Photo','Music','Solar']
+  };
+  Object.keys(specialties).forEach(function (base) {
+    specialties[base].forEach(function (fam) {
+      FAMILIES[fam] = Object.assign({}, FAMILIES[base], {
+        id:fam, name:(w.PX_CHAR && w.PX_CHAR[fam]) || fam,
+        defaultPx: (['Grok','Seed','Mistral','Kimi','Llama','GLM','Ernie','Perplexity','MiniMax'].indexOf(fam) >= 0 ? 'ref-' : 'orig-') + fam.toLowerCase()
+      });
+    });
+  });
   // ==================== 2. 抽卡角色 → 驻店店员数值换算规则 ====================
   // 基础稀有度驻店加成 + 智能分(0~100)系数 + 专精契合加成 + 特训升星倍率
   // 数值设计原则（v1.1.6 平衡修订）：
@@ -184,67 +198,67 @@
 
   var SHOPS = [
     // 第一街区：樱花通学街（7家：每家不同建筑造型与屋顶招牌）
-    { id: 's_soy', district: 'sakura', arch: 'machiya', prop: '🥛', cat: 'food', catLabel: '美食料理', name: '朝露豆乳早点屋', sub: '樱花虾烧麦 · 现磨热豆乳', buyCost: 120, upgBase: 65, upgGrow: 1.21, slots: 2, roof: '#ff6b8b', wall: '#fff5f7', sign: '#be123c', showcasePx: 'doubao-R-02',
+    { id: 's_soy', district: 'sakura', arch: 'machiya', prop: '🥛', cat: 'food', catLabel: '美食料理', name: '朝露豆乳早点屋', sub: '樱花虾烧麦 · 现磨热豆乳', buyCost: 120, upgBase: 65, upgGrow: 1.21, slots: 2, roof: '#ff6b8b', wall: '#fff5f7', sign: '#be123c', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '冰镇樱花豆乳', lv: 5, cost: 620, mult: 0.30 }, { id: 'p2', name: '金丝流沙蟹黄包', lv: 15, cost: 4800, mult: 0.52 }] },
-    { id: 's_mart', district: 'sakura', arch: 'konbini', prop: '24H', cat: 'maid', catLabel: '女仆茶饮', name: '星辉24H次元便利', sub: '痛包联动饭团 · 深夜关东煮', buyCost: 680, upgBase: 340, upgGrow: 1.215, slots: 2, roof: '#14b8a6', wall: '#f0fdfa', sign: '#0f766e', showcasePx: 'deepseek-R-02',
+    { id: 's_mart', district: 'sakura', arch: 'konbini', prop: '24H', cat: 'maid', catLabel: '女仆茶饮', name: '星辉24H次元便利', sub: '痛包联动饭团 · 深夜关东煮', buyCost: 680, upgBase: 340, upgGrow: 1.215, slots: 2, roof: '#14b8a6', wall: '#f0fdfa', sign: '#0f766e', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '限定吧唧盲袋食玩', lv: 5, cost: 3400, mult: 0.32 }, { id: 'p2', name: '爆汁芝士炸鸡串', lv: 15, cost: 26000, mult: 0.55 }] },
-    { id: 's_tako', district: 'sakura', arch: 'cart', prop: '🐙', cat: 'food', catLabel: '美食料理', name: '梦境章鱼烧屋台', sub: '脆皮流心丸子 · 舞动木鱼花', buyCost: 3400, upgBase: 1650, upgGrow: 1.22, slots: 2, roof: '#fb923c', wall: '#fff7ed', sign: '#c2410c', showcasePx: 'doubao-R-01',
+    { id: 's_tako', district: 'sakura', arch: 'cart', prop: '🐙', cat: 'food', catLabel: '美食料理', name: '梦境章鱼烧屋台', sub: '脆皮流心丸子 · 舞动木鱼花', buyCost: 3400, upgBase: 1650, upgGrow: 1.22, slots: 2, roof: '#fb923c', wall: '#fff7ed', sign: '#c2410c', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '明太子芝士章鱼烧', lv: 5, cost: 16800, mult: 0.34 }, { id: 'p2', name: '祭典特大铁板章鱼烧', lv: 15, cost: 128000, mult: 0.58 }] },
-    { id: 's_cafe', district: 'sakura', arch: 'patisserie', prop: '🐱', cat: 'culture', catLabel: '文创书咖', name: '猫耳手冲洋果子店', sub: '3D立体猫爪拉花 · 舒芙蕾', buyCost: 15500, upgBase: 7400, upgGrow: 1.225, slots: 2, roof: '#a855f7', wall: '#faf5ff', sign: '#6b21a8', showcasePx: 'claude-R-03',
+    { id: 's_cafe', district: 'sakura', arch: 'patisserie', prop: '🐱', cat: 'culture', catLabel: '文创书咖', name: '猫耳手冲洋果子店', sub: '3D立体猫爪拉花 · 舒芙蕾', buyCost: 15500, upgBase: 7400, upgGrow: 1.225, slots: 2, roof: '#a855f7', wall: '#faf5ff', sign: '#6b21a8', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '肉垫棉花糖冰拿铁', lv: 5, cost: 76000, mult: 0.36 }, { id: 'p2', name: '宇治抹茶千层蛋糕', lv: 15, cost: 560000, mult: 0.60 }] },
-    { id: 's_ramen', district: 'sakura', arch: 'izakaya', prop: '🍜', cat: 'food', catLabel: '美食料理', name: '红莲炙烧豚骨拉面', sub: '十二小时浓汤 · 特盛叉烧', buyCost: 68000, upgBase: 32000, upgGrow: 1.23, slots: 3, roof: '#ea580c', wall: '#fff7ed', sign: '#9a3412', showcasePx: 'doubao-SR-01',
+    { id: 's_ramen', district: 'sakura', arch: 'izakaya', prop: '🍜', cat: 'food', catLabel: '美食料理', name: '红莲炙烧豚骨拉面', sub: '十二小时浓汤 · 特盛叉烧', buyCost: 68000, upgBase: 32000, upgGrow: 1.23, slots: 3, roof: '#ea580c', wall: '#fff7ed', sign: '#9a3412', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '黑蒜油流心溏心蛋', lv: 5, cost: 330000, mult: 0.38 }, { id: 'p2', name: '大胃王挑战地狱拉面', lv: 15, cost: 2400000, mult: 0.64 }] },
-    { id: 's_crepe', district: 'sakura', arch: 'cart', prop: '🍓', cat: 'food', catLabel: '美食料理', name: '蜜糖魔法可丽饼车', sub: '北海道鲜奶油 · 草莓雪山', buyCost: 260000, upgBase: 122000, upgGrow: 1.23, slots: 3, roof: '#ec4899', wall: '#fdf2f8', sign: '#9d174d', showcasePx: 'gemini-R-03',
+    { id: 's_crepe', district: 'sakura', arch: 'cart', prop: '🍓', cat: 'food', catLabel: '美食料理', name: '蜜糖魔法可丽饼车', sub: '北海道鲜奶油 · 草莓雪山', buyCost: 260000, upgBase: 122000, upgGrow: 1.23, slots: 3, roof: '#ec4899', wall: '#fdf2f8', sign: '#9d174d', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '焦糖布丁草莓可丽饼', lv: 5, cost: 1250000, mult: 0.40 }, { id: 'p2', name: '闪耀金箔蜜桃芭菲', lv: 15, cost: 9200000, mult: 0.68 }] },
-    { id: 's_matcha', district: 'sakura', arch: 'machiya', prop: '🍵', cat: 'maid', catLabel: '女仆茶饮', name: '和风抹茶枯山水茶寮', sub: '京都石磨抹茶 · 樱花和果子', buyCost: 920000, upgBase: 430000, upgGrow: 1.235, slots: 3, roof: '#10b981', wall: '#ecfdf5', sign: '#065f46', showcasePx: 'qwen-R-01',
+    { id: 's_matcha', district: 'sakura', arch: 'machiya', prop: '🍵', cat: 'maid', catLabel: '女仆茶饮', name: '和风抹茶枯山水茶寮', sub: '京都石磨抹茶 · 樱花和果子', buyCost: 920000, upgBase: 430000, upgGrow: 1.235, slots: 3, roof: '#10b981', wall: '#ecfdf5', sign: '#065f46', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '雪顶白玉抹茶拿铁', lv: 5, cost: 4400000, mult: 0.42 }, { id: 'p2', name: '季节限定樱花羊羹盒', lv: 15, cost: 32000000, mult: 0.70 }] },
 
     // 第二街区：秋叶霓虹街（7家：统一适配赛博电玩/深夜24H/霓虹居酒屋/ACG精品夜景风）
-    { id: 's_gashapon', district: 'akiba', arch: 'cyber', prop: '🔮', cat: 'idol', catLabel: '潮玩演艺', name: '幻梦一番赏扭蛋城', sub: '五百台发光扭蛋 · 隐藏手办', buyCost: 2200000, upgBase: 1050000, upgGrow: 1.24, slots: 3, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'gemini-SR-03',
+    { id: 's_gashapon', district: 'akiba', arch: 'cyber', prop: '🔮', cat: 'idol', catLabel: '潮玩演艺', name: '幻梦一番赏扭蛋城', sub: '五百台发光扭蛋 · 隐藏手办', buyCost: 2200000, upgBase: 1050000, upgGrow: 1.24, slots: 3, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: 'Last赏等身景品池', lv: 5, cost: 10800000, mult: 0.44 }, { id: 'p2', name: '原型师亲签GK雕像', lv: 15, cost: 78000000, mult: 0.72 }] },
-    { id: 's_vinyl', district: 'akiba', arch: 'cyber', prop: '💿', cat: 'fashion', catLabel: '音像高定', name: '霓裳ACG黑胶音像馆', sub: '绝版动画OST · 全息试听舱', buyCost: 8500000, upgBase: 4000000, upgGrow: 1.24, slots: 3, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'qwen-SR-03',
+    { id: 's_vinyl', district: 'akiba', arch: 'cyber', prop: '💿', cat: 'fashion', catLabel: '音像高定', name: '霓裳ACG黑胶音像馆', sub: '绝版动画OST · 全息试听舱', buyCost: 8500000, upgBase: 4000000, upgGrow: 1.24, slots: 3, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '人气声优亲签特典盘', lv: 5, cost: 42000000, mult: 0.46 }, { id: 'p2', name: '24K镀金纪念黑胶', lv: 15, cost: 310000000, mult: 0.75 }] },
-    { id: 's_ita', district: 'akiba', arch: 'konbini', prop: '🎀', cat: 'culture', catLabel: '文创书咖', name: '痛包吧唧手作工坊', sub: '定制闪底徽章 · 痛包扎板室', buyCost: 32000000, upgBase: 15000000, upgGrow: 1.245, slots: 3, roof: '#f472b6', wall: '#fdf2f8', sign: '#831843', showcasePx: 'claude-R-01',
+    { id: 's_ita', district: 'akiba', arch: 'konbini', prop: '🎀', cat: 'culture', catLabel: '文创书咖', name: '痛包吧唧手作工坊', sub: '定制闪底徽章 · 痛包扎板室', buyCost: 32000000, upgBase: 15000000, upgGrow: 1.245, slots: 3, roof: '#f472b6', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '镭射双闪应援吧唧', lv: 5, cost: 155000000, mult: 0.48 }, { id: 'p2', name: '透明丝带限定大痛包', lv: 15, cost: 1150000000, mult: 0.78 }] },
-    { id: 's_maid', district: 'akiba', arch: 'izakaya', prop: '💖', cat: 'maid', catLabel: '女仆茶饮', name: '心跳魔法女仆茶餐厅', sub: '萌萌爱心蛋包饭 · 应援Live', buyCost: 115000000, upgBase: 54000000, upgGrow: 1.25, slots: 4, roof: '#f43f5e', wall: '#fff1f2', sign: '#881337', showcasePx: 'deepseek-R-01',
+    { id: 's_maid', district: 'akiba', arch: 'izakaya', prop: '💖', cat: 'maid', catLabel: '女仆茶饮', name: '心跳魔法女仆茶餐厅', sub: '萌萌爱心蛋包饭 · 应援Live', buyCost: 115000000, upgBase: 54000000, upgGrow: 1.25, slots: 4, roof: '#f43f5e', wall: '#fff1f2', sign: '#881337', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '番茄酱现场手绘魔法', lv: 5, cost: 560000000, mult: 0.50 }, { id: 'p2', name: '周末限定女仆打Call舞台', lv: 15, cost: 4100000000, mult: 0.80 }] },
-    { id: 's_manga', district: 'akiba', arch: 'konbini', prop: '📚', cat: 'culture', catLabel: '文创书咖', name: '万象同人漫画圣殿', sub: '六层漫画书海 · 原画展廊', buyCost: 410000000, upgBase: 192000000, upgGrow: 1.25, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'claude-SR-01',
+    { id: 's_manga', district: 'akiba', arch: 'konbini', prop: '📚', cat: 'culture', catLabel: '文创书咖', name: '万象同人漫画圣殿', sub: '六层漫画书海 · 原画展廊', buyCost: 410000000, upgBase: 192000000, upgGrow: 1.25, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '名家设定集豪华礼盒', lv: 5, cost: 2000000000, mult: 0.52 }, { id: 'p2', name: '夏Comi同人首发专柜', lv: 15, cost: 14500000000, mult: 0.84 }] },
-    { id: 's_voice', district: 'akiba', arch: 'cyber', prop: '🎙️', cat: 'idol', catLabel: '潮玩演艺', name: '次元声优录音咖啡厅', sub: '透明隔音直播间 · ASMR特调', buyCost: 1450000000, upgBase: 680000000, upgGrow: 1.255, slots: 4, roof: '#c084fc', wall: '#faf5ff', sign: '#581c87', showcasePx: 'gemini-SR-01',
+    { id: 's_voice', district: 'akiba', arch: 'cyber', prop: '🎙️', cat: 'idol', catLabel: '潮玩演艺', name: '次元声优录音咖啡厅', sub: '透明隔音直播间 · ASMR特调', buyCost: 1450000000, upgBase: 680000000, upgGrow: 1.255, slots: 4, roof: '#c084fc', wall: '#faf5ff', sign: '#581c87', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '声优晚安语音纪念卡', lv: 5, cost: 7200000000, mult: 0.54 }, { id: 'p2', name: '线下广播剧公开收录票', lv: 15, cost: 52000000000, mult: 0.88 }] },
-    { id: 's_arcade', district: 'akiba', arch: 'cyber', prop: '🕹️', cat: 'tech', catLabel: '科技旗舰', name: '极光全息音游电玩城', sub: '次世代体感框体 · 抓娃娃海', buyCost: 5200000000, upgBase: 2450000000, upgGrow: 1.26, slots: 4, roof: '#06b6d4', wall: '#ecfeff', sign: '#164e63', showcasePx: 'chatgpt-SR-06',
+    { id: 's_arcade', district: 'akiba', arch: 'cyber', prop: '🕹️', cat: 'tech', catLabel: '科技旗舰', name: '极光全息音游电玩城', sub: '次世代体感框体 · 抓娃娃海', buyCost: 5200000000, upgBase: 2450000000, upgGrow: 1.26, slots: 4, roof: '#06b6d4', wall: '#ecfeff', sign: '#164e63', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '八键全息音游联机舱', lv: 5, cost: 25500000000, mult: 0.56 }, { id: 'p2', name: '全街区格斗赏金联赛', lv: 15, cost: 185000000000, mult: 0.90 }] },
 
     // 第三街区：原宿潮玩大道（7家：统一适配晴空马卡龙花园洋房/甜品餐车/法式买手馆，无暗黑违和建筑）
-    { id: 's_lolita', district: 'harajuku', arch: 'atelier', prop: '👗', cat: 'fashion', catLabel: '音像高定', name: '洛丽塔星纱洋装屋', sub: '蕾丝茶会裙 · 定制双马尾丝带', buyCost: 12000000000, upgBase: 5600000000, upgGrow: 1.26, slots: 4, roof: '#ec4899', wall: '#fdf2f8', sign: '#831843', showcasePx: 'qwen-SR-01',
+    { id: 's_lolita', district: 'harajuku', arch: 'atelier', prop: '👗', cat: 'fashion', catLabel: '音像高定', name: '洛丽塔星纱洋装屋', sub: '蕾丝茶会裙 · 定制双马尾丝带', buyCost: 12000000000, upgBase: 5600000000, upgGrow: 1.26, slots: 4, roof: '#ec4899', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '星夜银河柄OP茶会裙', lv: 5, cost: 58000000000, mult: 0.58 }, { id: 'p2', name: '手作珍珠蕾丝阳伞', lv: 15, cost: 420000000000, mult: 0.92 }] },
-    { id: 's_souffle', district: 'harajuku', arch: 'patisserie', prop: '🥞', cat: 'food', catLabel: '美食料理', name: '棉花糖云朵舒芙蕾', sub: '现烤抖臀松饼 · 梦幻彩虹冰', buyCost: 42000000000, upgBase: 19500000000, upgGrow: 1.265, slots: 4, roof: '#fb7185', wall: '#fff1f2', sign: '#9f1239', showcasePx: 'doubao-SR-02',
+    { id: 's_souffle', district: 'harajuku', arch: 'patisserie', prop: '🥞', cat: 'food', catLabel: '美食料理', name: '棉花糖云朵舒芙蕾', sub: '现烤抖臀松饼 · 梦幻彩虹冰', buyCost: 42000000000, upgBase: 19500000000, upgGrow: 1.265, slots: 4, roof: '#fb7185', wall: '#fff1f2', sign: '#9f1239', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '白桃乌龙云朵舒芙蕾', lv: 5, cost: 205000000000, mult: 0.60 }, { id: 'p2', name: '限定独角兽极光圣代', lv: 15, cost: 1500000000000, mult: 0.95 }] },
-    { id: 's_photo', district: 'harajuku', arch: 'cart', prop: '📸', cat: 'culture', catLabel: '文创书咖', name: '胶片拍立得照相馆', sub: '大头贴涂鸦亭 · 复古JK写真', buyCost: 148000000000, upgBase: 69000000000, upgGrow: 1.265, slots: 4, roof: '#38bdf8', wall: '#f0f9ff', sign: '#075985', showcasePx: 'claude-SR-02',
+    { id: 's_photo', district: 'harajuku', arch: 'cart', prop: '📸', cat: 'culture', catLabel: '文创书咖', name: '胶片拍立得照相馆', sub: '大头贴涂鸦亭 · 复古JK写真', buyCost: 148000000000, upgBase: 69000000000, upgGrow: 1.265, slots: 4, roof: '#38bdf8', wall: '#f0f9ff', sign: '#075985', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '闪粉边框限定拍立得', lv: 5, cost: 720000000000, mult: 0.62 }, { id: 'p2', name: '双人Coser摄影棚精修', lv: 15, cost: 5200000000000, mult: 0.98 }] },
-    { id: 's_shiba', district: 'harajuku', arch: 'patisserie', prop: '🐕', cat: 'maid', catLabel: '女仆茶饮', name: '柴犬软萌宠物咖啡', sub: '豆柴迎宾天团 · 宠物拉花拿铁', buyCost: 520000000000, upgBase: 245000000000, upgGrow: 1.27, slots: 4, roof: '#f59e0b', wall: '#fffbeb', sign: '#92400e', showcasePx: 'deepseek-SR-01',
+    { id: 's_shiba', district: 'harajuku', arch: 'patisserie', prop: '🐕', cat: 'maid', catLabel: '女仆茶饮', name: '柴犬软萌宠物咖啡', sub: '豆柴迎宾天团 · 宠物拉花拿铁', buyCost: 520000000000, upgBase: 245000000000, upgGrow: 1.27, slots: 4, roof: '#f59e0b', wall: '#fffbeb', sign: '#92400e', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '柴犬屁股造型奶油包', lv: 5, cost: 2550000000000, mult: 0.64 }, { id: 'p2', name: 'VIP撸狗包厢下午茶', lv: 15, cost: 18500000000000, mult: 1.02 }] },
-    { id: 's_nail', district: 'harajuku', arch: 'atelier', prop: '💅', cat: 'fashion', catLabel: '音像高定', name: '霓虹星钻美甲沙龙', sub: '二次元手绘穿戴甲 · 蝴蝶结钻饰', buyCost: 1850000000000, upgBase: 860000000000, upgGrow: 1.27, slots: 4, roof: '#d946ef', wall: '#fdf4ff', sign: '#701a75', showcasePx: 'qwen-SSR-02',
+    { id: 's_nail', district: 'harajuku', arch: 'atelier', prop: '💅', cat: 'fashion', catLabel: '音像高定', name: '霓虹星钻美甲沙龙', sub: '二次元手绘穿戴甲 · 蝴蝶结钻饰', buyCost: 1850000000000, upgBase: 860000000000, upgGrow: 1.27, slots: 4, roof: '#d946ef', wall: '#fdf4ff', sign: '#701a75', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '极光猫眼手绘痛甲', lv: 5, cost: 9000000000000, mult: 0.66 }, { id: 'p2', name: '偶像舞台全套造型设计', lv: 15, cost: 65000000000000, mult: 1.05 }] },
-    { id: 's_jazz', district: 'harajuku', arch: 'cart', prop: '🎷', cat: 'idol', catLabel: '潮玩演艺', name: '黑胶爵士微醺音乐吧', sub: '夜间Live驻唱 · 无酒精星空特调', buyCost: 6500000000000, upgBase: 3050000000000, upgGrow: 1.275, slots: 4, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'gemini-SSR-02',
+    { id: 's_jazz', district: 'harajuku', arch: 'cart', prop: '🎷', cat: 'idol', catLabel: '潮玩演艺', name: '黑胶爵士微醺音乐吧', sub: '夜间Live驻唱 · 无酒精星空特调', buyCost: 6500000000000, upgBase: 3050000000000, upgGrow: 1.275, slots: 4, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '蓝月光气泡星空莫吉托', lv: 5, cost: 31500000000000, mult: 0.68 }, { id: 'p2', name: '黑胶DJ限定主题派对', lv: 15, cost: 230000000000000, mult: 1.08 }] },
-    { id: 's_aroma', district: 'harajuku', arch: 'atelier', prop: '🕯️', cat: 'culture', catLabel: '文创书咖', name: '星空手作香薰博物馆', sub: '角色印象香水 · 永生花蜡烛', buyCost: 23000000000000, upgBase: 10800000000000, upgGrow: 1.275, slots: 4, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'claude-SSR-01',
+    { id: 's_aroma', district: 'harajuku', arch: 'atelier', prop: '🕯️', cat: 'culture', catLabel: '文创书咖', name: '星空手作香薰博物馆', sub: '角色印象香水 · 永生花蜡烛', buyCost: 23000000000000, upgBase: 10800000000000, upgGrow: 1.275, slots: 4, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '本命角色印象调香瓶', lv: 5, cost: 112000000000000, mult: 0.70 }, { id: 'p2', name: '星空水晶永生花礼盒', lv: 15, cost: 820000000000000, mult: 1.12 }] },
 
     // 第四街区：星穹中央CBD（7家：统一适配白金大理石殿堂/水晶尖塔/奢华高定旗舰风）
-    { id: 's_couture', district: 'skyline', arch: 'atelier', prop: '👑', cat: 'fashion', catLabel: '音像高定', name: '紫阙流云高定买手馆', sub: '新国风高定 · 洛丽塔秀场', buyCost: 58000000000000, upgBase: 27000000000000, upgGrow: 1.28, slots: 4, roof: '#a855f7', wall: '#faf5ff', sign: '#3b0764', showcasePx: 'qwen-SSR-01',
+    { id: 's_couture', district: 'skyline', arch: 'atelier', prop: '👑', cat: 'fashion', catLabel: '音像高定', name: '紫阙流云高定买手馆', sub: '新国风高定 · 洛丽塔秀场', buyCost: 58000000000000, upgBase: 27000000000000, upgGrow: 1.28, slots: 4, roof: '#a855f7', wall: '#faf5ff', sign: '#3b0764', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '时装周联名华服胶囊', lv: 5, cost: 280000000000000, mult: 0.72 }, { id: 'p2', name: '财阀千金私享试衣沙龙', lv: 15, cost: 2100000000000000, mult: 1.15 }] },
-    { id: 's_onsen', district: 'skyline', arch: 'tower', prop: '♨️', cat: 'maid', catLabel: '女仆茶饮', name: '云端温泉星空旅馆', sub: '高空无边汤池 · 怀石早茶', buyCost: 210000000000000, upgBase: 98000000000000, upgGrow: 1.28, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'deepseek-SSR-01',
+    { id: 's_onsen', district: 'skyline', arch: 'tower', prop: '♨️', cat: 'maid', catLabel: '女仆茶饮', name: '云端温泉星空旅馆', sub: '高空无边汤池 · 怀石早茶', buyCost: 210000000000000, upgBase: 98000000000000, upgGrow: 1.28, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '樱花露天私汤套房', lv: 5, cost: 1020000000000000, mult: 0.74 }, { id: 'p2', name: '顶层极光星空水疗SPA', lv: 15, cost: 7500000000000000, mult: 1.18 }] },
-    { id: 's_vtuber', district: 'skyline', arch: 'tower', prop: '🎤', cat: 'idol', catLabel: '潮玩演艺', name: '星耀虚拟歌姬巨蛋', sub: '裸眼全息舞台 · 万人星海', buyCost: 750000000000000, upgBase: 350000000000000, upgGrow: 1.285, slots: 5, roof: '#ec4899', wall: '#fdf2f8', sign: '#500724', showcasePx: 'gemini-UR-01',
+    { id: 's_vtuber', district: 'skyline', arch: 'tower', prop: '🎤', cat: 'idol', catLabel: '潮玩演艺', name: '星耀虚拟歌姬巨蛋', sub: '裸眼全息舞台 · 万人星海', buyCost: 750000000000000, upgBase: 350000000000000, upgGrow: 1.285, slots: 5, roof: '#ec4899', wall: '#fdf2f8', sign: '#500724', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '1对1全息握手会通道', lv: 5, cost: 3650000000000000, mult: 0.76 }, { id: 'p2', name: '跨年全球同步付费Live', lv: 15, cost: 26500000000000000, mult: 1.22 }] },
-    { id: 's_vr', district: 'skyline', arch: 'atelier', prop: '🥽', cat: 'tech', catLabel: '科技旗舰', name: '星尘虚拟实境巨幕影院', sub: '全感官沉浸放映 · 零重力座椅', buyCost: 2700000000000000, upgBase: 1260000000000000, upgGrow: 1.285, slots: 5, roof: '#14b8a6', wall: '#f0fdfa', sign: '#115e59', showcasePx: 'gpt-SSR-01',
+    { id: 's_vr', district: 'skyline', arch: 'atelier', prop: '🥽', cat: 'tech', catLabel: '科技旗舰', name: '星尘虚拟实境巨幕影院', sub: '全感官沉浸放映 · 零重力座椅', buyCost: 2700000000000000, upgBase: 1260000000000000, upgGrow: 1.285, slots: 5, roof: '#14b8a6', wall: '#f0fdfa', sign: '#115e59', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '4D全息动画剧场首映厅', lv: 5, cost: 13200000000000000, mult: 0.78 }, { id: 'p2', name: '脑机潜行番剧体验舱', lv: 15, cost: 96000000000000000, mult: 1.25 }] },
-    { id: 's_kaiseki', district: 'skyline', arch: 'atelier', prop: '🍣', cat: 'food', catLabel: '美食料理', name: '赤霞云顶怀石料亭', sub: '百层夜景枯山水 · Omakase', buyCost: 9800000000000000, upgBase: 4600000000000000, upgGrow: 1.29, slots: 5, roof: '#ef4444', wall: '#fef2f2', sign: '#450a0a', showcasePx: 'doubao-UR-01',
+    { id: 's_kaiseki', district: 'skyline', arch: 'atelier', prop: '🍣', cat: 'food', catLabel: '美食料理', name: '赤霞云顶怀石料亭', sub: '百层夜景枯山水 · Omakase', buyCost: 9800000000000000, upgBase: 4600000000000000, upgGrow: 1.29, slots: 5, roof: '#ef4444', wall: '#fef2f2', sign: '#450a0a', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '蓝鳍大腹黑松露寿司', lv: 5, cost: 48000000000000000, mult: 0.80 }, { id: 'p2', name: '云端天守阁主厨私宴', lv: 15, cost: 350000000000000000, mult: 1.28 }] },
-    { id: 's_arena', district: 'skyline', arch: 'tower', prop: '🏆', cat: 'tech', catLabel: '科技旗舰', name: '翡翠天工全息电竞中心', sub: '世界赛总主场 · 悬浮巨幕', buyCost: 36000000000000000, upgBase: 16800000000000000, upgGrow: 1.29, slots: 5, roof: '#10b981', wall: '#ecfdf5', sign: '#022c22', showcasePx: 'gpt-UR-01',
+    { id: 's_arena', district: 'skyline', arch: 'tower', prop: '🏆', cat: 'tech', catLabel: '科技旗舰', name: '翡翠天工全息电竞中心', sub: '世界赛总主场 · 悬浮巨幕', buyCost: 36000000000000000, upgBase: 16800000000000000, upgGrow: 1.29, slots: 5, roof: '#10b981', wall: '#ecfdf5', sign: '#022c22', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '冠军战队联名神经外设', lv: 5, cost: 175000000000000000, mult: 0.82 }, { id: 'p2', name: '全球总决赛独家转播席', lv: 15, cost: 1280000000000000000, mult: 1.32 }] },
-    { id: 's_tower', district: 'skyline', arch: 'tower', prop: '✦', cat: 'tech', catLabel: '科技旗舰', name: '白金龙冕商业双子塔', sub: '跨次元商业帝国最高中枢', buyCost: 135000000000000000, upgBase: 63000000000000000, upgGrow: 1.30, slots: 5, roof: '#f59e0b', wall: '#fffbeb', sign: '#451a03', showcasePx: 'chatgpt-UR-01',
+    { id: 's_tower', district: 'skyline', arch: 'tower', prop: '✦', cat: 'tech', catLabel: '科技旗舰', name: '白金龙冕商业双子塔', sub: '跨次元商业帝国最高中枢', buyCost: 135000000000000000, upgBase: 63000000000000000, upgGrow: 1.30, slots: 5, roof: '#f59e0b', wall: '#fffbeb', sign: '#451a03', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '空中浮岛免税名品长廊', lv: 5, cost: 660000000000000000, mult: 0.86 }, { id: 'p2', name: '次元商业联合交易所总部', lv: 15, cost: 4800000000000000000, mult: 1.40 }] }
   ];
 

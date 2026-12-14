@@ -121,8 +121,7 @@
 
     // ---------- 1) 榜单子视图：供应商速度榜 ----------
     function viewProviders(topSeg) {
-      var s = C.sources.aa_providers;
-      if (!s.data && !s.refreshing && !s.error) C.refresh('aa_providers', false);
+      var s = C.useSource('aa_providers');
       if (!s.data) {
         page.innerHTML = '<div class="sp' + subNav('load') + '"><div class="rk-tabs">' + topSeg + '</div>' + (s.error
           ? '<div class="empty"><i class="sp-ico">!</i><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryP">重试</button></div></div>'
@@ -189,8 +188,7 @@
 
     // ---------- 2) 榜单子视图：生图 / 视频多模态榜 ----------
     function viewMedia(topSeg, kind) {
-      var sid = 'aa_' + kind, s = C.sources[sid];
-      if (!s.data && !s.refreshing && !s.error) C.refresh(sid, false);
+      var sid = 'aa_' + kind, s = C.useSource(sid);
       if (!s.data) {
         page.innerHTML = '<div class="sp' + subNav('load') + '"><div class="rk-tabs">' + topSeg + '</div>' + (s.error
           ? '<div class="empty"><i class="sp-ico">!</i><b>获取失败</b><p>' + esc(s.error.message) + '</p><div class="btns"><button class="btn main sm" id="retryM">重试</button></div></div>'

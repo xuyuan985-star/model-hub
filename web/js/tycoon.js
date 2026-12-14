@@ -648,9 +648,9 @@
     }
     return {
       key: '__guest',
-      name: '见习秘书 · 星语猫姬',
+      name: '见习秘书 · 双子娘',
       rarity: 'SSR',
-      waifu: { fam: 'Gemini', pxFile: 'gemini-SSR-01', skinName: '双星占卜师', famTitle: '星语猫姬' }
+      waifu: { fam: 'Gemini', pxFile: 'ref-gemini', skinName: '双星占卜师', famTitle: '双子娘' }
     };
   }
 
@@ -660,6 +660,7 @@
     layer.id = 'tycoonLayer';
     layer.hidden = true;
     layer.innerHTML =
+      '<header class="ty-nav"><button data-ty="close" aria-label="返回抽卡">‹ <span>抽卡</span></button><b>星樱商业街</b></header>' +
       '<div class="ty-world-viewport" id="tyWorldViewport">' +
         '<canvas id="tyStreetCanvas" width="740" height="720"></canvas>' +
       '</div>' +
@@ -670,7 +671,6 @@
             '<div class="ty-hud-res-top">' +
               '<div class="ty-pill gold"><span class="ty-pill-ic">🪙</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyGold">0</b><span class="ty-pill-sub" id="tyGps">+0/s</span></div></div>' +
               '<div class="ty-pill dia"><span class="ty-pill-ic">💎</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyDia">0</b></div></div>' +
-              '<button class="ty-close-fab" data-ty="close" aria-label="返回">✕</button>' +
             '</div>' +
           '</div>' +
         '</div>' +

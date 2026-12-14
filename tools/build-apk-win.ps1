@@ -1,3 +1,4 @@
+param([string]$TrialInput = "", [int]$InstalledCode = 0)
 $ErrorActionPreference = "Stop"
 $ROOT = Split-Path -Parent $PSScriptRoot
 # 路径可用环境变量覆盖：ANDROID_TOOLCHAIN（build-tools + platform 缓存根）、JDK_BIN（javac/jar/java 所在目录）、
@@ -54,6 +55,10 @@ $parts = $VER.Split('.')
 # versionCode = major*10000 + minor*100 + patch（VERSION=1.1.7 → 10107）；保底 10107，
 # 保证已装 1.1.6 (10106) / 1.1.7 (10107) 的手机都能直接覆盖安装，不必卸载。
 $VCODE = [Math]::Max(10107, ([int]$parts[0]) * 10000 + ([int]$parts[1]) * 100 + ([int]$parts[2]))
+# 真机装过更高版本码时，保留该设备的版本码并隔离输出。正常分发包始终使用 VERSION 换算值。
+if ($InstalledCode -lt 0) { throw "Invalid installed version code" }
+$deviceBuild = $InstalledCode -gt $VCODE
+if ($deviceBuild) { $VCODE = $InstalledCode }
 Write-Host "[APK] Building modelhub.apk v$VER (versionCode=$VCODE)..."
 
 $B = if ($env:BUILD_DIR) { $env:BUILD_DIR } else { "$ROOT\build" }
@@ -61,6 +66,10 @@ $B = if ($env:BUILD_DIR) { $env:BUILD_DIR } else { "$ROOT\build" }
 $DIST = if ($env:DIST_DIR) { $env:DIST_DIR } else { "$ROOT\dist" }
 # 随包预置端侧模型（t52）：SKIP_BUNDLED=1 本次不打模型；BUNDLED_MODEL_SRC 指定模型源文件；
 # REQUIRE_BUNDLED=1 找不到模型源直接失败（默认只警告，保证无模型的普通构建仍能出包）
+if ($deviceBuild) {
+  $DIST = Join-Path $DIST "device-$VCODE"
+  Write-Host "[APK] Device update only: $DIST"
+}
 $SKIP_BUNDLED = if ($env:SKIP_BUNDLED) { $env:SKIP_BUNDLED } else { "0" }
 $BUNDLED_MODEL_SRC = if ($env:BUNDLED_MODEL_SRC) { $env:BUNDLED_MODEL_SRC } else { "" }
 $REQUIRE_BUNDLED = if ($env:REQUIRE_BUNDLED) { $env:REQUIRE_BUNDLED } else { "0" }
@@ -71,8 +80,21 @@ $BUNDLED_STAGED = $false
 if (Test-Path $B) { Remove-Item $B -Recurse -Force }
 New-Item -ItemType Directory -Force -Path "$B\classes", "$B\assets\web", $DIST | Out-Null
 
+$manifest = "$ROOT\android\AndroidManifest.xml"
+$resDir = "$ROOT\android\res"
+if ($TrialInput) {
+  if (-not $env:DIST_DIR -or -not $env:BUILD_DIR) { throw "Use isolated private build and dist folders" }
+  $privateManifest = (Get-Content -LiteralPath $manifest -Raw -Encoding utf8).Replace('package="app.modelhub"','package="app.modelhub.trial"').Replace('android:name=".','android:name="app.modelhub.').Replace('app.modelhub.files','app.modelhub.trial.files')
+  $manifest = "$B\AndroidManifest.xml"
+  [IO.File]::WriteAllText($manifest,$privateManifest)
+  Copy-Item -LiteralPath $resDir -Destination "$B\trial-res" -Recurse
+  $resDir = "$B\trial-res"
+  $strings = "$resDir\values\strings.xml"
+  [IO.File]::WriteAllText($strings,([IO.File]::ReadAllText($strings).Replace('灵搭','灵搭·内测')))
+  Copy-Item -LiteralPath $TrialInput -Destination "$B\assets\trial.bin"
+}
 Write-Host "[1/6] Compiling Android res..."
-& $AAPT2 compile --dir "$ROOT\android\res" -o "$B\res.zip"
+& $AAPT2 compile --dir $resDir -o "$B\res.zip"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 Write-Host "[2/6] Staging web assets..."
@@ -130,8 +152,8 @@ if ($SKIP_BUNDLED -eq "1") {
 }
 
 Write-Host "[3/6] Linking base APK..."
-& $AAPT2 link -o "$B\base.apk" -I $AJAR --manifest "$ROOT\android\AndroidManifest.xml" `
-  --min-sdk-version 24 --target-sdk-version 31 --version-code "$VCODE" --version-name "$VER" `
+& $AAPT2 link -o "$B\base.apk" -I $AJAR --manifest $manifest `
+  --min-sdk-version 24 --target-sdk-version 33 --version-code "$VCODE" --version-name "$VER" `
   @AAPT_NOCOMPRESS -A "$B\assets" -R "$B\res.zip" --auto-add-overlay
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
@@ -191,6 +213,15 @@ if (Test-Path $fixedApk) { Remove-Item $fixedApk -Force }
 & $PY "$ROOT\tools\fix-apk-paths.py" "$B\base.apk" $fixedApk
 if ($LASTEXITCODE -ne 0) { throw "fix-apk-paths.py failed" }
 
+# 只打包 Linux 运行库与文件系统，灵搭负责所有交互。
+if ($env:DSH_GO_APK) {
+  $combined = "$B\integrated.apk"
+  $cache = if ($env:DSH_CACHE) { $env:DSH_CACHE } else { "$B\dsh" }
+  & $PY "$ROOT\tools\assemble-dsh.py" --tools $btDir --build $cache --upstream $env:DSH_GO_APK --base $fixedApk --out $combined
+  if ($LASTEXITCODE -ne 0) { throw "Integrated build failed" }
+  $fixedApk = $combined
+}
+
 # -P 16：未压缩的 .so 落到 16KB 页边界（-P 与 -p 不能同时用）
 & $ZIPALIGN -f -P 16 4 $fixedApk "$B\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
@@ -204,7 +235,7 @@ if (-not (Test-Path $KS)) {
   & "$JDK\keytool.exe" -genkeypair -keystore $KS -storepass modelhub -keypass modelhub -alias modelhub `
     -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=ModelHub" | Out-Null
 }
-$OUT_APK = "$DIST\modelhub.apk"
+$OUT_APK = if ($TrialInput) { "$DIST\Lingda-$VER-private.apk" } else { "$DIST\modelhub.apk" }
 & "$JDK\java.exe" -jar $APKSIGNER_JAR sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
   --ks $KS --ks-pass pass:modelhub --key-pass pass:modelhub --out $OUT_APK "$B\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }

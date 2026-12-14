@@ -8,7 +8,7 @@ import app.modelhub.PhoneContracts;
 
 /**
  * 悬浮确认闸：把契约的 UserGate 接到 ControlOverlay。
- * 没有悬浮窗权限时 ask() 返回 null，工具层退回网页确认卡。
+ * 无障碍窗口无法显示时 ask() 返回 null，工具层退回网页确认卡。
  */
 public final class PhoneA11yGate implements PhoneContracts.UserGate {
     private final ControlOverlay overlay;
@@ -17,7 +17,7 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
         this.overlay = overlay;
     }
 
-    /** 悬浮层是否可用（无 SYSTEM_ALERT_WINDOW 权限时为 false）。 */
+    /** 悬浮层是否可用（由已连接的无障碍服务持有）。 */
     public boolean available() {
         return overlay != null && overlay.available();
     }

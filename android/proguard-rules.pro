@@ -163,3 +163,5 @@
 #     确需忽略时在下面逐条加 -dontwarn <具体包名>，不要用 -dontwarn **。
 # ----------------------------------------------------------------------------
 -dontnote
+
+-keep class app.modelhub.OfflineSpeech { *; }

@@ -22,3 +22,6 @@ out/
 
 # 调试构建中间产物（不入库）
 build-dbg/
+
+# Dart Remote build cache
+remote/.dart_tool/

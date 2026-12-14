@@ -133,8 +133,10 @@
   }
 
   // 注册三个按需数据源（lazy: true，启动时不自动拉取，点到对应标签才拉；直连超时自动回退国内镜像快照）
+  function hasRows(d) { return Array.isArray(d.rows) && d.rows.length > 0; }
   C.defSource({
     id: 'aa_providers', title: '供应商速度', ttlMin: 180, lazy: true,
+    valid: hasRows,
     fetch: function () {
       var run = function () {
         return C.net('https://artificialanalysis.ai/leaderboards/providers', { headers: { RSC: '1', 'User-Agent': UA }, timeoutMs: 24000 }).then(function (r) {
@@ -149,6 +151,7 @@
   ['t2i', 't2v'].forEach(function (kind) {
     C.defSource({
       id: 'aa_' + kind, title: kind === 't2i' ? '生图榜' : '视频榜', ttlMin: 360, lazy: true,
+      valid: hasRows,
       fetch: function () {
         var run = function () {
           if (C.settings.aaMode === 'api' && w.Native && w.Native.hasSecret && w.Native.hasSecret(w.AaApi.SECRET)) {

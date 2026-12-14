@@ -582,6 +582,7 @@ public final class PhoneCore implements ToolHost {
             if (!started) return err("打不开「" + entry[0] + "」（" + entry[1] + "）。");
             message = "已打开「" + entry[0] + "」。启动回话不表示目标业务已经完成。";
             tasks.noteApp(entry[1]);
+            return afterSystem(message, entry[1]);
         } else {
             String problem = urlProblem(url);
             if (problem != null) return err(problem);
@@ -1557,9 +1558,33 @@ public final class PhoneCore implements ToolHost {
     }
 
     private Res afterSystem(String message) {
+        return afterSystem(message, null);
+    }
+
+    // DSH Go PhoneCore.afterSystem: wait for the target before returning a snapshot.
+    // Never retry the launch or send the previous app's screen as a successful result.
+    private Res afterSystem(String message, String expected) {
         ScreenSnapshot s = null;
         PhoneDriver d = driver();
-        if (d != null && d.available()) s = readScreen(false, false);
+        long owner = tasks.lifecycle();
+        if (d != null && d.available()) {
+            for (int attempt = 0; attempt < 8; attempt++) {
+                if (expected != null) {
+                    try { Thread.sleep(150L); }
+                    catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        return failed("已尝试打开应用，等待界面时被中断，请勿重复执行。");
+                    }
+                }
+                if (stopRequested || tasks.lifecycle() != owner || tasks.isPaused())
+                    return failed("等待新界面时任务已停止或暂停。");
+                s = readScreen(false, false);
+                if (expected == null || (s != null && expected.equals(s.packageName))) break;
+                s = null;
+            }
+            if (expected != null && s == null)
+                return failed("已尝试打开应用，尚未看到目标界面，请用户核对，不要重复打开。");
+        }
         ToolOutput o = new ToolOutput();
         o.ok = true;
         o.text = message;
@@ -1974,6 +1999,11 @@ public final class PhoneCore implements ToolHost {
         if (map == null) return;
         operatorModel.clear();
         operatorModel.putAll(map);
+    }
+
+    public void pauseTask(boolean paused) {
+        tasks.setPaused(paused);
+        notifyGate();
     }
 
     private void notifyGate() {

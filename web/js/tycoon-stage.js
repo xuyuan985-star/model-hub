@@ -14,136 +14,12 @@
     return rec;
   }
 
-  function hashStr(s) {
-    var h = 2166136261, i, str = String(s || '');
-    for (i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
-  }
-
-  var ALL_FAMS = ['ChatGPT', 'Claude', 'DeepSeek', 'Doubao', 'GPT', 'Gemini', 'Qwen'];
-
-  // ==================== vcard 补图接入（与 game.js vcardOf 同口径） ====================
-  // px-bg.js 的 PX_VCARD[模型 key] = 不带扩展名的文件名；主图 assets/vcards/<file>.webp（540×720），
-  // 缩略图 assets/vcards/thumb/<file>.webp（144×192）。命中补图的模型直接用模型自己的卡图，
-  // 随机派家族那条路彻底短路 —— 商业街看板娘必须和卡面是同一个角色。
-  var VC_PREFIX = 'vcard:';
-  var vcardFallback = {};      // 补图文件名 -> 回落用的像素小人（只有 resolveCardWaifu 走过的卡才登记）
-  var warned = {};
-  function warnOnce(key, msg) {
-    if (warned[key]) return;
-    warned[key] = 1;
-    try { if (w.console && w.console.warn) w.console.warn(msg); } catch (e) {}
-  }
-  function vcardOf(m) {
-    var k = m ? m.key : '';
-    var v = (k != null && w.PX_VCARD && Object.prototype.hasOwnProperty.call(w.PX_VCARD, k)) ? w.PX_VCARD[k] : '';
-    return (typeof v === 'string' && v) ? v : '';
-  }
-  function vcardUrl(vc) { return 'assets/vcards/' + vc + '.webp'; }
-
-  // 原逻辑（本家像素小人 → 哈希随机派家族）。补图缺失时也用它兜底。
-  function legacyWaifu(m, fam, px) {
-    if (fam && px && px.f) {
-      return { fam: fam, pxFile: px.f, skinName: px.n || m.name, famTitle: (w.PX_CHAR && w.PX_CHAR[fam]) || fam };
-    }
-    var h = hashStr(m.key || m.name);
-    var pickFam = fam || ALL_FAMS[h % ALL_FAMS.length];
-    var pool = w.PX_POOL && w.PX_POOL[pickFam];
-    var rar = m.rarity || 'R';
-    var arr = (pool && (pool[rar] || pool.R)) || [{ f: 'gemini-R-01', n: '星图学徒' }];
-    var chosen = arr[(h >>> 4) % arr.length];
-    return { fam: pickFam, pxFile: chosen.f, skinName: chosen.n, famTitle: (w.PX_CHAR && w.PX_CHAR[pickFam]) || pickFam };
-  }
-
   function resolveCardWaifu(m) {
-    if (!m) return { fam: 'Gemini', pxFile: 'gemini-SSR-01', skinName: '双星占卜师', famTitle: '星语猫姬' };
-    var G = w.Game;
-    var fam = (G && G.pxFamily) ? G.pxFamily(m) : '';
-    var px = (G && G.pxCard) ? G.pxCard(m) : null;
-    var vc = vcardOf(m);
-    if (!vc) return legacyWaifu(m, fam, px);
-    // 命中补图：fam 用真实家族（无家族就是空串），绝不哈希随机派；pxFile 带前缀交给 pxUrl 换成补图地址。
-    var fb = legacyWaifu(m, fam, px);
-    vcardFallback[vc] = fb.pxFile;
-    return {
-      fam: fam,
-      pxFile: VC_PREFIX + vc,
-      vcard: vc,
-      url: vcardUrl(vc),
-      pxFallback: fb.pxFile,
-      skinName: m.name || fb.skinName,
-      famTitle: (w.PX_CHAR && w.PX_CHAR[fam]) || fam,
-      isVcard: true
-    };
+    if (!m || !w.Game) return { fam:'Gemini', pxFile:'ref-gemini', skinName:'双子娘', famTitle:'双子娘' };
+    var fam = w.Game.pxFamily(m), px = w.Game.pxCard(m);
+    return { fam:fam, pxFile:px.f, skinName:m.name || px.n, famTitle:px.n };
   }
-
-  function pxUrl(pxFile) {
-    if (typeof pxFile === 'string' && pxFile.indexOf(VC_PREFIX) === 0) return vcardUrl(pxFile.slice(VC_PREFIX.length));
-    return 'assets/px/' + pxFile + '.png';
-  }
-
-  // 商业街自己渲染的补图 <img>（只管 #tycoonLayer 内的，图鉴/卡面的补图仍归 game.js 的 onerror 管）：
-  //   1) 加载失败 → 换回像素小人并 warn 一次，绝不静默留一个破图；
-  //   2) 加载成功 → image-rendering 改 auto（tycoon.css / tycoon.js 内联样式都是给 64×64 像素小人写的 pixelated，
-  //      540×720 的插画按 34~68px 硬缩会糊成马赛克）；
-  //   3) 加载成功 → object-fit 补 contain（tycoon.js 有 6 处内联 img 只写死 width/height 没写 object-fit，
-  //      默认 fill 会把 3:4 的竖版插画压成正方形；.ty-hud-ava / .ty-slot 走 CSS 的 contain，不受影响）。
-  var domGuardOn = false;
-  function inTycoon(t) {
-    try { return !!(t && t.closest && t.closest('#tycoonLayer')); } catch (e) { return false; }
-  }
-  function vcardNameOf(t) {
-    var i = t.src.indexOf('assets/vcards/');
-    if (i < 0) return '';
-    return t.src.slice(i + 'assets/vcards/'.length).replace(/^thumb\//, '').replace(/\.webp(\?.*)?$/, '');
-  }
-  function installDomGuard() {
-    if (domGuardOn || !w.document || !w.document.addEventListener) return;
-    domGuardOn = true;
-    w.document.addEventListener('error', function (ev) {
-      var t = ev && ev.target;
-      if (!t || t.tagName !== 'IMG' || !t.src || !inTycoon(t)) return;
-      var vc = vcardNameOf(t);
-      if (!vc) return;
-      var fb = vcardFallback[vc];
-      if (!fb) return;
-      warnOnce('dom:' + vc, '[tycoon-stage] 补图缺失，回落像素小人：' + t.src);
-      t.setAttribute('src', pxUrl(fb));
-    }, true);
-    w.document.addEventListener('load', function (ev) {
-      var t = ev && ev.target;
-      if (!t || t.tagName !== 'IMG' || !t.src || !inTycoon(t)) return;
-      if (!vcardNameOf(t)) return;
-      try { t.style.imageRendering = 'auto'; } catch (e) {}
-      try { t.style.objectFit = 'contain'; } catch (e) {}
-    }, true);
-  }
-  installDomGuard();
-
-  // 画布用的图片记录：补图加载失败时自动回落像素小人（warn 一次），返回同一个 rec，绘制方不用管
-  var artCache = {};
-  function getArtRec(url, fbUrl) {
-    if (!url) return null;
-    var rec = artCache[url];
-    if (rec) return rec;
-    rec = { img: new Image(), ok: false, url: url, fb: fbUrl || '', usedFb: false, dead: false };
-    artCache[url] = rec;
-    rec.img.onload = function () { rec.ok = true; };
-    rec.img.onerror = function () {
-      if (rec.usedFb || !rec.fb) { rec.dead = true; return; }
-      rec.usedFb = true;
-      warnOnce('canvas:' + url, '[tycoon-stage] 补图缺失，回落像素小人：' + url);
-      var im2 = new Image();
-      im2.onload = function () { rec.img = im2; rec.ok = true; };
-      im2.onerror = function () { rec.dead = true; };
-      im2.src = rec.fb;
-    };
-    rec.img.src = url;
-    return rec;
-  }
+  function pxUrl(pxFile) { return w.Game.pxUrl(pxFile); }
 
   var FONT_UI = '"PingFang SC","HarmonyOS Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
 
@@ -238,9 +114,8 @@
 
   // ==================== 全屏 2.5D 双层互动商业小镇引擎 ====================
   var WALKER_SPRITES = [
-    'gemini-R-01', 'deepseek-R-01', 'doubao-R-02', 'claude-R-03',
-    'chatgpt-R-03', 'qwen-R-01', 'gpt-R-01', 'gemini-SR-03',
-    'doubao-SR-01', 'qwen-SR-01'
+    'ref-gemini', 'ref-deepseek', 'ref-doubao', 'ref-claude', 'ref-gpt', 'ref-qwen',
+    'ref-kimi', 'ref-glm', 'ref-minimax', 'ref-llama', 'ref-seed', 'ref-mistral'
   ];
   var WALKER_CHATS = ['限定吧唧♡', '好香呀♪', '圣地巡礼!', '尊い!!', '再来一杯~', '冲鸭★', '拍立得打卡!'];
   var WISH_POOL = [
@@ -557,7 +432,7 @@
       if (!drawWfs.length && sh.showcasePx) drawWfs.push({ pxFile: sh.showcasePx, isVcard: false });
       for (var di = 0; di < drawWfs.length; di++) {
         var wf = drawWfs[di];
-        var sRec = wf.isVcard ? getArtRec(wf.url, pxUrl(wf.pxFallback)) : getImg(pxUrl(wf.pxFile));
+        var sRec = getImg(pxUrl(wf.pxFile));
         if (sRec && sRec.ok) {
           var bob = Math.sin(nowSec * 3.8 + di + r.idx) * 2;
           var pxX = drawWfs.length === 1 ? (cx - 20) : (cx - 38 + di * 38);
@@ -567,7 +442,7 @@
           var boxH = 40, boxW = Math.round(boxH * iw / ih);
           if (boxW > 40) { boxW = 40; boxH = Math.round(boxW * ih / iw); }
           ctx.save();
-          ctx.imageSmoothingEnabled = !!wf.isVcard;   // 像素小人保持硬边，补图是插画要走平滑
+          ctx.imageSmoothingEnabled = false;
           ctx.drawImage(sRec.img, pxX + (40 - boxW) / 2, r.y + r.h - boxH + bob, boxW, boxH);
           ctx.restore();
         }
