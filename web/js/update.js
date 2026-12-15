@@ -26,16 +26,13 @@
   ];
 
   var U = { REPO: REPO, MIRRORS: MIRROR_LIST, latest: null, checking: false, lastAt: 0, error: null };
-  // 当前安装包的构建时间戳（用于支持同版本号原地修复补丁的自动检测；留 3 分钟缓冲避免新包误报自己）。
-  // 优先读构建时注入的 window.__BUILD_AT__（建议由 build-apk.sh / push-github.mjs 写一个
-  // web/js/build-info.js：window.__BUILD_AT__ = '<ISO 时间>'，并在 index.html 里先于本文件加载）；
-  // 没注入时退回下面这个手写常量——它不随打包更新，正是补丁检测会失准的原因。
-  var FALLBACK_BUILD_AT = '2026-12-11T01:28:00Z';
-  var LOCAL_BUILD_AT = Date.parse(w.__BUILD_AT__ || FALLBACK_BUILD_AT);
-  function isPatchNewer(ver, remoteAt) {
-    if (cmp(ver, U.current()) !== 0) return false;
-    var rMs = Date.parse(remoteAt || '');
-    return !!(rMs && LOCAL_BUILD_AT && rMs > LOCAL_BUILD_AT + 180000);
+  // 内测版仅私下分发，不能从 GitHub 公测源检查、复制或下载更新。
+  U.privateOnly = (C.info || {}).packageName === 'app.modelhub.trial';
+  try { if (w.Native && w.Native.trialBuild && w.Native.trialBuild()) U.privateOnly = true; } catch (e) {}
+  var PRIVATE_NOTICE = '内测版请联系开发者获取更新包';
+  function isPatchNewer(ver, code) {
+    var installed = Number((C.info || {}).versionCode);
+    return cmp(ver, U.current()) === 0 && installed > 0 && Number(code) > installed;
   }
 
   function parts(v) { return String(v || '0').replace(/^v/i, '').split(/[.+-]/).map(function (x) { return parseInt(x, 10) || 0; }); }
@@ -60,11 +57,13 @@
   function normalizeMeta(j, isApi, via) {
     if (!j || typeof j !== 'object') return null;
     if (isApi) {
-      var apk = (j.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0] || null;
+      var apk = (j.assets || []).filter(function (a) { return a.name === 'modelhub.apk'; })[0];
+      if (!apk) return null;
       var rawTag = String(j.tag_name || '');
       if (!rawTag) return null;
       var sha = (apk && apk.digest && /^sha256:/i.test(apk.digest) ? apk.digest.slice(7).toLowerCase() : '') || extractSha(j.body);
-      var patchNewer = isPatchNewer(rawTag, j.published_at);
+      var code = String(j.body || '').match(/\bversionCode\s*[:= ]\s*(\d+)/i);
+      var patchNewer = isPatchNewer(rawTag, code && code[1]);
       return {
         rawTag: rawTag,
         tag: rawTag.replace(/^v/i, ''),
@@ -82,8 +81,9 @@
     if (!ver) return null;
     var rtag = j.tag || ('v' + ver);
     var fname = j.apkName || 'modelhub.apk';
+    if (fname !== 'modelhub.apk' || (j.packageName && j.packageName !== 'app.modelhub')) return null;
     var url = j.apkUrl || ('https://github.com/' + REPO + '/releases/download/' + encodeURIComponent(rtag) + '/' + encodeURIComponent(fname));
-    var patchNewer2 = isPatchNewer(ver, j.publishedAt);
+    var patchNewer2 = isPatchNewer(ver, j.versionCode);
     return {
       rawTag: rtag,
       tag: ver,
@@ -107,6 +107,7 @@
 
   /** 检查最新版本：依次尝试国内 CDN 与 GitHub API，任一成功即返回。 */
   U.check = function () {
+    if (U.privateOnly) return Promise.resolve(null);
     if (U.checking) return U.promise;
     U.checking = true; U.error = null;
     var list = metaOrder(), idx = 0, lastErr = '检查更新失败';
@@ -145,6 +146,7 @@
 
   /** 生成候选下载地址：默认国内加速镜像优先，全部失败再回退 GitHub 直连；支持自定义镜像前缀。 */
   U.sources = function (asset) {
+    if (U.privateOnly) return [];
     var base = (asset && (asset.url || asset.browser_download_url)) ||
       ('https://github.com/' + REPO + '/releases/download/' + encodeURIComponent(U.latest ? U.latest.rawTag : '') + '/' + encodeURIComponent((asset && asset.name) || 'modelhub.apk'));
     var pref = C.settings.updateMirror || 'auto';
@@ -196,11 +198,17 @@
   function nativeApk(url, wantSha, onBytes) {
     return new Promise(function (resolve) {
       var id = 'u' + (++apkOwnSeq);
-      var timer = setTimeout(function () {
+      // 持续传输的大包不应在五分钟后重启下载。
+      function timeout() {
         if (apkOwn[id]) { delete apkOwn[id]; resolve({ ok: false, error: '下载超时' }); }
-      }, 300000);
+      }
+      var timer = setTimeout(timeout, 300000);
       apkOwn[id] = {
-        timer: timer, onBytes: onBytes,
+        timer: timer, onBytes: function (got, total) {
+          clearTimeout(timer);
+          apkOwn[id].timer = timer = setTimeout(timeout, 300000);
+          if (onBytes) onBytes(got, total);
+        },
         resolve: function (json) {
           var r; try { r = JSON.parse(json); } catch (e) { r = { ok: false, error: '返回内容异常' }; }
           resolve(r);
@@ -213,6 +221,7 @@
     });
   }
   U.download = function (asset, onProgress, onBytes) {
+    if (U.privateOnly) return Promise.resolve({ ok: false, error: PRIVATE_NOTICE });
     var wantSha = (U.latest && U.latest.sha256) ? String(U.latest.sha256).toLowerCase() : '';
     if (!/^[0-9a-f]{64}$/.test(wantSha)) return Promise.resolve({ ok: false, error: NO_SHA });
     var list = U.sources(asset), i = 0;
@@ -252,7 +261,7 @@
    */
   U.dl = null;
   U.start = function () {
-    if (U.dl || !U.latest || !U.latest.apk) return;
+    if (U.privateOnly || U.dl || !U.latest || !U.latest.newer || !U.latest.apk) return;
     var asset = U.latest.apk, last = 0;
     U.dl = { pct: 0, via: '', total: asset.size || 0 };
     C.emit('updl');
@@ -294,6 +303,7 @@
 
   /** 每次打开应用都静默检查一次（30 分钟内不重复），查到新版由界面弹窗提醒。 */
   U.autoCheck = function (force) {
+    if (U.privateOnly) return null;
     var KEY = 'update.checkedAt', last = 0;
     try { last = parseInt(w.localStorage.getItem(KEY) || '0', 10) || 0; } catch (e) { last = 0; }
     // force：打开应用 / 回前台 / 断网重连这三种时机必须真查一次，穿透 30 分钟节流

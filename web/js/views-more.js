@@ -391,6 +391,13 @@
 
     /** 设置子页：版本更新 */
     function viewUpdate() {
+      if (w.Update && w.Update.privateOnly) {
+        page.innerHTML = '<div class="sp sp-page' + navCls('update') + '"><div class="sp-hd"><b>版本更新</b><span>灵搭 · 内测</span></div>' +
+          '<div class="card"><div class="kv"><span>当前版本</span><span>' + esc(w.Update.current()) + ' · 内测版</span></div>' +
+          '<h3>请联系开发者获取内测更新包</h3><p class="sp-note">通过收到内测邀请的渠道联系开发者，下载新版「灵搭·内测」后直接覆盖安装。请保留当前应用和数据。</p>' +
+          '<p class="sp-note">GitHub 公测包会安装为另一个应用，无法更新内测版。</p></div></div>';
+        return;
+      }
       var l = w.Update && w.Update.latest;
       page.innerHTML = '<div class="sp sp-page' + navCls('update') + '"><div class="sp-hd"><b>版本更新</b><span>检查新版本、选择国内镜像线路</span></div>' +
         '<div class="card" id="upcard"></div>' +

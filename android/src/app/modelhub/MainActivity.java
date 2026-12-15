@@ -634,7 +634,8 @@ public class MainActivity extends Activity {
         public void studio(final String id,final String payload) {
             if(!studio.trial || id==null || !id.matches("m[0-9]+") || payload==null || payload.length()>24000)return;
             pool.execute(()->{
-                String result=studio.handle(payload);
+                String result=studio.handle(payload, percent ->
+                    js("window.__studioTransfer && window.__studioTransfer("+JSONObject.quote(id)+","+percent+")"));
                 js("window.__studioDone("+JSONObject.quote(id)+","+result+")");
             });
         }
@@ -985,7 +986,10 @@ public class MainActivity extends Activity {
                 o.put("hardware", Build.HARDWARE);
                 o.put("abi", Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
                 o.put("night", isNight());
-                o.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+                android.content.pm.PackageInfo installed = getPackageManager().getPackageInfo(getPackageName(), 0);
+                o.put("version", installed.versionName);
+                o.put("versionCode", installed.versionCode);
+                o.put("packageName", getPackageName());
                 o.put("accEnabled", isAccEnabled());
                 o.put("overlayEnabled", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this));
                 return o.toString();
@@ -1297,6 +1301,7 @@ public class MainActivity extends Activity {
                     java.io.File dst = new java.io.File(getCacheDir(), "update.apk");
                     java.net.HttpURLConnection c = null;
                     try {
+                        if (studio.trial) throw new java.io.IOException("内测版请联系开发者获取更新包");
                         String up = ApkGuard.urlProblem(url);
                         if (up != null) throw new IllegalArgumentException(up);
                         String sp = ApkGuard.shaProblem(wantSha);
@@ -1398,6 +1403,7 @@ public class MainActivity extends Activity {
         public String installApk(String wantSha) {
             JSONObject out = new JSONObject();
             try {
+                if (studio.trial) return out.put("ok", false).put("error", "内测版请联系开发者获取更新包").toString();
                 java.io.File f = new java.io.File(getCacheDir(), "update.apk");
                 if (!f.exists() || f.length() < 4096) {
                     out.put("ok", false);
@@ -1410,6 +1416,16 @@ public class MainActivity extends Activity {
                     out.put("ok", false);
                     out.put("error", bad);
                     return out.toString();
+                }
+                // 镜像返回的安装包还必须是当前渠道的同签新版。
+                PackageManager pm = getPackageManager();
+                android.content.pm.PackageInfo here = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+                android.content.pm.PackageInfo next = pm.getPackageArchiveInfo(f.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+                if (next == null || !getPackageName().equals(next.packageName) || next.versionCode <= here.versionCode
+                        || here.signatures == null || here.signatures.length == 0
+                        || !java.util.Arrays.equals(here.signatures, next.signatures)) {
+                    f.delete();
+                    return out.put("ok", false).put("error", "安装包与当前应用的包名、签名或版本不匹配，已取消安装").toString();
                 }
                 if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
                     Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));

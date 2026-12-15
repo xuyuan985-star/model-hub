@@ -37,7 +37,7 @@
   }
 
   function flyCoins(fromX, fromY, count) {
-    if (!layer || !fromX || !fromY) return;
+    if (!layer || !fromX || !fromY || reducedMotion()) return;
     var target = doc.getElementById('tyGold');
     if (!target || !target.getBoundingClientRect) return;
     var tr = target.getBoundingClientRect();
@@ -50,17 +50,17 @@
         var sx = fromX + (Math.random() - 0.5) * 28;
         var sy = fromY + (Math.random() - 0.5) * 18;
         var dx = tx - sx, dy = ty - sy;
-        var dur = 560, delay = idx * 38;
-        // 第 29 条：CSS 变量在 keyframes 里不插值（calc(var(--dx)) 是线性跳变），
-        // 改成 Web Animations 传真实像素，只动 transform / opacity。
-        el.style.transform = 'translate3d(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px,0) scale(0.75)';
+        var dur=505,delay=idx*35;
         layer.appendChild(el);
-        if (el.animate) {
-          el.animate([
-            { opacity: 1, transform: 'translate3d(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px,0) scale(0.75)' },
-            { opacity: 1, transform: 'translate3d(' + (sx + dx * 0.35).toFixed(1) + 'px,' + (sy + dy * 0.35 - 22).toFixed(1) + 'px,0) scale(1.15)', offset: 0.35 },
-            { opacity: 0.15, transform: 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0) scale(0.6)' }
-          ], { duration: dur, delay: delay, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'both' });
+        if(el.animate){
+          // 各金币沿不同的抛物线归入余额，避免直线重叠。
+          var arc=32+idx*6,bend=(idx%2?1:-1)*(24+idx*5),frames=[];
+          for(var k=0;k<=8;k++){
+            var t=k/8,p=t*t,offset=4*t*(1-t);
+            var x=sx+dx*p+bend*offset,y=sy+dy*p-arc*offset;
+            frames.push({opacity:k===8?0:1,transform:'translate3d('+x+'px,'+y+'px,0) scale('+(.72+offset*.37)+')'});
+          }
+          el.animate(frames,{duration:dur,delay:delay,easing:'linear',fill:'both'});
         } else {
           el.style.opacity = '1';
         }
@@ -775,6 +775,31 @@
     hint.lastElementChild.style.transform = 'scaleX(' + progress + ')';
   }
 
+  // 保留上一次进度条的可见长度，连点时也从当前画面接着走。
+  function refreshShop(button,shop,opening,milestone){
+    var motion=!reducedMotion() && !!button.animate;
+    var old=motion && button.closest('.shop-card');
+    var fill=old && old.querySelector('.ty-ms-fill');
+    var before=fill ? getComputedStyle(fill).transform : 'scaleX(0)';
+    save();renderHeader();renderBody();
+    if(!motion)return;
+    stage.celebrate(shop.id,opening||milestone);
+    var next=doc.querySelector('#tyModalBox [data-ty="upg-shop"][data-sh="'+shop.id+'"]');
+    var card=next && next.closest('.shop-card');
+    if(!card)return;
+    var badge=card.querySelector('.ty-shop-lv'),portrait=card.querySelector('.ty-shop-ava img');
+    if(portrait)portrait.animate([{transform:'none'},{transform:'translateY(-6px)'},{transform:'none'}],
+      {duration:350,easing:'ease-out'});
+    if(badge)badge.animate([{transform:'scale(.7)'},{transform:'scale(1.12)'},{transform:'none'}],
+      {duration:320,easing:'ease-out'});
+    var bar=card.querySelector('.ty-ms-fill');
+    if(bar){
+      var frames=[{transform:before}];
+      if(milestone)frames.push({transform:'scaleX(1)',offset:.46},{transform:'scaleX(0)',offset:.47});
+      frames.push({transform:bar.style.transform});
+      bar.animate(frames,{duration:milestone?620:340,easing:'ease-out'});
+    }
+  }
   function focusShop(id) {
     var vp = doc.getElementById('tyWorldViewport');
     var shops = D.SHOPS.filter(function (sh) { return sh.district === S.currentDistrict; });
@@ -2132,7 +2157,7 @@
       var sh1 = D.SHOPS.filter(function (x) { return x.id === b.getAttribute('data-sh'); })[0];
       if (sh1 && S.unlockedDist[sh1.district] && !S.shops[sh1.id].owned && S.gold >= sh1.buyCost) {
         S.gold -= sh1.buyCost; S.shops[sh1.id].owned = true; S.shops[sh1.id].level = 1;
-        focusShop(sh1.id); playSfx('levelUp'); addFever(16); save(); renderHeader(); renderBody();
+        focusShop(sh1.id); playSfx('levelUp'); addFever(16); refreshShop(b,sh1,true,false);
         toast('🎉 【' + sh1.name + '】盛大开业！');
       }
       return;
@@ -2147,7 +2172,7 @@
         S.gold -= pl.cost; S.shops[sh2.id].level += pl.count;
         var hitMs = D.MILESTONES.filter(function (ms) { return oldL < ms.lv && S.shops[sh2.id].level >= ms.lv; })[0];
         addFever(hitMs ? 35 : 5);
-        save(); renderHeader(); renderBody();
+        refreshShop(b,sh2,false,!!hitMs);
         if (hitMs) toast('🌟 里程碑突破！【' + sh2.name + '】激活 ' + hitMs.label + '！');
       }
       return;

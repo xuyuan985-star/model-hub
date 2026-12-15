@@ -103,7 +103,31 @@ final class TrialStudio {
             return new JSONObject(read(c,32*MB));
         }finally{c.disconnect();}
     }
-    String handle(String payload){
+    interface Transfer { void receiving(int percent); }
+
+    // Expose only the public status and explicit progress, never asset URLs or other job fields.
+    static JSONObject progress(JSONObject job,String id)throws JSONException{
+        String state=job.optString("status",job.optString("state","")).trim().toLowerCase(Locale.ROOT);
+        if(!state.matches("[a-z_-]{1,32}"))state="";
+        if(state.matches("failed|cancelled|canceled|expired|error|rejected"))
+            return new JSONObject().put("id",id).put("terminal",true).put("error",
+                state.startsWith("cancel")?"生成任务已取消":state.equals("expired")?"生成任务已过期":
+                state.equals("rejected")?"请求被拒绝，请调整描述后再试":"生成失败，请检查描述后再试");
+        JSONObject result=new JSONObject().put("id",id).put("state",state);
+        for(String key:new String[]{"progress_percent","progress_pct","progress","percent"}){
+            String value=job.optString(key,"").trim();
+            if(!value.matches("[0-9]{1,3}(\\.[0-9]+)?%?"))continue;
+            double pct=Double.parseDouble(value.replace("%",""));
+            if(pct>100)continue;
+            // A decimal without units below 1 is ambiguous (ratio or percentage).
+            if(key.equals("progress")&&pct>0&&pct<1&&!value.endsWith("%"))continue;
+            result.put("percent",(int)pct);
+            break;
+        }
+        return result;
+    }
+
+    String handle(String payload, Transfer transfer){
         try{
             JSONObject args=new JSONObject(payload);
             if(!trial)throw new IOException();
@@ -127,20 +151,22 @@ final class TrialStudio {
                 JSONObject job=json(image?IMAGE:path,req);
                 id=job.optString("id",job.optString("task_id"));
                 checkId(id);
-                return new JSONObject().put("id",id).put("state","queued").toString();
+                return progress(job,id).toString();
             }
             checkId(id);
             JSONObject job=json(path+"/"+id,null);
-            String status=job.optString("status").toLowerCase(Locale.ROOT);
-            if(status.matches("failed|cancelled|canceled|expired|error|rejected"))throw new Failure("生成任务未成功 · "+status);
+            JSONObject current=progress(job,id);
+            if(current.optBoolean("terminal"))return current.toString();
+            String status=current.getString("state");
             if(!status.matches("success|succeeded|completed|done"))
-                return new JSONObject().put("id",id).put("state",status).toString();
+                return current.toString();
+            transfer.receiving(-1);
             if(image){
                 JSONArray assets=job.optJSONArray("assets");
                 if(assets==null || assets.length()==0)throw new Failure("任务已完成，未获取到图片地址");
-                return download(assets.getJSONObject(0).getString("url"),false).toString();
+                return download(assets.getJSONObject(0).getString("url"),false,transfer).toString();
             }
-            return download(ORIGIN+path+"/"+id+"/content",true).toString();
+            return download(ORIGIN+path+"/"+id+"/content",true,transfer).toString();
         }catch(Exception e){
             String msg=e instanceof Failure?e.getMessage():e instanceof SocketTimeoutException?"请求超时，请先核对任务状态":"请求或文件读取失败，未自动重发";
             return "{\"error\":"+JSONObject.quote(msg)+",\"terminal\":"+(e instanceof Failure && msg.startsWith("生成任务"))+"}";
@@ -149,7 +175,7 @@ final class TrialStudio {
     private void checkId(String id)throws Exception{
         if(!id.matches("[a-zA-Z0-9_-]{1,180}"))throw new Failure("没有获得有效生成任务编号");
     }
-    private JSONObject download(String url,boolean video)throws Exception{
+    private JSONObject download(String url,boolean video,Transfer transfer)throws Exception{
         for(int hop=0;hop<4;hop++){
             if(Http.preflight(url,false)!=null)throw new IOException();
             URI u=new URI(url);
@@ -161,20 +187,29 @@ final class TrialStudio {
                 int code=c.getResponseCode();
                 if(code>=300&&code<400){url=u.resolve(c.getHeaderField("Location")).toString();continue;}
                 if(code!=200)throw new Failure("作品下载失败 · HTTP "+code);
-                try(InputStream in=c.getInputStream()){return store(in,video);}
+                int bytes=c.getContentEncoding()==null?c.getContentLength():-1;
+                try(InputStream in=c.getInputStream()){return store(in,video,bytes,transfer);}
             }finally{c.disconnect();}
         }
         throw new IOException();
     }
-    private static long copy(InputStream in,OutputStream out,int limit)throws Exception{
-        byte[] buf=new byte[65536];long total=0;
+    static long copy(InputStream in,OutputStream out,int limit,int length,Transfer transfer)throws Exception{
+        byte[] buf=new byte[65536];long total=0,last=0;int previous=-1;
         for(int n;(n=in.read(buf))!=-1;){
             total+=n;if(total>limit)throw new Failure("作品文件过大");
             out.write(buf,0,n);
+            if(transfer!=null&&length>0&&total<length){
+                long now=System.nanoTime();
+                int pct=(int)(100L*total/length);
+                if(pct>previous&&(previous<0||now-last>=250000000L)){
+                    transfer.receiving(pct);previous=pct;last=now;
+                }
+            }
         }
+        if(length>0&&total!=length)throw new Failure("作品下载不完整，请查询原任务");
         return total;
     }
-    private JSONObject store(InputStream src,boolean video)throws Exception{
+    private JSONObject store(InputStream src,boolean video,int length,Transfer transfer)throws Exception{
         directory.mkdirs();
         BufferedInputStream in=new BufferedInputStream(src);
         in.mark(32);
@@ -186,7 +221,7 @@ final class TrialStudio {
         File dest=new File(directory,name);
         try{
             long count;
-            try(OutputStream out=new FileOutputStream(dest)){count=copy(in,out,video?256*MB:24*MB);}
+            try(OutputStream out=new FileOutputStream(dest)){count=copy(in,out,video?256*MB:24*MB,length,transfer);}
             return new JSONObject().put("name",name).put("bytes",count);
         }catch(Exception e){dest.delete();throw e;}
     }
@@ -263,7 +298,7 @@ final class TrialStudio {
         Uri u=r.insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
         if(u==null)throw new IOException();
         try{
-            try(InputStream in=new FileInputStream(src);OutputStream out=r.openOutputStream(u)){copy(in,out,256*MB);}
+            try(InputStream in=new FileInputStream(src);OutputStream out=r.openOutputStream(u)){copy(in,out,256*MB,-1,null);}
             v.clear();v.put("is_pending",0);if(r.update(u,v,null,null)!=1)throw new IOException();
             return new JSONObject().put("saved",true);
         }catch(Exception e){r.delete(u,null,null);throw e;}

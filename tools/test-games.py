@@ -46,7 +46,19 @@ def duel(page):
     page.evaluate("Duel.close()")
     page.wait_for_selector('.duel', state='hidden')
     click('[data-launch=duel]')
-    assert page.evaluate("Duel.state().round===2")
+    assert page.evaluate("Duel.state().round===2 && Duel.state().reactions===1")
+    # Finish the resumed match and ensure human actions are counted only at settlement.
+    page.evaluate("""() => {
+        const s=Duel.state(), [me,op]=s.sides;
+        op.ended=true;
+        op.chars.forEach((c,i)=>{c.hp=i===op.active?1:0;c.dead=i!==op.active;});
+        me.dice=Array(8).fill('omni');
+        me.chars[me.active].energy=3;
+    }""")
+    click('[data-dl=keep]')
+    click('[data-t=burst]')
+    stat = page.evaluate("JSON.parse(Native.readFile('duel.json'))")
+    assert stat['win'] == stat['flawless'] == stat['bursts'] == 1 and stat['reactions'] >= 1, stat
     page.evaluate("Duel.close()")
     page.wait_for_selector('.duel', state='hidden')
     stats = page.evaluate('Duel.sim(100)')
@@ -130,16 +142,21 @@ def brawl(page):
     click('[data-bf=speed]')
     result = '.bf-result:not([hidden])'
     page.wait_for_selector(result, timeout=27000)
+    def brawl_stats():
+        return page.evaluate("JSON.parse(Native.readFile('game.json')).brawlStats")
+    assert brawl_stats()['rounds'] == 1
     score = page.inner_text('.bf-result p')
     damage = page.locator('.bf-result div').all_text_contents()
     click('[data-bf=replay]')
     page.wait_for_selector(result, timeout=27000)
+    assert brawl_stats()['rounds'] == 1
     assert page.inner_text('.bf-result p') == score
     assert page.locator('.bf-result div').all_text_contents() == damage
     for i in [2, 3]:
         click('[data-bf=advance]')
         assert f'第 {i} / 3 局' in page.inner_text('.bf-note')
         page.wait_for_selector(result, timeout=27000)
+    assert brawl_stats()['rounds'] == 3 and brawl_stats()['series'] == 1
     assert page.inner_text('[data-bf=advance]') == '赛前选人'
     click('[data-bf=advance]')
     assert page.locator('.bf-draft').is_visible()

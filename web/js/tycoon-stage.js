@@ -197,6 +197,10 @@
     var canvas = null, ctx = null, raf = 0, lastMs = 0;
     // 宽景双层 2.5D 小镇画布：手机横滑探索 7 家店铺，纵深覆盖整个手机屏！
     var W = 740, H = 720;
+    var catalogList, catMap={}, shopFx={};
+    function celebrate(id,big){
+      shopFx[id]={start:performance.now()/1000,big:big};
+    }
     // 四大街区完全独立的商铺空间排布（告别同一套 3+4 模板！）
     var DISTRICT_SLOTS = {
       // ① 樱花通学街：经典双层樱花台阶商业街（上3下4）
@@ -422,10 +426,28 @@
       var drawX = cx - drawW / 2;
       var drawY = r.y + r.h - drawH + 8;
 
+      var fx=shopFx[sh.id],pulse=0;
+      if(fx){
+        var progress=Math.max(0,(nowSec-fx.start)/(fx.big ? .86 : .55));
+        if(progress>=1)delete shopFx[sh.id];
+        else{
+          var beat=Math.min(1,progress*1.65);
+          pulse=Math.sin(beat*Math.PI*2)*Math.pow(1-beat,1.5)*(fx.big ? .18 : .095);
+          ctx.save();
+          ctx.globalAlpha=Math.pow(1-progress,2);
+          ctx.lineWidth=4;
+          ctx.strokeStyle=fx.big?'#ffd35d':'#fffcde';
+          ctx.beginPath();ctx.ellipse(cx,r.y+r.h,r.w*(.35+.39*progress),12+14*progress,0,0,Math.PI*2);ctx.stroke();
+          ctx.restore();
+        }
+      }
       if (spRec && spRec.ok) {
         var graded = getTintedShop(arch, distId, spRec.img);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
+        if(pulse){
+          ctx.translate(cx,drawY+drawH);ctx.scale(1-pulse*.4,1+pulse);ctx.translate(-cx,-drawY-drawH);
+        }
         ctx.drawImage(graded, drawX, drawY, drawW, drawH);
         ctx.restore();
       } else {
@@ -642,9 +664,10 @@
       }
 
       // 2. 按当前街区专属坐标与纵深 Y 排序绘制全部 7 家手绘立绘店铺 + 穿插双层行人！
-      var catMap = {};
-      if (w.Game && w.Game.catalog) {
-        var cl = w.Game.catalog().list || [];
+      // 仅在卡池刷新时重建索引，减少滚动和开业动效期间的逐帧分配。
+      var cl=w.Game && w.Game.catalog && w.Game.catalog().list;
+      if(cl && catalogList!==cl){
+        catMap={};catalogList=cl;
         for (i = 0; i < cl.length; i++) catMap[cl[i].key] = cl[i];
       }
       var distUnlocked = !!S.unlockedDist[S.currentDistrict];
@@ -741,12 +764,13 @@
       },
       unmount: function () {
         if (raf) { cancelAnimationFrame(raf); raf = 0; }
-        canvas = null; ctx = null;
+        canvas = null; ctx = null;shopFx={};
       },
       centerOf: function (district, index) {
         var r = getSlots(district)[index];
         return (r.x + r.w / 2) / W;
       },
+      celebrate: celebrate,
       hitShop: hitShop,
       hitInteractive: hitInteractive,
       summonCustomers: summonCustomers,

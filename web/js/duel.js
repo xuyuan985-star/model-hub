@@ -391,6 +391,10 @@
   function attack(S, p, a) {
     var o = S.sides[1 - p.idx], me = p.chars[p.active], tg = o.chars[o.active];
     var f = forecast(S, p, a), sk = f.sk, el = f.el, dmg = f.dmg, rx = f.rx;
+    if (p.idx === 0) {
+      if (rx) S.reactions = (S.reactions || 0) + 1;
+      if (a.t === 'burst') S.bursts = (S.bursts || 0) + 1;
+    }
     if (a.t === 'burst') me.energy = 0;
     p.mods.atkBonus = 0;
     if (rx) tg.aura = null;
@@ -807,7 +811,8 @@
   var FILE = 'duel.json';
   var layer = null, opened = false, sub = null, S = null;
   var marks = {}, sel = [null, null, null];
-  var stat = { win: 0, lose: 0, draw: 0 };
+  var statLoaded = false;
+  var stat = { win: 0, lose: 0, draw: 0, reactions: 0, bursts: 0, flawless: 0 };
   var cache = null;
   var saved = null;          // P2-17：存档里没打完的那一局（{v,seed,marks,S}），open() 时接回来
   var unsaved = false;       // 内存里的 saved 比磁盘新（写盘失败 / 没有 Native 桥）：loadStat 不许拿旧存档盖掉它
@@ -836,13 +841,16 @@
     return m;
   }
   function loadStat() {
+    statLoaded = true;
     try {
       var N = w.Native;
       if (!N || !N.readFile) return;
       var raw = N.readFile(FILE);
       if (!raw) return;
       var o = JSON.parse(raw);
-      if (o && typeof o.win === 'number') { stat.win = o.win; stat.lose = o.lose || 0; stat.draw = o.draw || 0; }
+      if (o && typeof o.win === 'number') {
+        Object.keys(stat).forEach(function (key) { stat[key] = Number(o[key]) || 0; });
+      }
       if (o && o.sel && o.sel.length === 3) sel = o.sel.slice();
       if (!unsaved) saved = (o && o.game && typeof o.game === 'object') ? o.game : null;
     } catch (e) { /* 存档坏了就当没有 */ }
@@ -853,7 +861,7 @@
     try {
       var N = w.Native;
       if (!N || !N.writeFile) return;
-      N.writeFile(FILE, JSON.stringify({ win: stat.win, lose: stat.lose, draw: stat.draw, sel: sel, game: saved }));
+      N.writeFile(FILE, JSON.stringify(Object.assign({}, stat, { sel: sel, game: saved })));
       unsaved = false;
     } catch (e) { /* 写不进去不影响对局 */ }
   }
@@ -1239,6 +1247,9 @@
     if (S && S.over && !S.tallied) {
       S.tallied = true;
       if (S.winner === 0) stat.win++; else if (S.winner === 1) stat.lose++; else stat.draw++;
+      stat.reactions += S.reactions || 0;
+      stat.bursts += S.bursts || 0;
+      if (S.winner === 0 && alive(S.sides[0]) === 3) stat.flawless++;
       persist(null);          // P2-17：打完的局不留快照，胜负已经记进战绩
     }
   }
@@ -1414,6 +1425,10 @@
   w.Duel = {
     open: open, close: close, isOpen: isOpen,
     handleBack: handleBack, state: function () { return S; },
+    stats: function () {
+      if (!statLoaded) loadStat();
+      return Object.assign({}, stat);
+    },
     newGame: newGame, step: step, sim: sim, aiAction: aiAction, autoReroll: autoReroll,
     legal: legal, costOf: costOf, canPay: canPay, pendingOf: pendingOf,
     resolveSwitch: function (ci) {

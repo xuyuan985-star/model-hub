@@ -37,3 +37,69 @@ dialog.ld-player.is-full video,dialog.ld-player.is-full .ld-cover { object-fit:c
 .ld-player.is-full[data-state=idle] .ld-foot,.ld-photo:not(.ld-loaded) .ld-foot { display:none; }
 .ld-clear .ld-head,.ld-clear .ld-foot { visibility:hidden; pointer-events:none; }
 img[data-media-image].ld-broken { min-height:52px; padding:14px; font-size:13px; color:var(--ink2); }
+
+/* Inline creation window. The sky animates on its own, never as a proxy for completion. */
+.ld-gen {
+  position:relative; isolation:isolate; overflow:hidden; border-radius:20px; max-width:470px;
+  color:#fff; background:#283460; --shade:#162354; --sky:#537bc9; --sun:#ffc3af; --mist:#9c87e7;
+}
+.ld-gen.gen-paint { --shade:#492450; --sky:#97558e; --sun:#ffde8d; --mist:#f88c89; background:#633a65; }
+.gen-sky,.gen-sky:after,.gen-light,.gen-cloud,.gen-hills,.gen-flight { position:absolute; pointer-events:none; }
+.gen-sky { inset:0; overflow:hidden; z-index:-1; background:linear-gradient(165deg,var(--shade),var(--sky) 46%,var(--mist) 83%); }
+.gen-sky:after {
+  content:""; inset:0;
+  background:linear-gradient(180deg,rgba(10,12,40,.54),transparent 32%,transparent 48%,rgba(10,14,38,.22) 68%,rgba(10,12,34,.5));
+}
+.gen-light,.gen-cloud { inset:-25%; border-radius:50%; }
+.gen-light {
+  background:radial-gradient(ellipse 42% 29% at 66% 56%,var(--sun),transparent 95%),
+    radial-gradient(ellipse 42% 32% at 42% 55%,var(--mist),transparent);
+  animation:gen-breeze 11s ease-in-out infinite alternate;
+}
+.gen-cloud {
+  background:radial-gradient(ellipse 26% 11% at 20% 61%,#fff7,transparent),
+    radial-gradient(ellipse 33% 20% at 56% 64%,#fff6,transparent),
+    radial-gradient(ellipse 18% 8% at 81% 38%,#fff3,transparent);
+  animation:gen-breeze 7s -3s ease-in-out infinite alternate-reverse;
+}
+.gen-hills { bottom:-2%; width:120%; height:77%; color:var(--shade); animation:gen-drift 17s ease-in-out alternate infinite; }
+.gen-flight { width:100%; left:0; top:17%; height:62%; }
+.gen-trail { animation:gen-trace 3.4s linear infinite; }
+.gen-plane { transform-origin:158px 40px; animation:gen-soar 4.8s ease-in-out infinite; }
+.gen-spark { animation:gen-twinkle 2.7s ease-in-out infinite alternate; }
+.ld-gen .gen-body { box-sizing:border-box; padding:3px 17px 17px; min-height:clamp(172px,50vw,218px); display:flex; flex-direction:column; }
+.ld-gen header,.gen-info { display:flex; align-items:center; }
+.ld-gen header { gap:7px; font:550 12px/1.35 var(--sans); color:#fff; }
+.ld-gen header>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ld-gen header svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+.ld-gen header button { margin:0 -12px 0 auto; border:none; background:none; width:44px; height:44px; flex:none; color:#fff; display:grid; place-items:center; padding:0; }
+.ld-gen header button:active { opacity:.55; }
+.ld-gen header button:focus-visible { outline:2px solid white; outline-offset:-6px; border-radius:12px; }
+.ld-gen header button[aria-expanded=false] svg { transform:rotate(180deg); }
+.gen-info { margin-top:auto; gap:10px; line-height:1.35; font-variant-numeric:tabular-nums; }
+.gen-info strong { font:600 17px/1.4 var(--sans); }
+.gen-info b { font:600 16px/1.4 var(--sans); }
+.gen-info time { font:500 13px/1.4 var(--sans); margin-left:auto; color:#fff; opacity:.91; font-variant-numeric:tabular-nums; }
+.gen-meter { border-radius:6px; overflow:hidden; margin-top:11px; height:4px; background:#ffffff42; }
+.gen-meter i { display:block; height:100%; border-radius:inherit; background:#fff; }
+.gen-meter[aria-valuenow] i { transition:width .5s cubic-bezier(.2,.7,.3,1); }
+.gen-meter:not([aria-valuenow]) i { background:linear-gradient(90deg,transparent,#fff 50%,transparent); animation:gen-wait 1.8s -.75s linear infinite; }
+.ld-gen.gen-mini .gen-body { min-height:0; padding-bottom:13px; }
+.gen-mini .gen-sky { background:linear-gradient(120deg,var(--shade),var(--sky)); }
+.gen-mini .gen-sky>* { display:none; }
+.gen-mini .gen-info strong { font-size:14px; }
+.gen-mini .gen-meter { margin-top:8px; }
+.ld-art .gen-error { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:14px 16px; }
+.ld-art .gen-error small { margin:0; }
+.ld-art .gen-error p { margin:0; padding:7px 0; color:var(--ink); font:500 14px/1.6 var(--sans); }
+.ld-art .gen-error button { padding-left:0; min-height:40px; }
+@keyframes gen-breeze { 0% {transform:translate(-9%,6%) rotate(-9deg)} 100% {transform:translate(9%,-5%) rotate(8deg)} }
+@keyframes gen-drift { from {transform:translateX(0)} to {transform:translateX(-14%)} }
+@keyframes gen-soar { 0%,100% {transform:translate(-4px,2px) rotate(-3deg)} 50% {transform:translate(6px,-6px) rotate(6deg)} }
+@keyframes gen-trace { to { stroke-dashoffset:-42; } }
+@keyframes gen-twinkle { from {opacity:.25} to {opacity:1} }
+@keyframes gen-wait { from {transform:translateX(-65%)} to {transform:translateX(215%)} }
+@media (prefers-reduced-motion:reduce) {
+  .ld-gen .gen-sky *,.ld-gen .gen-meter i { animation:none!important; transition:none!important; }
+  .gen-meter:not([aria-valuenow]) i { width:100%!important; background:repeating-linear-gradient(105deg,#ffffff90 0 6px,transparent 6px 10px); }
+}

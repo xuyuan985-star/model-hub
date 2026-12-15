@@ -376,6 +376,11 @@
         if (!x) return;
         var ct = cleanText(x.title), cs = cleanText(x.summary);
         var xr = isX(x);
+        // 版本公告含多个下载链接，直接打开官方发布页，避免阅读器剥离附件。
+        if (x.pin && /^https:\/\/github\.com\/xuyuan985-star\/model-hub\/releases\/tag\/v[\d.]+$/.test(x.url)) {
+          openExternal(x.url);
+          return;
+        }
         // 点行：直接进应用内观看页（不再先弹 sheet）；Viewer 没加载出来时降级回外部打开。
         // X 帖子例外：x.com 在阅读器里渲染不出来，点行也走下面这个摘要 sheet。
         if (!xr) {

@@ -515,6 +515,71 @@ def check_trial(browser):
     print('trial locked models, image and Magi-2 resume OK')
 
 
+def check_creation(browser):
+    """Exercise the real composer with a controllable offline native bridge."""
+    page=browser.new_page(viewport={'width':320,'height':690},is_mobile=True,has_touch=True)
+    page.set_default_timeout(6000)
+    page.set_default_navigation_timeout(30000)
+    errors=[]
+    page.on('pageerror',lambda exc:errors.append(str(exc)))
+    page.route('**/*',local_only)
+    page.add_init_script(SHIM+"""
+        Native.trialBuild=()=>true;
+        window.jobs=[];
+        Native.studio=(id,data)=>jobs.push({id,payload:JSON.parse(data)});
+    """)
+    page.goto('https://app.test/web/index.html',wait_until='networkidle')
+    page.click('[data-tab=chat]')
+    def start(model,prompt):
+        page.click('[data-studio="'+model+'"]')
+        page.fill('.ch-input textarea',prompt)
+        page.click('.ch-action')
+    def reply(idx,data):
+        page.evaluate('([i,r])=>__studioDone(jobs[i].id,r)',[idx,data])
+    start('magi-2','云海')
+    assert '正在提交视频' in page.inner_text('.gen-film')
+    assert page.locator('.gen-film [role=progressbar]').get_attribute('aria-valuenow') is None
+    page.evaluate('window.original=document.querySelector(".gen-film")')
+    reply(0,dict(id="v1",state="queued"))
+    assert '视频排队中' in page.inner_text('.gen-film')
+    assert page.evaluate('original.isConnected')
+    page.wait_for_function("original.querySelector('time').textContent!=='00:00'")
+    page.click('.gen-film button')
+    assert page.is_visible('.gen-film.gen-mini') and not page.is_visible('.gen-film .gen-plane')
+    start('nano-banana-3','晨光')
+    assert page.is_visible('.gen-film.gen-mini') and page.is_visible('.gen-paint')
+    reply(1,dict(id="p2",state="running",percent=38))
+    assert '38%' in page.inner_text('.gen-paint') and '%' not in page.inner_text('.gen-film')
+    page.click('.gen-film button')
+    page.emulate_media(reduced_motion='reduce')
+    assert page.evaluate("""() => [...document.querySelectorAll('.ld-gen,.ld-gen *')].every(
+        el=>getComputedStyle(el).animationName==='none')""")
+    assert page.evaluate("Array.from(document.querySelectorAll('.ld-gen')).every(n=>n.scrollWidth<=n.clientWidth)")
+    page.reload(wait_until='networkidle')
+    page.click('[data-tab=chat]')
+    page.wait_for_function('jobs.length===2')
+    assert page.evaluate("jobs.every(t=>t.payload.id&&!t.payload.prompt)")
+    assert '38%' in page.inner_text('.gen-paint')
+    page.evaluate("window.original=document.querySelector('.gen-film');__studioTransfer(jobs[0].id,-1)")
+    assert '正在下载视频' in page.inner_text('.gen-film')
+    page.evaluate("__studioTransfer(jobs[0].id,64)")
+    assert page.evaluate("original.isConnected && original.querySelector('.gen-meter').getAttribute('aria-valuenow')==='64'")
+    reply(0,dict(error='下载超时'))
+    assert page.is_visible('[data-studio^=poll-]') and page.locator('.ld-gen').count()==1
+    page.click('[data-studio^=poll-]')
+    assert page.evaluate("jobs.length===3 && jobs[2].payload.id==='v1' && !jobs[2].payload.prompt")
+    page.evaluate("__studioTransfer(jobs[0].id,91)")
+    assert '91%' not in page.inner_text('.gen-film')
+    reply(2,dict(name='movie.mp4',bytes=10000))
+    page.wait_for_selector('.ld-player video',state='attached')
+    reply(1,dict(error='任务已过期',terminal=True))
+    assert not page.locator('.ld-gen,[data-studio^=poll-]').count()
+    assert '任务已过期' in page.inner_text('.gen-error')
+    assert not errors,errors
+    page.close()
+    print('Creation cards, multi-task progress, collapse, recovery, retry and reduced motion OK')
+
+
 def check_effort(browser):
     page=browser.new_page(viewport={'width':320,'height':640},is_mobile=True,has_touch=True,reduced_motion='reduce')
     page.set_default_timeout(5000)
@@ -752,7 +817,7 @@ def check_calls(browser):
         window.art=[];window.ops=[];window.sent=[];
         Native.studio=(id,raw)=>{
             let t=JSON.parse(raw);art.push(t);
-            setTimeout(()=>__studioDone(id,{name:t.model==='magi-2'?'clip.mp4':'img.png'}),15);
+            window.finishCreation=()=>__studioDone(id,{name:t.model==='magi-2'?'clip.mp4':'img.png'});
         };
         Native.workOp=(id,name,raw)=>{
             let data=JSON.parse(raw);
@@ -806,9 +871,13 @@ def check_calls(browser):
     ask('generate_image',image,'cancel')
     assert page.evaluate('!art.length')
     ask('generate_image',image)
+    assert '正在提交图片' in page.inner_text('.gen-paint')
+    page.evaluate("finishCreation()")
     page.wait_for_selector('.ld-art img',state='attached')
     assert page.evaluate("art.length===1 && art[0].ratio==='9:16' && art[0].model==='seedream-5.5'")
     ask('generate_video',{'prompt':'白云移动'})
+    assert '正在提交视频' in page.inner_text('.gen-film')
+    page.evaluate("finishCreation()")
     page.wait_for_selector('.ld-art video',state='attached')
     page.evaluate("""() => {
         window.playingElement=document.querySelector('.ld-player video');
@@ -954,6 +1023,57 @@ def new_scene(browser,trial=False):
     page.add_init_script(SHIM+(';Native.trialBuild=()=>true;' if trial else ''))
     page.goto('https://app.test/web/index.html',wait_until='networkidle')
     return page
+
+
+def check_update_channels(browser):
+    for trial in (False, True):
+        pg = new_scene(browser, trial)
+        pg.evaluate("""() => {
+          Object.assign(Core.info, {version:'1.1.7',versionCode:10110});
+          window.checked = 0;
+          window.downloads = [];
+          window.fixture = {version:'1.1.7',versionCode:10110,apkName:'modelhub.apk',
+            publishedAt:'2099-01-01T00:00:00Z',sha256:'a'.repeat(64)};
+          Core.net = async () => { checked++; return {status:200, body:JSON.stringify(fixture)}; };
+          Native.downloadApk = (id,url,sha) => {
+            downloads.push(url); __apkProgress(id,4,5);
+            __apkDone(id, JSON.stringify({ok:true,sha256:sha}));
+          };
+          Native.installApk = sha => JSON.stringify({ok:true});
+        }""")
+        pg.click('[data-tab=mine]')
+        pg.click('#miscOpen')
+        pg.click('#mUp')
+        if trial:
+            assert '请联系开发者获取内测更新包' in pg.locator('.sp-page').inner_text()
+            assert not pg.locator('#dl,#ck,#mir,#cpUrl,#udGo').count()
+            assert pg.evaluate("""async () => {
+              const old=checked;
+              await Update.autoCheck(true); await Update.check();
+              const r=await Update.download({name:'modelhub.apk'});
+              return Update.privateOnly && checked===old && !r.ok && !downloads.length &&
+                !Update.copyUrl({}) && !Update.latest;
+            }""")
+        else:
+            pg.click('#ck')
+            pg.wait_for_function('Update.latest && !Update.checking')
+            assert pg.evaluate('!Update.latest.newer && !Update.privateOnly')
+            pg.evaluate('fixture.versionCode++')
+            pg.click('#ck')
+            pg.wait_for_selector('#udGo')
+            assert pg.evaluate('Update.latest.isPatch')
+            pg.click('#udGo')
+            pg.wait_for_function('downloads.length === 1 && !Update.dl')
+            assert pg.evaluate('downloads[0].endsWith("/v1.1.7/modelhub.apk")')
+            assert pg.evaluate("""async () => {
+              Core.settings.updateMirror='direct';
+              fixture={tag_name:'v1.1.7',body:'versionCode 10110',published_at:'2099-01-01T00:00:00Z',
+                assets:[{name:'different.apk'},{name:'modelhub.apk',digest:'sha256:'+'a'.repeat(64)}]};
+              const api=await Update.check();
+              return !api.newer && api.apk.name==='modelhub.apk';
+            }""")
+        pg.close()
+    print('Private contact-only updates, public version codes, release selection and download OK')
 
 
 def check_mobile_layout(browser):
@@ -1470,6 +1590,7 @@ if __name__ == '__main__':
             check_motion(chromium)
             check_work_transitions(chromium)
             check_mobile_layout(chromium)
+            check_update_channels(chromium)
             check_reader(chromium)
             check_shop(chromium)
             check_preferences(chromium)
@@ -1481,6 +1602,7 @@ if __name__ == '__main__':
             check_work(chromium)
             check_trial(chromium)
             check_effort(chromium)
+            check_creation(chromium)
             check_calls(chromium)
             check_starter(chromium)
             check_player(chromium)

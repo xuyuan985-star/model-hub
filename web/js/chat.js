@@ -1097,8 +1097,13 @@
     }
     var creative=t.closest('[data-studio]');
     if(creative && trial){
-      if(callThread)endCall();
       var skey=creative.dataset.studio;
+      if(skey.indexOf('fold-')===0){
+        trial.action(skey,cur(),studioSave(cur()),toast);
+        if(stick)bodyEl.scrollTop=bodyEl.scrollHeight;
+        updateToEnd();return;
+      }
+      if(callThread)endCall();
       if(/^(save|poll)-/.test(skey)) {trial.action(skey,cur(),studioSave(cur()),toast);return;}
       if(skey==='pick'||skey.indexOf('ratio-')===0){
         if(skey!=='pick')trial.set(skey);
@@ -1508,6 +1513,7 @@
     if(exampleThread&&exampleThread!==s)closeExample();
     showDraft();
     writeList(listHtml(s, st));
+    if(trial)trial.watch(bodyEl);
     // 代码块外壳 + markdown
     $$('.ch-md', bodyEl).forEach(decorate);
     // P2-21：只有明确要求回底（forceStick）才把 stick 置回 true；用户上滑看历史时保持他停的位置
@@ -1597,6 +1603,7 @@
     if (!layer || !bodyEl) return;
     var keep = bodyEl.scrollTop;
     writeList(listHtml(cur(), isReady()));
+    if(trial)trial.watch(bodyEl);
     $$('.ch-md', bodyEl).forEach(decorate);
     // 贴着底才跟着新内容往下滚；用户上滑看历史时保持他停的位置（与 render() 同一套贴底语义）
     bodyEl.scrollTop = !cur().msgs.length ? 0 : stick ? bodyEl.scrollHeight : keep;
@@ -1625,8 +1632,9 @@
     inputEl.placeholder=trial.active()?'描述想生成的作品…':cfg.localId?'发消息…':'发消息、画图或做视频…';
   }
   function studioSave(s){
-    return function(){
+    return function(progressOnly){
       if(!byId(s.id))return;
+      if(progressOnly){save();return;}
       touch(s);save();
       if(opened&&cur()===s) renderList();
     };
@@ -2661,6 +2669,7 @@
     if(w.RemoteUI)w.RemoteUI.leave();
     if(bodyEl)w.LingdaPlayer.pause(bodyEl);
     opened = false;
+    if(trial)trial.watch(null);
     if (switchingTab === true) w.PageMotion.stop(layer);
     else C.emit('workVisible', false);
     freshFrom = -1;

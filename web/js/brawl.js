@@ -64,6 +64,37 @@
     return bg;
   }
   var background,wasPaused=false;
+  var motion=w.matchMedia('(prefers-reduced-motion: reduce)');
+  // 仅从比赛时钟取进度，暂停、倍速、回放都沿用同一条轨迹。
+  function drawHit(e,time,ink){
+    var u=time/.21,crit=e.kind==='crit',tx=e.to[0],ty=e.to[1];
+    var dx=tx-e.from[0],dy=ty-e.from[1],dist=Math.hypot(dx,dy);
+    c.save();c.translate(tx,ty);c.rotate(Math.atan2(dy,dx));
+    c.globalAlpha=1-u;
+    var trail=c.createLinearGradient(-dist,0,0,0);
+    trail.addColorStop(0,ink+'00');trail.addColorStop(.76,ink);trail.addColorStop(1,'#fff');
+    c.fillStyle=trail;c.beginPath();c.moveTo(-dist*(1-u),0);
+    c.lineTo(-8,-(crit?5:2));c.lineTo(6,0);c.lineTo(-8,crit?5:2);c.fill();
+    c.globalCompositeOperation='lighter';
+    for(var j=0;j<6;j++){
+      c.rotate(Math.PI/3);
+      var r=8+u*(crit?39:26);
+      line(r*.65,0,r,0,j%2?'#fff':ink,crit?2.6:1.5);
+    }
+    c.restore();
+  }
+  function drawExit(e,time,ink){
+    if(time>.42)return;
+    var t=time/.42;
+    c.save();c.translate(e.to[0],e.to[1]);
+    c.globalAlpha=1-t;
+    for(var i=0;i<16;i++){
+      var x=(i%4-1.5)*8,y=(Math.floor(i/4)-1.5)*9;
+      c.fillStyle=i%3?ink:'#fff';
+      c.fillRect(x*(1+t)+Math.sin(i*2)*t*12,y-t*(20+i*2),5*(1-t),5*(1-t));
+    }
+    c.restore();
+  }
   function skillFx(e,u,ink){
     var x=e.from[0],y=e.from[1],tx=e.to[0],ty=e.to[1];
     var spec=match.all[e.actor].skills[0].spec;
@@ -98,10 +129,11 @@
       label('决胜 · 伤害 +50%',180,22,'#ffda87',12);
     }
     match.events.forEach(function(e){
-      var u=(now-e.at),ink=color(match.all[e.actor]),x=e.from[0],y=e.from[1],tx=e.to[0],ty=e.to[1];
-      if(e.kind==='skill'&&u<.42){
-        skillFx(e,u/.42,ink);
-      }else if((e.kind==='hit'||e.kind==='crit')&&u<.19){c.globalAlpha=1-u/.19;line(x,y,tx,ty,ink,2);}
+      var u=now-e.at,ink=color(match.all[e.actor]);
+      if(motion.matches)return;
+      if(e.kind==='skill'&&u<.42)skillFx(e,u/.42,ink);
+      else if((e.kind==='hit'||e.kind==='crit')&&u<.21)drawHit(e,u,ink);
+      else if(e.kind==='out')drawExit(e,u,color(match.all[e.target]));
       c.globalAlpha=1;
     });
     match.all.slice().sort(function(a,b){return a.y-b.y;}).forEach(function(a){
@@ -121,7 +153,15 @@
       if(img.complete&&img.naturalWidth){
         var scale=2*r/Math.max(img.naturalWidth,img.naturalHeight);
         var width=Math.round(img.naturalWidth*scale),height=Math.round(img.naturalHeight*scale);
-        c.imageSmoothingEnabled=false;c.drawImage(img,Math.round(x-width/2),Math.round(y-height+19),width,height);
+        var stride=motion.matches?0:Math.min(1,Math.hypot(a.vx,a.vy)/85);
+        var hop=Math.abs(Math.sin(now*10+a.i))*3.2*stride;
+        var impact=motion.matches?0:Math.max(0,(a.flash-now)/.14);
+        c.save();c.imageSmoothingEnabled=false;
+        c.translate(Math.round(x),Math.round(y+19-hop));
+        c.rotate(Math.max(-.13,Math.min(.13,a.vx*.00085))*stride);
+        c.scale(1+.08*impact,1-.1*impact);
+        c.drawImage(img,-Math.round(width/2),-height,width,height);
+        c.restore();
       }else label(a.name,x,y,ink,11);
       if(a.flash>now)ring(x,y,r,'#fff',1.6);
       if(a.stun>now)label('✦',x,y-15,'#ffd779',15);
@@ -130,7 +170,7 @@
     match.events.forEach(function(e){
       var u=now-e.at,skill=e.kind==='skill',pos=skill?e.from:e.to;
       c.globalAlpha=Math.min(1,(.9-u)*2.5);
-      label(e.label,Math.max(27,Math.min(333,pos[0]+(skill?-7:6))),Math.max(15,pos[1]-(skill?38:19)-u*31),
+      label(e.label,Math.max(27,Math.min(333,pos[0]+(skill?-7:6))),Math.max(15,pos[1]-(skill?38:19)-(motion.matches?0:u*31)),
         skill?color(match.all[e.actor]):e.kind==='buff'?'#91ffc7':e.kind==='crit'?'#ffe683':'white',skill?14:12);
       c.globalAlpha=1;
     });
@@ -145,11 +185,18 @@
       var info=a.hp?a.skills[0].spec.name+' '+status:'淘汰 '+a.kills;
       var em=item.querySelector('em');
       if(em.textContent!==info)em.textContent=info;
-      item.querySelector('i').style.transform='scaleX('+Math.min(1,a.hp/a.max)+')';
+      if(item._hp!==a.hp){
+        item._hp=a.hp;
+        item.querySelector('i').style.transform='scaleX('+Math.min(1,a.hp/a.max)+')';
+      }
     });
     var last=match.log[match.log.length-1];
     var feed=last?time(last.at)+'  '+last.text:'光圈蓄满释放技能，虚线指向目标';
-    if($('.bf-feed').textContent!==feed)$('.bf-feed').textContent=feed;
+    var ticker=$('.bf-feed');
+    if(ticker.textContent!==feed){
+      ticker.textContent=feed;
+      if(!motion.matches && ticker.animate)ticker.animate([{opacity:.5,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:170});
+    }
   }
   function score(){
     if(!series)return '';
@@ -190,6 +237,11 @@
   function finish(){
     $('.bf-pause').disabled=true;
     var box=$('.bf-result');box.hidden=false;box.scrollTop=0;
+    if(!replay && w.Game && w.Game.recordBrawl){
+      var boss=cfg.modes[mode].boss;
+      w.Game.recordBrawl(mode, match.all.map(function(a){return a.pick;}),
+        !!series && series.round===3, boss!=null && !!match.result.team && match.result.team!==match.all[boss].team);
+    }
     var heading=match.result.title,summary='',next='赛前选人';
     if(series){
       if(!replay && match.result.team)series.points[match.result.team-1]++;
@@ -298,7 +350,13 @@
     $('[data-bf=random]').textContent=full?'随机换组':count?'随机补齐':'随机组队';
     $('[data-bf=clear]').disabled=!count;
     $('.bf-count').textContent='上场阵容　'+count+' / '+draft.length;
-    var slots=$('.bf-slots');
+    var slots=$('.bf-slots'),origins={},moves=[];
+    var animate=!motion.matches && slots.animate;
+    if(animate){
+      slots.querySelectorAll('img').forEach(function(img){
+        origins[img.dataset.id]=img.getBoundingClientRect();
+      });
+    }
     if(slots.children.length!==draft.length){
       slots.innerHTML=draft.map(function(_,i){
         return '<button data-slot="'+i+'"><small></small><span></span><b></b></button>';
@@ -309,7 +367,12 @@
       btn.style.setProperty('--team',colors[format.teams[i]-1]);
       btn.setAttribute('aria-pressed',slot===i);
       btn.querySelector('small').textContent=role(i);
-      btn.querySelector('span').innerHTML=spec?'<img alt="" src="'+portrait({spec:spec}).src+'">':'＋';
+      var spot=btn.querySelector('span'),current=spot.firstElementChild;
+      if(!spec)spot.textContent='＋';
+      else if(!current || Number(current.dataset.id)!==id){
+        spot.innerHTML='<img alt="" data-id="'+id+'" src="'+portrait({spec:spec}).src+'">';
+        if(animate)moves.push(spot.firstElementChild);
+      }
       btn.querySelector('b').textContent=spec?spec.name:slot===i?'选人中':'待选';
     });
     $('.bf-options').querySelectorAll('[data-pick]').forEach(function(btn,id){
@@ -325,7 +388,24 @@
        '青红双方一对一交锋，击败对手即可获胜。',
        '青红两队各选两人，队友会自动配合。击败对方全队即可获胜。',
        '三位挑战者合力挑战一位擂主。擂主拥有更高的生命、伤害和眩晕抗性。'][draftMode];
+    var ready=full && $('[data-bf=single]').disabled;
     $('.bf-submit').querySelectorAll('button').forEach(function(b){b.disabled=!full;});
+    if(!animate)return;
+    // 对调时从原来的席位出发。新选中的角色从下方角色栏升到目标位。
+    moves.forEach(function(img,i){
+      var id=img.dataset.id,from=origins[id] || $('[data-pick="'+id+'"] img').getBoundingClientRect();
+      var to=img.getBoundingClientRect();
+      var dx=from.left+from.width/2-to.left-to.width/2;
+      var dy=from.top+from.height/2-to.top-to.height/2;
+      if(!to.height || Math.hypot(dx,dy)<2)return;
+      img.animate([
+        {opacity:.45,transform:'translate('+dx+'px,'+dy+'px) scale(1.15)'},
+        {opacity:1,transform:'translate('+(dx*.32)+'px,'+(dy*.28-16)+'px) scale(1.1)',offset:.55},
+        {opacity:1,transform:'none'}
+      ],{duration:315,delay:i*28,easing:'cubic-bezier(.18,.68,.2,1)',fill:'backwards'});
+    });
+    if(ready)$('.bf-submit').animate([{transform:'translateY(4px)'},{transform:'translateY(-3px)'},{transform:'none'}],
+      {duration:300,easing:'ease-out'});
   }
   function commit(seriesPlay){
     mode=draftMode;lineup=draft.slice();
