@@ -510,12 +510,220 @@ body.p2-open { overflow: hidden; }
   height: 108px;
   filter: drop-shadow(0 6px 16px rgba(15, 6, 36, 0.9)) drop-shadow(0 0 22px rgba(244, 63, 94, 0.82));
 }
-.p2-arena.hit .p2-arena-foe { animation: p2FoeHit 0.34s ease; }
+.p2-arena.hit .p2-arena-foe { animation: p2FoeHit 0.42s ease; }
+.p2-arena.foe-lunge .p2-arena-foe { animation: p2FoeLunge 0.48s cubic-bezier(0.2, 1.2, 0.35, 1); }
 @keyframes p2FoeHit {
   0%, 100% { transform: translateX(0); filter: brightness(1); }
-  35% { transform: translateX(10px) scale(0.92); filter: brightness(2.2); }
-  70% { transform: translateX(-4px); }
+  25% { transform: translateX(12px) scale(0.92); filter: brightness(2.2); }
+  55% { transform: translateX(-5px) scale(1.03); filter: brightness(1.4); }
+  80% { transform: translateX(6px); }
 }
+@keyframes p2FoeLunge {
+  0%, 100% { transform: translateX(0); }
+  45% { transform: translateX(-34px) scale(1.08); }
+}
+
+/* 4 种截然不同的招式专属舞台特效 */
+/* ① 破阵突袭：三连疾影交叉光斩 */
+.p2-fx-rush {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 118px;
+  height: 100px;
+  z-index: 6;
+  pointer-events: none;
+}
+.p2-fx-rush i {
+  position: absolute;
+  left: -10px;
+  right: -10px;
+  top: 46%;
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, #f472b6, #fff, #fde047, transparent);
+  box-shadow: 0 0 18px #f472b6, 0 0 28px #fde047;
+  opacity: 0;
+}
+.p2-fx-rush i:nth-child(1) { transform: rotate(-28deg); animation: p2SlashOne 0.34s ease-out 0.04s forwards; }
+.p2-fx-rush i:nth-child(2) { transform: rotate(26deg); animation: p2SlashOne 0.34s ease-out 0.18s forwards; }
+.p2-fx-rush i:nth-child(3) { transform: rotate(-8deg); height: 7px; animation: p2SlashOne 0.38s ease-out 0.34s forwards; }
+@keyframes p2SlashOne {
+  0% { opacity: 0; clip-path: inset(0 100% 0 0); }
+  35% { opacity: 1; clip-path: inset(0 0 0 0); }
+  100% { opacity: 0; clip-path: inset(0 0 0 100%); }
+}
+
+/* ② 护阵反击：金光六角结界弹反 + 反震冲击波 */
+.p2-fx-shield {
+  position: absolute;
+  left: 40%;
+  top: 50%;
+  width: 72px;
+  height: 92px;
+  margin: -46px 0 0 -36px;
+  z-index: 6;
+  border-radius: 22px;
+  border: 3px solid #fde047;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.45), rgba(245, 158, 11, 0.12));
+  box-shadow: 0 0 28px rgba(251, 191, 36, 0.9), inset 0 0 18px rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+  animation: p2ShieldPulse 0.78s cubic-bezier(0.2, 1.2, 0.35, 1) forwards;
+}
+.p2-fx-counterwave {
+  position: absolute;
+  left: 44%;
+  top: 50%;
+  width: 26px;
+  height: 70px;
+  margin-top: -35px;
+  z-index: 6;
+  border-radius: 50%;
+  border-right: 6px solid #fef08a;
+  box-shadow: 8px 0 22px #f59e0b;
+  pointer-events: none;
+  opacity: 0;
+  animation: p2CounterBlast 0.44s ease-out 0.32s forwards;
+}
+@keyframes p2ShieldPulse {
+  0% { opacity: 0; transform: scale(0.45); }
+  25% { opacity: 1; transform: scale(1.12); }
+  60% { opacity: 1; transform: scale(0.96); }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+@keyframes p2CounterBlast {
+  0% { opacity: 1; transform: translateX(0) scaleY(0.7); }
+  100% { opacity: 0; transform: translateX(130px) scaleY(1.35); }
+}
+
+/* ③ 灵巧打断：青樱封印法阵碎裂 */
+.p2-fx-seal {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  margin-top: -48px;
+  z-index: 6;
+  border-radius: 50%;
+  border: 3px dashed #38bdf8;
+  box-shadow: 0 0 26px rgba(56, 189, 248, 0.9), inset 0 0 22px rgba(244, 114, 182, 0.55);
+  pointer-events: none;
+  animation: p2SealLock 0.78s cubic-bezier(0.2, 1.15, 0.35, 1) forwards;
+}
+.p2-fx-seal::after {
+  content: '✦';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 36px;
+  color: #e0f2fe;
+  text-shadow: 0 0 18px #38bdf8;
+}
+@keyframes p2SealLock {
+  0% { opacity: 0; transform: scale(1.7) rotate(-120deg); }
+  45% { opacity: 1; transform: scale(0.92) rotate(20deg); }
+  75% { opacity: 1; transform: scale(1.04) rotate(75deg); }
+  100% { opacity: 0; transform: scale(0.2) rotate(180deg); }
+}
+
+/* ④ 看板娘合体必杀：三联二次元角色 Cut-In 演出覆盖层 */
+.p2-ult-cutin {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(14, 8, 32, 0.86);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  pointer-events: none;
+  animation: p2MaskIn 0.18s ease both;
+}
+@keyframes p2MaskIn { from { opacity: 0; } to { opacity: 1; } }
+.p2-cutin-band {
+  width: 100%;
+  max-width: 440px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 2px solid #fde047;
+  background: linear-gradient(95deg, rgba(131, 24, 67, 0.94), rgba(76, 29, 149, 0.94), rgba(14, 116, 144, 0.92));
+  box-shadow: 0 0 26px rgba(244, 114, 182, 0.55);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fff;
+  opacity: 0;
+  animation: p2CutInL 0.42s cubic-bezier(0.2, 1.32, 0.35, 1) forwards;
+}
+.p2-cutin-band.rev {
+  flex-direction: row-reverse;
+  text-align: right;
+  animation-name: p2CutInR;
+}
+.p2-cutin-band img {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: contain;
+  border: 2.5px solid #fde047;
+  background: rgba(255, 255, 255, 0.16);
+  flex: none;
+}
+.p2-cutin-tx { flex: 1; min-width: 0; }
+.p2-cutin-tx b { display: block; font-size: 14px; color: #fde047; letter-spacing: 0.5px; }
+.p2-cutin-tx span { display: block; font-size: 12px; font-weight: 800; color: #fff; margin-top: 2px; }
+.p2-cutin-tx small { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 99px; background: rgba(254, 240, 138, 0.22); color: #fef08a; font-size: 10px; font-weight: 900; }
+@keyframes p2CutInL {
+  0% { opacity: 0; transform: translateX(-70px) skewX(-6deg); }
+  100% { opacity: 1; transform: translateX(0) skewX(-2deg); }
+}
+@keyframes p2CutInR {
+  0% { opacity: 0; transform: translateX(70px) skewX(6deg); }
+  100% { opacity: 1; transform: translateX(0) skewX(2deg); }
+}
+
+/* 队伍组合羁绊徽章栏 + 首领阶段护盾 */
+.p2-bonds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.p2-bond-pill {
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #a899c4;
+}
+.p2-bond-pill.on {
+  background: linear-gradient(135deg, rgba(219, 39, 119, 0.45), rgba(245, 158, 11, 0.42));
+  border-color: #fde047;
+  color: #fef08a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.32);
+}
+.p2-boss-hp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(159, 18, 57, 0.85);
+  border: 1px solid #fda4af;
+  color: #ffe4e6;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.p2-stepper {
+  grid-template-columns: repeat(12, 1fr) !important;
+  gap: 3px !important;
+}
+.p2-step-pip { font-size: 8.5px !important; }
 .p2-intent-pill {
   position: absolute;
   top: -8px;
