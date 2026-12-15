@@ -288,11 +288,11 @@
     function getSlots(distId) {
       return DISTRICT_SLOTS[distId] || DISTRICT_SLOTS.sakura;
     }
-    // 第五街区「星海灯会水街」三大手绘二次元地标建筑（落在手绘运河石板广场空地）
+    // 第五街区「星海灯会水街」三大手绘二次元地标建筑（严格贴合实图三处暖光石板广场空地，绝不压河道与台阶）
     var LANTERN_LANDMARKS = [
-      { id: 'shrine', arch: 'shrine', name: '⛩️ 星樱祈愿社', tag: '放天灯抽签', x: 274, y: 128, w: 192, h: 142, roof: '#f43f5e', glow: 'rgba(251, 191, 36, 0.36)' },
-      { id: 'alchemy', arch: 'alchemy', name: '🧪 星光炼金茶吧', tag: '10种秘制配方', x: 46, y: 312, w: 188, h: 138, roof: '#38bdf8', glow: 'rgba(56, 189, 248, 0.34)' },
-      { id: 'pavilion', arch: 'pavilion', name: '🏛️ 秘宝拍卖阁', tag: '竞拍 & 夜巡', x: 504, y: 312, w: 188, h: 138, roof: '#a855f7', glow: 'rgba(192, 132, 252, 0.36)' }
+      { id: 'shrine', arch: 'shrine', name: '⛩️ 星樱祈愿社', tag: '天灯灵签', x: 296, y: 168, w: 174, h: 120, roof: '#f43f5e', glow: 'rgba(251, 191, 36, 0.30)' },
+      { id: 'alchemy', arch: 'alchemy', name: '🧪 星光炼金茶吧', tag: '推理炼金', x: 40, y: 384, w: 170, h: 118, roof: '#38bdf8', glow: 'rgba(56, 189, 248, 0.28)' },
+      { id: 'pavilion', arch: 'pavilion', name: '🏛️ 秘宝拍卖阁', tag: '竞拍 & 夜巡', x: 492, y: 404, w: 174, h: 120, roof: '#a855f7', glow: 'rgba(251, 191, 36, 0.28)' }
     ];
 
     // 双层热闹行人（上层 5 人 + 下层 7 人）
@@ -420,7 +420,7 @@
       var glaze = distId === 'akiba'
         ? 'rgba(42, 34, 118, 0.30)'
         : distId === 'lantern'
-          ? 'rgba(60, 28, 108, 0.16)'
+          ? 'rgba(255, 206, 162, 0.14)'
           : distId === 'skyline'
             ? 'rgba(255, 224, 148, 0.20)'
             : distId === 'harajuku'
@@ -657,8 +657,31 @@
         wk.phase += dt * 9 * spdMult * (wk.wish ? 0.6 : 1);
         if (wk.dir > 0 && wk.x > W + 26) wk.x = -26;
         if (wk.dir < 0 && wk.x < -26) wk.x = W + 26;
-        // 按四大街区地形自动贴合不同步行路径！（樱花双层直道 / 秋叶十字路口中央交汇 / 原宿S形曲径 / 星穹天桥弧线）
-        if (S.currentDistrict === 'akiba') {
+        // 按五大街区地形自动贴合不同步行路径！（樱花双层直道 / 秋叶十字路口 / 原宿S形曲径 / 星穹天桥 / 灯会水街石板广场+朱红拱桥）
+        if (S.currentDistrict === 'lantern') {
+          if (wk.tier === 0) {
+            // 上层暖光石板广场沿斜向石道往返漫步（绝不穿墙/落水）
+            if (wk.x < 175) { wk.x = 175; wk.dir = 1; }
+            else if (wk.x > 545) { wk.x = 545; wk.dir = -1; }
+            var uT = (wk.x - 175) / 370;
+            wk.y = 338 - uT * 92 + (wk.idx % 2 === 0 ? -8 : 10);
+          } else {
+            // 下层沿左岸广场 → 顺朱红拱桥拱顶过河 → 右岸广场往返漫步！
+            if (wk.x < 75) { wk.x = 75; wk.dir = 1; }
+            else if (wk.x > 645) { wk.x = 645; wk.dir = -1; }
+            if (wk.x < 265) {
+              var lT = (wk.x - 75) / 190;
+              wk.y = 440 - lT * 74 + (wk.idx % 3 - 1) * 8;
+            } else if (wk.x <= 485) {
+              var bT = (wk.x - 265) / 220;
+              // 沿拱桥弧线跨过运河
+              wk.y = 366 + bT * 36 - Math.sin(bT * Math.PI) * 34;
+            } else {
+              var rT = (wk.x - 485) / 160;
+              wk.y = 402 + rT * 84 + (wk.idx % 3 - 1) * 8;
+            }
+          }
+        } else if (S.currentDistrict === 'akiba') {
           wk.y = (wk.tier === 0 ? 355 : 445) + Math.sin(wk.x * 0.0085 + wk.idx) * 34;
         } else if (S.currentDistrict === 'harajuku') {
           wk.y = (wk.tier === 0 ? 375 : 595) + Math.sin(wk.x * 0.011) * 42;
@@ -765,8 +788,8 @@
           ctx.beginPath(); ctx.ellipse(lcx, lm.y + lm.h + 2, lm.w * 0.48, 11, 0, 0, Math.PI * 2); ctx.fill();
 
           var spL = getImg('assets/tycoon/shop_' + lm.arch + '.png');
-          var dW = lm.w + 34, dH = Math.round(dW * (360 / 420));
-          var dX = lcx - dW / 2, dY = lm.y + lm.h - dH + 10;
+          var dW = lm.w + 18, dH = Math.round(dW * (360 / 420));
+          var dX = lcx - dW / 2, dY = lm.y + lm.h - dH + 6;
           var lfx = shopFx['lm_' + lm.id], lsx = 1, lsy = 1, llift = 0;
           if (lfx) {
             var lp = Math.max(0, (nowSec - lfx.start) / 0.45);

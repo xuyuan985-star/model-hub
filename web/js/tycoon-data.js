@@ -188,16 +188,16 @@
     { id: 'crystal', icon: '🔮', name: '紫晶冰' }
   ];
   var LANTERN_RECIPES = [
-    { key: 'berry+moon+sakura', icon: '🍧', name: '初恋樱月雪冰', tier: 2, desc: '甜香四溢 · 全街 60s 营收 +45%', buff: 0.45, reward: 'gold' },
-    { key: 'matcha+moon+sakura', icon: '🍵', name: '京都夜樱玉露', tier: 2, desc: '古韵回甘 · 热力 +45% + 伴手礼', buff: 0.35, reward: 'gift' },
-    { key: 'crystal+moon+star', icon: '🌌', name: '银河星海特调', tier: 3, desc: '传说配方！全街 75s +60% + 礼券', buff: 0.60, reward: 'voucher' },
-    { key: 'berry+sakura+star', icon: '🧁', name: '星樱草莓芭菲', tier: 2, desc: '少女爆款 · 全街 60s +40% + 金币', buff: 0.40, reward: 'gold' },
-    { key: 'crystal+matcha+star', icon: '🧪', name: '翠星炼金灵露', tier: 3, desc: '秘境珍饮！全街 75s +55% + 奇物盒', buff: 0.55, reward: 'box' },
-    { key: 'berry+crystal+moon', icon: '🍷', name: '紫夜莓果月酿', tier: 2, desc: '微醺佳酿 · 全街 60s +45% + 情报卡', buff: 0.45, reward: 'intel' },
-    { key: 'matcha+sakura+star', icon: '🍡', name: '流萤抹茶团子饮', tier: 2, desc: '祭典名物 · 伴手礼×1 + 全街 +35%', buff: 0.35, reward: 'gift' },
-    { key: 'crystal+sakura+star', icon: '✨', name: '幻樱星晶苏打', tier: 3, desc: '闪耀特饮！全街 75s +55% + 礼券', buff: 0.55, reward: 'voucher' },
-    { key: 'berry+matcha+moon', icon: '🍮', name: '月影宇治莓布丁', tier: 2, desc: '丝滑甜点 · 丰厚金币 + 全街 +40%', buff: 0.40, reward: 'gold' },
-    { key: 'crystal+matcha+moon', icon: '🏮', name: '灯会夜岚长明茶', tier: 3, desc: '镇街绝品！全街 90s +65% + 奇物盒', buff: 0.65, reward: 'box' }
+    { key: 'berry+moon+sakura', icon: '🍧', name: '初恋樱月雪冰', tier: 2, desc: '永久全街 +2% · 首发现送金币大赏', reward: 'gold' },
+    { key: 'matcha+moon+sakura', icon: '🍵', name: '京都夜樱玉露', tier: 2, desc: '永久全街 +2% · 首发现送秘书伴手礼', reward: 'gift' },
+    { key: 'crystal+moon+star', icon: '🌌', name: '银河星海特调', tier: 3, desc: '传说秘饮！永久 +2% · 首发现送刮卡礼券', reward: 'voucher' },
+    { key: 'berry+sakura+star', icon: '🧁', name: '星樱草莓芭菲', tier: 2, desc: '永久全街 +2% · 首发现送金币大赏', reward: 'gold' },
+    { key: 'crystal+matcha+star', icon: '🧪', name: '翠星炼金灵露', tier: 3, desc: '传说秘饮！永久 +2% · 首发现送奇物盲盒', reward: 'box' },
+    { key: 'berry+crystal+moon', icon: '🍷', name: '紫夜莓果月酿', tier: 2, desc: '永久全街 +2% · 首发现送尽调情报卡', reward: 'intel' },
+    { key: 'matcha+sakura+star', icon: '🍡', name: '流萤抹茶团子饮', tier: 2, desc: '永久全街 +2% · 首发现送秘书伴手礼', reward: 'gift' },
+    { key: 'crystal+sakura+star', icon: '✨', name: '幻樱星晶苏打', tier: 3, desc: '传说秘饮！永久 +2% · 首发现送刮卡礼券', reward: 'voucher' },
+    { key: 'berry+matcha+moon', icon: '🍮', name: '月影宇治莓布丁', tier: 2, desc: '永久全街 +2% · 首发现送金币大赏', reward: 'gold' },
+    { key: 'crystal+matcha+moon', icon: '🏮', name: '灯会夜岚长明茶', tier: 3, desc: '镇街绝品！永久 +2% · 首发现送奇物盲盒', reward: 'box' }
   ];
 
   // ★ 等级里程碑：每 25 级一档，扩到 Lv250（档位骨架已定，倍率待 econ 终稿替换）。

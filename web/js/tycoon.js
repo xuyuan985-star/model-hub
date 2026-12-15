@@ -582,10 +582,15 @@
 
       currentDistrict: 'sakura',
       unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, lantern: true },
+      lanternTickets: 3,
+      nextLanternTicketAt: now + 240000,
       lanternBuffUntil: 0,
       lanternBuffVal: 0,
+      shrineDiscLeft: 0,
       shrineCdUntil: 0,
+      auctionCdUntil: 0,
       alchemyCodex: {},
+      alchLog: [],
       upgMode: 1,
       shops: shops,
       cardStars: {}, // modelKey -> 特训星级 (1~5)
@@ -812,11 +817,15 @@
     var catRelic = relicBonus('cat_' + shopDef.cat);
     var globalRelic = relicBonus('global_gps');
     var secBonus = (S.secLv - 1) * 0.06;
-    var pool = prodMult + staffRate + bondBonus + globalRelic + catRelic + secBonus;
+    // 第五街区「炼金秘饮图鉴」永久全街被动（每款 +2%，全齐 +20%）+ 夜巡「幽巷商道威望」永久全街被动（每级 +5%，满级 +25%）
+    var alchPerm = Object.keys(S.alchemyCodex || {}).length * 0.02;
+    var divePerks = (S.play && S.play.dive && S.play.dive.perks) || null;
+    var patrolPerm = (divePerks && typeof divePerks.street === 'number') ? (divePerks.street * 0.05) : 0;
+    var pool = prodMult + staffRate + bondBonus + globalRelic + catRelic + secBonus + alchPerm + patrolPerm;
 
     var temp = 0;
     if (S.feverUntil > now) temp += 0.85;
-    if (S.lanternBuffUntil && S.lanternBuffUntil > now) temp += (S.lanternBuffVal || 0.45);
+    if (S.lanternBuffUntil && S.lanternBuffUntil > now) temp += (S.lanternBuffVal || 0.25);
     if (S.activeFestival && S.activeFestival.endAt > now) {
       var fd = D.FESTIVALS.filter(function (f) { return f.id === S.activeFestival.id; })[0];
       if (fd && fd.targetCats.indexOf(shopDef.cat) >= 0) {
@@ -857,6 +866,7 @@
     var st = S.shops[shopDef.id];
     if (!st || !st.owned) return { count: 0, cost: 0 };
     var disc = getShopBreakdown(shopDef, ownedMap, 0, Date.now()).saveDisc;
+    if (S.shrineDiscLeft && S.shrineDiscLeft > 0) disc = Math.min(0.55, disc + 0.25);
     var mode = S.upgMode;
     var maxSteps = mode === 1 ? 1 : mode === 10 ? 10 : 80;
     var lv = st.level, tot = 0, cnt = 0, i;
@@ -918,7 +928,7 @@
     }
     if (offGold > 0) S.gold += offGold;
 
-    // 刮刮乐库存离线自动补货
+    // 刮刮乐库存与灯火券离线自动补货
     var rSec = scratchRestockSec();
     var refilled = 0;
     if (S.scratchStock < D.SCRATCH_CFG.maxStock) {
@@ -927,6 +937,13 @@
         refilled = Math.min(D.SCRATCH_CFG.maxStock - S.scratchStock, canAdd);
         S.scratchStock += refilled;
         S.nextScratchAt = now + rSec * 1000;
+      }
+    }
+    if ((S.lanternTickets || 0) < 5) {
+      var addLt = Math.floor(awaySec / 240);
+      if (addLt > 0) {
+        S.lanternTickets = Math.min(5, (S.lanternTickets || 0) + addLt);
+        S.nextLanternTicketAt = now + 240000;
       }
     }
 
@@ -1001,13 +1018,19 @@
       S.gold += baseGps * 1.1;
     }
 
-    // 刮刮乐补货
+    // 刮刮乐补货 + 灯火券自动恢复（每 4 分钟 +1，上限 5）
     var rSec = scratchRestockSec();
     if (S.scratchStock < D.SCRATCH_CFG.maxStock && now >= S.nextScratchAt) {
       S.scratchStock += 1;
       S.nextScratchAt = now + rSec * 1000;
     } else if (S.scratchStock >= D.SCRATCH_CFG.maxStock) {
       S.nextScratchAt = now + rSec * 1000;
+    }
+    if ((S.lanternTickets || 0) < 5 && now >= (S.nextLanternTicketAt || 0)) {
+      S.lanternTickets = (S.lanternTickets || 0) + 1;
+      S.nextLanternTicketAt = now + 240000;
+    } else if ((S.lanternTickets || 0) >= 5) {
+      S.nextLanternTicketAt = now + 240000;
     }
 
     // 70秒徽章摇奖机开奖
@@ -1213,9 +1236,10 @@
     if (dist && dist.isLantern) {
       var lLeft = S.lanternBuffUntil && S.lanternBuffUntil > now ? Math.ceil((S.lanternBuffUntil - now) / 1000) : 0;
       var foundCnt = Object.keys(S.alchemyCodex || {}).length;
-      title = lLeft > 0 ? ('🏮 灯会星运祝福 +' + Math.round((S.lanternBuffVal || 0.45) * 100) + '% (' + lLeft + 's)') : '🏮 星海灯会水街 · 点击三大地标互动';
-      detail = '炼金图鉴 ' + foundCnt + '/10 ›';
-      progress = lLeft > 0 ? Math.min(1, lLeft / 75) : (foundCnt / 10);
+      var lt = S.lanternTickets || 0;
+      title = lLeft > 0 ? ('🏮 祈愿护佑 +' + Math.round((S.lanternBuffVal || 0.25) * 100) + '%（剩' + Math.ceil(lLeft / 60) + '分）') : ('🏮 灯火券 ' + lt + '/5 · 炼金永久 +' + (foundCnt * 2) + '%');
+      detail = '图鉴 ' + foundCnt + '/10 ›';
+      progress = Math.max(lt / 5, foundCnt / 10);
       target = 'shops';
     } else if (!S.unlockedDist[dist.id]) {
       var have = districtProgress(dist);
@@ -2263,7 +2287,13 @@
   var shrineState = null;
   var auctionState = null;
 
-  // ==================== 第五街区「星海灯会水街」三大手绘地标交互系统 ====================
+  // ==================== 第五街区「星海灯会水街」三大手绘地标交互系统（灯火券节奏 + 推理炼金永久被动 + 10分钟长效护佑） ====================
+  function ltRestockStr(now) {
+    var lt = S.lanternTickets || 0;
+    if (lt >= 5) return '🏮 灯火券 5/5 (已满)';
+    var left = Math.max(0, Math.ceil(((S.nextLanternTicketAt || now) - now) / 1000));
+    return '🏮 灯火券 ' + lt + '/5 (' + Math.floor(left / 60) + '分' + (left % 60) + '秒+1)';
+  }
   function htmlLanternHub() {
     var now = Date.now();
     var lLeft = S.lanternBuffUntil && S.lanternBuffUntil > now ? Math.ceil((S.lanternBuffUntil - now) / 1000) : 0;
@@ -2272,22 +2302,26 @@
       '<img src="assets/tycoon/shop_shrine.png" alt="">' +
       '<div style="flex:1;min-width:0;">' +
         '<b style="font-size:15px;">🏮 星海灯会水街 · 互动风情街区</b>' +
-        '<div style="font-size:11px;color:#fde68a;margin-top:3px;">无需等钱造店！直接点击街上三座手绘地标祈愿放天灯、炼制 10 种隐藏秘饮、竞拍珍宝或进入幽巷夜巡！</div>' +
-        (lLeft > 0 ? '<div class="ty-tag" style="margin-top:5px;display:inline-block;background:#fef08a;color:#78350f;border-color:#f59e0b;">✨ 灯会星运 +' + Math.round((S.lanternBuffVal || 0.45) * 100) + '%（剩 ' + lLeft + 's）</div>' : '') +
+        '<div style="font-size:11px;color:#fde68a;margin-top:3px;">使用「灯火券」（每4分钟自动回1张）体验 10 分钟长效祈愿、推理炼金永久图鉴（全齐永久 +20%）与珍宝竞拍！</div>' +
+        '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">' +
+          '<span class="ty-tag" style="background:#fef08a;color:#78350f;border-color:#f59e0b;">' + esc(ltRestockStr(now)) + '</span>' +
+          (lLeft > 0 ? '<span class="ty-tag" style="background:#fdf2f8;color:#9d174d;border-color:#f472b6;">✨ 10分护佑 +' + Math.round((S.lanternBuffVal || 0.25) * 100) + '% (' + Math.ceil(lLeft / 60) + 'm)</span>' : '') +
+          (S.shrineDiscLeft > 0 ? '<span class="ty-tag" style="background:#ecfdf5;color:#065f46;border-color:#34d399;">🏷️ 升级75折×' + S.shrineDiscLeft + '次</span>' : '') +
+        '</div>' +
       '</div></div>' +
       '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;border-color:#f59e0b;">' +
         '<img src="assets/tycoon/shop_shrine.png" style="width:58px;height:52px;object-fit:contain;" alt="">' +
-        '<div style="flex:1;min-width:0;"><b>⛩️ 星樱祈愿社 · 放天灯抽签</b><div class="ty-muted">三选一祈愿签文：大吉全街 +50% 营收 / 奇物盲盒 / 刮卡礼券！</div></div>' +
+        '<div style="flex:1;min-width:0;"><b>⛩️ 星樱祈愿社 · 10分钟长效灵签</b><div class="ty-muted">消耗 1 灯火券抽三选一灵签：10分钟星运护佑 / 下5次升级75折 / 奇物盲盒！</div></div>' +
         '<button class="ty-btn sm gold" data-ty="lm-open" data-lm="shrine">祈愿 ›</button>' +
       '</div>' +
       '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;border-color:#38bdf8;">' +
         '<img src="assets/tycoon/shop_alchemy.png" style="width:58px;height:52px;object-fit:contain;" alt="">' +
-        '<div style="flex:1;min-width:0;"><b>🧪 星光炼金茶吧 · 配方图鉴 (' + found + '/10)</b><div class="ty-muted">6 种奇幻原料自由组合炼制特调，首发现解锁图鉴领大赏与全街 Buff！</div></div>' +
+        '<div style="flex:1;min-width:0;"><b>🧪 星光炼金茶吧 · 推理图鉴 (' + found + '/10 · 永久+' + (found * 2) + '%)</b><div class="ty-muted">消耗 1 灯火券+材料费投料推理，失败返回原料吻合数线索，解锁永久全街加成！</div></div>' +
         '<button class="ty-btn sm cyan" data-ty="lm-open" data-lm="alchemy">炼制 ›</button>' +
       '</div>' +
       '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;border-color:#a855f7;">' +
         '<img src="assets/tycoon/shop_pavilion.png" style="width:58px;height:52px;object-fit:contain;" alt="">' +
-        '<div style="flex:1;min-width:0;"><b>🏛️ 秘宝拍卖阁 · 竞拍 & 幽巷夜巡</b><div class="ty-muted">与二次元 NPC 买手实时竞拍珍宝，或一键直达「🌃 星樱幽巷·夜巡奇谭」！</div></div>' +
+        '<div style="flex:1;min-width:0;"><b>🏛️ 秘宝拍卖阁 · 竞拍 & 幽巷夜巡</b><div class="ty-muted">限时珍宝与二次元买手博弈竞拍，或直达「🌃 星樱幽巷·夜巡奇谭」赢永久威望光环！</div></div>' +
         '<button class="ty-btn sm pink" data-ty="lm-open" data-lm="pavilion">进阁 ›</button>' +
       '</div>';
   }
@@ -2295,41 +2329,47 @@
   function openLanternShrine() {
     var now = Date.now();
     var cdLeft = Math.max(0, Math.ceil(((S.shrineCdUntil || 0) - now) / 1000));
-    var cost = Math.max(120, Math.round(Math.max(8, getBaseGps()) * 14));
+    var lt = S.lanternTickets || 0;
     if (!shrineState || shrineState.done) {
       var pool = [
-        { grade: '🌟 大吉 · 星海鸿运', icon: '🏮', desc: '全街 90 秒 +50% 营收 + 刮卡礼券×1', buff: 0.50, sec: 90, voucher: 1, goldMult: 12 },
-        { grade: '🏺 秘吉 · 神龛赐福', icon: '🏺', desc: '获得镇店奇物盲盒×1 + 秘书伴手礼×1', buff: 0.30, sec: 60, box: 1, gift: 1, goldMult: 8 },
-        { grade: '✨ 上吉 · 招财进宝', icon: '🪙', desc: '立得 28 秒稳态金币 + 尽调情报卡×1', buff: 0.35, sec: 60, intel: 1, goldMult: 28 }
+        { grade: '🌟 大吉 · 十分星运', icon: '🏮', desc: '全街 10 分钟 +28% 营收 + 刮卡礼券×1', buff: 0.28, sec: 600, voucher: 1, goldMult: 20 },
+        { grade: '🏷️ 巧吉 · 匠心折券', icon: '🏷️', desc: '下 5 次商铺升级费用 -25% + 10分钟 +18% 营收', buff: 0.18, sec: 600, discCount: 5, goldMult: 15 },
+        { grade: '🏺 秘吉 · 神龛赐福', icon: '🏺', desc: '镇店奇物盲盒×1 + 秘书伴手礼×1 + 10分钟 +15%', buff: 0.15, sec: 600, box: 1, gift: 1, goldMult: 15 }
       ];
       for (var i = pool.length - 1; i > 0; i--) {
         var j = Math.floor(Math.random() * (i + 1)), tp = pool[i]; pool[i] = pool[j]; pool[j] = tp;
       }
       shrineState = { cards: pool, picked: -1, done: false };
     }
-    var h = '<div class="ty-sec-title"><span>⛩️ 星樱祈愿社 · 放天灯抽签</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
+    var h = '<div class="ty-sec-title"><span>⛩️ 星樱祈愿社 · 10分钟长效灵签</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-lm-hero"><img src="assets/tycoon/shop_shrine.png" alt="">' +
-        '<div><b>点燃星海天灯 · 三选一灵签</b><div style="font-size:11px;color:#fde68a;margin-top:2px;">' +
-        (cdLeft > 0 ? ('天灯祈愿冷却中（剩 ' + cdLeft + ' 秒）') : ('香火供奉：' + fmt(cost) + ' 金币 · 必得全街星运 Buff 与珍稀好礼！')) +
+        '<div><b>' + esc(ltRestockStr(now)) + '</b><div style="font-size:11px;color:#fde68a;margin-top:2px;">' +
+        (cdLeft > 0 ? ('社务整理冷却中（剩 ' + cdLeft + ' 秒）') : '消耗 1 张灯火券点亮天灯，抽长效 10 分钟护佑或升级 75 折券（绝不频繁打卡）！') +
       '</div></div></div>' +
       '<div class="ty-shrine-cards">' + shrineState.cards.map(function (c, idx) {
         if (shrineState.picked === idx) {
           return '<div class="ty-omikuji flipped"><i>' + c.icon + '</i><b>' + esc(c.grade) + '</b><span style="font-size:10px;font-weight:700;">' + esc(c.desc) + '</span></div>';
         }
-        var dis = cdLeft > 0 || S.gold < cost || shrineState.done;
-        return '<button class="ty-omikuji" data-ty="lm-shrine-pick" data-i="' + idx + '"' + (dis ? ' disabled' : '') + '><i>🏮</i><b>祈愿灵签 #' + (idx + 1) + '</b><span style="font-size:10px;opacity:0.8;">' + (cdLeft > 0 ? (cdLeft + 's') : (fmt(cost) + '金')) + '</span></button>';
+        var dis = cdLeft > 0 || lt <= 0 || shrineState.done;
+        return '<button class="ty-omikuji" data-ty="lm-shrine-pick" data-i="' + idx + '"' + (dis ? ' disabled' : '') + '><i>🏮</i><b>祈愿灵签 #' + (idx + 1) + '</b><span style="font-size:10px;opacity:0.8;">' + (cdLeft > 0 ? (cdLeft + 's') : lt > 0 ? '消耗 1 券' : '灯火券不足') + '</span></button>';
       }).join('') + '</div>';
     showModal(h, 'lmshrine');
   }
 
   function openLanternAlchemy() {
+    var now = Date.now();
     var ings = D.LANTERN_INGS || [];
     var recs = D.LANTERN_RECIPES || [];
     var codex = S.alchemyCodex || {};
     var found = Object.keys(codex).length;
+    var lt = S.lanternTickets || 0;
+    var brewCost = Math.max(80, Math.round(Math.max(8, getBaseGps()) * 15));
+    var canBrew = alchDraft.length === 3 && lt > 0 && S.gold >= brewCost;
+    var logArr = S.alchLog || [];
     var h = '<div class="ty-sec-title"><span>🧪 星光炼金茶吧 (' + found + '/' + recs.length + ')</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-lm-hero"><img src="assets/tycoon/shop_alchemy.png" alt="">' +
-        '<div><b>自由投料炼制 · 探索 10 种隐藏秘饮</b><div style="font-size:11px;color:#bae6fd;margin-top:2px;">任选 3 种原料投入星光炼金壶！首次发现隐藏配方永久点亮图鉴并获珍稀奖励！</div></div></div>' +
+        '<div><b>' + esc(ltRestockStr(now)) + ' · 永久全街 +' + (found * 2) + '%</b>' +
+        '<div style="font-size:11px;color:#bae6fd;margin-top:2px;">每次消耗 1 灯火券 + ' + fmt(brewCost) + ' 金币推理炼制！投错会提示「命中几味未解锁原料」，靠手札逻辑破译 10 款隐藏配方！</div></div></div>' +
       '<div class="ty-alch-pot">' + [0, 1, 2].map(function (si) {
         var id = alchDraft[si];
         var obj = id ? ings.filter(function (x) { return x.id === id; })[0] : null;
@@ -2337,13 +2377,15 @@
           (obj ? ('<span>' + obj.icon + '</span><small style="font-size:9px;">' + obj.name + '</small>') : '＋') + '</button>';
       }).join('') + '</div>' +
       '<div class="ty-alch-ings">' + ings.map(function (ig) {
-        return '<button class="ty-btn sm tonal" data-ty="lm-alch-add" data-id="' + ig.id + '">' + ig.icon + ' ' + ig.name + '</button>';
+        var chosen = alchDraft.indexOf(ig.id) >= 0;
+        return '<button class="ty-btn sm ' + (chosen ? 'cyan' : 'tonal') + '" data-ty="lm-alch-add" data-id="' + ig.id + '"' + (chosen ? ' disabled' : '') + '>' + ig.icon + ' ' + ig.name + '</button>';
       }).join('') + '</div>' +
-      '<button class="ty-btn pink" style="min-height:44px;font-size:14px;" data-ty="lm-alch-brew"' + (alchDraft.length === 3 ? '' : ' disabled') + '>✨ 摇匀炼制星光特调！（' + alchDraft.length + '/3）</button>' +
-      '<div class="ty-sec-title" style="font-size:13px;"><span>📖 炼金秘饮图鉴</span><span class="ty-tag">' + found + ' / ' + recs.length + '</span></div>' +
+      '<button class="ty-btn pink" style="min-height:44px;font-size:13.5px;" data-ty="lm-alch-brew"' + (canBrew ? '' : ' disabled') + '>✨ 炼制推理（1灯火券 · ' + fmt(brewCost) + '金 · ' + alchDraft.length + '/3）</button>' +
+      (logArr.length ? '<div class="ty-subbox sky" style="font-size:11px;line-height:1.55;"><b>📝 炼金推理手札（近期线索）：</b><br>' + logArr.slice(0, 4).map(esc).join('<br>') + '</div>' : '') +
+      '<div class="ty-sec-title" style="font-size:13px;"><span>📖 炼金秘饮永久图鉴（每款永久+2%全街）</span><span class="ty-tag">' + found + ' / ' + recs.length + '</span></div>' +
       '<div class="ty-alch-codex">' + recs.map(function (r) {
         var ok = !!codex[r.key];
-        return '<div class="ty-codex-item' + (ok ? ' done' : '') + '"><span style="font-size:18px;">' + (ok ? r.icon : '❓') + '</span><div style="min-width:0;"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (ok ? esc(r.name) : '未发现秘饮') + '</b><span class="ty-muted" style="font-size:9.5px;">' + (ok ? esc(r.desc) : '尝试不同3原料组合') + '</span></div></div>';
+        return '<div class="ty-codex-item' + (ok ? ' done' : '') + '"><span style="font-size:18px;">' + (ok ? r.icon : '❓') + '</span><div style="min-width:0;"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (ok ? esc(r.name) : '未破译秘饮') + '</b><span class="ty-muted" style="font-size:9.5px;">' + (ok ? esc(r.desc) : '3种不同原料组合') + '</span></div></div>';
       }).join('') + '</div>';
     showModal(h, 'lmalch');
   }
@@ -2351,10 +2393,10 @@
   function mkAuctionLot() {
     var baseG = Math.max(12, getBaseGps());
     var lots = [
-      { kind: 'box', icon: '🏺', name: '灯会典藏·镇店奇物盲盒 ×1', start: Math.max(260, Math.round(baseG * 22)), rivalMax: Math.max(460, Math.round(baseG * 42)) },
-      { kind: 'voucher', icon: '🎟️', name: '金箔刮刮乐豪华礼券 ×2', start: Math.max(240, Math.round(baseG * 20)), rivalMax: Math.max(420, Math.round(baseG * 38)) },
-      { kind: 'intel', icon: '🕵️', name: '创投绝密尽调情报卡 ×2', start: Math.max(220, Math.round(baseG * 18)), rivalMax: Math.max(380, Math.round(baseG * 34)) },
-      { kind: 'gift', icon: '🎀', name: '祭典限定秘藏伴手礼 ×2', start: Math.max(200, Math.round(baseG * 16)), rivalMax: Math.max(350, Math.round(baseG * 30)) }
+      { kind: 'box', icon: '🏺', name: '灯会典藏·镇店奇物盲盒 ×1', start: Math.max(360, Math.round(baseG * 34)), rivalMax: Math.max(680, Math.round(baseG * 64)) },
+      { kind: 'voucher', icon: '🎟️', name: '金箔刮刮乐豪华礼券 ×2', start: Math.max(320, Math.round(baseG * 30)), rivalMax: Math.max(600, Math.round(baseG * 56)) },
+      { kind: 'intel', icon: '🕵️', name: '创投绝密尽调情报卡 ×2', start: Math.max(280, Math.round(baseG * 26)), rivalMax: Math.max(520, Math.round(baseG * 48)) },
+      { kind: 'gift', icon: '🎀', name: '祭典限定秘藏伴手礼 ×2', start: Math.max(240, Math.round(baseG * 22)), rivalMax: Math.max(460, Math.round(baseG * 42)) }
     ];
     var pick = lots[Math.floor(Math.random() * lots.length)];
     var rivals = ['🐱 秋叶原土豪喵', '🎀 原宿甜心大小姐'];
@@ -2367,12 +2409,13 @@
   }
   function openLanternPavilion() {
     if (!auctionState) auctionState = mkAuctionLot();
-    var au = auctionState;
+    var au = auctionState, now = Date.now();
+    var aucCd = Math.max(0, Math.ceil(((S.auctionCdUntil || 0) - now) / 1000));
     var buyout = Math.round(au.lot.rivalMax * 1.15);
     var h = '<div class="ty-sec-title"><span>🏛️ 秘宝拍卖阁 · 竞拍与夜巡</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-lm-hero" style="background:linear-gradient(135deg,#1e1b4b,#701a4e);border-color:#f472b6;">' +
         '<img src="assets/tycoon/night_alley_bg.jpg" style="width:62px;height:62px;border-radius:14px;object-fit:cover;border:1.5px solid #fde047;" alt="">' +
-        '<div style="flex:1;min-width:0;"><b>🌃 星樱幽巷 · 夜巡奇谭（独立肉鸽）</b><div style="font-size:11px;color:#fbcfe8;margin-top:2px;">率 3 位看板娘深入 8 层幽巷，体验连携时机斩击、塔罗祝福三选一与首领决战！</div></div>' +
+        '<div style="flex:1;min-width:0;"><b>🌃 星樱幽巷 · 夜巡奇谭（独立肉鸽）</b><div style="font-size:11px;color:#fbcfe8;margin-top:2px;">读懂妖灵意图阵型克制、积攒同伴合体必杀、赢永久「全街+25%商道威望」与奇物盒！</div></div>' +
         '<button class="ty-btn sm gold" data-ty="lm-enter-play">出发 ›</button>' +
       '</div>' +
       '<div class="ty-card" style="border-color:#a855f7;text-align:center;">' +
@@ -2386,7 +2429,9 @@
               '<button class="ty-btn pink" style="flex:1;" data-ty="lm-auc-bid" data-m="raise"' + (S.gold >= au.bid + au.step ? '' : ' disabled') + '>🔨 加价叫牌 (' + fmt(au.bid + au.step) + '金)</button>' +
               '<button class="ty-btn gold" style="flex:1;" data-ty="lm-auc-bid" data-m="buyout"' + (S.gold >= buyout ? '' : ' disabled') + '>⚡ 一口价直拍 (' + fmt(buyout) + '金)</button>' +
             '</div>'
-          : '<button class="ty-btn cyan" data-ty="lm-auc-next">🔄 开启下一件珍宝拍品</button>') +
+          : (aucCd > 0
+              ? '<div style="display:flex;gap:7px;"><button class="ty-btn tonal" style="flex:1;" disabled>⏳ 新拍品筹备 ' + aucCd + 's</button><button class="ty-btn gold" style="flex:1;" data-ty="lm-auc-next" data-fast="1"' + ((S.lanternTickets || 0) > 0 ? '' : ' disabled') + '>🏮 1券立刻换拍</button></div>'
+              : '<button class="ty-btn cyan" data-ty="lm-auc-next">🔄 开启下一件珍宝拍品</button>')) +
       '</div>';
     showModal(h, 'lmpav');
   }
@@ -2962,32 +3007,32 @@
     if (act === 'lm-shrine-pick' && shrineState && !shrineState.done) {
       var si = Number(b.getAttribute('data-i'));
       var scard = shrineState.cards[si];
-      var scost = Math.max(120, Math.round(Math.max(8, getBaseGps()) * 14));
-      if (!scard || S.gold < scost || Date.now() < (S.shrineCdUntil || 0)) return;
-      S.gold -= scost;
-      S.shrineCdUntil = Date.now() + 45000;
+      if (!scard || (S.lanternTickets || 0) <= 0 || Date.now() < (S.shrineCdUntil || 0)) return;
+      S.lanternTickets -= 1;
+      S.shrineCdUntil = Date.now() + 180000; // 3 分钟社务间隔 + 10 分钟长效护佑
       shrineState.picked = si;
       shrineState.done = true;
       S.lanternBuffUntil = Date.now() + scard.sec * 1000;
       S.lanternBuffVal = scard.buff;
       var sg = Math.round(Math.max(10, getBaseGps()) * scard.goldMult);
       S.gold += sg;
-      addFever(35);
+      if (scard.discCount) S.shrineDiscLeft = (S.shrineDiscLeft || 0) + scard.discCount;
       var shItems = [
-        { kind: 'fever', icon: '🏮', val: '+' + Math.round(scard.buff * 100) + '% ' + scard.sec + 's', label: '全街灯会星运' },
+        { kind: 'fever', icon: '🏮', val: '+' + Math.round(scard.buff * 100) + '% 10分', label: '全街长效护佑' },
         { kind: 'gold', icon: '🪙', val: '+' + fmt(sg), num: sg, fmt: 'gold', label: '灵签福金' }
       ];
+      if (scard.discCount) shItems.push({ kind: 'item', icon: '🏷️', val: '×' + scard.discCount, label: '升级75折券' });
       if (scard.voucher) { S.vouchers += scard.voucher; shItems.push({ kind: 'item', icon: '🎟️', val: '×' + scard.voucher, label: '刮卡礼券' }); }
       if (scard.box) { S.relicBoxes += scard.box; shItems.push({ kind: 'item', icon: '🏺', val: '×' + scard.box, label: '奇物盲盒' }); }
       if (scard.gift) { S.gifts.g_daifuku = (S.gifts.g_daifuku || 0) + 1; shItems.push({ kind: 'item', icon: '🍡', val: '×1', label: '秘书伴手礼' }); }
-      if (scard.intel) { S.intelCards += scard.intel; shItems.push({ kind: 'item', icon: '🕵️', val: '×' + scard.intel, label: '尽调情报卡' }); }
       save(); renderHeader(); openLanternShrine();
       showRewardBurst({ badge: scard.icon, title: scard.grade, sub: scard.desc, tier: 3, items: shItems });
       return;
     }
     if (act === 'lm-alch-add') {
-      if (alchDraft.length < 3) {
-        alchDraft.push(b.getAttribute('data-id'));
+      var addId = b.getAttribute('data-id');
+      if (alchDraft.length < 3 && alchDraft.indexOf(addId) < 0) {
+        alchDraft.push(addId);
         playSfx('cell', alchDraft.length);
         openLanternAlchemy();
       }
@@ -2999,24 +3044,33 @@
       return;
     }
     if (act === 'lm-alch-brew' && alchDraft.length === 3) {
-      var keyA = alchDraft.slice().sort().join('+');
+      var brewCost2 = Math.max(80, Math.round(Math.max(8, getBaseGps()) * 15));
+      if ((S.lanternTickets || 0) <= 0 || S.gold < brewCost2) { toast('灯火券或材料金币不足！'); return; }
+      S.lanternTickets -= 1;
+      S.gold -= brewCost2;
+      var pickedIds = alchDraft.slice();
+      var keyA = pickedIds.slice().sort().join('+');
       alchDraft = [];
-      var matchR = (D.LANTERN_RECIPES || []).filter(function (r) { return r.key === keyA; })[0];
+      var recsAll = D.LANTERN_RECIPES || [];
+      var matchR = recsAll.filter(function (r) { return r.key === keyA; })[0];
       S.alchemyCodex = S.alchemyCodex || {};
+      S.alchLog = S.alchLog || [];
+      var ingMap = {};
+      (D.LANTERN_INGS || []).forEach(function (ig) { ingMap[ig.id] = ig.icon + ig.name; });
+      var labelStr = pickedIds.map(function (id) { return ingMap[id] || id; }).join('+');
       var baseGA = Math.max(10, getBaseGps());
       if (matchR) {
         var isFirst = !S.alchemyCodex[matchR.key];
         S.alchemyCodex[matchR.key] = 1;
-        S.lanternBuffUntil = Date.now() + (matchR.tier >= 3 ? 75000 : 60000);
-        S.lanternBuffVal = matchR.buff;
-        var gA = Math.round(baseGA * (isFirst ? 28 : 12));
+        var gA = Math.round(baseGA * (isFirst ? 36 : 16));
         S.gold += gA;
-        addFever(35);
+        S.alchLog.unshift('✅ [' + labelStr + '] → ' + matchR.icon + matchR.name + (isFirst ? '（新图鉴！永久+2%）' : '（已收录）'));
+        if (S.alchLog.length > 8) S.alchLog.pop();
         var aItems = [
-          { kind: 'fever', icon: matchR.icon, val: '+' + Math.round(matchR.buff * 100) + '%', label: '全街特调增益' },
-          { kind: 'gold', icon: '🪙', val: '+' + fmt(gA), num: gA, fmt: 'gold', label: isFirst ? '首次发现大赏' : '品鉴赏金' }
+          { kind: 'gold', icon: '🪙', val: '+' + fmt(gA), num: gA, fmt: 'gold', label: isFirst ? '首破译大赏' : '佳酿售卖' }
         ];
         if (isFirst) {
+          aItems.unshift({ kind: 'fever', icon: matchR.icon, val: '永久 +2%', label: '全街炼金图鉴光环' });
           if (matchR.reward === 'voucher') { S.vouchers += 1; aItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '图鉴首开礼券' }); }
           else if (matchR.reward === 'box') { S.relicBoxes += 1; aItems.push({ kind: 'item', icon: '🏺', val: '×1', label: '图鉴首开奇物盒' }); }
           else if (matchR.reward === 'intel') { S.intelCards += 1; aItems.push({ kind: 'item', icon: '🕵️', val: '×1', label: '图鉴首开情报卡' }); }
@@ -3025,24 +3079,44 @@
         save(); renderHeader(); openLanternAlchemy();
         showRewardBurst({
           badge: matchR.icon,
-          title: (isFirst ? '🆕 发现隐藏秘饮：' : '✨ 炼制成功：') + matchR.name,
-          sub: matchR.desc,
+          title: (isFirst ? '🆕 破译隐藏秘饮：' : '✨ 炼制成功：') + matchR.name,
+          sub: isFirst ? '永久点亮图鉴！全街常驻营收永久 +2%！' : '该配方已收录，试试推理未解锁的秘饮吧！',
           tier: isFirst || matchR.tier >= 3 ? 3 : 2,
           items: aItems
         });
       } else {
-        var gB = Math.round(baseGA * 8);
-        S.gold += gB; addFever(20);
-        playSfx('claim', 1);
+        // 推理线索：计算当前组合与所有「未解锁秘饮」的最大原料重合数！
+        var bestOverlap = 0;
+        for (var ri = 0; ri < recsAll.length; ri++) {
+          if (S.alchemyCodex[recsAll[ri].key]) continue;
+          var parts = recsAll[ri].key.split('+');
+          var ov = 0;
+          for (var pi = 0; pi < pickedIds.length; pi++) if (parts.indexOf(pickedIds[pi]) >= 0) ov++;
+          if (ov > bestOverlap) bestOverlap = ov;
+        }
+        var clueTxt = bestOverlap >= 2 ? ('🔥 非常接近！其中 2 味原料与某款未解锁秘饮吻合！') : bestOverlap === 1 ? ('💡 略微吻合：其中 1 味原料属于未解锁秘饮') : ('❄️ 全部偏离，换一批原料试试');
+        S.alchLog.unshift('🧪 [' + labelStr + '] → ' + clueTxt);
+        if (S.alchLog.length > 8) S.alchLog.pop();
+        var gB = Math.round(baseGA * 6);
+        S.gold += gB;
+        playSfx('flip', 1);
         save(); renderHeader(); openLanternAlchemy();
-        toast('🫧 炼出「创意星樱气泡饮」+' + fmt(gB) + '金 · 热力+20%（换不同3原料可发现10种隐藏配方！）', 1);
+        toast(clueTxt + '（已记入手札）', 1);
       }
       return;
     }
     if (act === 'lm-auc-next') {
+      var fast = b.getAttribute('data-fast') === '1';
+      if (fast) {
+        if ((S.lanternTickets || 0) <= 0) return;
+        S.lanternTickets -= 1;
+        S.auctionCdUntil = 0;
+      } else if (Date.now() < (S.auctionCdUntil || 0)) {
+        return;
+      }
       auctionState = mkAuctionLot();
       playSfx('tick', 1);
-      openLanternPavilion();
+      save(); openLanternPavilion();
       return;
     }
     if (act === 'lm-auc-bid' && auctionState && !auctionState.won && !auctionState.lost) {
@@ -3053,6 +3127,7 @@
         S.gold -= offer;
         au2.bid = offer;
         au2.won = true;
+        S.auctionCdUntil = Date.now() + 90000;
         au2.line = '“🔨 成交！' + au2.rival + ' 甘拜下风，珍宝归店长所有！”';
         var pItems = [];
         if (au2.lot.kind === 'box') { S.relicBoxes += 1; pItems.push({ kind: 'item', icon: '🏺', val: '×1', label: '镇店奇物盲盒' }); }
@@ -3117,6 +3192,7 @@
         var uPos = btnCenter(b);
         var oldL = S.shops[sh2.id].level;
         S.gold -= pl.cost; S.shops[sh2.id].level += pl.count;
+        if (S.shrineDiscLeft && S.shrineDiscLeft > 0) S.shrineDiscLeft -= 1;
         var hitMs = D.MILESTONES.filter(function (ms) { return oldL < ms.lv && S.shops[sh2.id].level >= ms.lv; })[0];
         addFever(hitMs ? 35 : 5);
         spawnFloatText(uPos.x, uPos.y - 16, '-' + fmt(pl.cost) + '🪙', 'cost');
