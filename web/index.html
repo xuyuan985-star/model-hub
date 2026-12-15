@@ -27,9 +27,11 @@
 <link rel="stylesheet" href="css/game-trophies.css">
 <link rel="stylesheet" href="css/viewer.css">
 <link rel="stylesheet" href="css/chat.css">
+<link rel="stylesheet" href="css/companion.css">
 <link rel="stylesheet" href="css/community.css">
 <link rel="stylesheet" href="css/game-skill.css">
 <link rel="stylesheet" href="css/duel.css">
+<link rel="stylesheet" href="css/duel-board.css">
 <!-- news.css：AI 快讯页「X 大佬」分类专用样式，只补 app.css 里没有的类（#newsCats / .news-row.is-x） -->
 <link rel="stylesheet" href="css/news.css">
 <!-- subpage-mine.css：「我的」及其余子页面统一视觉语言（subui2 / t50），全部规则作用域在 .sp / #dlg.sp 内 -->
@@ -47,6 +49,7 @@
 <link rel="stylesheet" href="css/access-guide.css">
 <link rel="stylesheet" href="css/lingda.css">
 <link rel="stylesheet" href="css/library.css">
+<link rel="stylesheet" href="css/reward-center.css">
 <!-- 整屏动效在各模块样式之后加载 -->
 <link rel="stylesheet" href="css/motion.css">
 <link rel="stylesheet" href="css/media.css">
@@ -112,6 +115,8 @@
 <script src="js/tokencalc.js"></script>
 <script src="js/mods.js"></script>
 <script src="js/community.js"></script>
+<script src="js/pet-motion.js"></script>
+<script src="js/pet-gesture.js"></script>
 <script src="js/pet.js"></script>
 <script src="js/bg.js"></script>
 <script src="js/workshop.js"></script>
@@ -128,6 +133,7 @@
 <script src="js/duel-data.js"></script>
 <script src="js/game-skill.js"></script>
 <script src="js/brawl-engine.js"></script>
+<script src="js/brawl-motion.js"></script>
 <script src="js/brawl.js"></script>
 <script src="js/library.js"></script>
 <script src="js/pack-foil.js"></script>
@@ -142,15 +148,20 @@
 <script src="js/trial.js"></script>
 <script src="js/effort.js"></script>
 <script src="js/remote.js"></script>
+<script src="js/companion.js"></script>
 <script src="js/workbench.js"></script>
 <script src="js/work-start.js"></script>
+<script src="js/model-guide.js"></script>
+<script src="js/chat-history.js"></script>
 <script src="js/chat.js"></script>
 <!-- phone-agent.js 必须排在 chat.js 之后：它也要包一层 window.__onBack（返回键先收确认卡/手机层），排在前面会被 chat.js 的赋值整层覆盖 -->
+<script src="js/phone-scenes.js"></script>
 <script src="js/phone-agent.js"></script>
 <!-- llm-models.js / llm.js 必须排在 phone-agent.js 之后：llm.js 加载时还要再包一层 window.__onBack（返回键先收确认卡/端侧模型层），排在前面会被后面的赋值整层覆盖 -->
 <script src="js/llm-models.js"></script>
 <script src="js/llm.js"></script>
-<!-- duel-stage.js 为七圣召唤提供 Canvas 2D 实时战场与元素特效渲染，需在 duel.js 之前加载 -->
+<!-- duel-stage.js 为模型对决提供场景与卡牌特效，需在 duel.js 之前加载 -->
+<script src="js/duel-board.js"></script>
 <script src="js/duel-stage.js"></script>
 <!-- duel.js 必须排在 app.js / chat.js 之后：它加载时也要包一层 window.__onBack（返回键先收对战层），排在前面会被后面的赋值整层覆盖 -->
 <script src="js/duel.js"></script>
@@ -158,6 +169,7 @@
 <script src="js/tycoon-data.js"></script>
 <script src="js/tycoon-stage.js"></script>
 <script src="js/tycoon.js"></script>
+<script src="js/reward-center.js"></script>
 
 <script src="js/access-guide.js"></script>
 <!-- 整屏层观察器在各模块注册后启动 -->

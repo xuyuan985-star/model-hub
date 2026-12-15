@@ -236,7 +236,10 @@
           '<div class="kv"><span>参考价</span><span>' + (r.price != null ? C.money(r.price) + r.priceUnit : '—') + '</span></div>' +
           '<div class="kv"><span>发布日期</span><span>' + esc(r.rd || '—') + '</span></div>' +
           (r.appearances ? '<div class="kv"><span>盲测投票数</span><span>' + r.appearances + '</span></div>' : '') +
-          '<div class="btns"><button class="btn" id="cl">关闭</button></div></div>', function () { $('#cl').onclick = closeSheet; });
+          '<div class="btns"><button class="btn" id="cl">关闭</button></div></div>', function (el) {
+            if (w.Chat) w.Chat.offerModel(el,r.name,closeSheet);
+            $('#cl').onclick = closeSheet;
+          });
       });
     }
 

@@ -201,7 +201,9 @@
     return raw;
   })();
 
-  function save() { C.store.set(STORE, S); }
+  function save() {
+    if (C.store.set(STORE, S) && w.RewardCenter) w.RewardCenter.sync('tycoon');
+  }
 
   // ==================== 与 model-hub 抽卡系统 (Game) 数据桥接 ====================
   function getCatalogMap() {
@@ -663,7 +665,7 @@
     layer.id = 'tycoonLayer';
     layer.hidden = true;
     layer.innerHTML =
-      '<header class="ty-nav"><button data-ty="close" aria-label="返回游戏">‹ <span>游戏</span></button><b>星樱商业街</b></header>' +
+      '<header class="ty-nav"><button data-ty="close" aria-label="返回游戏">‹ <span>游戏</span></button><b>星樱商业街</b><button data-ty="rewards"><span>奖励</span></button></header>' +
       '<div class="ty-world-viewport" id="tyWorldViewport">' +
         '<canvas id="tyStreetCanvas" width="740" height="720"></canvas>' +
       '</div>' +
@@ -1482,12 +1484,12 @@
       var previewNames = rws.items.slice(0, 3).map(function (it) { return it.name + '(' + it.giveText + ')'; }).join('、');
       if (rws.items.length > 3) previewNames += ' 等 ' + rws.items.length + ' 项';
       h += '<div class="ty-subbox mint" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;">' +
-        '<div style="min-width:0;flex:1;"><b style="font-size:12.5px;">🎁 抽卡成就与补给可领 (' + rws.totalCount + '项)</b>' +
+        '<div style="min-width:0;flex:1;"><b style="font-size:12.5px;">🎁 抽卡奖励与补给可领 (' + rws.totalCount + '项)</b>' +
         '<div style="font-size:10.5px;opacity:0.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(previewNames) + '</div></div>' +
         '<button class="ty-btn sm green" data-ty="claim-gacha-all">一键全领</button></div>';
     } else {
       h += '<div class="ty-subbox" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;">' +
-        '<span>✅ 抽卡成就、每日登录、升级礼与冷却包均已同步领完</span>' +
+        '<span>✅ 抽卡奖励、每日登录、升级礼与冷却包均已同步领完</span>' +
         '<span class="ty-amber">实时互通</span></div>';
     }
 
@@ -2024,6 +2026,7 @@
       if (target.startsWith('shop:')) focusShop(target.slice(5));
       openDrawer(target); return;
     }
+    if (act === 'rewards') { w.RewardCenter.openGame('tycoon'); return; }
     if (act === 'close') { close(); return; }
     if (act === 'm-close') { hideModal(); return; }
     if (act === 'toggle-zoom') {

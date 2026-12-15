@@ -449,6 +449,37 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
 
     // ================================================================== 动作
 
+    /** 本机连续操作只附加约束。确认等待中切走或改了题目、会话、草稿，就不能再执行。 */
+    private boolean stillExpected(PhoneContracts.Action a, TreeCapture.Result now) {
+        PhoneContracts.Capture c = now.capture;
+        if (a.expectedApp != null && (!a.expectedApp.equals(c.packageName) || c.ownAppInFront
+                || now.hiddenTitle != null || now.unreadableTitle != null || c.windows.isEmpty())) return false;
+        if (a.expectedTitle == null && a.expectedPrompt == null && a.expectedValue == null) return true;
+        if (c.windows.isEmpty() || c.windows.get(0).root == null) return false;
+        int[] counts = new int[3];
+        countExpected(c.windows.get(0).root, a, c.screen, counts);
+        return (a.expectedTitle == null || counts[0] == 1)
+                && (a.expectedPrompt == null || counts[1] == 1)
+                && (a.expectedValue == null || counts[2] == 1);
+    }
+
+    private static void countExpected(PhoneContracts.UiNode node, PhoneContracts.Action a,
+                                      PhoneContracts.Box screen, int[] counts) {
+        if (node == null) return;
+        if (node.bounds != null && !node.bounds.isEmpty() && !node.password) {
+            if (node.editable) {
+                String content = node.showingHint || node.text == null ? "" : node.text;
+                if (content.equals(a.expectedValue)) counts[2]++;
+            } else {
+                if (a.expectedTitle != null && node.bounds.bottom <= screen.top + screen.height()/5
+                        && (a.expectedTitle.equals(node.text) || a.expectedTitle.equals(node.desc))) counts[0]++;
+                if (a.expectedPrompt != null && (a.expectedPrompt.equals(node.text)
+                        || a.expectedPrompt.equals(node.desc))) counts[1]++;
+            }
+        }
+        for (PhoneContracts.UiNode ch : node.children) countExpected(ch, a, screen, counts);
+    }
+
     private PhoneContracts.ActionResult doTap(PhoneContracts.Action a) {
         State st = last;
         if (st == null || a.screenId == null || !a.screenId.equals(st.snapshot.id)) {
@@ -469,6 +500,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         try {
             String why = guard(now);
             if (why != null) return refuse(why);
+            if (!stillExpected(a, now)) return refuseFresh("应用、对话、题目或草稿已变化，已停止。");
             Resolved resolved = resolveTarget(st, pick, now);
             if (resolved.hit == null) return refuseFresh(resolved.refusal);
             AccessibilityNodeInfo node = now.nativeAt(resolved.hit.ref);
@@ -511,6 +543,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         try {
             String why = guard(now);
             if (why != null) return refuse(why);
+            if (!stillExpected(a, now)) return refuseFresh("应用、对话、题目或草稿已变化，已停止。");
             Resolved resolved = resolveTarget(st, pick, now);
             if (resolved.hit == null) return refuseFresh(resolved.refusal);
             AccessibilityNodeInfo node = now.nativeAt(resolved.hit.ref);
@@ -520,6 +553,9 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (currentSecret) return refuse(SECRET_FIELD);
             if (!(node.refresh() && node.isFocused())) {
                 return refuseFresh("焦点已变，没有继续输入或提交；请核对新屏幕。");
+            }
+            if (a.expectedValue != null && !a.expectedValue.equals(readBackText(node))) {
+                return refuseFresh("输入框内容已变，已保留原文。");
             }
             if (!actuator.setText(node, text)) {
                 return after("输入未获系统确认，输入、焦点或点击可能已产生部分效果；请先核对新屏幕，不要重复输入。", false);
@@ -574,6 +610,8 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         try {
             PhoneContracts.Capture c = now.capture;
             if (c.ownAppInFront || ownPackage.equals(c.packageName)) return refuse(OWN_APP);
+            if (!stillExpected(a, now) || st.snapshot.packageName == null || !st.snapshot.packageName.equals(c.packageName))
+                return refuseFresh("前台应用已变化，已停止滚动。");
             if (pick == null) {
                 if (WindowContent.unavailable(now.hiddenTitle != null, now.unreadableTitle != null,
                         c.windows.size())) {
@@ -616,6 +654,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             String why = guard(now);
             if (why != null) return refuse(why);
             PhoneContracts.Capture live = now.capture;
+            if (!stillExpected(a, now)) return refuse(SCREEN_CHANGED);
             if (PhonePolicies.deniedNow(live.packageName)) return refuse(DENIED_APP);
             if (a.screenId != null && (live.packageName == null || st.snapshot.packageName == null
                     || !live.packageName.equals(st.snapshot.packageName))) {
@@ -1053,7 +1092,26 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         return r;
     }
 
+    private volatile long lastUiChange;
+
+    /** Accessibility callbacks just tick the clock. Never block the service thread. */
+    public void onUiChange() { lastUiChange = SystemClock.uptimeMillis(); }
+
+    private void awaitUiQuiet() {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return;
+        long start = SystemClock.uptimeMillis();
+        while (!Thread.currentThread().isInterrupted()) {
+            long now = SystemClock.uptimeMillis();
+            // Allow the first transition to start. Animated pages must not stall a task.
+            long ready = Math.min(start + 850L, Math.max(start + 200L, lastUiChange + 135L));
+            if (ready <= now) return;
+            try { Thread.sleep(ready - now); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+        }
+    }
+
     private PhoneContracts.ActionResult after(String message, boolean ok) {
+        awaitUiQuiet();
         PhoneContracts.ActionResult r = refuse(message);
         r.ok = ok;
         PhoneContracts.ScreenSnapshot fresh;

@@ -50,9 +50,9 @@ final class WorkVoice {
                         if(closed)return;
                         initialized=code==TextToSpeech.SUCCESS;
                         if(ticket!=generation){runtime.reply(id,null,"已停止朗读");return;}
-                        speak(id,text,runtime);
+                        speak(id,text,runtime,data);
                     }));
-                }else speak(id,text,runtime);
+                }else speak(id,text,runtime,data);
                 return;
             }
             if(!action.equals("listen")||!available()){runtime.reply(id,null,"系统没有可用的语音识别服务");return;}
@@ -87,12 +87,14 @@ final class WorkVoice {
             recognizer.startListening(i);
         }catch(Exception e){runtime.reply(id,null,"无法启动系统语音服务");}
     }
-    private void speak(String id,String text,LingdaRuntime runtime){
+    private void speak(String id,String text,LingdaRuntime runtime,JSONObject data){
         try{
             if(initialized && speaker.setLanguage(Locale.SIMPLIFIED_CHINESE)>=0){
                 for(android.speech.tts.Voice v:speaker.getVoices()){
                     if(!v.isNetworkConnectionRequired()&&v.getLocale().getLanguage().equals("zh")
                             && speaker.setVoice(v)==TextToSpeech.SUCCESS){
+                        speaker.setSpeechRate((float)Math.max(.65,Math.min(1.5,data.optDouble("rate",1))));
+                        speaker.setPitch((float)Math.max(.75,Math.min(1.35,data.optDouble("pitch",1))));
                         speaking=id;
                         speaker.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                             public void onStart(String utterance){}

@@ -1,54 +1,43 @@
-/* Horizontal game shelf. Cards are original compositions of local game assets. */
-.lib-hall{--cover:clamp(195px,min(70vw,38vh),342px);--accent:#3e55c0;max-width:780px;min-height:100%;margin:auto;padding:16px 0 24px;background:radial-gradient(ellipse at 50% 30%,var(--dian-soft),transparent 65%),var(--paper);color:var(--ink)}
-[data-theme=dark] .lib-hall{--accent:#99b7ff}
+/* A full-bleed shelf with swipe, keyboard, and explicit navigation. */
+.lib-hall{--cover:clamp(195px,min(80vw,42vh),384px);max-width:780px;min-height:100%;margin:auto;padding:16px 0 20px;color:#fafaff;background:radial-gradient(ellipse at 50% 35%,var(--glow),#101526 72%)}
 .lib-hall button{border:0;padding:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
-.lib-hall header{display:flex;align-items:baseline;gap:13px;padding:0 22px}
-.lib-hall h1{font:700 25px var(--sans);margin:0}
-.lib-hall header span{font-size:13px;color:var(--ink2)}
-.lib-track{display:flex;gap:15px;position:relative;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;padding:23px 0;scrollbar-width:none}
+.lib-hall header{display:flex;align-items:baseline;gap:12px;padding:0 22px}
+.lib-hall h1{font:700 24px var(--sans);margin:0}
+.lib-hall header span{font-size:12px;color:#c3cee7}
+.lib-hall header em{margin-left:auto;font:600 13px var(--num);letter-spacing:2px;color:#d9e4fb}
+.lib-track{display:flex;gap:12px;position:relative;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;padding:clamp(16px,3vh,28px) 0 19px;scrollbar-width:none}
 .lib-track::-webkit-scrollbar{display:none}
-.lib-track::before,.lib-track::after{content:"";flex:0 0 calc((100% - var(--cover)) / 2 - 15px)}
-.lib-track .lib-cover{display:block;position:relative;isolation:isolate;flex:0 0 var(--cover);height:calc(var(--cover) * 1.13);scroll-snap-align:center;border-radius:22px;color:white;overflow:hidden;text-align:left;transform:scale(.91);opacity:.72;box-shadow:0 8px 20px #07123224}
-.lib-cover[aria-current=true]{transform:none;opacity:1;box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--accent),0 11px 20px #0b1f4d40}
-.lib-track .lib-pack{background:repeating-conic-gradient(from 10deg at 50% 47%,transparent 0 13deg,#fff1 13deg 22deg),radial-gradient(circle at 45% 47%,#ecd7ff,#7364eb 46%,#2835a2)}
-.lib-track .lib-tycoon{background:linear-gradient(#07194c80,transparent 38%),url(../assets/tycoon/town_akiba_map.jpg) center/cover}
-.lib-track .lib-brawl{background:repeating-radial-gradient(circle at 48% 58%,transparent 0 34px,#97e6fc40 35px 36px),linear-gradient(135deg,#094f62,#15214f)}
-.lib-track .lib-duel{background:linear-gradient(113deg,#3434a3 45%,#fee0bf 45.5% 46%,#be385c 46.5%)}
-.lib-cover small,.lib-cover b{position:absolute;left:0;right:0;padding:17px 19px}
-.lib-cover small{top:0;font-size:13px;font-weight:650;text-shadow:0 1px 5px #0007}
-.lib-cover b{bottom:0;font:800 clamp(25px,7vw,36px)/1.4 var(--sans);letter-spacing:.05em;padding-top:16%;background:linear-gradient(transparent,#090e2ac9)}
-.lib-poster{position:absolute;inset:14% 2% 17%}
-.lib-poster img{position:absolute;height:100%;width:62%;object-fit:contain;left:19%;bottom:0;filter:drop-shadow(0 9px 6px #050b4440)}
-.lib-poster .lib-px{image-rendering:pixelated}
-.lib-pack img:first-child{transform:translateX(-28%) rotate(-16deg)}
-.lib-pack img:nth-child(2){transform:translateX(28%) rotate(16deg)}
-.lib-pack img:last-child{transform:translateY(-4%) scale(1.04)}
-.lib-tycoon img{left:36%;bottom:-19%}
-.lib-brawl img:first-child,.lib-duel img:first-child{left:-7%}
-.lib-brawl img:nth-child(2),.lib-duel img:nth-child(2){left:45%;transform:scaleX(-1)}
-.lib-brawl img{height:82%}
-.lib-brawl img:last-child{bottom:-12%;height:104%}
-.lib-poster i{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%) rotate(-8deg);text-shadow:0 3px 0 #0007;font:italic 900 36px var(--sans)}
+.lib-track::before,.lib-track::after{content:"";flex:0 0 calc((100% - var(--cover)) / 2 - 12px)}
+.lib-track .lib-cover{display:block;position:relative;isolation:isolate;flex:0 0 var(--cover);height:calc(var(--cover) * 1.25);background:#252643;scroll-snap-align:center;border-radius:20px;overflow:hidden;transform:scale(.9);opacity:.48;box-shadow:0 9px 22px #0608236b}
+.lib-cover[aria-current=true]{transform:none;opacity:1;box-shadow:0 0 0 1px #fff6,0 9px 19px #050b1f6e}
+.lib-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.lib-cover b{position:absolute;left:0;right:0;bottom:0;font:900 clamp(24px,8.7vw,42px)/1.25 var(--serif);letter-spacing:.06em;padding:22% 0 8%;background:linear-gradient(transparent,#06132dde);text-shadow:0 2px 7px #0007;color:#ffefc8}
+.lib-cover b:after{content:"";display:block;width:24%;height:2px;margin:9px auto 0;background:linear-gradient(90deg,transparent,currentColor,transparent)}
+.lib-tycoon b{color:#fff3ce;text-shadow:0 3px 0 #943e19,0 0 12px #9b291a}
+.lib-brawl b{font-family:var(--sans);transform:skew(-8deg);left:-8%;right:-8%;color:#fffce6;text-shadow:0 2px #f04c2d,0 5px #a91043,2px 6px #120e22;letter-spacing:.03em}
+.lib-duel b{color:#ffe4a0;letter-spacing:.12em}
 .lib-nav,.lib-extra{display:flex;justify-content:space-between;align-items:center;margin:0 18px}
-.lib-nav>div{text-align:center}
-.lib-nav strong{display:block;font-size:20px}
-.lib-nav small{color:var(--ink2);font-size:12px}
-.lib-nav button{border:1px solid var(--line);border-radius:50%;background:var(--surface);width:44px;height:44px;flex:none}
+.lib-nav>div{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0}
+.lib-nav strong{border:1px solid #d0dafa54;font:500 11px/1.8 var(--sans);color:#d0dafa;padding:0 6px;white-space:nowrap;border-radius:6px}
+.lib-nav small{font-size:13px;color:#e2e7f8}
+.lib-nav button{border:1px solid #fff2;border-radius:50%;background:#ffffff0b;width:40px;height:40px;flex:none}
 .lib-nav button:first-child .ld-icon{transform:rotate(180deg)}
-.lib-dots{display:flex;gap:6px;justify-content:center;margin:14px 0 19px}
-.lib-dots i{width:6px;height:6px;background:var(--ink3);border-radius:4px;opacity:.4}
-.lib-dots .active{background:var(--accent);opacity:1;transform:scale(1.4)}
-.lib-hall .lib-start{display:flex;gap:6px;align-items:center;justify-content:center;font-weight:650;font-size:16px;min-height:50px;width:min(84%,340px);margin:0 auto 19px;border-radius:16px;background:var(--accent);color:var(--surface)}
-.lib-extra{max-width:386px;margin:auto;padding:0 12px}
-.lib-extra button{flex:1;display:grid;justify-items:center;gap:6px;font-size:13px;min-height:58px;padding:9px 0}
-.lib-extra .ld-icon{color:var(--accent);width:23px;height:23px}
+.lib-dots{display:flex;gap:6px;justify-content:center;margin:8px 0 18px}
+.lib-dots i{width:5px;height:5px;background:#909aba;border-radius:4px;opacity:.45}
+.lib-dots .active{background:#ffdf99;opacity:1;width:18px}
+.lib-hall .lib-start{display:flex;gap:6px;align-items:center;justify-content:center;font-weight:700;font-size:16px;min-height:49px;width:min(84%,352px);margin:0 auto 20px;border-radius:15px;background:linear-gradient(115deg,#fff1cb,#ffd185);color:#362516}
+.lib-extra{max-width:386px;margin:auto;padding:0 14px}
+.lib-extra button{flex:1;display:grid;justify-items:center;gap:6px;font-size:13px;min-height:58px;padding:9px 0;color:#dce4ff}
+.lib-extra .ld-icon{color:#c3d1fc;width:22px;height:22px}
 .lib-hall button:active{opacity:.8}
 @media(prefers-reduced-motion:no-preference){
- .lib-cover,.lib-dots i{transition:transform .23s cubic-bezier(.2,.72,.2,1),opacity .17s}
+ .lib-cover,.lib-dots i{transition:transform .23s cubic-bezier(.2,.72,.2,1),opacity .17s,width .18s}
  .lib-track{animation:lib-raise .26s ease-out}
+ .lib-cover[aria-current=true] b{animation:lib-title .35s ease-out}
+ @keyframes lib-title{from{opacity:0;bottom:-10px}}
  @keyframes lib-raise{from{transform:translateY(10px)}to{transform:translateY(0)}}
 }
-@media(max-height:685px){.lib-hall{--cover:min(62vw,34vh);padding-top:10px}.lib-track{padding:16px 0}.lib-hall .lib-start{margin-bottom:6px}.lib-dots{margin:10px 0 15px}}
-
-#page:has(> .lib-hall){padding-bottom:0;background:var(--paper)}
+@media(max-height:730px){.lib-hall{--cover:min(70vw,35vh);padding-top:10px}.lib-track{padding:14px 0}.lib-hall .lib-start{margin-bottom:6px}.lib-dots{margin:8px 0 12px}}
+@media(max-width:365px){.lib-nav strong{display:none}.lib-nav small{font-size:12px}}
+#page:has(> .lib-hall){padding-bottom:0;background:#101526}
 .gp-catalog-note{margin:4px 2px 10px;font:13px/1.55 var(--sans);color:var(--ink2)}

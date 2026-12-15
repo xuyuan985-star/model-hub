@@ -28,26 +28,6 @@
     });
   };
 
-  /** 下载安装包到应用缓存。返回 {ok, bytes} 或 {ok:false, error}。onBytes(got, total) 报告进度。 */
-  var apkPending = {}, apkSeq = 0;
-  w.__apkDone = function (id, json) {
-    var p = apkPending[id]; if (!p) return; delete apkPending[id];
-    var r; try { r = JSON.parse(json); } catch (e) { r = { ok: false, error: '返回内容异常' }; }
-    p(r);
-  };
-  w.__apkProgress = function (id, got, total) {
-    var p = apkPending[id]; if (p && p.progress) { try { p.progress(got, total); } catch (e) {} }
-  };
-  core.fetchApk = function (url, onBytes) {
-    return new Promise(function (resolve) {
-      var id = 'a' + (++apkSeq);
-      var t = setTimeout(function () { if (apkPending[id]) { delete apkPending[id]; resolve({ ok: false, error: '下载超时' }); } }, 300000);
-      apkPending[id] = function (r) { clearTimeout(t); resolve(r); };
-      apkPending[id].progress = onBytes;
-      try { N.downloadApk(id, url); } catch (e) { clearTimeout(t); delete apkPending[id]; resolve({ ok: false, error: String(e && e.message || e) }); }
-    });
-  };
-
   // ---------- 本地存储 ----------
   core.store = {
     get: function (name, fb) {
@@ -64,7 +44,7 @@
     pinned: ['opencode', 'opencode-go', 'commandcode'],
     favorites: [], catalogUrl: '', aaDedupe: true,
     est: { inM: 20, outM: 5 }, aaMode: 'scrape',
-    updateMirror: 'auto', customMirror: '', dataRoute: 'auto', showNewsBar: true
+    wifiUpdate:true, updateMirror: 'auto', customMirror: '', dataRoute: 'auto', showNewsBar: true
   };
   core.settings = Object.assign({}, defaults, core.store.get('settings.json', {}));
   core.saveSettings = function (patch) {

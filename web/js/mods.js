@@ -1,4 +1,4 @@
-/* mods.js — 插件（Mod）系统 v1：主题类插件。纯 JSON 清单，不执行任何脚本，只能覆盖白名单内的颜色变量。ES2019，面向 Chrome 91 WebView。
+/* mods.js — App 插件运行时。纯 JSON 清单，不执行任何脚本，只能覆盖白名单内的颜色变量。ES2019，面向 Chrome 91 WebView。
  *
  * 清单格式（mod.json）：
  * {
@@ -7,7 +7,7 @@
  *   "version": "1.0.0",            // 必填，语义版本
  *   "author": "someone",           // 可选，<= 30 字
  *   "description": "……",           // 可选，<= 120 字
- *   "type": "theme",               // 必填，v1 只支持 theme
+ *   "type": "theme",               // 必填，theme / effect / pet / background
  *   "light": { "--zhu": "#0E7490" }, // 可选，浅色模式覆盖
  *   "dark":  { "--zhu": "#22D3EE" }  // 可选，深色模式覆盖
  * }
@@ -20,7 +20,8 @@
   var C = w.Core;
   var STORE = 'mods.json';
   var ALLOWED = ['--paper', '--surface', '--surface-2', '--ink', '--ink2', '--ink3', '--line', '--line2',
-    '--zhu', '--zhu-soft', '--dian', '--dian-soft', '--jin', '--jin-soft', '--good', '--bad', '--mask'];
+    '--zhu', '--zhu-soft', '--dian', '--dian-soft', '--jin', '--jin-soft', '--good', '--bad', '--mask',
+    '--ld-glass', '--ld-bar', '--ld-muted'];
   /** 插件分类（工坊里按此筛选）。清单写了未知分类或不写，统一归到 ui。 */
   var CATEGORIES = { ui: '界面', rank: '榜单', tool: '工具' };
   var ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -34,7 +35,7 @@
     bronze: { cls: 'pod-bronze', label: '铜' }
   };
 
-  /** 内置宠物形象：清单只能引用名字，图由 web/assets/pets/<name>.svg 提供，不接受外部地址。 */
+  /** 内置宠物形象：清单只能引用名字，图由 web/assets/pets/ 提供，不接受外部地址。 */
   var PETS = { 'whale-girl': { label: '鲸鱼娘' } };
   /** 内置背景：清单只能选名字，图由 web/assets/backgrounds/<name>.webp 提供。 */
   var BACKGROUNDS = { 'palace': { label: '宫殿' } };
@@ -66,28 +67,28 @@
   /** 校验并规范化清单。返回 {ok, mod} 或 {ok:false, error}。 */
   function validate(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: '清单不是 JSON 对象' };
-    var id = str(raw.id, 40);
+    var id = str(raw.id, 41);
     if (!ID_RE.test(id)) return { ok: false, error: 'id 只能用小写字母、数字和连字符，1-40 位' };
     var name = str(raw.name, 30);
     if (!name) return { ok: false, error: '缺少 name' };
     var version = str(raw.version, 20);
     if (!SEMVER_RE.test(version)) return { ok: false, error: 'version 需为 x.y.z 格式' };
-    var cat = CATEGORIES[raw.category] ? raw.category : 'ui';
+    var cat = Object.prototype.hasOwnProperty.call(CATEGORIES,raw.category) ? raw.category : 'ui';
     var base = { id: id, name: name, version: version, author: str(raw.author, 30), description: str(raw.description, 120), category: cat,
       minApp: str(raw.minApp, 20), maxApp: str(raw.maxApp, 20), demo: raw.demo === true };
     if (raw.type === 'background') {
-      if (!BACKGROUNDS[raw.background]) return { ok: false, error: '背景只能是 ' + Object.keys(BACKGROUNDS).join(' / ') };
+      if (!Object.prototype.hasOwnProperty.call(BACKGROUNDS,raw.background)) return { ok: false, error: '背景只能是 ' + Object.keys(BACKGROUNDS).join(' / ') };
       base.type = 'background'; base.background = raw.background;
       return { ok: true, mod: base };
     }
     if (raw.type === 'pet') {
-      if (!PETS[raw.sprite]) return { ok: false, error: '宠物形象只能是 ' + Object.keys(PETS).join(' / ') };
+      if (!Object.prototype.hasOwnProperty.call(PETS,raw.sprite)) return { ok: false, error: '宠物形象只能是 ' + Object.keys(PETS).join(' / ') };
       base.type = 'pet'; base.sprite = raw.sprite;
       return { ok: true, mod: base };
     }
     if (raw.type === 'effect') {
       // 效果插件只能从内置样式表里选，不接受任何自定义 CSS
-      if (!EFFECTS[raw.style]) return { ok: false, error: '效果样式只能是 ' + Object.keys(EFFECTS).join(' / ') };
+      if (!Object.prototype.hasOwnProperty.call(EFFECTS,raw.style)) return { ok: false, error: '效果样式只能是 ' + Object.keys(EFFECTS).join(' / ') };
       base.type = 'effect'; base.style = raw.style;
       return { ok: true, mod: base };
     }
@@ -114,10 +115,58 @@
   if (state.background === undefined) state.background = null;
   if (state.effect === undefined) state.effect = null;
   if (state.pet === undefined) state.pet = null;
-  var mods = {};
-  state.list.forEach(function (m) { var r = validate(m); if (r.ok) mods[r.mod.id] = r.mod; });
+  var mods = Object.create(null), unavailable = [];
+  var bundled = C.store.asset('web/seed/app-plugins.json') || {};
+  var previous = null;
+  // Match published defaults, including their palette. An imported theme may
+  // reuse an official id while carrying the user's own colors.
+  function upgrade(m) {
+    if (!m || m.author !== 'model-hub' || m.maxApp || !Object.prototype.hasOwnProperty.call(m,'id')) return m;
+    var alias = {'blue-fish':'desktop-pet','day-hall':'palace','night-hall':'palace'};
+    var next = bundled[alias[m.id] || m.id];
+    if (!next || compat(next) || (next.id === m.id && cmp(next.version,m.version) <= 0)) return m;
+    if (!previous) previous = C.store.asset('web/seed/app-plugin-legacy.json') || [];
+    var original = previous.some(function(old) {
+      if (old.id !== m.id || old.version !== m.version || old.type !== m.type ||
+          (m.category && m.category !== old.category && !(old.id==='hall-podium' && m.category==='ui')) ||
+          old.name !== m.name || old.description !== m.description ||
+          (m.minApp && m.minApp !== old.minApp)) return false;
+      if (m.type === 'theme') return ['light','dark'].every(function(k) {
+        return JSON.stringify(pickVars(old[k])) === JSON.stringify(pickVars(m[k]));
+      });
+      return old.style === m.style && old.background === m.background && old.sprite === m.sprite;
+    });
+    return original ? next : m;
+  }
+  var slots = {enabled:'theme', effect:'effect', pet:'pet', background:'background'};
+  var changed = false;
+  state.list.forEach(function(raw) {
+    var next = upgrade(raw), r = validate(next);
+    if (!r.ok) { unavailable.push(raw); return; }
+    var m = r.mod;
+    if (next !== raw) {
+      changed = true;
+      Object.keys(slots).forEach(function(k) {
+        if (state[k] === raw.id && slots[k] === m.type) state[k] = m.id;
+      });
+    }
+    // Prefer an explicitly installed current id over a retired alias.
+    if (raw.id === m.id || !mods[m.id]) mods[m.id] = m;
+  });
+  function checkSlots() {
+    Object.keys(slots).forEach(function(k) {
+      var m = mods[state[k]];
+      if (!m || m.type !== slots[k] || compat(m)) state[k] = null;
+    });
+  }
+  checkSlots();
+  if (changed) save();
 
-  function save() { C.store.set(STORE, { enabled: state.enabled, effect: state.effect, pet: state.pet, background: state.background, list: Object.keys(mods).map(function (k) { return mods[k]; }) }); C.emit('mods'); }
+  function save() {
+    C.store.set(STORE, {enabled:state.enabled, effect:state.effect, pet:state.pet, background:state.background,
+      list:Object.keys(mods).map(function(k){return mods[k];}).concat(unavailable)});
+    C.emit('mods');
+  }
 
   /** 把当前启用的主题覆盖写入页面（<style id="modStyle">，在 app.css 之后生效） */
   function apply() {
@@ -130,6 +179,8 @@
     }
     // 只有主题类插件写入颜色变量；深色块选择器特异性更高（0,2,0），无需在 JS 里判断主题
     el.textContent = (m && m.type === 'theme') ? block(':root', m.light) + block(':root[data-theme=dark]', m.dark) : '';
+    if (m) document.documentElement.dataset.appTheme = m.id;
+    else delete document.documentElement.dataset.appTheme;
     applyEffect();
   }
 
@@ -138,22 +189,21 @@
     var body = document.body; if (!body) return;
     Object.keys(EFFECTS).forEach(function (k) { body.classList.remove(EFFECTS[k].cls); });
     var e = state.effect && mods[state.effect];
-    // 殿堂效果是一整套：第一名金、第二名银、第三名铜，由 CSS 按名次分别着色。
-    // 清单里的 style 只作标识，开启即整套生效。
-    // 开启时三档一起挂上，CSS 才能让第一名金、第二名银、第三名铜同时生效
-    if (e && e.type === 'effect' && EFFECTS[e.style]) Object.keys(EFFECTS).forEach(function (k) { body.classList.add(EFFECTS[k].cls); });
+    // The original gold preset is a full podium. Single-metal community
+    // presets share the row layout, but keep their original medal finish.
+    if (e && e.type === 'effect' && EFFECTS[e.style]) {
+      body.dataset.podium = e.style;
+      Object.keys(EFFECTS).forEach(function(k){body.classList.add(EFFECTS[k].cls);});
+    } else delete body.dataset.podium;
   }
 
   var mods_api = {
     validate: validate,
+    bundled: bundled,
     list: function () { return Object.keys(mods).map(function (k) { return mods[k]; }); },
     get: function (id) { return mods[id] || null; },
     /** 语义版本比较：a 新于 b 返回 1，相等 0，旧于 -1。 */
-    cmpVersion: function (a, b) {
-      var x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
-      for (var i = 0; i < 3; i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
-      return 0;
-    },
+    cmpVersion: cmp,
     /** 检查一条收录项（或清单）能否在当前 App 版本上安装；兼容返回 null，否则返回原因。 */
     compat: function (entry) { return compat(entry || {}); },
     /**
@@ -185,7 +235,7 @@
         out.changes.push('在屏幕底部放一只内置形象的桌宠「' + ((PETS[m.sprite] || {}).label || m.sprite || '未知') + '」');
         out.note = '只能引用内置形象，图片来自应用自带资源';
       } else if (type === 'background') {
-        out.changes.push('把列表与卡片改成透明底，铺上内置背景「' + ((BACKGROUNDS[m.background] || {}).label || m.background || '未知') + '」');
+        out.changes.push('为列表与卡片添加半透明底，铺上内置背景「' + ((BACKGROUNDS[m.background] || {}).label || m.background || '未知') + '」');
         out.note = '只能引用内置背景图，不接受外部地址';
       } else {
         out.note = '类型不在支持范围内';
@@ -201,7 +251,7 @@
     BACKGROUNDS: BACKGROUNDS,
     /** 启用/停用背景（与主题、效果、宠物独立）。传 null 关闭。 */
     enableBackground: function (id) {
-      if (id && (!mods[id] || mods[id].type !== 'background')) return false;
+      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'background')) return false;
       state.background = id || null;
       save(); apply();
       C.emit('background');
@@ -210,7 +260,7 @@
     PETS: PETS,
     /** 启用/停用宠物（与主题、效果独立）。传 null 关闭。 */
     enablePet: function (id) {
-      if (id && (!mods[id] || mods[id].type !== 'pet')) return false;
+      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'pet')) return false;
       state.pet = id || null;
       save(); apply();
       C.emit('pet');
@@ -218,22 +268,30 @@
     },
     /** 启用/停用效果插件（与主题独立）。传 null 关闭效果。 */
     enableEffect: function (id) {
-      if (id && (!mods[id] || mods[id].type !== 'effect')) return false;
+      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'effect')) return false;
       state.effect = id || null;
       save(); apply();
       return true;
     },
     /** 导入一份清单（对象或 JSON 字符串）。同 id 覆盖。 */
-    install: function (src) {
+    install: function (src, entry) {
       var raw;
       try { raw = typeof src === 'string' ? JSON.parse(src) : src; } catch (e) { return { ok: false, error: 'JSON 解析失败' }; }
-      var r = validate(raw);
+      var r = validate(upgrade(raw));
       if (!r.ok) return r;
-      // 适配检查只在安装时做：已装插件不会因为 App 升级而从列表里消失
+      if (entry && entry.id !== r.mod.id) return {ok:false,error:'清单 id 与插件列表不一致'};
+      if (entry && entry.version && cmp(r.mod.version,entry.version) < 0)
+        return {ok:false,error:'下载的版本过旧，请刷新列表后再试'};
+      if (entry && mods[entry.id] && cmp(r.mod.version,mods[entry.id].version) < 0)
+        return {ok:false,error:'已安装更新版本'};
+      // Incompatible installed plugins stay listed, but cannot be activated.
       var blocked = compat(r.mod);
       if (blocked) return { ok: false, error: blocked };
+      var before = mods[r.mod.id];
+      if (before && before.type !== r.mod.type) return {ok:false,error:'同名插件类型不同，请先确认要保留的插件'};
       mods[r.mod.id] = r.mod;
       save();
+      apply();
       return { ok: true, mod: r.mod };
     },
     remove: function (id) {
@@ -248,7 +306,7 @@
     },
     /** 启用某个插件；传 null 恢复默认配色 */
     enable: function (id) {
-      if (id && (!mods[id] || mods[id].type !== 'theme')) return false;
+      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'theme')) return false;
       state.enabled = id || null;
       save(); apply();
       return true;

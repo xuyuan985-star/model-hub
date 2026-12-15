@@ -25,7 +25,6 @@
   w.registerMoreViews = function (A) {
     var page = A.page, toast = A.toast, openSheet = A.openSheet, closeSheet = A.closeSheet;
     var confirmSheet = A.confirmSheet, render = A.render, go = A.go, pickDlg = A.pickDlg;
-    var updateDlgFn = null;
     // ---------- 子页面层级衔接（t43） ----------
     // mine 是根 tab：整页进出场交给 app.js 的 #page 动画，这里只给列表项开 stagger；
     // misc / 二级子页只在「我的」家族内部跳转，用「从右侧推入 / 从左侧回来」把层级看出来。
@@ -40,7 +39,6 @@
       if (d < p) return ' sp-nav sp-push-back';
       return ' sp-nav sp-fade';
     }
-    function setUpdateDlg(fn) { updateDlgFn = fn; }
 
     // 偏好设置：用居中小选择器代替原生下拉（v1.1.2）
     var PREFS = [
@@ -269,29 +267,30 @@
       });
     }
 
-    function doDownload(asset) {
-      w.Update.start();
-    }
-
     function upCard() {
       var el = $('#upcard'); if (!el) return;
       var Up = w.Update, v = Up.current(), l = Up.latest, d = Up.dl;
       var pref = C.settings.updateMirror || 'auto';
       var prefName = pref === 'auto' ? '国内加速自动' : ((Up.MIRRORS || []).filter(function (m) { return m.id === pref; })[0] || { name: pref }).name;
       var statusTag = Up.checking ? '<span class="tag">检查中…</span>'
+        : Up.ready ? '<span class="tag good">已下载 '+esc(l.tag)+'</span>'
         : l && l.newer ? '<span class="tag zhu">有新版 ' + esc(l.tag) + '</span>'
         : l ? '<span class="tag good">已是最新</span>' : '';
       var h = '<div class="kv"><span>当前版本</span><span>' + esc(v) + (statusTag ? ' ' + statusTag : '') + '</span></div>' +
         '<div class="kv"><span>更新线路</span><span>' + esc(prefName) + (l && l.via ? ' · ' + esc(l.via) : '') + '</span></div>';
+      h+='<label class="kv" for="autoWifi"><span>仅 Wi-Fi 自动下载</span><input type="checkbox" id="autoWifi"'+(C.settings.wifiUpdate!==false?' checked':'')+'></label>'+
+        '<p class="sp-note">'+(C.settings.wifiUpdate!==false?'打开应用时后台下载，通过校验后再提醒。移动网络只提示。':'发现新版时先提醒，由你决定是否下载。')+'</p>';
+      if(!d&&(Up.problem||Up.waitWifi))h+='<p class="sp-note">'+esc(Up.problem||'等待 Wi-Fi，可手动下载')+'</p>';
       if (!Up.checking && !l && Up.error) h += '<p class="mut" style="margin-top:6px">' + esc(Up.error.message) + '</p>';
       if (d) {
         var pct = Math.max(0, Math.min(100, d.pct || 0));
         h += '<div class="ptrack"><i class="pfill" style="transform:scaleX(' + (pct / 100).toFixed(3) + ')"></i></div>' +
-          '<p class="dlmsg">' + (pct >= 100 ? '下载与校验完成，正在打开安装' : pct + '%' + (d.total ? ' · ' + sizeOf(d.total) : '') + (d.via ? ' · ' + esc(d.via) : '')) + '</p>';
+          '<p class="dlmsg">' + (d.phase==='verifying'||pct >= 100 ? '正在校验安装包…' : pct + '%' + (d.total ? ' · ' + sizeOf(d.total) : '') + (d.via ? ' · ' + esc(d.via) : '')) + '</p>';
       }
       h += '<div class="btns">' +
         (l && l.newer
-          ? '<button class="btn sm main" id="dl"' + (d ? ' disabled' : '') + '>' + (d ? '下载中…' : '一键更新' + (l.apk ? '（' + sizeOf(l.apk.size) + '）' : '')) + '</button>'
+          ? '<button class="btn sm main" id="dl"' + (Up.installing||d&&d.phase==='verifying'?' disabled':'') + '>'+
+            (Up.installing?'校验中…':Up.ready?'去安装':d?(d.phase==='verifying'?'校验中…':'暂停下载'):'下载更新'+(l.apk&&l.apk.size?'（'+sizeOf(l.apk.size)+'）':''))+'</button>'
           : '<button class="btn sm" id="ck">检查更新</button>') +
         '<button class="btn sm" id="mir">选择线路</button>' +
         (l && l.newer && l.apk ? '<button class="btn sm" id="cpUrl">复制链接</button>' : '') +
@@ -311,7 +310,11 @@
           $('#cl').onclick = closeSheet;
         });
       };
-      if ($('#dl')) $('#dl').onclick = function () { Up.start(); };
+      $('#autoWifi').onchange=function(){
+        if(!Up.setWifi(this.checked)){this.checked=!this.checked;toast('设置未保存');}
+        upCard();
+      };
+      if ($('#dl')) $('#dl').onclick = function () { if(Up.dl)Up.pause();else Up.start(); };
     }
 
     function aaCard() {
@@ -398,12 +401,10 @@
           '<p class="sp-note">GitHub 公测包会安装为另一个应用，无法更新内测版。</p></div></div>';
         return;
       }
-      var l = w.Update && w.Update.latest;
       page.innerHTML = '<div class="sp sp-page' + navCls('update') + '"><div class="sp-hd"><b>版本更新</b><span>检查新版本、选择国内镜像线路</span></div>' +
         '<div class="card" id="upcard"></div>' +
-        (l && l.newer ? '<div class="fhead" style="border:0"><button class="fmore" id="upNow" style="width:100%;justify-content:center">发现新版本 ' + esc(l.tag) + '，一键更新 ›</button></div>' : '') + '</div>';
+        '</div>';
       upCard();
-      if ($('#upNow')) $('#upNow').onclick = function () { if (updateDlgFn) updateDlgFn(); };
     }
 
     /** 设置子页：数据源 */
@@ -450,10 +451,12 @@
         '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
         '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
         '</small></span>' + w.LingdaIcon('arrow') + '</button></section>' +
+        '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
         action('mineUsage','rank','用量统计') + action('phoneOpen','phone','手机助手') +
         action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
         '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
+      if (w.RewardCenter) w.RewardCenter.profile();
       $('#mineChat').onclick = function () { w.Chat.open(); };
       $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
       bindUsage(page);
@@ -473,6 +476,6 @@
       $('#bk').onclick = function () { go('misc'); };
     }
 
-    return { mine: viewMine, misc: viewMisc, setting: viewSetting, update: viewUpdate, aasrc: viewAa, storage: viewStorage, thanks: viewThanks, upCard: upCard, setUpdateDlg: setUpdateDlg };
+    return { mine: viewMine, misc: viewMisc, setting: viewSetting, update: viewUpdate, aasrc: viewAa, storage: viewStorage, thanks: viewThanks, upCard: upCard };
   };
 })(window);

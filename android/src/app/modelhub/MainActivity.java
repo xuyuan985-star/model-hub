@@ -108,6 +108,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    private volatile boolean petRequested;
     private WebView web;
     private Store store;
     private Http http;
@@ -123,7 +124,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CompanionPet.clearNotice(this);
+        petRequested = b == null && CompanionPet.OPEN.equals(getIntent().getAction());
         studio = new TrialStudio(this);
+        if (!studio.trial) ApkTransfer.clearOld(getApplicationContext());
         runtime = new LingdaRuntime(this);
         store = new Store(this);
         http = new Http(store);
@@ -391,8 +395,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        if (!isChangingConfigurations()) CompanionPet.showApp(false);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        ApkTransfer.foreground = false;
         if (webAlive()) js("window.LingdaPlayer&&window.LingdaPlayer.pause(document)");
         if(runtime!=null){
             js("window.__voiceBackground&&window.__voiceBackground()");
@@ -428,6 +439,7 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        CompanionPet.layoutChanged();
         js("window.__onSystemTheme&&window.__onSystemTheme(" + isNight() + ")");
     }
 
@@ -470,6 +482,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (CompanionPet.OPEN.equals(intent.getAction())) js("window.__petOpen && window.__petOpen()");
         if (PhoneTaskService.owns(intent)) {
             PhoneCore.instance(this).pauseTask(true);
             PhoneTaskService.sync(true);
@@ -480,6 +493,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        CompanionPet.showApp(true);
+        ApkTransfer.foreground = true;
         if ("accessibility".equals(pendingPermissionName)) {
             pendingPermissionName = null;
             js("window.__permResult && window.__permResult(\"accessibility\"," + isAccEnabled() + ")");
@@ -530,6 +545,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        CompanionPet.end(this);
         if (runtime != null) runtime.close();
         // P2-14：先让后台回调停下来（webDead 挡住所有 js()），再拆 WebView
         webDead = true;
@@ -629,6 +645,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean trialBuild() {return studio.trial;}
+
+        @JavascriptInterface
+        public boolean takePetOpen() {
+            boolean result = petRequested; petRequested = false; return result;
+        }
+        @JavascriptInterface
+        public boolean desktopPetActive() {return CompanionPet.active();}
+        @JavascriptInterface
+        public String desktopPetProblem(){return CompanionPet.problem();}
+        @JavascriptInterface
+        public boolean desktopPet(String action, String art, double size, boolean quiet) {
+            if ("start".equals(action) && !touchWithin(10000)) return false;
+            return CompanionPet.control(MainActivity.this, action, art, size, quiet);
+        }
+        @JavascriptInterface
+        public void desktopPetMood(String state) {CompanionPet.mood(state);}
 
         @JavascriptInterface
         public void studio(final String id,final String payload) {
@@ -1286,169 +1318,48 @@ public class MainActivity extends Activity {
             }
         }
 
-        /**
-         * 后台下载新版本安装包到应用缓存。完成后回调 window.__apkDone(id, json)。
-         * SEC-03：只走 https，重定向逐跳复检 scheme 与主机；算出的 SHA-256 必须等于 wantSha，
-         * 不一致 / 期望值缺失都删包报错，绝不留下一个能装的包。
-         */
         @JavascriptInterface
-        public void downloadApk(final String id, final String url, final String wantSha) {
-            pool.execute(new Runnable() {
-                @Override
-                public void run() {
-                    JSONObject out = new JSONObject();
-                    java.io.File tmp = new java.io.File(getCacheDir(), "update.apk.part");
-                    java.io.File dst = new java.io.File(getCacheDir(), "update.apk");
-                    java.net.HttpURLConnection c = null;
-                    try {
-                        if (studio.trial) throw new java.io.IOException("内测版请联系开发者获取更新包");
-                        String up = ApkGuard.urlProblem(url);
-                        if (up != null) throw new IllegalArgumentException(up);
-                        String sp = ApkGuard.shaProblem(wantSha);
-                        if (sp != null) throw new IllegalArgumentException(sp);
-                        if (tmp.exists()) tmp.delete();
-                        if (dst.exists()) dst.delete();
-                        String next = url;
-                        int hops = 0;
-                        int st = 0;
-                        long total = 0;
-                        while (true) {
-                            if (hops > 5) throw new java.io.IOException("重定向次数过多");
-                            String hp = ApkGuard.urlProblem(next);
-                            if (hp != null) throw new java.io.IOException(hp);
-                            // P2-5：字面地址过闸后再解析一次，域名指向内网就拒（每一跳都查）
-                            String rp = ApkGuard.resolvedProblem(next);
-                            if (rp != null) throw new java.io.IOException(rp);
-                            if (c != null) c.disconnect();
-                            c = (java.net.HttpURLConnection) new java.net.URL(next).openConnection();
-                            c.setInstanceFollowRedirects(false);
-                            c.setConnectTimeout(15000);
-                            c.setReadTimeout(60000);
-                            c.setRequestProperty("User-Agent", "ModelHub-Android");
-                            st = c.getResponseCode();
-                            if (st >= 300 && st < 400) {
-                                String location = c.getHeaderField("Location");
-                                if (location == null || location.isEmpty()) throw new java.io.IOException("重定向没有目标地址");
-                                next = new java.net.URI(next).resolve(location).toString();
-                                hops++;
-                                continue;
-                            }
-                            if (st >= 400) throw new java.io.IOException("服务器返回 " + st);
-                            break;
-                        }
-                        total = c.getContentLength();
-                        java.io.InputStream in = c.getInputStream();
-                        java.io.FileOutputStream o = new java.io.FileOutputStream(tmp);
-                        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-                        byte[] buf = new byte[65536];
-                        long got = 0;
-                        long lastPush = 0;
-                        int n;
-                        boolean pk = false;
-                        while ((n = in.read(buf)) > 0) {
-                            if (!pk) {
-                                pk = n >= 2 && buf[0] == 'P' && buf[1] == 'K';
-                                if (!pk) throw new java.io.IOException("下载到的不是安装包");
-                            }
-                            o.write(buf, 0, n);
-                            md.update(buf, 0, n);
-                            got += n;
-                            // 最多 400ms 回一次进度，免得把 WebView 的 JS 队列灌爆
-                            long tnow = System.currentTimeMillis();
-                            if (tnow - lastPush > 400) {
-                                lastPush = tnow;
-                                js("window.__apkProgress(" + JSONObject.quote(id) + "," + got + "," + total + ")");
-                            }
-                            if (got > 900L * 1024 * 1024) throw new java.io.IOException("文件过大");
-                        }
-                        o.close();
-                        in.close();
-                        if (got < 4096) throw new java.io.IOException("下载文件过小");
-                        if (total > 0 && got != total) throw new java.io.IOException("下载不完整");
-                        js("window.__apkProgress(" + JSONObject.quote(id) + "," + got + "," + total + ")");
-                        String digest = ApkGuard.hex(md.digest());
-                        // SEC-03：摘要必须和网页传下来的期望值一致，否则删包报错。
-                        if (!ApkGuard.digestMatches(digest, wantSha)) {
-                            try { tmp.delete(); } catch (Exception ignored) { warn("MainActivity run: " + ignored); }
-                            try { if (dst.exists()) dst.delete(); } catch (Exception ignored) { warn("MainActivity run: " + ignored); }
-                            throw new java.io.IOException("安装包校验不一致（期望 " + wantSha.trim().substring(0, 12)
-                                    + "…，实际 " + digest.substring(0, 12) + "…），已删除");
-                        }
-                        if (dst.exists()) dst.delete();
-                        if (!tmp.renameTo(dst)) throw new java.io.IOException("保存失败");
-                        out.put("ok", true);
-                        out.put("bytes", got);
-                        out.put("sha256", digest);
-                    } catch (Throwable t) {
-                        warn("MainActivity run: " + t);
-                        try { tmp.delete(); } catch (Exception ignored) { warn("MainActivity run: " + ignored); }
-                        try { if (dst.exists()) dst.delete(); } catch (Exception ignored) { warn("MainActivity run: " + ignored); }
-                        try {
-                            out.put("ok", false);
-                            out.put("error", Http.describe(t));
-                        } catch (Exception ignored) { warn("MainActivity run: " + ignored); }
-                    } finally {
-                        if (c != null) c.disconnect();
-                    }
-                    js("window.__apkDone(" + JSONObject.quote(id) + "," + JSONObject.quote(out.toString()) + ")");
-                }
-            });
+        public boolean updateWifi() {return ApkTransfer.wifi(MainActivity.this)!=null;}
+        @JavascriptInterface
+        public String updateState() {return studio.trial?"{}":ApkTransfer.status();}
+        @JavascriptInterface
+        public boolean updateRequest(String args) {
+            return !studio.trial && ApkTransfer.start(getApplicationContext(),args);
         }
-
-        /**
-         * 打开系统安装界面。没给"安装未知应用"权限时先去设置页，返回 needPermission。
-         * SEC-03：安装前再算一次 SHA-256，必须等于 wantSha；不一致或期望值缺失就删包报错。
-         */
         @JavascriptInterface
-        public String installApk(String wantSha) {
-            JSONObject out = new JSONObject();
-            try {
-                if (studio.trial) return out.put("ok", false).put("error", "内测版请联系开发者获取更新包").toString();
-                java.io.File f = new java.io.File(getCacheDir(), "update.apk");
-                if (!f.exists() || f.length() < 4096) {
-                    out.put("ok", false);
-                    out.put("error", "还没有下载好");
-                    return out.toString();
-                }
-                // SEC-03：期望值缺失 / 摘要不一致一律删包报错，绝不留下一个能装的包。
-                String bad = ApkGuard.verifyFile(f, wantSha);
-                if (bad != null) {
-                    out.put("ok", false);
-                    out.put("error", bad);
-                    return out.toString();
-                }
-                // 镜像返回的安装包还必须是当前渠道的同签新版。
-                PackageManager pm = getPackageManager();
-                android.content.pm.PackageInfo here = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
-                android.content.pm.PackageInfo next = pm.getPackageArchiveInfo(f.getAbsolutePath(), PackageManager.GET_SIGNATURES);
-                if (next == null || !getPackageName().equals(next.packageName) || next.versionCode <= here.versionCode
-                        || here.signatures == null || here.signatures.length == 0
-                        || !java.util.Arrays.equals(here.signatures, next.signatures)) {
-                    f.delete();
-                    return out.put("ok", false).put("error", "安装包与当前应用的包名、签名或版本不匹配，已取消安装").toString();
-                }
-                if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-                    Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                    out.put("ok", false);
-                    out.put("need", "permission");
-                    return out.toString();
-                }
-                Uri u = Uri.parse("content://" + getPackageName() + ".files/update.apk");
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setDataAndType(u, "application/vnd.android.package-archive");
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                out.put("ok", true);
-            } catch (Exception e) {
-                warn("MainActivity installApk: " + e);
-                try {
-                    out.put("ok", false);
-                    out.put("error", Http.describe(e));
-                } catch (Exception ignored) { warn("MainActivity installApk: " + ignored); }
-            }
-            return out.toString();
+        public void updatePause() {if(!studio.trial)ApkTransfer.pause();}
+
+        /** 仅用户点击后触发。二次校验在后台执行，避免 600 MB 安装包阻塞 WebView。 */
+        @JavascriptInterface
+        public boolean installReady(final String sha) {
+            if(studio.trial||!touchWithin(10000)||!ApkTransfer.ready(sha))return false;
+            pool.execute(()->{
+                try{
+                    String bad=ApkTransfer.verify(MainActivity.this,new java.io.File(getCacheDir(),"update.apk"),sha,null);
+                    if(bad!=null){installedReply("failed",bad);return;}
+                    runOnUiThread(()->{
+                        try{
+                            if(!hasWindowFocus()||!ApkTransfer.ready(sha)){
+                                installedReply("later","请回到应用重新确认安装");return;
+                            }
+                            if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
+                                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));
+                                installedReply("permission","允许安装后返回，点「去安装」即可");return;
+                            }
+                            Intent intent=new Intent(Intent.ACTION_VIEW);
+                            intent.setDataAndType(Uri.parse("content://"+getPackageName()+".files/update.apk"),"application/vnd.android.package-archive");
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(intent);
+                            ApkTransfer.dismissed(MainActivity.this);
+                            installedReply("opened","请在系统界面确认安装");
+                        }catch(Exception e){installedReply("later","系统安装界面未打开，请重试");}
+                    });
+                }catch(Exception error){installedReply("failed","无法核验安装包，请重试");}
+            });
+            return true;
+        }
+        private void installedReply(String state,String text){
+            js("window.__installResult&&window.__installResult("+JSONObject.quote(state)+","+JSONObject.quote(text)+")");
         }
 
         /**
@@ -1632,6 +1543,17 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void phoneTaskProgress(int step, int stage) { PhoneTaskService.progress(step, stage); }
+
+        @JavascriptInterface
+        public String phoneTakeSteer(long owner) {
+            PhoneCore core = phoneCore();
+            return core == null ? "" : core.tasks().takeSteer(owner);
+        }
+
+        @JavascriptInterface
+        public void phoneOverlayProgress(long owner, int step, int stage, String action) {
+            AgentAccService.showProgress(owner, step, stage, action);
+        }
 
         @JavascriptInterface
         public boolean phoneTaskVisible() { return PhoneTaskService.visible(MainActivity.this); }

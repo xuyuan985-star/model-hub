@@ -208,7 +208,7 @@ final class WorkHost {
         if(op.equals("pc_status")||op.equals("pc_stop")||op.equals("pcStop")){
             if(sid==null||previous==null)throw new WorkError("当前对话还没有发送过电脑任务");
             if(data.has("job")&&!previous.equals(data.optString("job")))throw new WorkError("当前对话的电脑任务已切换");
-            if(op.equals("pc_status"))return status(p,sid,previous);
+            if(op.equals("pc_status"))return status(p,sid,previous).put("job",previous);
             if(status(p,sid,previous).optBoolean("done"))return "电脑任务已经结束";
             p.rpc("session/cancel",new JSONObject().put("request",new JSONObject().put("sessionId",sid)));
             return "已向电脑发送停止请求";
@@ -216,7 +216,9 @@ final class WorkHost {
         if(op.equals("pc_send")){
             String prompt=data.getString("text").trim();
             if(prompt.isEmpty()||prompt.length()>4096)throw new WorkError("请输入 1 至 4096 字的任务");
-            if(previous!=null && !status(p,sid,previous).optBoolean("done"))throw new WorkError("电脑仍有任务，请先查询进度或停止");
+            // 新任务会替换本会话唯一可查询的任务编号。把两次轮询之间结束的结果一并交回。
+            JSONObject completed=previous==null?null:status(p,sid,previous).put("job",previous);
+            if(completed!=null && !completed.optBoolean("done"))throw new WorkError("电脑仍有任务，请先查询进度或停止");
             if(sid==null){
                 JSONObject opened=(JSONObject)p.rpc("session/create",new JSONObject().put("request",new JSONObject()));
                 sid=opened.getString("sessionId");
@@ -228,7 +230,7 @@ final class WorkHost {
             String job=request.getString("requestId");
             requests.put(thread,job);
             if(p.relay!=null)link.record(thread,sid,job);
-            return new JSONObject().put("job",job);
+            return new JSONObject().put("job",job).put("previous",completed);
         }
         throw new WorkError("当前对话没有关联的电脑任务");
     }

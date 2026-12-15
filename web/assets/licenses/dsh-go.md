@@ -15,6 +15,10 @@
 
 ## 工作工具与语音
 
+AI 工作的本机会话管理参考同一修订下的 `app/lib/ui/shell/sessions_drawer.dart`（CikeSeven，MIT）、`app/lib/state/session_search.dart`（DeepSeek，MIT）与 `app/lib/state/draft_store.dart`。灵搭在 `web/js/chat-history.js` 和 `web/js/chat.js` 中按 WebView 的存储和消息结构实现本机搜索、定位、置顶、归档和文字草稿，不调用上游 Host 的会话接口。
+
+会话活动、未读定位与创作设置参考同一修订的 `app/lib/state/drawer_view_state.dart`、`session_attention_state.dart`、`media_generation.dart` 和 `app/lib/ui/shell/drawer/`。灵搭按本机清单、电脑任务和创作消息计算状态，在原会话内查看结果。
+
 电脑任务和插件协议适配参考上游 packages/dsh_client 和 app/lib 的连接、会话、插件与语音模块。灵搭在当前会话中发起操作并独立显示结果。
 
 语音版使用上游 app/lib/voice/streaming_asr_download.dart 所列的 [Zipformer 中英双语模型](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4)，使用 int8 模型与原字表。识别库来自 DSH Go arm64 分发包。[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 遵循 [Apache 2.0](sherpa-onnx.txt)，[ONNX Runtime](https://github.com/microsoft/onnxruntime) 遵循 [MIT 许可](onnxruntime.txt)。Android 音频采集和 JNI 接口位于 OfflineSpeech.java 与 android/voice/lingda_asr.c。

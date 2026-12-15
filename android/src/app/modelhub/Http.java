@@ -4,14 +4,23 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.InetAddress;
+import java.net.Proxy;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
+
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
 
 /**
  * 原生联网，不受浏览器跨域限制。
@@ -149,154 +158,22 @@ public class Http {
         return v;
     }
 
-    /** 去掉方括号、%scope、大小写，用于比较字面地址。 */
-    private static String bare(String h) {
-        if (h == null) return "";
-        String s = h.trim().toLowerCase(java.util.Locale.ROOT);
-        if (s.startsWith("[") && s.endsWith("]")) s = s.substring(1, s.length() - 1);
-        int pct = s.indexOf('%');
-        if (pct > 0) s = s.substring(0, pct);
-        return s;
-    }
+    /** 连接只使用通过检查的地址。保留 URL 域名，让 TLS 的 SNI、证书校验和 Host 一致。 */
+    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .dns(Http::lookup)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build();
 
-    private static String literal(java.net.InetAddress ip) {
-        String s = bare(ip.getHostAddress());
-        return s.indexOf(':') >= 0 ? "[" + s + "]" : s;
-    }
-
-    private static String hostHeader(java.net.URI u) {
-        String h = u.getHost();
-        return u.getPort() == -1 ? h : h + ":" + u.getPort();
-    }
-
-    /** 把网址里的主机换成已校验的字面 IP，路径 / 端口 / 查询串原样保留。 */
-    private static String pinnedUrl(java.net.URI u, java.net.InetAddress ip) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(u.getScheme()).append("://").append(literal(ip));
-        if (u.getPort() != -1) sb.append(':').append(u.getPort());
-        String path = u.getRawPath();
-        sb.append(path == null || path.isEmpty() ? "/" : path);
-        if (u.getRawQuery() != null) sb.append('?').append(u.getRawQuery());
-        return sb.toString();
-    }
-
-    /**
-     * P2-4：解析一次、逐个过闸，把这批已校验的地址交给连接用。
-     * 旧流程是 preflight 解析一次、HttpURLConnection 自己再解析一次，中间可以换 IP（DNS rebinding）。
-     * IPv4 排在前面：纯 IPv4 网络上排在首位的 AAAA 会连不上。
-     */
-    static java.net.InetAddress[] resolvedPinned(String host) throws Exception {
-        java.net.InetAddress[] all = java.net.InetAddress.getAllByName(host);
-        java.util.List<java.net.InetAddress> v4 = new java.util.ArrayList<java.net.InetAddress>();
-        java.util.List<java.net.InetAddress> v6 = new java.util.ArrayList<java.net.InetAddress>();
-        for (int i = 0; i < all.length; i++) {
-            String ip = all[i].getHostAddress();
-            if (isPrivateAddress(ip)) {
-                throw new IllegalArgumentException("「" + host + "」解析到内网地址 " + ip + "，已拒绝");
-            }
-            if (all[i].getAddress() != null && all[i].getAddress().length == 4) v4.add(all[i]); else v6.add(all[i]);
+    static List<InetAddress> lookup(String host) throws UnknownHostException {
+        List<InetAddress> addresses = Arrays.asList(InetAddress.getAllByName(host));
+        for (InetAddress address : addresses) {
+            if (isPrivateAddress(address.getHostAddress())) throw new UnknownHostException("来源地址不可用");
         }
-        java.net.InetAddress[] out = new java.net.InetAddress[v4.size() + v6.size()];
-        int k = 0;
-        for (int i = 0; i < v4.size(); i++) out[k++] = v4.get(i);
-        for (int i = 0; i < v6.size(); i++) out[k++] = v6.get(i);
-        return out;
-    }
-
-    /** P2-4：https 只连已校验的 IP，但 SNI 与证书校验仍按原域名走。装不上就退到「IP + Host 头 + 主机名校验」。 */
-    private static void pinTls(javax.net.ssl.HttpsURLConnection c, java.net.InetAddress pin, String realHost) {
-        String ip = literal(pin);
-        try {
-            c.setSSLSocketFactory(new PinnedTlsFactory(ip, realHost));
-        } catch (Throwable t) {
-            warn("Http pinTls: " + t);
-            /* 装不上自定义工厂：连接目标仍是已校验的 IP，证书交给下面的主机名校验 */
-        }
-        try {
-            c.setHostnameVerifier(new OriginalHostVerifier(ip, realHost));
-        } catch (Throwable t) {
-            warn("Http pinTls: " + t);
-            /* 装不上就保持默认校验（会按 IP 验，证书对不上就失败），不静默放行 */
-        }
-    }
-
-    private static void applySni(javax.net.ssl.SSLSocket s, String host) {
-        try {
-            javax.net.ssl.SSLParameters p = s.getSSLParameters();
-            p.setServerNames(java.util.Collections.singletonList(new javax.net.ssl.SNIHostName(host)));
-            s.setSSLParameters(p);
-        } catch (Throwable ignored) {
-            warn("Http applySni: " + ignored);
-            /* 主机名不是 DNS 名（本来就是 IP）时 SNI 不可用，忽略 */
-        }
-    }
-
-    /**
-     * P2-4：TCP 只连已校验的字面 IP，SNI 与证书校验仍按原域名走。
-     * 跳转去别的域名时原样交给默认工厂，不误伤重定向。
-     */
-    private static final class PinnedTlsFactory extends javax.net.ssl.SSLSocketFactory {
-        private final javax.net.ssl.SSLSocketFactory delegate =
-                (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault();
-        private final String ip;
-        private final String realHost;
-
-        PinnedTlsFactory(String ipLiteral, String realHost) {
-            this.ip = bare(ipLiteral);
-            this.realHost = realHost;
-        }
-
-        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
-        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
-
-        @Override public java.net.Socket createSocket(java.net.Socket s, String host, int port, boolean autoClose) throws java.io.IOException {
-            if (!bare(host).equals(ip)) return delegate.createSocket(s, host, port, autoClose);
-            java.net.Socket base = s;
-            if (base == null || !base.isConnected()) {
-                base = new java.net.Socket();
-                base.connect(new java.net.InetSocketAddress(ip, port), 15000);
-            }
-            javax.net.ssl.SSLSocket out = (javax.net.ssl.SSLSocket) delegate.createSocket(base, realHost, port, autoClose);
-            applySni(out, realHost);
-            return out;
-        }
-        @Override public java.net.Socket createSocket(String host, int port) throws java.io.IOException {
-            if (!bare(host).equals(ip)) return delegate.createSocket(host, port);
-            java.net.Socket base = new java.net.Socket();
-            base.connect(new java.net.InetSocketAddress(ip, port), 15000);
-            javax.net.ssl.SSLSocket out = (javax.net.ssl.SSLSocket) delegate.createSocket(base, realHost, port, true);
-            applySni(out, realHost);
-            return out;
-        }
-        @Override public java.net.Socket createSocket(String host, int port, java.net.InetAddress local, int localPort) throws java.io.IOException {
-            return delegate.createSocket(host, port, local, localPort);
-        }
-        @Override public java.net.Socket createSocket(java.net.InetAddress host, int port) throws java.io.IOException {
-            return delegate.createSocket(host, port);
-        }
-        @Override public java.net.Socket createSocket(java.net.InetAddress host, int port, java.net.InetAddress local, int localPort) throws java.io.IOException {
-            return delegate.createSocket(host, port, local, localPort);
-        }
-        @Override public java.net.Socket createSocket() throws java.io.IOException {
-            return delegate.createSocket();
-        }
-    }
-
-    /** P2-4：URL 里是 IP，但证书要按原域名验。 */
-    private static final class OriginalHostVerifier implements javax.net.ssl.HostnameVerifier {
-        private final javax.net.ssl.HostnameVerifier delegate = javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier();
-        private final String ip;
-        private final String realHost;
-
-        OriginalHostVerifier(String ipLiteral, String realHost) {
-            this.ip = bare(ipLiteral);
-            this.realHost = realHost;
-        }
-
-        @Override public boolean verify(String hostname, javax.net.ssl.SSLSession session) {
-            if (bare(hostname).equals(ip)) return delegate.verify(realHost, session);
-            return delegate.verify(hostname, session);
-        }
+        // 优先 IPv4，兼容没有 IPv6 出口的网络，保留同族地址的解析顺序。
+        addresses.sort((a, b) -> Integer.compare(a.getAddress().length, b.getAddress().length));
+        return addresses;
     }
 
     /**
@@ -395,7 +272,7 @@ public class Http {
             }
         }
         if (!keyed && hasSecret(bodyRaw)) keyed = true;
-        String url = fill(req.getString("url"));
+        String url = req.getString("url");
         // SEC-04：先过地址闸，再碰任何密钥 —— 闸不过直接抛，请求头 / 请求体里的密钥一个字节都不会填进去。
         String problem = preflight(url, keyed);
         if (problem != null) throw new IllegalArgumentException(problem);
@@ -408,53 +285,32 @@ public class Http {
         int timeout = Math.max(1000, Math.min(req.optInt("timeoutMs", 20000), 60000));
         long t0 = System.currentTimeMillis();
 
-        // P2-4：解析一次、逐个过闸，然后只连这批已校验的字面 IP；Host 头仍是原域名
-        java.net.URI target = new java.net.URI(url);
-        java.net.InetAddress[] pins = resolvedPinned(target.getHost());
-        java.net.InetAddress pin = pins[0];
-        String realHost = target.getHost();
-        // Android 的部分 TLS 实现会用 URL 中的 IP 覆盖 SNI。固定服务地址按域名使用系统 HTTPS 和证书校验。
-        boolean amr = "amr-link.open-design.ai".equalsIgnoreCase(realHost)
-                && "https".equalsIgnoreCase(target.getScheme())
-                && (target.getPort() == -1 || target.getPort() == 443);
-        HttpURLConnection c = (HttpURLConnection) (amr ? target.toURL() : new URL(pinnedUrl(target, pin))).openConnection();
-        try {
-            c.setRequestMethod(method);
-            c.setConnectTimeout(Math.min(timeout, 15000));
-            c.setReadTimeout(timeout);
-            if (!amr && c instanceof javax.net.ssl.HttpsURLConnection) {
-                pinTls((javax.net.ssl.HttpsURLConnection) c, pin, realHost);
+        HttpUrl target = HttpUrl.get(url);
+        // 也检查 HTTP 客户端规范化后的目标，再填入密钥。
+        problem = hostProblem(target.toString(), keyed);
+        if (problem != null) throw new IllegalArgumentException(problem);
+        boolean amr = "amr-link.open-design.ai".equals(target.host()) && target.port() == 443;
+        OkHttpClient client = CLIENT.newBuilder()
+                .connectTimeout(Math.min(timeout, 15000), TimeUnit.MILLISECONDS)
+                .readTimeout(timeout, TimeUnit.MILLISECONDS)
+                .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+                .followRedirects(!keyed && !amr)
+                .build();
+        Request.Builder request = new Request.Builder().url(target)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+        if (hs != null) {
+            Iterator<String> it = hs.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (!"Host".equalsIgnoreCase(k)) request.header(k, fill(hs.optString(k)));
             }
-            // 带密钥的请求一律不跟随重定向：HttpURLConnection 跨域跳转时会把 Authorization 头原样带过去，
-            // 中转站或被劫持的跳转就能拿到密钥（见 D-1）。公开数据请求仍按原样跟随跳转。
-            c.setInstanceFollowRedirects(!keyed && !amr);
-            c.setRequestProperty("Accept-Encoding", "gzip");
-            try {
-                c.setRequestProperty("Host", hostHeader(target));
-            } catch (RuntimeException ignored) {
-                warn("Http run: " + ignored);
-                /* 个别实现不让改 Host：连接目标仍是已校验的 IP */
-            }
-            if (hs != null) {
-                Iterator<String> it = hs.keys();
-                while (it.hasNext()) {
-                    String k = it.next();
-                    c.setRequestProperty(k, fill(hs.optString(k)));
-                }
-            }
-            if (c.getRequestProperty("User-Agent") == null) {
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
-            }
-            String body = bodyRaw;
-            if (body != null && !"GET".equals(method) && !"HEAD".equals(method)) {
-                c.setDoOutput(true);
-                byte[] b = fill(body).getBytes(StandardCharsets.UTF_8);
-                OutputStream o = c.getOutputStream();
-                o.write(b);
-                o.close();
-            }
-
-            int status = c.getResponseCode();
+        }
+        RequestBody body = "POST".equals(method)
+                ? RequestBody.create((bodyRaw == null ? "" : fill(bodyRaw)).getBytes(StandardCharsets.UTF_8), null)
+                : null;
+        request.method(method, body);
+        try (Response response = client.newCall(request.build()).execute()) {
+            int status = response.code();
             if (keyed && status >= 300 && status < 400) {
                 throw new java.io.IOException("接口返回了重定向（" + status + "），为保护密钥已中止");
             }
@@ -463,39 +319,28 @@ public class Http {
             JSONObject rh = new JSONObject();
             String[] want = {"etag", "last-modified", "content-type", "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset", "x-aa-tier"};
             for (String k : want) {
-                String v = c.getHeaderField(k);
+                String v = response.header(k);
                 if (v != null) rh.put(k, v);
             }
             out.put("headers", rh);
-            // P3-4：304 / 204 也写 body / bytes，网页层不用自己判 undefined
-            String text = "";
-            long bytes = 0;
-            if (status != 304 && status != 204) {
-                InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
-                if (in != null) {
-                    try {
-                        if ("gzip".equalsIgnoreCase(c.getContentEncoding())) in = new GZIPInputStream(in);
-                        ByteArrayOutputStream bo = new ByteArrayOutputStream(65536);
-                        byte[] buf = new byte[65536];
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            bo.write(buf, 0, n);
-                            if (bo.size() > MAX_BYTES) throw new java.io.IOException("返回内容过大");
-                        }
-                        bytes = bo.size();
-                        text = bo.toString("UTF-8");
-                    } finally {
-                        try { in.close(); } catch (Exception ignored) { warn("Http run: " + ignored); }
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            if (!"HEAD".equals(method) && status != 304 && status != 204 && response.body() != null) {
+                InputStream raw = response.body().byteStream();
+                // 显式指定 Accept-Encoding 时 OkHttp 不自动解压。
+                try (InputStream in = "gzip".equalsIgnoreCase(response.header("Content-Encoding"))
+                        ? new GZIPInputStream(raw) : raw) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        if (bo.size() + n > MAX_BYTES) throw new java.io.IOException("返回内容过大");
+                        bo.write(buf, 0, n);
                     }
                 }
             }
-            out.put("body", text);
-            out.put("bytes", bytes);
+            out.put("body", bo.toString("UTF-8"));
+            out.put("bytes", bo.size());
             out.put("ms", System.currentTimeMillis() - t0);
             return out.toString();
-        } finally {
-            // P3-5：超限抛异常 / 任何分支退出都走这里，连接不会泄漏
-            c.disconnect();
         }
     }
 

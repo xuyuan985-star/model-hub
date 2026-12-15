@@ -36,8 +36,8 @@ for trial,apk in ((False,args.regular),(True,args.trial)):
     print(apk.name,'private' if trial else 'regular','OK')
 
 with zipfile.ZipFile(args.regular) as release,zipfile.ZipFile(args.trial) as private:
-    for name in ('js/workbench.js','js/trial.js','js/chat.js','js/player.js','js/phone-agent.js',
-                 'css/viewer.css','seed/local-lingda-text/index.js','seed/local-lingda-text/package.json'):
+    for name in ('js/workbench.js','js/trial.js','js/chat-history.js','js/chat.js','js/player.js','js/phone-agent.js',
+                 'js/work-start.js','css/chat.css','js/phone-scenes.js','css/viewer.css','seed/local-lingda-text/index.js','seed/local-lingda-text/package.json'):
         path='assets/web/'+name
         assert release.read(path)==private.read(path),path
     print('Shared conversation and player files match')

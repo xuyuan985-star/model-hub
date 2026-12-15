@@ -214,7 +214,10 @@
           '<span>' + dims.length + ' 个分项</span></div></div>' +
           '<div class="sec ar-sec" style="padding-left:0">分项能力（百分制）</div>' + dimRows +
           '<div class="btns"><button class="btn main" id="cl">关闭</button></div>',
-        function (el) { var c = (el || document).querySelector('#cl'); if (c) c.onclick = closeSheet; });
+        function (el) {
+          if (el && w.Chat) w.Chat.offerModel(el,r.name,closeSheet);
+          var c = (el || document).querySelector('#cl'); if (c) c.onclick = closeSheet;
+        });
       });
     }
     return view;

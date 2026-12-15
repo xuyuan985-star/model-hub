@@ -1,12 +1,11 @@
 {
   "id": "desktop-pet",
-  "name": "桌宠",
-  "version": "1.2.0",
+  "name": "鲸鱼娘桌宠",
+  "version": "1.3.1",
   "author": "model-hub",
-  "description": "屏幕底部水平走动的鲸鱼娘桌宠，会待机、走路、被点击惊讶、被按住拖动，久不操作会睡着。当前为 DEMO，仅供体验。",
+  "description": "轻点随机互动，拖动换位置，快速甩动抛出，闲置后入睡。游戏和弹窗期间自动避让，开启人格桌宠时暂时休息。",
   "type": "pet",
   "category": "ui",
   "sprite": "whale-girl",
-  "demo": true,
-  "minApp": "1.1.3"
+  "minApp": "1.1.8"
 }

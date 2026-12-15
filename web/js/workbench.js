@@ -1,7 +1,7 @@
 /* AI 工作的会话工具。面板不创建会话、不管理模型配置。 */
 (function(w){
   'use strict';
-  var N=w.Native, pending={}, seq=0, ctx, catalog, installed=[], sessions=[], result='', chosen='count', draft='', section='';
+  var N=w.Native, pending={}, seq=0, ctx, catalog, installed=[], sessions=[], section='';
   var modes={count:'统计字数',unique:'排序去重',sha256:'SHA-256 校验'};
   function state(){try{return JSON.parse(N.workState())||{};}catch(e){return {};}}
   w.__workResult=function(id,res){
@@ -19,17 +19,26 @@
       try{N.workOp(id,name,JSON.stringify(args||{}));}catch(e){w.__workResult(id,{error:'工具服务未响应，请重试'});}
     });
   }
-  function voice(action,text){return op('voice',{action:action,text:text});}
+  function voice(action,text,params){return op('voice',Object.assign({action:action,text:text},params||{}));}
   function schema(name,desc,props){
     return {type:'function',function:{name:name,description:desc,parameters:{
       type:'object',properties:props,required:Object.keys(props),additionalProperties:false}}};
   }
-  var actions=[],workBusy='';
+  var actions=[],workBusy='',inventoryReady=false,restoring=null;
   var localName='local-lingda-text';
   function hasTextPlugin(){return installed.some(function(item){return item.name===localName;});}
   function localDescription(){return '灵搭文本 · '+localName+' · 整理 JSON 和提取 Markdown 大纲';}
   function loadActions(){
-    return op('pluginActions',{}).then(function(rows){actions=rows;return rows;},function(e){actions=[];throw e;});
+    return op('pluginActions',{}).then(function(rows){actions=rows;inventoryReady=true;return rows;},function(e){actions=[];inventoryReady=false;throw e;});
+  }
+  // WebView 重建时插件服务可能仍在，读取现有动作，不启动服务或安装插件。
+  function restoreInventory(){
+    var s=state();
+    if(!s.plugins){inventoryReady=false;return;}
+    if(restoring)return restoring;
+    if(inventoryReady||workBusy||!s.bundled||!s.ready)return;
+    restoring=manage('refresh').finally(function(){restoring=null;});
+    return restoring;
   }
   function actionNames(){return actions.map(function(a){return a.key+' '+a.label;}).join('；').slice(0,3500);}
   var manager={start:'启动服务',stop:'停止服务',install:'安装',enable:'启用',disable:'停用'};
@@ -82,6 +91,12 @@
       data:{host:s.remote,pairing:s.pairing,thread:thread}};
     return null;
   }
+  async function pc(method,data){
+    var reply=await op(method,data);
+    var result=method==='pc_send'?reply.previous:method==='pc_status'&&!data.job?reply:null;
+    if(result&&result.job&&result.done)w.Core.emit('computerResult',data,result);
+    return reply;
+  }
   async function execute(x){
     if(x.media)return w.Trial.create(x.media);
     if(x.name==='voice_mode')return {voice:x.mode,reply:x.mode==='start'?'语音陪伴已就绪，请在下方开始说话。':x.preview+'。'};
@@ -94,7 +109,7 @@
     }
     if(x.name==='plugin_manage'){
       if(x.method==='stop'){
-        await op('pluginsStop');actions=[];installed=[];return {reply:'已停止本机插件服务。'};
+        await op('pluginsStop');actions=[];installed=[];inventoryReady=false;return {reply:'已停止本机插件服务。'};
       }
       if(!state().ready)await op('setup');
       if(x.method==='textPlugin'){
@@ -114,10 +129,10 @@
       return {reply:x.preview+'已完成。可调用 '+actions.length+' 个插件动作。'+(x.method==='install'?'新装插件默认关闭。':'')};
     }
     if(x.name==='pc_send'){
-      var sent=await op(x.name,x.data);
+      var sent=await pc(x.name,x.data);
       return {reply:'电脑已接收任务，结果将在这里显示。',pc:{host:x.data.host,pairing:x.data.pairing,thread:x.data.thread,job:sent.job}};
     }
-    var res=await op(x.name,x.data);
+    var res=x.name==='pc_status'?await pc(x.name,x.data):await op(x.name,x.data);
     if(x.name==='pc_status')return res.state+'\n'+res.text;
     if(x.name==='pc_stop')return {reply:res};
     return res;
@@ -182,7 +197,7 @@
     if(workBusy)throw new Error('上一项插件操作尚未完成');
     workBusy=key;
     try{
-      if(key==='stop'){await op('pluginsStop');installed=[];actions=[];return;}
+      if(key==='stop'){await op('pluginsStop');installed=[];actions=[];inventoryReady=false;return;}
       if(!state().ready)await op('setup');
       if(key==='local')installed=await op('textPlugin');
       else{
@@ -211,12 +226,13 @@
       '<div class="wk-handset"><button class="wk-option" data-chact="phone">'+w.LingdaIcon('phone')+'<span><b>手机助手</b><small>操作权限、技能与任务记录</small></span>'+w.LingdaIcon('arrow')+'</button>'+
       (w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') + '</div>' +
       header('linux','本机 Linux',s.phase||(s.ready?'已就绪 · 统计、去重和校验':s.bundled?'首次使用需展开运行环境':'当前安装包未包含运行环境'));
+    var text=ctx.localText;
     if(section==='linux'&&!s.bundled&&!s.ready){
       h+='<div class="wk-group"><button disabled>准备 Linux</button><small>当前版本缺少 Linux 组件，请使用含工作引擎的安装包。</small></div>';
     }else if(section==='linux'){
-      h+='<div class="wk-group">'+(s.ready?'<select id="wkMode" aria-label="文本工具">'+Object.keys(modes).map(function(m){return '<option value="'+m+'" '+(m===chosen?'selected':'')+'>'+modes[m]+'</option>';}).join('')+'</select>'+
-        '<textarea id="wkText" maxlength="8192" rows="4" placeholder="粘贴需要处理的文本">'+esc(draft)+'</textarea>'+button('run','在本机处理',true)+
-        (result?'<pre class="wk-output">'+esc(result)+'</pre>'+button('insert','带回当前对话'):'')+button('setup','检查运行环境'):
+      h+='<div class="wk-group">'+(s.ready?'<select id="wkMode" aria-label="文本工具">'+Object.keys(modes).map(function(m){return '<option value="'+m+'" '+(m===text.mode?'selected':'')+'>'+modes[m]+'</option>';}).join('')+'</select>'+
+        '<textarea id="wkText" maxlength="8192" rows="4" placeholder="粘贴需要处理的文本">'+esc(text.input)+'</textarea>'+button('run','在本机处理',true)+
+        (text.result?'<div id="wkTextResult"><pre class="wk-output">'+esc(text.result)+'</pre>'+button('insert','带回当前对话')+'</div>':'')+button('setup','检查运行环境'):
         s.bundled?'<p class="wk-hint">首次展开请预留 1.6 GB，模型仍按需下载。</p>'+button('setup','准备 Linux',true):'')+'</div>';
     }
     h+=header('pc','电脑任务',s.remote||(s.relaySaved?'已保存配对，查看重连状态':'Remote 实验功能 · 连接自己的电脑'));
@@ -237,10 +253,19 @@
     h+='<button class="wk-option" data-work="workshop">'+w.LingdaIcon('plugin')+'<span><b>插件工坊</b><small>'+
       (s.plugins?actions.length+' 个动作可用 · 管理工作与 App 插件':'AI 工作插件与 App 插件')+'</small></span>'+w.LingdaIcon('arrow')+'</button>';
     h+=header('voice','语音陪伴',ctx.auto()?'当前对话自动朗读':'跟随当前人格卡 · 中文朗读');
-    if(section==='voice')h+='<div class="wk-group"><p class="wk-hint">'+(s.offlineVoice?'中英离线识别，连续对话只把识别文字发给当前模型。':s.voice?'使用系统语音识别，识别后可编辑再发送。':'本机未提供语音识别服务，可用输入法语音输入。')+'自动朗读使用本机离线中文语音。</p>'+
-      '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入'):'<button disabled>本机暂不支持语音输入</button>')+'</div>';
+    if(section==='voice'){
+      h='<div class="wk-group bd-voice">'+w.Companion.profile(ctx)+(ctx.pane===0?'<p class="wk-hint">'+(s.offlineVoice?'中英离线识别，连续对话只把识别文字发给当前模型。':s.voice?'使用系统语音识别，识别后可编辑再发送。':'本机未提供语音识别服务，可用输入法语音输入。')+'自动朗读使用本机离线中文语音。</p>'+
+      '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入') :'<button disabled>本机暂不支持语音输入</button>'):'')+'</div>';
+    }
     var body=ctx.el.querySelector('.wk-work');
-    if(!body)ctx.panel('工作工具','<div class="wk-work">'+h+'</div>');else body.innerHTML=h;
+    if(!body||section==='voice'&&!body.querySelector('.bd-room'))ctx.panel(section==='voice'?'语音陪伴':'工作工具','<div class="wk-work">'+h+'</div>');else body.innerHTML=h;
+    var input=ctx.el.querySelector('#wkText'),mode=ctx.el.querySelector('#wkMode');
+    if(input)input.oninput=mode.onchange=function(){
+      text.input=input.value;text.mode=mode.value;text.result='';
+      var stale=input.parentNode&&input.parentNode.querySelector('#wkTextResult');
+      if(stale)stale.remove();
+    };
+    if(section==='voice')w.Companion.mount(ctx,draw);
     if(w.RemoteUI){
       var remote=ctx.el.querySelector('#wkRemote');
       var pairingContext=Object.assign({},ctx,{refresh:function(){if(ctx.el.querySelector('#wkRemote'))draw();}});
@@ -249,14 +274,11 @@
   }
   var active='', progress=0;
   function show(c){
-    if(!ctx||ctx.thread!==c.thread){draft='';result='';section='';}
-    ctx=c;if(c.section==='plugins')return workshop(c);if(c.section)section=c.section;draw();
+    ctx=c;if(c.section==='plugins')return workshop(c);section=c.section||'';draw();
   }
   function click(b){
     var key=b.dataset.work, data={}, s=state(), c=ctx;
     if(!c||!c.el.contains(b))return;
-    var input=c.el.querySelector('#wkText');
-    if(input){draft=input.value;chosen=c.el.querySelector('#wkMode').value;}
     if(key.indexOf('tab-')===0){
       section=section===key.slice(4)?'':key.slice(4);
       draw();
@@ -273,13 +295,13 @@
     }
     if(key==='call')return c.call();
     if(key==='mic')return c.mic();
-    if(key==='auto'){c.toggle();if(!c.auto())voice('stop').catch(function(){});draw();return;}
-    if(key==='quiet'){voice('stop').catch(function(e){c.toast(e.message);});return;}
-    if(key==='insert')return c.insert(result);
+    if(key==='auto'){c.toggle();draw();return;}
+    if(key==='quiet'){c.quiet();return;}
+    if(key==='insert')return c.insert(c.localText.result,'linux');
     if(active)return c.toast('上一项操作尚未结束');
     if(key==='run'){
-      if(!draft.trim())return c.toast('请先填写文本');
-      key='linux_text';data={text:draft,mode:chosen};
+      if(!c.localText.input.trim())return c.toast('请先填写文本');
+      key='linux_text';data={text:c.localText.input,mode:c.localText.mode};
     }else if(key==='pair'){
       var field=c.el.querySelector('#wkPair');
       if(!field||!/^https:\/\/[^/]+/i.test(field.value.trim()))return c.toast('请填写完整的 HTTPS 配对链接');
@@ -292,15 +314,15 @@
     active=key;b.disabled=true;b.textContent='处理中…';
     progress=setInterval(function(){if(b.isConnected)b.textContent=state().phase||'处理中…';},750);
     op(key,data).then(function(v){
-      if(key==='linux_text'&&ctx.thread===c.thread)result=v;
+      if(key==='linux_text'&&c.localText.input===data.text&&c.localText.mode===data.mode)c.localText.result=v;
       if(key==='pair'||key==='pcList')sessions=v;
       if(key==='disconnect')sessions=[];
       if(key==='setup'||key==='pcStop'||key==='disconnect')c.toast(v);
       if(key==='pair')c.toast('已连接电脑');
     }).catch(function(e){c.toast(e.message);}).then(function(){
       clearInterval(progress);active='';
-      if(ctx.el.querySelector('.wk-work'))draw();
+      if(ctx.thread===c.thread&&ctx.el.querySelector('.wk-work')&&(key!=='linux_text'||section==='linux'))draw();
     });
   }
-  w.Workbench={inventory:workInventory,manage:manage,restore:function(){if(w.RemoteUI)w.RemoteUI.restore(op);},state:state,show:show,click:click,voice:voice,tools:tools,describe:describe,execute:execute,pc:function(method,pc){return op(method,pc);}};
+  w.Workbench={inventory:workInventory,restoreInventory:restoreInventory,manage:manage,restore:function(){if(w.RemoteUI)w.RemoteUI.restore(op);},state:state,show:show,click:click,voice:voice,tools:tools,describe:describe,execute:execute,pc:pc};
 })(window);

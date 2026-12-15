@@ -42,7 +42,7 @@
       description: '榜单名次印章换成黄铜质感。',
       manifest: { id: 'cm-brass-rank', name: '铜榜', version: '0.9.0', author: 'brass', type: 'effect', category: 'rank', style: 'bronze', maxApp: '2.0.0' } },
     { id: 'cm-token-ruler', name: '令牌尺', version: '1.0.0', author: 'ruler', category: 'tool', stars: 7,
-      description: '给工具类页面加一把刻度尺底纹。',
+      description: '给 AI 工作的用量趋势图加上水平刻度线。',
       manifest: { id: 'cm-token-ruler', name: '令牌尺', version: '1.0.0', author: 'ruler', type: 'theme', category: 'tool',
         light: { '--ink3': '#7C8696' }, dark: { '--ink3': '#7A8496' } } }
   ];
@@ -181,10 +181,7 @@
     if (!entry) return Promise.resolve({ ok: false, error: '没有这个插件' });
     return loadDocs(entry).then(function (d) {
       if (!d.manifest) return { ok: false, error: '下载失败：没拿到清单' };
-      var r = w.Mods.install(d.manifest);
-      if (!r.ok) return { ok: false, error: r.error };
-      if (r.mod.id !== entry.id) return { ok: false, error: '清单 id 与社区列表不一致' };
-      return { ok: true, mod: r.mod };
+      return w.Mods.install(d.manifest,entry);
     }, function (e) { return { ok: false, error: '下载失败：' + ((e && e.message) || e) }; });
   };
 
@@ -218,7 +215,7 @@
     if (!d) return '这是一份插件清单，类型未知，安装时会被沙箱拒绝。';
     if (d.type === 'effect') return '效果类插件：只给榜单前三名套用应用内置的殿堂样式，清单里只能写样式名。';
     if (d.type === 'pet') return '桌宠类插件：在屏幕底部放一只应用内置形象的桌宠，清单里只能写形象名。';
-    if (d.type === 'background') return '背景类插件：把列表与卡片改成透明底并铺上应用内置的背景图。';
+    if (d.type === 'background') return '背景类插件：给列表与卡片添加半透明底色，并铺上应用内置的背景图。';
     return '主题类插件：只覆盖界面颜色变量，不含任何脚本。';
   }
 

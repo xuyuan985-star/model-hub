@@ -17,12 +17,8 @@ final class NewsHttp {
         .proxy(Proxy.NO_PROXY)
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(7,TimeUnit.SECONDS)
-        .dns(host -> {
-            try {
-                return Arrays.asList(Http.resolvedPinned(host));
-            } catch (UnknownHostException e) {throw e;}
-            catch (Exception e) {throw new UnknownHostException("来源地址不可用");}
-        }).build();
+        .dns(Http::lookup)
+        .build();
 
     static String decode(byte[] raw, String type) {
         String head = new String(raw,0,Math.min(4096, raw.length), StandardCharsets.ISO_8859_1);

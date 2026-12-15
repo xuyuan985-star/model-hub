@@ -7,7 +7,6 @@
     {id:'brawl',name:'电子斗蛐蛐',color:'#147673',art:4,title:'擂台传奇'},
     {id:'duel',name:'对决',color:'#375dac',art:7,title:'巅峰战术家'}
   ];
-  var tiers=['铜','银','金','白金'], points=[15,30,90,180];
   var icons=w.GAME_ACH.icons;
   function goals(game,s){
     var rows=[];
@@ -50,7 +49,7 @@
     return rows;
   }
   function build(g,rows,claimed,earned){
-    var out={game:g,rows:rows,ready:0,done:0,xp:0,counts:[0,0,0,0]};
+    var out={game:g,rows:rows,ready:0,done:0};
     function score(row){
       if(row.rank==null)row.rank=row.rar==='R'?0:row.rar==='SR'?1:2;
       row.claimed=!!row.claimed||!!claimed[row.id];
@@ -58,7 +57,7 @@
       row.status=row.claimed?'claimed':row.done?'ready':'pending';
       if(row.done){
         row.have=row.need;
-        out.done++;out.counts[row.rank]++;out.xp+=points[row.rank];
+        out.done++;
         if(!row.claimed)out.ready++;
       }
     }
@@ -70,41 +69,19 @@
     score(platinum);rows.push(platinum);
     return out;
   }
-  function counts(count){
-    return '<div class="tr-counts">'+[3,2,1,0].map(function(n){
-      return '<span class="tr-r'+n+'" aria-label="'+tiers[n]+'奖杯 '+count[n]+'">'+icons.trophy+count[n]+'</span>';
-    }).join('')+'</div>';
-  }
   function bar(n,total){
     return '<div class="tr-bar"><i style="width:'+Math.min(100,n*100/total)+'%"></i></div>';
   }
-  function art(g){
-    var path=g.art==='pack'?'pack/body/pack-ssr':'px/model-0'+g.art+'-01';
-    return '<span class="tr-art"><img alt="" src="assets/'+path+'.webp"></span>';
-  }
-  function overview(books){
-    var total=0,done=0,xp=0,c=[0,0,0,0];
-    var list=books.map(function(b){
-      var g=b.game;
-      total+=b.rows.length;done+=b.done;xp+=b.xp;
-      b.counts.forEach(function(n,i){c[i]+=n;});
-      return '<button class="tr-entry" data-achg="'+g.id+'" style="--tone:'+g.color+'">'+art(g)+
-        '<span class="tr-main"><span class="tr-line"><strong>'+g.name+'</strong>'+
-        (b.ready?'<em>'+b.ready+' 可领取</em>':'<small>'+b.xp+' XP</small>')+'</span>'+
-        bar(b.done,b.rows.length)+'<span class="tr-line"><small>'+b.done+' / '+b.rows.length+' 已解锁</small>'+
-        '<small>'+Math.floor(100*b.done/b.rows.length)+'%</small></span></span><i>›</i></button>';
-    }).join('');
-    return '<div class="tr-room"><section class="tr-hero"><div class="tr-laurel">'+icons.trophy+'</div>'+
-      '<small>奖杯陈列室</small><div class="tr-num">'+xp+' <b>XP</b></div>'+counts(c)+'</section>'+
-      '<div class="tr-line tr-label"><strong>游戏成就</strong><small>已解锁 '+done+' / '+total+'</small></div>'+list+'</div>';
-  }
-  function detail(b,filter,category,giveText,esc){
-    var g=b.game;
-    var html='<div class="tr-room" style="--tone:'+g.color+'"><div class="tr-head">'+
-      '<button class="gp-back" data-achback aria-label="返回游戏成就"><i></i></button><strong>'+g.name+'</strong>'+
-      '<button class="tr-take" data-take-game="'+g.id+'" '+(b.ready?'':'disabled')+'>一键领取'+(b.ready?' · '+b.ready:'')+'</button></div>'+
-      '<section class="tr-hero tr-game">'+art(g)+'<div class="tr-main"><span class="tr-line"><strong>'+b.done+' / '+b.rows.length+' 已解锁</strong><b>'+b.xp+' XP</b></span>'+
-      bar(b.done,b.rows.length)+counts(b.counts)+'</div></section>';
+  function detail(b,filter,category,giveText,esc,showAppLink){
+    var g=b.game,packs=w.Game.packCounts();
+    var total=packs.basic+packs.sr+packs.ssr+packs.ur+Object.values(packs.v).reduce(function(n,v){return n+v;},0);
+    var html='<div class="tr-room" style="--tone:'+g.color+'">'+
+      '<section class="tr-hero tr-game"><img alt="" src="assets/pack/body/pack-ssr.webp">'+
+      '<div class="tr-main"><strong>'+g.name+'</strong><small>已达成 '+b.done+' / '+b.rows.length+'</small>'+
+      bar(b.done,b.rows.length)+'<span data-pack-count>卡包库存　'+total+'</span></div></section>'+
+      (showAppLink?'<button class="rc-jump" data-app-game="'+g.id+'">查看本游戏的成就与称号 <span>›</span></button>':'')+
+      '<div class="tr-head"><strong>卡包奖励</strong><button class="tr-take" data-take-game="'+g.id+'" '+
+      (b.ready?'':'disabled')+'>一键领取'+(b.ready?' · '+b.ready:'')+'</button></div>';
     var states={all:'全部',ready:'可领取',pending:'进行中',claimed:'已领取'};
     html+='<div class="tr-tabs">'+Object.keys(states).map(function(k){
       return '<button data-tfilter="'+k+'" aria-pressed="'+(k===filter)+'">'+states[k]+'</button>';
@@ -118,10 +95,10 @@
     var rows=b.rows.filter(function(r){
       return (!category||category===(r.group||'platinum'))&&(filter==='all'||r.status===filter);
     }).sort(function(a,b){return order[a.status]-order[b.status]||b.have/b.need-a.have/a.need;});
-    if(!rows.length)html+='<p class="gp-empty">暂无符合条件的成就</p>';
+    if(!rows.length)html+='<p class="gp-empty">暂无符合条件的奖励</p>';
     return html+'<div class="tr-rows">'+rows.map(function(r){
       return '<article data-row="'+esc(r.id)+'" class="tr-item tr-r'+r.rank+' '+r.status+'"><div class="tr-icon">'+(icons[r.icon]||icons.trophy)+'</div>'+
-        '<div class="tr-main"><strong>'+esc(r.name)+'</strong><small>'+tiers[r.rank]+'杯 · '+points[r.rank]+' XP</small>'+
+        '<div class="tr-main"><strong>'+esc(r.name)+'</strong>'+
         (r.desc?'<p>'+esc(r.desc)+'</p>':'')+'<small>'+esc(giveText(r.give))+'</small>'+
         (r.done?'':bar(r.have,r.need))+'</div>'+
         (r.status==='ready'?'<button data-trophy="'+esc(r.id)+'" class="tr-take">领取</button>':
@@ -153,7 +130,7 @@
         row.animate([{opacity:before==null ? .35 : 1,transform:'translateY('+Math.max(-115,Math.min(115,dy))+'px)'},
           {opacity:1,transform:'none'}],{duration:260,easing:ease});
       });
-      var target=page.querySelector('[data-seg=pack]');
+      var target=page.querySelector('[data-pack-count]');
       if(!origin||!target)return;
       var dest=target.getBoundingClientRect();
       var pack=['ur','ssr','sr','basic'].find(function(k){return gained[k]>0;})||'v';
@@ -188,5 +165,5 @@
       });
     }
   }
-  w.GameTrophies={games:games,goals:goals,build:build,overview:overview,detail:detail,motion:motion};
+  w.GameTrophies={games:games,goals:goals,build:build,detail:detail,motion:motion};
 })(window);

@@ -53,6 +53,7 @@ public final class PhoneTasks {
     private String goal;
     private String status;
     private String thought;
+    private String steering = "";
     private long lastCallAt;
     private long stoppedUntil;
     private String stopReason;
@@ -174,6 +175,7 @@ public final class PhoneTasks {
         goal = null;
         status = null;
         thought = null;
+        steering = "";
         lifecycle++;
     }
 
@@ -186,6 +188,27 @@ public final class PhoneTasks {
     public synchronized void noteApp(String pkg) { if (pkg != null && !pkg.isEmpty()) app = pkg; }
 
     public synchronized void setGoal(String goal) { this.goal = goal; }
+
+    // Only the live task can consume these user messages. Keep them out of state, logs and storage.
+    public synchronized boolean steer(long owner, String text) {
+        if (!active || taskId != owner || text == null || text.trim().isEmpty()) return false;
+        String next = (steering.isEmpty() ? "" : steering + "\n") + text.trim();
+        if (next.length() > 2000) return false;
+        steering = next;
+        lastCallAt = clock.now();
+        return true;
+    }
+
+    public synchronized boolean needsReplan() {
+        return !active || paused || !steering.isEmpty();
+    }
+
+    public synchronized String takeSteer(long owner) {
+        if (!active || paused || taskId != owner) return "";
+        String text = steering;
+        steering = "";
+        return text;
+    }
 
     public synchronized void say(String status, String thought) {
         if (status != null) this.status = status;

@@ -1,4 +1,4 @@
-/* workshop.js — 插件工坊：从 GitHub 仓库拉取插件收录列表与单个插件清单，下载即安装。ES2019，面向 Chrome 91 WebView。
+/* workshop.js — 插件工坊：优先使用随包收录，在线目录提供新增插件与更新。ES2019，面向 Chrome 91 WebView。
  *
  * 数据位置（仓库 main 分支，raw 地址）：
  *   plugins/index.json            收录列表（id / name / version / author / description / path）
@@ -29,6 +29,27 @@
     return next();
   }
 
+  // Ship the five App plugins alongside their assets. A stale mirror must
+  // never replace the package with an older or incompatible release.
+  var pack = w.Mods.bundled;
+  function merge(entries) {
+    var rows = Object.create(null);
+    Object.keys(pack).forEach(function(id){
+      rows[id] = Object.assign({}, pack[id], {path:'plugins/'+id+'/mod.json'});
+    });
+    (Array.isArray(entries) ? entries : []).forEach(function(p) {
+      if (!p || typeof p.id !== 'string' || typeof p.path !== 'string' ||
+          ['day-hall','night-hall','blue-fish'].includes(p.id)) return;
+      if (rows[p.id] && (w.Mods.compat(p) || w.Mods.cmpVersion(p.version,rows[p.id].version) <= 0)) return;
+      rows[p.id] = p;
+    });
+    return Object.keys(rows).map(function(id){return rows[id];});
+  }
+  W.local = function(entry) {
+    var m = entry && pack[entry.id];
+    return !!(m && m.version === entry.version && !w.Mods.compat(m));
+  };
+
   /** 拉取收录列表。成功后缓存在内存，并写入本地以便离线查看。 */
   W.refresh = function () {
     if (W.loading) return W.promise;
@@ -36,16 +57,17 @@
     W.promise = fetchJsonMirrored(RAW + 'plugins/index.json').then(function (idx) {
       var arr = idx && Array.isArray(idx.plugins) ? idx.plugins : null;
       if (!arr) throw new Error('收录列表格式不对');
-      W.list = arr.filter(function (p) { return p && typeof p.id === 'string' && typeof p.path === 'string'; }).map(function (p) {
+      var remote = arr.filter(function (p) { return p && typeof p.id === 'string' && typeof p.path === 'string'; }).map(function (p) {
         return { id: p.id, name: String(p.name || p.id).slice(0, 30), version: String(p.version || ''), author: String(p.author || '').slice(0, 30), description: String(p.description || '').slice(0, 120), path: p.path,
           category: p.category, minApp: p.minApp || '', maxApp: p.maxApp || '', demo: p.demo === true };
       });
+      W.list = merge(remote);
       W.loadedAt = Date.now();
-      C.store.set('workshop.json', { list: W.list, at: W.loadedAt });
+      C.store.set('workshop.json', { list: remote, at: W.loadedAt });
       return W.list;
     }).catch(function (e) {
       W.error = e.message || String(e);
-      if (!W.list) { var c = C.store.get('workshop.json', null); if (c && c.list) W.list = c.list; }
+      W.cached();
       throw e;
     }).then(function (r) { W.loading = false; C.emit('workshop'); return r; }, function (e) { W.loading = false; C.emit('workshop'); throw e; });
     return W.promise;
@@ -53,17 +75,16 @@
 
   /** 读取本地缓存的收录列表（启动时用，不联网）。 */
   W.cached = function () {
-    if (!W.list) { var c = C.store.get('workshop.json', null); if (c && c.list) W.list = c.list; }
+    if (!W.list) W.list = merge((C.store.get('workshop.json', null) || {}).list);
     return W.list || [];
   };
 
-  /** 下载并安装一个收录的插件：拉取 mod.json -> Mods.install 校验 -> 返回结果。 */
+  /** 安装内置版本或下载更新，统一由 Mods.install 核对版本与清单。 */
   W.install = function (entry) {
-    return fetchJsonMirrored(RAW + entry.path).then(function (raw) {
-      var r = w.Mods.install(raw);
-      if (!r.ok) return { ok: false, error: r.error };
-      if (r.mod.id !== entry.id) return { ok: false, error: '清单 id 与收录列表不一致' };
-      return { ok: true, mod: r.mod };
+    if (!entry) return Promise.resolve({ok:false,error:'没有这个插件'});
+    var source = W.local(entry) ? Promise.resolve(pack[entry.id]) : fetchJsonMirrored(RAW + entry.path);
+    return source.then(function(raw) {
+      return w.Mods.install(raw, entry);
     }, function (e) { return { ok: false, error: '下载失败：' + (e.message || e) }; });
   };
 

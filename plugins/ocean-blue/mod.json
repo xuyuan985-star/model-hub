@@ -1,18 +1,44 @@
 {
   "id": "ocean-blue",
   "name": "海蓝纸",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "model-hub",
-  "description": "把朱印红换成海蓝色，浅色与深色模式都有适配。",
+  "description": "海盐白与深海蓝双色主题。榜单、导航、AI 工作和快讯阅读随深浅模式切换。",
   "type": "theme",
   "category": "ui",
   "light": {
-    "--zhu": "#0E7490",
-    "--zhu-soft": "rgba(14,116,144,.08)"
+    "--paper": "#EEF6F9",
+    "--surface": "#FFFFFF",
+    "--surface-2": "#F3F9FC",
+    "--ink": "#122F40",
+    "--ink2": "#456477",
+    "--ink3": "#597483",
+    "--line": "#CEDFE8",
+    "--line2": "#E2EDF2",
+    "--zhu": "#006884",
+    "--zhu-soft": "#DDF1F6",
+    "--dian": "#245F94",
+    "--dian-soft": "#E2EFFB",
+    "--ld-glass": "#F9FDFFED",
+    "--ld-bar": "#F4FBFEF5",
+    "--ld-muted": "#496879"
   },
   "dark": {
-    "--zhu": "#22D3EE",
-    "--zhu-soft": "rgba(34,211,238,.12)"
+    "--paper": "#0D1924",
+    "--surface": "#152737",
+    "--surface-2": "#1C3244",
+    "--ink": "#E9F6FC",
+    "--ink2": "#A9C8D9",
+    "--ink3": "#8FAFBE",
+    "--line": "#2B475B",
+    "--line2": "#21394B",
+    "--zhu": "#57D4EB",
+    "--zhu-soft": "#163D4C",
+    "--dian": "#8BC6FA",
+    "--dian-soft": "#203F60",
+    "--ld-glass": "#102333ED",
+    "--ld-bar": "#10212FF5",
+    "--ld-muted": "#ADCADB"
   },
-  "minApp": "1.1.3"
+  "minApp": "1.1.8"
 }

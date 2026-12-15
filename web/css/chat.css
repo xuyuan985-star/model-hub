@@ -965,6 +965,54 @@ body.ch-open #page { overflow: hidden; }
 .ch-smore::after { content: ''; position: absolute; left: -4px; top: -4px; right: -4px; bottom: -4px; }
 .ch-smore:active { transform: scale(.94); opacity: .7; }
 
+.ch-history-tag {
+  display:inline-block; margin-right:6px; padding:2px 5px; border-radius:5px;
+  color:var(--wk-blue); background:var(--wk-sky); font:600 11px/1.25 var(--sans); vertical-align:1px;
+}
+.ch-sopen mark { background:var(--wk-sky); color:var(--wk-blue); font-weight:650; }
+.ch-sopen .ch-snippet {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  margin-top:4px; white-space:normal; overflow-wrap:anywhere; font-size:12px; line-height:1.55;
+}
+.ch-history-tabs { display:flex; gap:4px; margin:10px 0 14px; padding:4px; border-radius:14px; background:var(--paper); }
+.ch-history-tabs button {
+  flex:1; min-height:40px; font:550 14px var(--sans); color:var(--ink2);
+  background:transparent; border:0; border-radius:11px;
+}
+.ch-history-tabs [aria-pressed=true] { color:var(--wk-blue); background:var(--surface); }
+.ch-history-item .ch-pick { min-height:42px; background:none; border:0; padding:0; text-align:left; }
+.ch-history-item .wk-link { flex:none; min-height:42px; }
+.ch-history-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.ch-history-actions [data-chpick=del] { color:var(--zhu); }
+.ch-history-actions [data-chpick=archived]:first-child { grid-column:1/-1; }
+.ch .ch-history-cancel,.ch .ch-history-new { display:block; width:100%; margin-top:12px; min-height:44px; }
+.ch .ch-history-new { background:var(--wk-blue); color:var(--surface); border:0; }
+.ch .ch-ssearch input:focus { border-color:var(--wk-blue); }
+.ch-history-bar:not([hidden]) {
+  display:flex; align-items:center; flex:none; padding:1px 10px 1px 16px;
+  font:500 13px var(--sans); color:var(--ink2); background:var(--surface); border-bottom:1px solid var(--line);
+}
+.ch-history-bar span { margin-right:auto; }
+.ch-history-bar button { min-width:42px; min-height:42px; color:var(--wk-blue); background:none; border:0; font:600 15px var(--sans); }
+.ch-history-bar button:disabled { opacity:.35; }
+.ch-body .ch-hit .ch-bub,.ch-body .ws-result.ch-hit,.ch-body .ld-art.ch-hit .ch-col {
+  outline:2px solid var(--wk-blue); outline-offset:3px; border-radius:12px;
+}
+.ch-filters:not([hidden]) {
+  display:flex; gap:3px; margin:0 0 8px; overflow-x:auto; scrollbar-width:none;
+}
+.ch-filters button {
+  flex:1 0 auto; min-height:40px; padding:0 6px; border:0; border-radius:10px;
+  color:var(--ink2); background:transparent; font:500 12px var(--sans); white-space:nowrap;
+}
+.ch-filters b { font:600 11px var(--num,var(--sans)); }
+.ch-filters [aria-pressed=true] { background:var(--wk-sky); color:var(--wk-blue); font-weight:650; }
+#chResults button { font-size:13px; }
+.ch-offer-preview {
+  margin:12px 0; padding:12px; border-radius:12px; background:var(--paper); color:var(--ink);
+  font:400 13px/1.6 var(--sans); white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto;
+}
+
 /* 底部账号行（参考图：头像 + 账号/状态 + 右侧 3 个快捷图标） */
 .ch-side-ft {
   flex: 0 0 auto;

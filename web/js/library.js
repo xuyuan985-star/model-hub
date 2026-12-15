@@ -5,26 +5,22 @@
   var games=[
     ['pack','抽卡','撕开卡包，收集模型角色','收藏',''],
     ['tycoon','商业街','开店、经营，建设你的街区','经营','data-tycoon'],
-    ['brawl','电子斗蛐蛐','全自动对战，旁观每一场交锋','观战','data-brawl'],
-    ['duel','对决','选择阵容，开启对决','对战','data-duel-start']
+    ['brawl','电子斗蛐蛐','街机选人，围观单挑和组队赛','观战','data-brawl'],
+    ['duel','对决','三人组队，掷骰出牌，连锁反应','对战','data-duel-start']
   ];
-  function coverArt(id){
-    function pixel(n){return '<img alt="" class="lib-px" src="assets/px/model-0'+n+'-01.webp">';}
-    if(id==='pack')return ['sr','ur','ssr'].map(function(t){return '<img alt="" src="assets/pack/body/pack-'+t+'.webp">';}).join('');
-    if(id==='tycoon')return pixel(3);
-    return pixel(id==='brawl'?4:1)+pixel(id==='brawl'?5:7)+(id==='brawl'?pixel(3):'<i>VS</i>');
-  }
+  var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决'];
+  var themes=['#374a82','#873d39','#692e75','#135753'];
   function show(page, launch){
     if(page.querySelector('.lib-hall'))return;
-    page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span></header>'+
+    page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span><em></em></header>'+
       '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g,i){
         return '<button type="button" data-launch="'+g[0]+'" '+g[4]+' class="lib-cover lib-'+g[0]+'" aria-label="进入'+g[1]+'">'+
-          '<span class="lib-poster" aria-hidden="true">'+coverArt(g[0])+'</span><small>0'+(i+1)+'　'+g[3]+'</small><b>'+g[1]+'</b></button>';
+          '<img alt="" src="assets/covers/'+g[0]+'.webp"><b>'+subtitles[i]+'</b></button>';
       }).join('')+'</div><div class="lib-nav"><button aria-label="上一个游戏" data-move="-1">'+w.LingdaIcon('arrow')+'</button>'+
       '<div aria-live="polite"><strong></strong><small></small></div><button aria-label="下一个游戏" data-move="1">'+w.LingdaIcon('arrow')+'</button></div>'+
       '<div class="lib-dots" aria-hidden="true">'+games.map(function(){return '<i></i>';}).join('')+'</div>'+
       '<button class="lib-start" data-start></button><section class="lib-extra" aria-label="我的收藏">'+
-      [['book','图鉴','game'],['ach','成就','rank'],['reward','奖励','plugin']].map(function(p){
+      [['book','抽卡图鉴','game'],['ach','成就','rank'],['reward','抽卡补给','plugin']].map(function(p){
         return '<button data-launch="'+p[0]+'">'+w.LingdaIcon(p[2])+p[1]+'</button>';
       }).join('')+'</section></section>';
     var box=page.firstElementChild, track=box.querySelector('.lib-track');
@@ -36,7 +32,9 @@
         c.setAttribute('aria-current',String(i===n));
         dots[n].classList.toggle('active',n===i);
       });
-      box.querySelector('.lib-nav strong').textContent=games[i][1];
+      box.style.setProperty('--glow',themes[i]);
+      box.querySelector('header em').textContent='0'+(i+1)+'  /  04';
+      box.querySelector('.lib-nav strong').textContent=games[i][3];
       box.querySelector('.lib-nav small').textContent=games[i][2];
       start.innerHTML='进入'+games[i][1]+w.LingdaIcon('arrow');
     }

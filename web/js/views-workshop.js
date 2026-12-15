@@ -14,7 +14,7 @@
   function status(entry) {
     if (w.Mods.compat(entry)) return { k: 'incompat', label: '不兼容', cls: '' };
     var m = w.Mods.get(entry.id);
-    if (!m) return { k: 'none', label: '下载', cls: 'main' };
+    if (!m) return { k:'none',label:w.Workshop.local(entry) ? '安装' : '下载',cls:'main' };
     if (w.Mods.cmpVersion(entry.version, m.version) > 0) return { k: 'update', label: '更新', cls: 'main' };
     return { k: 'ok', label: '已安装', cls: '' };
   }
@@ -101,9 +101,10 @@
     function catLabel(x) { return cmCatLabel(catOf(x)); }
     function cmCatOf(x) { return catOf(x); }
     function cmCatLabel(k) { return k === 'all' ? '全部' : w.Mods.CATEGORIES[k] || '其他'; }
+    var badges = {'ocean-blue':'双色主题','rose-ink':'双色主题','hall-podium':'榜单效果','palace':'背景','desktop-pet':'应用内桌宠'};
     function appMatches(e) {
       if(st.cat!=='all' && st.cat!==catOf(e))return false;
-      return [e.id,e.name,e.author,e.description,catLabel(e)].join(' ').toLowerCase().includes(st.appQuery.trim().toLowerCase());
+      return [e.id,e.name,e.author,e.description,catLabel(e),badges[e.id]].join(' ').toLowerCase().includes(st.appQuery.trim().toLowerCase());
     }
     function appListing(){
       var content=st.seg==='installed'?installedView():listView();
@@ -124,13 +125,12 @@
     // ---------- 动作 ----------
     function doInstall(entry, btn) {
       var before = status(entry).k; // 安装前记录：'none' | 'update' | 'ok'，安装后再算就不对了
-      if (btn) { btn.disabled = true; btn.textContent = '下载中…'; }
+      if (btn) { btn.disabled = true; btn.textContent = w.Workshop.local(entry) ? '安装中…' : '下载中…'; }
       w.Workshop.install(entry).then(function (r) {
         if (!r.ok) { toast(r.error); render(); return; }
         var isUpdate = before === 'update';
-        // 新装的插件自动启用；正在使用的插件更新后保持启用；其它已装插件的更新不改变当前选择
-        var wasActive = isActive(w.Mods.get(r.mod.id));
-        if (!isUpdate || wasActive) setActive(r.mod, true);
+        // 更新保留开关，Mods.install 已重新应用当前配色。
+        if (!isUpdate) setActive(r.mod, true);
         toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
         render();
       });
@@ -144,8 +144,7 @@
       cm.install(entry).then(function (r) {
         if (!r.ok) { toast(r.error); render(); return; }
         var isUpdate = before === 'update';
-        var wasActive = isActive(w.Mods.get(r.mod.id));
-        if (!isUpdate || wasActive) setActive(r.mod, true);
+        if (!isUpdate) setActive(r.mod, true);
         toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
         render();
       });
@@ -157,6 +156,25 @@
     }
 
     // ---------- 官方收录列表 ----------
+    function icon(e) {
+      var known = Object.prototype.hasOwnProperty.call(badges,e.id);
+      return '<span class="ws-art art-'+(known ? e.id : 'custom')+'" aria-hidden="true">'+
+        (known ? '' : esc(Array.from(e.name || e.id)[0]))+'</span>';
+    }
+    function appRow(e, installed) {
+      var m = w.Mods.get(e.id), active = isActive(m);
+      var label = Object.prototype.hasOwnProperty.call(badges,e.id) ? badges[e.id] : catLabel(e);
+      var s = status(installed ? findEntry(e.id) || e : e);
+      var action = '';
+      if (s.k === 'update' || s.k === 'none') {
+        action = '<button class="ws-get" aria-label="'+s.label+esc(e.name)+'" data-dl="'+esc(e.id)+'">'+s.label+'</button>';
+      } else if (m && !w.Mods.compat(m)) {
+        action = '<button class="ws-get" aria-label="'+(active?'停用':'启用')+esc(e.name)+'" data-switch="'+esc(e.id)+'" aria-pressed="'+active+'">'+(active?'使用中':'启用')+'</button>';
+      } else action = '<span class="sp-state">不兼容</span>';
+      return '<div class="ws-entry"><button class="ws-about" data-detail="'+esc(e.id)+'">'+icon(e)+
+        '<span class="ws-copy"><b>'+esc(e.name)+demoTag(e)+'</b><small>'+esc(label)+
+        ' · v'+esc(e.version)+(active && s.k==='update'?' · 使用中':'')+'</small></span></button>'+action+'</div>';
+    }
     function listView() {
       var list = entries();
       if (!list.length) {
@@ -166,15 +184,9 @@
       }
       var shown = list.filter(appMatches);
       if (!shown.length) return catChips() + '<div class="empty"><i class="sp-ico">?</i><b>没有匹配的插件</b><p>试试其他分类或调整搜索词。</p></div>';
-      return catChips() + '<div class="list boxed">' + shown.map(function (e) {
-        var s = status(e);
-        var btn = s.k === 'ok' ? '<span class="sp-state">已安装</span>'
-          : s.k === 'incompat' ? '<span class="sp-state">不兼容</span>'
-          : '<button class="btn sm ' + s.cls + '" data-dl="' + esc(e.id) + '">' + s.label + '</button>';
-        return '<div class="row sp-row" data-detail="' + esc(e.id) + '">' +
-          '<div class="mid"><div class="nm"><span class="nt">' + esc(e.name) + '</span>' + demoTag(e) + ' <span class="sp-meta">v' + esc(e.version) + ' · ' + esc(catLabel(e)) + (e.author ? ' · ' + esc(e.author) : '') + '</span></div>' +
-          '<div class="sub">' + esc(e.description || '') + '</div></div>' + btn + '</div>';
-      }).join('') + '</div><div class="btns sp-btns-c"><button class="btn sm" id="wsRef">刷新列表</button></div>';
+      return catChips() + '<div class="ws-entries">' + shown.map(function(e){return appRow(e,false);}).join('') +
+        '</div><div class="ws-reload"><span>'+(shown.some(w.Workshop.local) ? '内置插件可离线安装' : '收录插件')+
+        '</span><button id="wsRef">刷新列表</button></div>';
     }
 
     // ---------- 社区列表 ----------
@@ -250,16 +262,11 @@
 
     function installedView() {
       var list = w.Mods.list();
-      if (!list.length) return '<div class="empty"><i class="sp-ico">＋</i><b>还没有安装插件</b><p>在「收录」或「社区」里下载，或粘贴 mod.json 导入。</p></div>';
+      var footer = '<div class="btns sp-btns-c"><button class="btn sm" id="wsImp">粘贴导入</button></div>';
+      if (!list.length) return '<p class="ws-blank">还没有安装插件，可从收录或社区选择。</p>' + footer;
       list=list.filter(appMatches);
-      if(!list.length)return catChips()+'<p class="ws-blank">没有匹配的已安装插件</p>';
-      return catChips()+'<div class="list boxed">' + list.map(function (m) {
-        var active = isActive(m);
-        return '<div class="row sp-row" data-detail="' + esc(m.id) + '">' +
-          '<div class="mid"><div class="nm"><span class="nt">' + esc(m.name) + '</span> <span class="sp-meta">v' + esc(m.version) + '</span></div>' +
-          '<div class="sub">' + esc(m.description || '') + '</div></div>' +
-          (active ? '<span class="sp-state on">使用中</span>' : '') + '</div>';
-      }).join('') + '</div><div class="btns sp-btns-c"><button class="btn sm" id="wsImp">粘贴导入</button></div>';
+      return catChips() + (list.length ? '<div class="ws-entries">' + list.map(function(m){return appRow(m,true);}).join('') +
+        '</div>' : '<p class="ws-blank">没有匹配的已安装插件</p>') + footer;
     }
 
     // ---------- AI 四段总结 ----------
@@ -296,7 +303,7 @@
       var isCm = src === 'community';
       var entry = isCm ? findCm(id) : findEntry(id);
       var m = w.Mods.get(id);
-      var info = entry || m; // 收录信息优先，否则用已装清单
+      var info = m && (!entry || w.Mods.cmpVersion(m.version,entry.version)>0 || (st.seg==='installed' && m.version===entry.version)) ? m : entry;
       if (!info) return '<div class="empty"><i class="sp-ico">?</i><b>找不到这个插件</b><p>清单可能已经刷新过了。</p></div>';
       var s = entry ? status(entry) : { k: 'ok' };
       var on = isActive(m);
@@ -309,17 +316,22 @@
         (isCm && entry && entry.updatedAt ? '<div class="kv"><span>更新时间</span><span>' + esc(entry.updatedAt) + '</span></div>' : '') +
         '<div class="kv"><span>状态</span><span>' + (m ? (on ? '已安装 · 使用中' : '已安装') : (s.k === 'incompat' ? '不兼容当前 App' : '未安装')) + '</span></div>';
       var btns = '';
+      var blocked = m && w.Mods.compat(m);
+      if (m && on && m.type === 'pet' && document.getElementById('buddyPet')) {
+        rows += '<p>人格桌宠正在陪伴你。关闭「应用内桌宠」后，鲸鱼娘会自动回来。</p>';
+      }
       if (!m && s.k === 'incompat') btns += '<button class="btn" disabled>不兼容</button>';
-      else if (!m) btns += '<button class="btn main" id="dDl">下载安装</button>';
+      else if (!m) btns += '<button class="btn main" id="dDl">'+(!isCm && w.Workshop.local(entry)?'安装并启用':'下载安装')+'</button>';
       if (m && s.k === 'update') btns += '<button class="btn main" id="dDl">更新到 ' + esc(entry.version) + '</button>';
       var kind = m ? m.type : '';
       var onLabel = kind === 'effect' ? '开启效果' : kind === 'pet' ? '开启宠物' : kind === 'background' ? '使用此背景' : '启用';
       var offLabel = kind === 'effect' ? '关闭效果' : kind === 'pet' ? '关闭宠物' : kind === 'background' ? '取消背景' : '恢复默认配色';
-      if (m && !on) btns += '<button class="btn" id="dOn">' + onLabel + '</button>';
+      if (blocked) rows += '<p>'+esc(blocked)+'</p>';
+      if (m && !on && !blocked) btns += '<button class="btn" id="dOn">' + onLabel + '</button>';
       if (m && on) btns += '<button class="btn" id="dOff">' + offLabel + '</button>';
       if (m) btns += '<button class="btn ghost" id="dRm">删除</button>';
       var sum = isCm && entry ? '<div class="cm-sum" id="cmSum">' + sumLoadingHtml() + '</div>' : '';
-      return '<div class="card"><h3>' + esc(info.name) + demoTag(info) + '</h3><p>' + esc(info.description || '暂无简介') + '</p></div>' +
+      return '<div class="card"><div class="ws-identity">'+icon(info)+'<h3>' + esc(info.name) + demoTag(info) + '</h3></div><p>' + esc(info.description || '暂无简介') + '</p></div>' +
         '<div class="card"><div class="sec">基本信息</div>' + rows +
         '<div class="btns">' + btns + '</div></div>' + sum;
     }
@@ -379,9 +391,12 @@
       }).join('');
     }
     function workView(){
-      var api=w.Workbench,inv=api.inventory(),s=api.state();
+      var api=w.Workbench,loading=api.restoreInventory(),inv=api.inventory(),s=api.state();
       if(!inv.running)st.workFilter='all';
-      var status=inv.running?'运行中 · '+inv.count+' 个已安装 · '+inv.actions+' 个可调用动作':s.bundled?'未启动 · 浏览目录无需安装':'当前版本仅可浏览';
+      function statusText(){
+        return inv.running?'运行中 · '+inv.count+' 个已安装 · '+inv.actions+' 个可调用动作':s.bundled?'未启动 · 浏览目录无需安装':'当前版本仅可浏览';
+      }
+      var status=loading?'正在读取本机插件…':statusText();
       page.innerHTML='<div class="sp sp-page ws-main">'+scopes()+
         '<div class="ws-content"><section class="ws-service"><div><b>本机插件服务</b><p>'+esc(status)+'</p></div>'+
         (s.bundled?'<button data-plugin-op="'+(inv.running?'stop':'start')+'">'+(inv.running?'停止':'启动')+'</button>':'')+'</section>'+
@@ -394,6 +409,16 @@
         }).join('')+'</div>'+
         '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows(inv,s.bundled)+'</div></div></div>';
       var input=page.querySelector('.ws-query');
+      if(loading){
+        var done=function(error){
+          if(!input.isConnected||page.querySelector('.ws-query')!==input)return;
+          inv=api.inventory();
+          page.querySelector('.ws-service p').textContent=statusText();
+          page.querySelector('.ws-state').textContent=error?'插件列表未读到，请点刷新重试':'';
+          page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);
+        };
+        loading.then(function(){done(false);},function(){done(true);});
+      }
       input.oninput=function(){st.workQuery=input.value;page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);};
       page.onclick=async function(e){
         if(switchScope(e))return;
@@ -448,12 +473,12 @@
     function viewWorkshop() {
       if(st.scope==='work'&&w.Workbench)return workView();
       if (st.detail) {
-        page.innerHTML = '<div class="sp sp-page' + wsNav() + '"><div class="sp-back"><button class="btn sm ghost" id="back">‹ 返回工坊</button><b>插件详情</b></div>' + detailView(st.detail, st.dsrc) + '</div>';
+        page.innerHTML = '<div class="sp sp-page ws-app' + wsNav() + '"><div class="sp-back"><button class="btn sm ghost" id="back">‹ 返回工坊</button><b>插件详情</b></div>' + detailView(st.detail, st.dsrc) + '</div>';
         bindDetail(st.detail, st.dsrc);
         if (st.dsrc === 'community') { var en = findCm(st.detail); if (en) loadSummary(en, false); }
         return;
       }
-      page.innerHTML = '<div class="sp sp-page' + wsNav() + '">' + scopes() + '<div class="ws-content"><div class="seg-wrap"><div class="seg"><button data-seg="list" class="' + (st.seg === 'list' ? 'on' : '') + '">收录</button>' +
+      page.innerHTML = '<div class="sp sp-page ws-app' + wsNav() + '">' + scopes() + '<div class="ws-content"><div class="seg-wrap"><div class="seg"><button data-seg="list" class="' + (st.seg === 'list' ? 'on' : '') + '">收录</button>' +
         '<button data-seg="community" class="' + (st.seg === 'community' ? 'on' : '') + '">社区</button>' +
         '<button data-seg="installed" class="' + (st.seg === 'installed' ? 'on' : '') + '">已安装</button></div></div>' +
         eventsBar() +
@@ -469,6 +494,17 @@
           st.ccat = cchip.getAttribute('data-ccat');
           var body = $('#cmBody');
           if (body) { disarmNav(); body.innerHTML = cmBody(); } else render();
+          return;
+        }
+        var toggle = e.target.closest('[data-switch]');
+        if (toggle) {
+          var mod = w.Mods.get(toggle.dataset.switch);
+          if (mod && !w.Mods.compat(mod)) {
+            var off = isActive(mod);
+            setActive(mod,!off);
+            toast((off?'已停用':'已启用')+'「'+mod.name+'」');
+            render();
+          }
           return;
         }
         var dl = e.target.closest('[data-dl]');
@@ -510,7 +546,10 @@
       }, 200));
       if (!w.Workshop.tried && !w.Workshop.loading) {
         w.Workshop.tried = true;
-        w.Workshop.refresh().then(function () { render(); }, function () { render(); });
+        w.Workshop.refresh().then(function () {
+          var target = $('#appResults');
+          if (target && st.scope==='app' && st.seg==='list' && !st.detail) target.innerHTML=listView();
+        }, function () { if (!entries().length && $('#appResults')) render(); });
       }
       if (st.seg === 'community') {
         var cm2 = CM();
@@ -530,7 +569,7 @@
         var mm = w.Mods.get(id) || {};
         var on1 = mm.type === 'effect' ? '已开启效果' : mm.type === 'pet' ? '已开启宠物' : mm.type === 'background' ? '已应用背景' : '已启用';
         var off1 = mm.type === 'effect' ? '已关闭效果' : mm.type === 'pet' ? '已关闭宠物' : mm.type === 'background' ? '已取消背景' : '已恢复默认配色';
-        if (e.target.closest('#dOn')) { setActive(mm, true); toast(on1); render(); return; }
+        if (e.target.closest('#dOn') && !w.Mods.compat(mm)) { setActive(mm, true); toast(on1); render(); return; }
         if (e.target.closest('#dOff')) { setActive(mm, false); toast(off1); render(); return; }
         if (e.target.closest('#dRm')) { removeMod(id); return; }
         if (e.target.closest('#cmRe') && entry) {
