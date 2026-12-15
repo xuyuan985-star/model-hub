@@ -288,13 +288,6 @@
     function getSlots(distId) {
       return DISTRICT_SLOTS[distId] || DISTRICT_SLOTS.sakura;
     }
-    function getNightMarketStalls() {
-      return [
-        { id: 'shoot', icon: '🎯', tag: '动作手速', name: '星樱夜市神射手', sub: '30秒点射招财猫/金鲤连击', x: 36, y: 224, w: 204, h: 170, bg: 'rgba(88, 28, 135, 0.90)', border: '#f472b6', glow: 'rgba(244, 114, 182, 0.45)' },
-        { id: 'drink', icon: '🧋', tag: '节奏调饮', name: '手摇特调奶茶坊', sub: '按配方快手摇杯触发全街+40%', x: 268, y: 206, w: 204, h: 176, bg: 'rgba(12, 74, 110, 0.90)', border: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)' },
-        { id: 'haggle', icon: '🏮', tag: '心理博弈', name: '神秘摊主砍价会', sub: '试探底价捡漏奇物盲盒/礼券', x: 500, y: 224, w: 204, h: 170, bg: 'rgba(124, 45, 18, 0.90)', border: '#fbbf24', glow: 'rgba(251, 191, 36, 0.45)' }
-      ];
-    }
 
     // 双层热闹行人（上层 5 人 + 下层 7 人）
     var walkers = [];
@@ -377,19 +370,7 @@
           return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
         }
       }
-      // 2. 第五街区「星海夜市」：命中三大互动游乐摊位！
-      if (distId === 'nightmarket') {
-        var stalls = getNightMarketStalls();
-        for (i = stalls.length - 1; i >= 0; i--) {
-          var st = stalls[i];
-          if (cx >= st.x - 6 && cx <= st.x + st.w + 6 && cy >= st.y - 16 && cy <= st.y + st.h + 10) {
-            spawnBurst(st.x + st.w / 2, st.y + st.h / 2, st.border);
-            return { type: 'stall', stall: st, x: st.x + st.w / 2, y: st.y + st.h / 2, clientX: clientX, clientY: clientY };
-          }
-        }
-        return null;
-      }
-      // 3. 命中商铺建筑或空地招租牌（按当前街区独立坐标判定！）
+      // 2. 命中商铺建筑或空地招租牌（按当前街区独立坐标判定！）
       var D = w.TycoonData;
       var dShops = D.SHOPS.filter(function (s) { return s.district === distId; });
       var curSlots = getSlots(distId);
@@ -716,106 +697,28 @@
         }
       }
 
-      // 1. 五大街区各自拥有独立视觉场景（前四街区手绘 2.5D 底图 + 第五街区「星海夜市」专属互动霓虹祭典夜市场景）
+      // 1. 四大街区各自拥有完全独立手绘的 2.5D 商业街底图（已预加载，零串图闪烁）
       var mapFiles = {
         sakura: 'assets/tycoon/town_sakura_map.jpg',
         akiba: 'assets/tycoon/town_akiba_map.jpg',
         harajuku: 'assets/tycoon/town_harajuku_map.jpg',
         skyline: 'assets/tycoon/town_skyline_map.jpg'
       };
-      if (S.currentDistrict === 'nightmarket') {
-        // 第五街区：星海夜市 · 霓虹游乐坊（纯交互玩法街区，无需造店！）
-        var ng = ctx.createLinearGradient(0, 0, 0, H);
-        ng.addColorStop(0, '#0f1035');
-        ng.addColorStop(0.38, '#2e1065');
-        ng.addColorStop(0.68, '#4c1d4f');
-        ng.addColorStop(1, '#1e1b4b');
-        ctx.fillStyle = ng;
-        ctx.fillRect(0, 0, W, H);
-        // 星空银河与星光闪烁
-        for (i = 0; i < 42; i++) {
-          var stx = (i * 137) % W, sty = 18 + (i * 59) % 210;
-          var sta = 0.35 + Math.sin(nowSec * 3.2 + i) * 0.45;
-          ctx.fillStyle = 'rgba(254, 240, 138, ' + Math.max(0.1, sta).toFixed(2) + ')';
-          ctx.beginPath(); ctx.arc(stx, sty, (i % 3 === 0) ? 2.2 : 1.3, 0, Math.PI * 2); ctx.fill();
-        }
-        // 夜市红灯笼彩旗横幅
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(0, 155); ctx.quadraticCurveTo(W / 2, 198, W, 155); ctx.stroke();
-        for (i = 0; i < 9; i++) {
-          var lx = 48 + i * 80;
-          var lt = i / 8;
-          var ly = 155 + 4 * lt * (1 - lt) * 24;
-          var swayL = Math.sin(nowSec * 2.8 + i) * 3;
-          ctx.fillStyle = (i % 2 === 0) ? '#f43f5e' : '#f59e0b';
-          ctx.beginPath(); ctx.ellipse(lx + swayL, ly + 12, 10, 13, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fef08a';
-          ctx.fillRect(lx + swayL - 5, ly - 1, 10, 3);
-        }
-        // 夜市霓虹石板地面
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
-        ctx.fillRect(0, 290, W, H - 290);
-        ctx.strokeStyle = 'rgba(244, 114, 182, 0.22)';
-        ctx.lineWidth = 1.5;
-        for (i = 0; i < 7; i++) {
-          ctx.beginPath(); ctx.moveTo(0, 320 + i * 62); ctx.lineTo(W, 320 + i * 62); ctx.stroke();
-        }
-        // 绘制 3 座大型互动游乐摊位建筑（点击直接开玩！）
-        var stalls = getNightMarketStalls();
-        for (i = 0; i < stalls.length; i++) {
-          var st = stalls[i];
-          var bobS = Math.sin(nowSec * 3 + i * 1.4) * 3;
-          ctx.save();
-          // 摊位地面霓虹光环
-          var sg = ctx.createRadialGradient(st.x + st.w / 2, st.y + st.h, 12, st.x + st.w / 2, st.y + st.h, st.w * 0.62);
-          sg.addColorStop(0, st.glow);
-          sg.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = sg;
-          ctx.beginPath(); ctx.ellipse(st.x + st.w / 2, st.y + st.h, st.w * 0.62, 22, 0, 0, Math.PI * 2); ctx.fill();
-          // 摊位主体亭台
-          roundBox(ctx, st.x, st.y + bobS, st.w, st.h, 22, st.bg, st.border, 3);
-          // 顶棚条纹
-          roundBox(ctx, st.x - 6, st.y - 10 + bobS, st.w + 12, 28, 12, st.border, '#fff', 2);
-          ctx.fillStyle = '#fff';
-          ctx.font = '800 13px ' + FONT_UI;
-          ctx.textAlign = 'center';
-          ctx.fillText(st.tag, st.x + st.w / 2, st.y + 9 + bobS);
-          // 图标与名称
-          ctx.font = '42px sans-serif';
-          ctx.fillText(st.icon, st.x + st.w / 2, st.y + 72 + bobS);
-          ctx.fillStyle = '#fff';
-          ctx.font = '900 17px ' + FONT_UI;
-          ctx.fillText(st.name, st.x + st.w / 2, st.y + 104 + bobS);
-          ctx.fillStyle = '#fde68a';
-          ctx.font = '700 12px ' + FONT_UI;
-          ctx.fillText(st.sub, st.x + st.w / 2, st.y + 126 + bobS);
-          // 可点击提示胶囊
-          roundBox(ctx, st.x + st.w / 2 - 58, st.y + st.h - 26 + bobS, 116, 24, 12, '#fef08a', '#b45309', 1.8);
-          ctx.fillStyle = '#451a03';
-          ctx.font = '900 12px ' + FONT_UI;
-          ctx.fillText('▶ 点击立即开玩', st.x + st.w / 2, st.y + st.h - 10 + bobS);
-          ctx.restore();
-        }
-        drawWalkers(0, nowSec);
-        drawWalkers(1, nowSec);
+      var mapRec = getImg(mapFiles[S.currentDistrict] || mapFiles.sakura);
+      if (mapRec && mapRec.ok) {
+        var mw = mapRec.img.naturalWidth || mapRec.img.width || 1024;
+        var mh = mapRec.img.naturalHeight || mapRec.img.height || 1024;
+        var scaleM = Math.max(W / mw, H / mh);
+        var swM = W / scaleM, shM = H / scaleM;
+        var sxM = (mw - swM) / 2, syM = (mh - shM) / 2;
+        ctx.drawImage(mapRec.img, sxM, syM, swM, shM, 0, 0, W, H);
       } else {
-        var mapRec = getImg(mapFiles[S.currentDistrict] || mapFiles.sakura);
-        if (mapRec && mapRec.ok) {
-          var mw = mapRec.img.naturalWidth || mapRec.img.width || 1024;
-          var mh = mapRec.img.naturalHeight || mapRec.img.height || 1024;
-          var scaleM = Math.max(W / mw, H / mh);
-          var swM = W / scaleM, shM = H / scaleM;
-          var sxM = (mw - swM) / 2, syM = (mh - shM) / 2;
-          ctx.drawImage(mapRec.img, sxM, syM, swM, shM, 0, 0, W, H);
-        } else {
-          var gFallback = ctx.createLinearGradient(0, 0, 0, H);
-          gFallback.addColorStop(0, isNight ? '#1e1b4b' : '#93c5fd');
-          gFallback.addColorStop(0.45, isNight ? '#581c87' : '#fde2f3');
-          gFallback.addColorStop(1, isNight ? '#0f172a' : '#f3dfd4');
-          ctx.fillStyle = gFallback;
-          ctx.fillRect(0, 0, W, H);
-        }
+        var gFallback = ctx.createLinearGradient(0, 0, 0, H);
+        gFallback.addColorStop(0, isNight ? '#1e1b4b' : '#93c5fd');
+        gFallback.addColorStop(0.45, isNight ? '#581c87' : '#fde2f3');
+        gFallback.addColorStop(1, isNight ? '#0f172a' : '#f3dfd4');
+        ctx.fillStyle = gFallback;
+        ctx.fillRect(0, 0, W, H);
       }
 
       // 2. 按当前街区专属坐标与纵深 Y 排序绘制全部 7 家手绘立绘店铺 + 穿插双层行人！
@@ -825,26 +728,24 @@
         catMap={};catalogList=cl;
         for (i = 0; i < cl.length; i++) catMap[cl[i].key] = cl[i];
       }
-      if (S.currentDistrict !== 'nightmarket') {
-        var distUnlocked = !!S.unlockedDist[S.currentDistrict];
-        var curSlots = getSlots(S.currentDistrict);
-        var drawList = [];
-        for (i = 0; i < curSlots.length && i < dShops.length; i++) {
-          drawList.push({ sh: dShops[i], slot: curSlots[i], y: curSlots[i].y + curSlots[i].h });
-        }
-        drawList.sort(function (a, b) { return a.y - b.y; });
-
-        var drewT0 = false;
-        for (i = 0; i < drawList.length; i++) {
-          if (!drewT0 && drawList[i].slot.tier === 1) {
-            drawWalkers(0, nowSec);
-            drewT0 = true;
-          }
-          drawShopBuilding(drawList[i].sh, S.shops[drawList[i].sh.id] || { owned: false, level: 0, staffIds: [] }, drawList[i].slot, catMap, nowSec, isNight, distUnlocked);
-        }
-        if (!drewT0) drawWalkers(0, nowSec);
-        drawWalkers(1, nowSec);
+      var distUnlocked = !!S.unlockedDist[S.currentDistrict];
+      var curSlots = getSlots(S.currentDistrict);
+      var drawList = [];
+      for (i = 0; i < curSlots.length && i < dShops.length; i++) {
+        drawList.push({ sh: dShops[i], slot: curSlots[i], y: curSlots[i].y + curSlots[i].h });
       }
+      drawList.sort(function (a, b) { return a.y - b.y; });
+
+      var drewT0 = false;
+      for (i = 0; i < drawList.length; i++) {
+        if (!drewT0 && drawList[i].slot.tier === 1) {
+          drawWalkers(0, nowSec);
+          drewT0 = true;
+        }
+        drawShopBuilding(drawList[i].sh, S.shops[drawList[i].sh.id] || { owned: false, level: 0, staffIds: [] }, drawList[i].slot, catMap, nowSec, isNight, distUnlocked);
+      }
+      if (!drewT0) drawWalkers(0, nowSec);
+      drawWalkers(1, nowSec);
 
       // 5. 地面金色冲击波、爆发星尘粒子、旋转樱花瓣与飘字
       for (i = shockwaves.length - 1; i >= 0; i--) {

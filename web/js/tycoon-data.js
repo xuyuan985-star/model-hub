@@ -174,8 +174,7 @@
     { id: 'sakura', name: '樱花通学街', sub: '学园烟火与治愈日常', unlockCost: 0, reqPrev: 0, accent: '#ff5c8d', particle: 'sakura' },
     { id: 'akiba', name: '秋叶霓虹街', sub: '二次元圣地与偶像狂欢', unlockCost: 11510, reqPrev: 5, accent: '#38bdf8', particle: 'neon' },
     { id: 'harajuku', name: '原宿潮玩大道', sub: '洛丽塔甜点与街头时尚', unlockCost: 364948, reqPrev: 5, accent: '#a855f7', particle: 'sakura' },
-    { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
-    { id: 'nightmarket', name: '星海夜市游乐坊', sub: '免造店！射靶/手摇茶/砍价互动赢大奖与全街Buff', unlockCost: 0, reqPrev: 0, isArcade: true, accent: '#f43f5e', particle: 'neon' }
+    { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' }
   ];
 
   // ★ 等级里程碑：每 25 级一档，扩到 Lv250（档位骨架已定，倍率待 econ 终稿替换）。

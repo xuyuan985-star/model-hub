@@ -581,8 +581,7 @@
       feverUntil: 0,
 
       currentDistrict: 'sakura',
-      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, nightmarket: true },
-      nmBuffUntil: 0,
+      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false },
       upgMode: 1,
       shops: shops,
       cardStars: {}, // modelKey -> 特训星级 (1~5)
@@ -644,6 +643,7 @@
     for (k in f) if (raw[k] === undefined) raw[k] = f[k];
     raw.shops = Object.assign({}, f.shops, raw.shops || {});
     raw.unlockedDist = Object.assign({}, f.unlockedDist, raw.unlockedDist || {});
+    if (!D.DISTRICTS.some(function (d) { return d.id === raw.currentDistrict; })) raw.currentDistrict = 'sakura';
     for (var i = 0; i < D.SHOPS.length; i++) {
       var sh = D.SHOPS[i], st = raw.shops[sh.id];
       if (!st || !Array.isArray(st.staffIds) || st.staffIds.length !== sh.slots) {
@@ -812,7 +812,6 @@
 
     var temp = 0;
     if (S.feverUntil > now) temp += 0.85;
-    if (S.nmBuffUntil && S.nmBuffUntil > now) temp += 0.40;
     if (S.activeFestival && S.activeFestival.endAt > now) {
       var fd = D.FESTIVALS.filter(function (f) { return f.id === S.activeFestival.id; })[0];
       if (fd && fd.targetCats.indexOf(shopDef.cat) >= 0) {
@@ -1202,17 +1201,11 @@
 
   function patchGoal(now, gps) {
     var hint = doc.getElementById('tyWorldHint');
-    var dist = D.DISTRICTS.find(function (d) { return d.id === S.currentDistrict; });
+    var dist = D.DISTRICTS.find(function (d) { return d.id === S.currentDistrict; }) || D.DISTRICTS[0];
     var shops = D.SHOPS.filter(function (sh) { return sh.district === dist.id; });
     var next = shops.find(function (sh) { return !S.shops[sh.id].owned; });
     var title, detail, progress = 1, cost = 0, target = 'shops';
-    if (dist && dist.isArcade) {
-      var nmLeft = S.nmBuffUntil && S.nmBuffUntil > now ? Math.ceil((S.nmBuffUntil - now) / 1000) : 0;
-      title = nmLeft > 0 ? ('🏮 夜市客流狂潮 +40% (' + nmLeft + 's)') : '🏮 星海夜市 · 点摊位直接开玩';
-      detail = '打开游乐坊菜单 ›';
-      progress = nmLeft > 0 ? Math.min(1, nmLeft / 60) : 1;
-      target = 'shops';
-    } else if (!S.unlockedDist[dist.id]) {
+    if (!S.unlockedDist[dist.id]) {
       var have = districtProgress(dist);
       title = '开拓' + dist.name;
       if (have < dist.reqPrev) {
@@ -1383,9 +1376,9 @@
       '<div class="ty-hud-speech" data-ty="touch-sec">' + esc(line) + '</div>';
 
     if (layer) layer.setAttribute('data-dist', S.currentDistrict || 'sakura');
-    var distIcons = { sakura: '🌸', akiba: '⚡', harajuku: '🎀', skyline: '👑', nightmarket: '🏮' };
+    var distIcons = { sakura: '🌸', akiba: '⚡', harajuku: '🎀', skyline: '👑' };
     distBox.innerHTML = D.DISTRICTS.map(function (d) {
-      var ul = d.isArcade || S.unlockedDist[d.id];
+      var ul = S.unlockedDist[d.id];
       return '<button class="ty-dist-chip' + (S.currentDistrict === d.id ? ' on' : '') + '" data-ty="sel-dist" data-id="' + d.id + '">' +
         (ul ? (distIcons[d.id] || '🌸') : '🔒') + esc(d.name.slice(0, 4)) + '</button>';
     }).join('');
@@ -1398,7 +1391,6 @@
     railHtml += '<button class="ty-rail-btn" data-ty="toggle-zoom"><i>' + (fitAllMode ? '🔍' : '🗺️') + '</i><span>' + (fitAllMode ? '近景' : '全景') + '</span></button>';
     railHtml += '<button class="ty-rail-btn" data-ty="fest-modal"' + (fest ? ' style="border-color:#ec4899;color:#db2777;"' : '') + '><i>🎪</i><span>' + (fest ? Math.ceil((fest.endAt - now) / 1000) + 's' : '祭典') + '</span></button>';
     railHtml += '<button class="ty-rail-btn" data-ty-drawer="quests"><i>📋</i><span>委托</span>' + (qReady ? '<em class="ty-dot" id="tyDotQu">' + qReady + '</em>' : '<em class="ty-dot" id="tyDotQu" hidden></em>') + '</button>';
-    railHtml += '<button class="ty-rail-btn" data-ty="goto-nm"><i>🏮</i><span>夜市</span></button>';
     railHtml += '<button class="ty-rail-btn" data-ty="goto-gacha"><i>🎴</i><span>抽卡台</span></button>';
     railBox.innerHTML = railHtml;
 
@@ -1463,15 +1455,6 @@
         showBanner('🔥 FEVER 狂欢时刻开启！', '全街营收 +85% · 顾客涌入街区！', 'pink');
       }
       patchTop();
-      return;
-    }
-
-    // 1.5) 第五街区「星海夜市」：点击摊位直接开启互动游乐玩法！
-    if (hit.type === 'stall' && hit.stall) {
-      playSfx('claim', 1);
-      if (hit.stall.id === 'shoot') openShootGame();
-      else if (hit.stall.id === 'drink') openDrinkGame();
-      else if (hit.stall.id === 'haggle') openHaggleGame();
       return;
     }
 
@@ -1655,7 +1638,6 @@
     for (i = 0; i < cards.length; i++) cmap[cards[i].key] = cards[i];
     var bb = activeFamilyBondBonus(cards).bonus;
     var dist = D.DISTRICTS.filter(function (d) { return d.id === S.currentDistrict; })[0] || D.DISTRICTS[0];
-    if (dist.isArcade) return htmlNightMarketHub();
     var ul = S.unlockedDist[dist.id];
     var now = Date.now();
     var festOn = S.activeFestival && S.activeFestival.endAt > now;
@@ -2254,284 +2236,6 @@
   var cookGame = null;
   function stopCookRaf() {
     if (cookGame && cookGame.raf) { cancelAnimationFrame(cookGame.raf); cookGame.raf = 0; }
-    if (nmShoot && nmShoot.raf) { cancelAnimationFrame(nmShoot.raf); nmShoot.raf = 0; }
-    if (nmDrink && nmDrink.timer) { clearInterval(nmDrink.timer); nmDrink.timer = 0; }
-  }
-  var nmShoot = null, nmDrink = null, nmHaggle = null;
-
-  // ==================== 第五街区「星海夜市」三大交互游乐玩法 ====================
-  function htmlNightMarketHub() {
-    var now = Date.now();
-    var nmLeft = S.nmBuffUntil && S.nmBuffUntil > now ? Math.ceil((S.nmBuffUntil - now) / 1000) : 0;
-    return '<div class="ty-nm-banner">' +
-      '<b style="font-size:15px;">🏮 星海夜市 · 霓虹游乐坊（纯交互玩法街区）</b>' +
-      '<small>无需等钱造店！直接玩小游戏赚金币、赢奇物盲盒/礼券，更能触发全街 60 秒 +40% 客流狂潮！</small>' +
-      (nmLeft > 0 ? '<div class="ty-tag" style="align-self:flex-start;background:#fef08a;color:#78350f;border-color:#f59e0b;">🔥 夜市客流狂潮生效中：全街 +40%（剩 ' + nmLeft + 's）</div>' : '') +
-    '</div>' +
-    '<div class="ty-card" style="border-color:#f472b6;">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;"><b>🎯 星樱夜市神射手</b><span class="ty-tag" style="color:#be185d;">动作手速 · 25秒</span></div>' +
-      '<div class="ty-muted">实时点射移动的招财猫(+10)、急速金鲤(+30)与连击星(+20)，小心避开炸弹河豚(-15)！高分额外送免费刮卡礼券！</div>' +
-      '<button class="ty-btn pink" data-ty="nm-shoot">🎯 立即开玩神射手</button>' +
-    '</div>' +
-    '<div class="ty-card" style="border-color:#38bdf8;">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;"><b>🧋 手摇特调奶茶坊</b><span class="ty-tag" style="color:#0369a1;">节奏配方 · 25秒</span></div>' +
-      '<div class="ty-muted">按顾客订单顺序快速点击配料摇出限定特调！连出 3 杯以上直接激活全街 60 秒「+40% 夜市客流狂潮」！</div>' +
-      '<button class="ty-btn cyan" data-ty="nm-drink">🧋 立即开玩手摇奶茶</button>' +
-    '</div>' +
-    '<div class="ty-card" style="border-color:#fbbf24;">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;"><b>🏮 神秘摊主砍价会</b><span class="ty-tag" style="color:#b45309;">心理博弈</span></div>' +
-      '<div class="ty-muted">摊主亮出奇物盲盒 / 刮卡礼券 / 尽调卡！观察耐心值狠砍或试探，在摊主翻脸前以超低折扣捡漏拿下！</div>' +
-      '<button class="ty-btn gold" data-ty="nm-haggle">🏮 进入夜市砍价摊</button>' +
-    '</div>';
-  }
-
-  // 玩法①：星樱夜市神射手（25 秒实时 Canvas 射击）
-  function openShootGame() {
-    stopCookRaf();
-    nmShoot = { score: 0, combo: 0, leftMs: 25000, targets: [], fx: [], lastTs: 0, spawnCd: 0, raf: 0, done: false };
-    var html =
-      '<div class="ty-sec-title"><span>🎯 星樱夜市神射手</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
-      '<div class="ty-nm-hud"><span>得分 <b id="tyShScore">0</b></span><span>连击 <b id="tyShCombo">×0</b></span><span>剩余 <b id="tyShTime">25s</b></span></div>' +
-      '<canvas class="ty-shoot-cvs" id="tyShootCvs" width="360" height="250"></canvas>' +
-      '<div class="ty-muted" style="text-align:center;">点击目标发射水弹！🐱+10 · ⭐+20 · 🐠+30 · 🐡炸弹河豚 -15</div>';
-    showModal(html, 'nmshoot');
-    var cvs = doc.getElementById('tyShootCvs');
-    if (!cvs) return;
-    var ctx = cvs.getContext('2d');
-    var W = 360, H = 250;
-    var dpr = Math.min(2, w.devicePixelRatio || 1.5);
-    cvs.width = Math.round(W * dpr); cvs.height = Math.round(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    var POOL = [
-      { icon: '🐱', pts: 10, spd: 72, r: 22, col: '#fde047' },
-      { icon: '⭐', pts: 20, spd: 104, r: 20, col: '#38bdf8' },
-      { icon: '🐠', pts: 30, spd: 138, r: 19, col: '#f472b6' },
-      { icon: '🐡', pts: -15, spd: 86, r: 21, col: '#ef4444', bad: true }
-    ];
-    function spawnTarget() {
-      var lane = Math.floor(Math.random() * 3);
-      var roll = Math.random();
-      var tpl = roll < 0.42 ? POOL[0] : roll < 0.68 ? POOL[1] : roll < 0.85 ? POOL[2] : POOL[3];
-      var dir = Math.random() < 0.5 ? 1 : -1;
-      nmShoot.targets.push({
-        icon: tpl.icon, pts: tpl.pts, bad: !!tpl.bad, col: tpl.col, r: tpl.r,
-        x: dir > 0 ? -24 : W + 24, y: 52 + lane * 74,
-        vx: dir * (tpl.spd + Math.random() * 26), bob: Math.random() * 6
-      });
-    }
-    for (var i0 = 0; i0 < 4; i0++) spawnTarget();
-
-    cvs.addEventListener('pointerdown', function (ev) {
-      if (!nmShoot || nmShoot.done) return;
-      var rect = cvs.getBoundingClientRect();
-      var cx = ((ev.clientX - rect.left) / rect.width) * W;
-      var cy = ((ev.clientY - rect.top) / rect.height) * H;
-      var hitIdx = -1;
-      for (var i = nmShoot.targets.length - 1; i >= 0; i--) {
-        var t = nmShoot.targets[i];
-        var dx = cx - t.x, dy = cy - t.y;
-        if (dx * dx + dy * dy <= (t.r + 14) * (t.r + 14)) { hitIdx = i; break; }
-      }
-      if (hitIdx >= 0) {
-        var tg = nmShoot.targets.splice(hitIdx, 1)[0];
-        if (tg.bad) {
-          nmShoot.combo = 0;
-          nmShoot.score = Math.max(0, nmShoot.score + tg.pts);
-          playSfx('impact', 2); shakeScreen(false);
-          nmShoot.fx.push({ x: tg.x, y: tg.y, txt: '💥-15', col: '#fb7185', life: 0.7 });
-        } else {
-          nmShoot.combo += 1;
-          var add = Math.round(tg.pts * (1 + Math.min(1, (nmShoot.combo - 1) * 0.15)));
-          nmShoot.score += add;
-          playSfx(tg.pts >= 30 ? 'fav' : 'cell', Math.min(4, nmShoot.combo));
-          nmShoot.fx.push({ x: tg.x, y: tg.y, txt: '+' + add, col: tg.col, life: 0.7 });
-        }
-      } else {
-        nmShoot.combo = 0;
-        playSfx('tick', 0);
-        nmShoot.fx.push({ x: cx, y: cy, txt: '💦', col: '#93c5fd', life: 0.45 });
-      }
-      var scEl = doc.getElementById('tyShScore'), cbEl = doc.getElementById('tyShCombo');
-      if (scEl) scEl.textContent = nmShoot.score;
-      if (cbEl) cbEl.textContent = '×' + nmShoot.combo;
-    });
-
-    function loop(ts) {
-      if (!nmShoot || nmShoot.done || curKind() !== 'nmshoot') return;
-      var dt = nmShoot.lastTs ? Math.min(0.05, (ts - nmShoot.lastTs) / 1000) : 0.016;
-      nmShoot.lastTs = ts;
-      nmShoot.leftMs -= dt * 1000;
-      nmShoot.spawnCd -= dt;
-      if (nmShoot.spawnCd <= 0 && nmShoot.targets.length < 7) {
-        spawnTarget();
-        nmShoot.spawnCd = 0.48;
-      }
-      ctx.clearRect(0, 0, W, H);
-      // 3 条霓虹射靶轨道
-      ctx.strokeStyle = 'rgba(244, 114, 182, 0.25)';
-      ctx.lineWidth = 2;
-      for (var li = 0; li < 3; li++) {
-        ctx.beginPath(); ctx.moveTo(0, 74 + li * 74); ctx.lineTo(W, 74 + li * 74); ctx.stroke();
-      }
-      var i;
-      for (i = nmShoot.targets.length - 1; i >= 0; i--) {
-        var tg = nmShoot.targets[i];
-        tg.x += tg.vx * dt; tg.bob += dt * 6;
-        if (tg.x < -36 || tg.x > W + 36) { nmShoot.targets.splice(i, 1); continue; }
-        var yy = tg.y + Math.sin(tg.bob) * 5;
-        ctx.beginPath();
-        ctx.arc(tg.x, yy, tg.r, 0, Math.PI * 2);
-        ctx.fillStyle = tg.bad ? 'rgba(239,68,68,0.28)' : 'rgba(255,255,255,0.16)';
-        ctx.fill();
-        ctx.strokeStyle = tg.col; ctx.lineWidth = 2; ctx.stroke();
-        ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(tg.icon, tg.x, yy + 1);
-      }
-      for (i = nmShoot.fx.length - 1; i >= 0; i--) {
-        var f = nmShoot.fx[i];
-        f.y -= 38 * dt; f.life -= dt;
-        if (f.life <= 0) { nmShoot.fx.splice(i, 1); continue; }
-        ctx.save(); ctx.globalAlpha = Math.min(1, f.life * 1.6);
-        ctx.font = '900 15px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = f.col;
-        ctx.fillText(f.txt, f.x, f.y); ctx.restore();
-      }
-      var tmEl = doc.getElementById('tyShTime');
-      if (tmEl) tmEl.textContent = Math.max(0, Math.ceil(nmShoot.leftMs / 1000)) + 's';
-      if (nmShoot.leftMs <= 0) {
-        nmShoot.done = true;
-        var finalScore = nmShoot.score;
-        nmShoot = null;
-        var baseG = Math.max(10, getBaseGps());
-        var gWin = Math.max(80, Math.round(baseG * (2 + finalScore * 0.09)));
-        S.gold += gWin;
-        addFever(Math.min(40, Math.round(finalScore * 0.15) + 10));
-        var sItems = [{ kind: 'gold', icon: '🪙', val: '+' + fmt(gWin), num: gWin, fmt: 'gold', label: '夜市射靶赏金' }];
-        if (finalScore >= 180) { S.vouchers += 1; sItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '高分刮卡礼券' }); }
-        if (finalScore >= 280) { S.relicBoxes += 1; sItems.push({ kind: 'item', icon: '🏺', val: '×1', label: '神射手奇物盲盒' }); }
-        if (curKind() === 'nmshoot') hideModal();
-        save(); renderHeader();
-        showRewardBurst({
-          badge: '🎯',
-          title: '星樱射靶结算 · ' + finalScore + ' 分！',
-          sub: finalScore >= 180 ? '百发百中！荣获夜市神射手嘉奖！' : '手感火热，下次冲击 180 分赢礼券！',
-          tier: finalScore >= 180 ? 3 : 2,
-          items: sItems
-        });
-        return;
-      }
-      nmShoot.raf = requestAnimationFrame(loop);
-    }
-    nmShoot.raf = requestAnimationFrame(loop);
-  }
-
-  // 玩法②：手摇特调奶茶坊（25 秒配方手速连击，出杯≥3 激活全街 60 秒 +40% 客流狂潮）
-  var DRINK_INGS = [
-    { id: 'straw', icon: '🍓', name: '草莓' }, { id: 'boba', icon: '🧋', name: '珍珠' },
-    { id: 'matcha', icon: '🍵', name: '抹茶' }, { id: 'cream', icon: '🍦', name: '奶盖' },
-    { id: 'lemon', icon: '🍋', name: '柠檬' }, { id: 'peach', icon: '🍑', name: '白桃' },
-    { id: 'pud', icon: '🍮', name: '布丁' }, { id: 'ice', icon: '🧊', name: '冰块' }
-  ];
-  function mkDrinkOrder(cups) {
-    var len = cups >= 3 ? 4 : 3, out = [];
-    for (var i = 0; i < len; i++) out.push(DRINK_INGS[Math.floor(Math.random() * DRINK_INGS.length)]);
-    return out;
-  }
-  function paintDrinkModal() {
-    if (!nmDrink) return;
-    var h =
-      '<div class="ty-sec-title"><span>🧋 手摇特调奶茶坊</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
-      '<div class="ty-nm-hud"><span>已出杯 <b id="tyDrCups">' + nmDrink.cups + '</b></span><span>连击 <b>×' + nmDrink.streak + '</b></span><span>剩余 <b id="tyDrTime">' + nmDrink.leftSec + 's</b></span></div>' +
-      '<div class="ty-muted" style="text-align:center;">按从左到右顺序点击配料制作限定特调！出杯 ≥3 激活全街 <b>60秒 +40%</b> 客流狂潮！</div>' +
-      '<div class="ty-drink-order">' + nmDrink.order.map(function (ing, idx) {
-        var cls = idx < nmDrink.step ? 'done' : idx === nmDrink.step ? 'cur' : '';
-        return '<div class="ty-drink-step ' + cls + '"><span>' + ing.icon + '</span><small style="font-size:9px;font-weight:800;">' + ing.name + '</small></div>';
-      }).join('') + '</div>' +
-      '<div class="ty-drink-pad">' + DRINK_INGS.map(function (ing) {
-        return '<button class="ty-drink-ing" data-ty="nm-drink-ing" data-id="' + ing.id + '"><b>' + ing.icon + '</b><span>' + ing.name + '</span></button>';
-      }).join('') + '</div>';
-    showModal(h, 'nmdrink');
-  }
-  function openDrinkGame() {
-    stopCookRaf();
-    nmDrink = { cups: 0, streak: 0, leftSec: 25, order: mkDrinkOrder(0), step: 0, timer: 0 };
-    paintDrinkModal();
-    nmDrink.timer = setInterval(function () {
-      if (!nmDrink || curKind() !== 'nmdrink') { stopCookRaf(); return; }
-      nmDrink.leftSec -= 1;
-      var tm = doc.getElementById('tyDrTime');
-      if (tm) tm.textContent = Math.max(0, nmDrink.leftSec) + 's';
-      if (nmDrink.leftSec <= 0) {
-        var cups = nmDrink.cups;
-        stopCookRaf();
-        nmDrink = null;
-        var baseG = Math.max(10, getBaseGps());
-        var gWin = Math.max(90, Math.round(baseG * (2 + cups * 3.2)));
-        S.gold += gWin;
-        addFever(Math.min(45, cups * 8 + 8));
-        var dItems = [{ kind: 'gold', icon: '🪙', val: '+' + fmt(gWin), num: gWin, fmt: 'gold', label: '手摇茶营业额' }];
-        if (cups >= 3) {
-          S.nmBuffUntil = Date.now() + 60000;
-          dItems.push({ kind: 'fever', icon: '🏮', val: '+40% 60s', label: '全街夜市客流狂潮' });
-        }
-        if (cups >= 6) {
-          S.gifts.g_daifuku = (S.gifts.g_daifuku || 0) + 1;
-          dItems.push({ kind: 'item', icon: '🍡', val: '×1', label: '限定伴手礼' });
-        }
-        if (curKind() === 'nmdrink') hideModal();
-        save(); renderHeader();
-        showRewardBurst({
-          badge: '🧋',
-          title: '手摇特调收工 · 共出 ' + cups + ' 杯！',
-          sub: cups >= 3 ? '顾客排起长龙！全街激活 60 秒 +40% 夜市客流狂潮！' : '出满 3 杯即可引爆全街客流狂潮，再来一局！',
-          tier: cups >= 3 ? 3 : 2,
-          items: dItems
-        });
-      }
-    }, 1000);
-  }
-
-  // 玩法③：神秘摊主砍价会（心理博弈）
-  function mkHaggleDeal() {
-    var baseG = Math.max(10, getBaseGps());
-    var pool = [
-      { kind: 'box', icon: '🏺', name: '神秘镇店奇物盲盒 ×1', basePrice: Math.max(400, Math.round(baseG * 38)) },
-      { kind: 'voucher', icon: '🎟️', name: '金箔刮刮乐免费礼券 ×1', basePrice: Math.max(300, Math.round(baseG * 28)) },
-      { kind: 'intel', icon: '🕵️', name: '创投尽调情报卡 ×2', basePrice: Math.max(320, Math.round(baseG * 30)) },
-      { kind: 'gift', icon: '🎀', name: '限量秘藏伴手礼 ×2', basePrice: Math.max(260, Math.round(baseG * 24)) }
-    ];
-    var pick = pool[Math.floor(Math.random() * pool.length)];
-    var floor = Math.round(pick.basePrice * (0.42 + Math.random() * 0.16));
-    return { item: pick, price: pick.basePrice, orig: pick.basePrice, floor: floor, patience: 3, line: '“客官眼光真毒！这件宝贝原价 ' + fmt(pick.basePrice) + ' 金，诚心要的话可以聊聊价~”', over: false };
-  }
-  function paintHaggleModal() {
-    if (!nmHaggle) return;
-    var hg = nmHaggle;
-    var disc = Math.round((1 - hg.price / hg.orig) * 100);
-    var hearts = '❤️'.repeat(Math.max(0, hg.patience)) + '🖤'.repeat(Math.max(0, 3 - hg.patience));
-    var h =
-      '<div class="ty-sec-title"><span>🏮 神秘摊主砍价会</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
-      '<div class="ty-haggle-stage">' +
-        '<div style="font-size:42px;line-height:1;">' + hg.item.icon + '</div>' +
-        '<b style="font-size:15.5px;">' + esc(hg.item.name) + '</b>' +
-        '<div class="ty-haggle-hearts" title="摊主耐心值">' + hearts + '</div>' +
-        '<div class="ty-haggle-price">' + fmt(hg.price) + ' 金' + (disc > 0 ? ' <small style="font-size:12px;color:#059669;">(已砍-' + disc + '%)</small>' : '') + '</div>' +
-        '<div class="ty-subbox amber">' + esc(hg.line) + '</div>' +
-      '</div>';
-    if (!hg.over) {
-      h += '<div style="display:flex;gap:7px;">' +
-        '<button class="ty-btn pink" style="flex:1;" data-ty="nm-hag-act" data-a="hard">🔪 狠砍一刀 (-28%)</button>' +
-        '<button class="ty-btn cyan" style="flex:1;" data-ty="nm-hag-act" data-a="soft">🤝 温和试探 (-14%)</button>' +
-      '</div>' +
-      '<button class="ty-btn green" data-ty="nm-hag-act" data-a="buy"' + (S.gold >= hg.price ? '' : ' disabled') + '>💰 立即成交拿下 (' + fmt(hg.price) + '金)</button>';
-    } else {
-      h += '<button class="ty-btn gold" data-ty="nm-haggle">🔄 换下一位神秘摊主</button>';
-    }
-    showModal(h, 'nmhaggle');
-  }
-  function openHaggleGame() {
-    nmHaggle = mkHaggleDeal();
-    paintHaggleModal();
   }
   // 关闭当前页：退一层（有父页就重画父页并恢复它的滚动位置），栈空才真正关掉抽屉回主街
   function hideModal() {
@@ -2862,81 +2566,6 @@
       save(); renderHeader(); renderBody();
       return;
     }
-    if (act === 'goto-nm') {
-      S.currentDistrict = 'nightmarket';
-      playSfx('claim', 1);
-      renderHeader();
-      openDrawer('shops');
-      return;
-    }
-    if (act === 'nm-shoot') { openShootGame(); return; }
-    if (act === 'nm-drink') { openDrinkGame(); return; }
-    if (act === 'nm-haggle') { openHaggleGame(); return; }
-    if (act === 'nm-drink-ing' && nmDrink) {
-      var ingId = b.getAttribute('data-id');
-      var needIng = nmDrink.order[nmDrink.step];
-      if (needIng && ingId === needIng.id) {
-        nmDrink.step += 1;
-        playSfx('cell', nmDrink.step);
-        if (nmDrink.step >= nmDrink.order.length) {
-          nmDrink.cups += 1;
-          nmDrink.streak += 1;
-          nmDrink.order = mkDrinkOrder(nmDrink.cups);
-          nmDrink.step = 0;
-          playSfx('fav', 2);
-          var dPos = btnCenter(b);
-          spawnFloatText(dPos.x, dPos.y - 24, '🧋 出杯! ×' + nmDrink.cups, 'fever');
-        }
-      } else {
-        nmDrink.streak = 0;
-        nmDrink.step = 0;
-        playSfx('impact', 1);
-        toast('😅 配料点错啦，重新摇这一杯！', 0);
-      }
-      paintDrinkModal();
-      return;
-    }
-    if (act === 'nm-hag-act' && nmHaggle && !nmHaggle.over) {
-      var ha = b.getAttribute('data-a'), hg = nmHaggle;
-      if (ha === 'buy') {
-        if (S.gold < hg.price) { toast('金币不足，再砍砍价试试！'); return; }
-        S.gold -= hg.price;
-        hg.over = true;
-        var hItems = [];
-        if (hg.item.kind === 'box') { S.relicBoxes += 1; hItems.push({ kind: 'item', icon: '🏺', val: '×1', label: '镇店奇物盲盒' }); }
-        else if (hg.item.kind === 'voucher') { S.vouchers += 1; hItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '刮刮乐免费礼券' }); }
-        else if (hg.item.kind === 'intel') { S.intelCards += 2; hItems.push({ kind: 'item', icon: '🕵️', val: '×2', label: '创投尽调情报卡' }); }
-        else { S.gifts.g_ribbon = (S.gifts.g_ribbon || 0) + 2; hItems.push({ kind: 'item', icon: '🎀', val: '×2', label: '秘藏伴手礼' }); }
-        hideModal(); save(); renderHeader();
-        showRewardBurst({
-          badge: '🏮',
-          title: '夜市砍价成功捡漏！',
-          sub: '以 ' + fmt(hg.price) + ' 金拿下 ' + hg.item.name,
-          tier: 3,
-          items: hItems
-        });
-        return;
-      }
-      var cut = ha === 'hard' ? 0.28 : 0.14;
-      var targetP = Math.max(Math.round(hg.orig * 0.35), Math.round(hg.price * (1 - cut)));
-      var risk = ha === 'hard' ? (targetP < hg.floor ? 0.85 : 0.42) : (targetP < hg.floor ? 0.55 : 0.18);
-      if (Math.random() < risk) {
-        hg.patience -= 1;
-        playSfx('impact', 1);
-        if (hg.patience <= 0) {
-          hg.over = true;
-          hg.line = '“😤 这价太离谱了！不卖了不卖了，客官去别家逛吧！”';
-        } else {
-          hg.line = '“💢 砍太狠啦！看在你是老顾客的面子上，再给你一次机会！”';
-        }
-      } else {
-        hg.price = targetP;
-        playSfx('fav', 1);
-        hg.line = ha === 'hard' ? '“😱 算你狠！咬牙让步到 ' + fmt(hg.price) + ' 金，不能再低啦！”' : '“😄 爽快人！给你抹个零到 ' + fmt(hg.price) + ' 金，拿走吧？”';
-      }
-      paintHaggleModal();
-      return;
-    }
     // 需求 ⑩：抽卡台改成层内子页（原来是 close() 关掉整层再跳 tab，上下文全丢）
     if (act === 'goto-gacha') { showModal(htmlGachaPage(), 'gacha'); return; }
 
@@ -3059,10 +2688,9 @@
     if (act === 'sel-dist') {
       S.currentDistrict = b.dataset.id;
       var dObj = D.DISTRICTS.filter(function (x) { return x.id === S.currentDistrict; })[0];
-      var isUl = (dObj && dObj.isArcade) || S.unlockedDist[S.currentDistrict];
-      playSfx('tick', isUl ? 1 : 0);
+      playSfx('tick', S.unlockedDist[S.currentDistrict] ? 1 : 0);
       renderHeader(); renderBody();
-      if (!isUl) {
+      if (!S.unlockedDist[S.currentDistrict]) {
         openDrawer('shops');
         if (dObj) toast('🔒 【' + dObj.name + '】待开拓，满足条件即可解锁', 0);
       } else if (dObj) {
