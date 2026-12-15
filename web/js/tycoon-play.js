@@ -1,4 +1,4 @@
-/* tycoon-play.js — 星樱幽巷 · 夜巡奇谭（12层多回合攻防肉鸽 · 动态天气 · 家族羁绊 · 提灯体力防刷奖）
+/* tycoon-play.js — 星樱幽巷 · 夜巡奇谭（12层多回合攻防 · 16条全家族羁绊 · 分类选人 · 5大动态天气 · 5提灯平衡经济）
  * 严格 ES2019，Chrome 91+ / file:// 可用；不用 ?. / ?? / .replaceAll( / .at(；不用 console.*。
  * 加载顺序：必须排在 tycoon.js 之后 —— 加载时同步包一层 w.Tycoon.open/close 与 w.__onBack。
  * 存档：走 tycoon.js 现有的 'tycoon.json'（S.play.dive 懒建，绝不改 freshState）。
@@ -11,11 +11,11 @@
   var STORE = 'tycoon.json';
   var PLAY_VER = 1;
 
-  // ==================== 参数表（全部集中在这里，改数值只改这一处） ====================
+  // ==================== 参数表（5 提灯上限 + 全局 900 天经济对齐） ====================
   var CFG = {
     floors: 12, nodesPerFloor: 3, upgradesPick: 3,
-    // —— 提灯体力（防 10 秒进退无限刷奖）——
-    lanternMax: 3, lanternRegenMs: 600000, // 每 10 分钟恢复 1 盏，上限 3 盏；第 12 层通关返还 1 盏
+    // —— 提灯体力（上限提至 5 盏，恢复间隔 15 分钟/盏，配合单局产出平衡全局经济）——
+    lanternMax: 5, lanternRegenMs: 900000,
     minFullFloor: 4, // 第 4 层起撤退才发放徽章与礼券
     // —— 开局属性（同伴卡转 攻/防/血/灵）——
     hpBase: 92, powerBase: 16, defBase: 5, luckBase: 8,
@@ -33,17 +33,17 @@
     // —— 奖惩 ——
     winPowerGain: 2, winDefGain: 1, powerGrowCap: 50,
     healOnFloorMul: 0.15,
-    treasureRenown: 6, renownPerFloorMul: 3, bossRewardMul: 2.6,
+    treasureRenown: 6, renownPerFloorMul: 3, bossRewardMul: 2.5,
     comboRewardStep: 0.12, comboCap: 5,
     shopCost: 5, shopHealMul: 0.30,
     defeatKeep: 0.35, earlyQuitKeep: 0.20, midQuitKeep: 0.70,
-    // —— 经济（与全局 900 天经济曲线严格对齐；绝不产 diamonds）——
+    // —— 经济（配合 5 提灯容量同步收口单局倍数，杜绝膨胀；绝不产 diamonds）——
     yardstickMult: 1.0,
-    goldSecPerRenown: 10, voucherPerRenown: 55, voucherMaxPerRun: 2,
-    bossClearGoldSec: 120,
-    // —— 局外成长 ——
-    badgeBaseFloor4: 3, badgePerClear: 10,
-    perkCosts: [4, 9, 16, 26, 40], perkGain: { hp: 16, power: 3, def: 2, luck: 2, gold: 3, street: 2.5 },
+    goldSecPerRenown: 7.5, voucherPerRenown: 65, voucherMaxPerRun: 2,
+    bossClearGoldSec: 95,
+    // —— 局外成长（配合 5 提灯平滑拉长成长曲线）——
+    badgeBaseFloor4: 2, badgePerClear: 8,
+    perkCosts: [5, 11, 20, 32, 48], perkGain: { hp: 16, power: 3, def: 2, luck: 2, gold: 2.5, street: 2.5 },
     bossRelicBox: 1, intelOnFloor9: 1,
     // —— 三选一强化池 ——
     upgrades: [
@@ -93,67 +93,158 @@
     { k: 'gold', icon: '🪙', name: '结算强化', desc: '每次第4层以上结算额外 +' + CFG.perkGain.gold + ' 秒稳态收益 / 级' }
   ];
 
-  // 同伴家族元信息与专属合体必杀（选人页 & 编队页明牌展示！）
+  // ==================== 全部 31 家族 → 5 大阵营分类（与 px-pool.js 100% 同步） ====================
+  var CAMPS = [
+    { id: 'frontier', icon: '🌌', name: '星穹先驱', desc: 'GPT/Claude/Gemini/Grok/Perplexity' },
+    { id: 'orient',   icon: '🏮', name: '东方星河', desc: 'DeepSeek/Qwen/Kimi/GLM/Doubao/Seed/MiniMax/Ernie' },
+    { id: 'open',     icon: '⚡', name: '开源极客', desc: 'Llama/Mistral/Code/Chip/Lab/Office/Parcel' },
+    { id: 'art',      icon: '🎨', name: '幻想艺坊', desc: 'Paint/Photo/Director/Film/Music/Forest' },
+    { id: 'realm',    icon: '🌿', name: '秘境星灵', desc: 'Aqua/Solar/Ink/Library/Summit' }
+  ];
+  var CAMP_OF = {
+    GPT: 'frontier', ChatGPT: 'frontier', Claude: 'frontier', Gemini: 'frontier', Grok: 'frontier', Perplexity: 'frontier',
+    DeepSeek: 'orient', Qwen: 'orient', Kimi: 'orient', GLM: 'orient', Doubao: 'orient', Seed: 'orient', MiniMax: 'orient', Ernie: 'orient',
+    Llama: 'open', Mistral: 'open', Code: 'open', Chip: 'open', Lab: 'open', Office: 'open', Parcel: 'open',
+    Paint: 'art', Photo: 'art', Director: 'art', Film: 'art', Music: 'art', Forest: 'art',
+    Aqua: 'realm', Solar: 'realm', Ink: 'realm', Library: 'realm', Summit: 'realm'
+  };
+  var FAM_CN_FB = {
+    GPT: '白龙娘', ChatGPT: '白龙娘', Claude: '克劳德娘', DeepSeek: '鲸鱼娘', Doubao: '豆包',
+    Gemini: '双子娘', Qwen: '千问大小姐', Grok: 'Grok娘', Kimi: '月之暗面娘', GLM: '智谱娘',
+    Seed: 'Seed娘', MiniMax: '海螺娘', Mistral: '米斯特拉尔', Llama: '羊驼娘',
+    Perplexity: '困惑娘', Ernie: '文心娘', Office: '彩窗助理', Chip: '芯片工程师',
+    Forest: '森绘魔女', Paint: '调色师', Director: '片场导演', Film: '光影放映师',
+    Parcel: '云端信使', Lab: '实验室学者', Aqua: '水滴精灵', Summit: '登峰向导',
+    Ink: '青墨书生', Solar: '日轮祭司', Library: '藏书家', Code: '猫耳程序员',
+    Photo: '星空摄影师', Music: '弦乐家'
+  };
+
+  // 全家族专属合体必杀（31 个家族全部有专属台词与独立机制）
   var FAM_ULT = {
-    Gemini:   { famLabel: 'Gemini星轨', cry: '「星轨双影 · 天秤裁决！」', fx: 'renown', tag: '✨ 名声+25%' },
-    Qwen:     { famLabel: 'Qwen霓裳',   cry: '「流云霓裳 · 紫微剑阵！」', fx: 'renown', tag: '✨ 名声+25%' },
-    DeepSeek: { famLabel: 'DeepSeek鲸海', cry: '「深度推理 · 鲸落沧海！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
-    Kimi:     { famLabel: 'Kimi星月',   cry: '「长夜星月 · 无限回响！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
-    Claude:   { famLabel: 'Claude星火', cry: '「温润星火 · 苍穹共鸣！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
-    Doubao:   { famLabel: 'Doubao甜心', cry: '「萌力超频 · 甜心风暴！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
-    GPT:      { famLabel: 'GPT矩阵',    cry: '「全知矩阵 · 创世光束！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' }
+    Gemini:     { cry: '「星轨双影 · 天秤裁决！」', fx: 'renown', tag: '✨ 名声+25%' },
+    Qwen:       { cry: '「流云霓裳 · 紫微剑阵！」', fx: 'renown', tag: '✨ 名声+25%' },
+    Ernie:      { cry: '「锦绣华章 · 丹青破邪！」', fx: 'renown', tag: '✨ 名声+25%' },
+    Perplexity: { cry: '「真理探针 · 溯源绝杀！」', fx: 'renown', tag: '✨ 名声+25%' },
+    Ink:        { cry: '「青墨点睛 · 山河镇魂！」', fx: 'renown', tag: '✨ 名声+25%' },
+    Library:    { cry: '「万卷星典 · 禁书解印！」', fx: 'renown', tag: '✨ 名声+25%' },
+    DeepSeek:   { cry: '「深度推理 · 鲸落沧海！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    Kimi:       { cry: '「长夜星月 · 无限回响！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    GLM:        { cry: '「智谱星图 · 算力重构！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    Mistral:    { cry: '「疾风骤起 · 苍穹回旋！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    Code:       { cry: '「零秒编译 · 递归连斩！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    Film:       { cry: '「帧率超频 · 光影定格！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    Parcel:     { cry: '「极速星邮 · 破空投递！」', fx: 'energy', tag: '⚡ 返还1格必杀' },
+    Claude:     { cry: '「温润星火 · 苍穹共鸣！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    Doubao:     { cry: '「萌力超频 · 甜心风暴！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    Seed:       { cry: '「萌芽新生 · 翡翠治愈！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    MiniMax:    { cry: '「海螺潮音 · 碧海安魂！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    Aqua:       { cry: '「清泉涌动 · 镜水净邪！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    Music:      { cry: '「月夜弦歌 · 治愈协奏！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    Forest:     { cry: '「森罗画境 · 秘林庇护！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    Office:     { cry: '「彩窗整备 · 效率拉满！」', fx: 'heal',   tag: '❤️ 全队回血22%' },
+    GPT:        { cry: '「全知矩阵 · 创世光束！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    ChatGPT:    { cry: '「白龙吐息 · 矩阵天罚！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Grok:       { cry: '「星舰跃迁 · 叛逆重炮！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Llama:      { cry: '「群峰奔袭 · 开源冲锋！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Chip:       { cry: '「算力超频 · 硅基爆裂！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Lab:        { cry: '「量子坍缩 · 实验清场！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Paint:      { cry: '「星彩绘卷 · 绚烂爆破！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Photo:      { cry: '「星穹快门 · 闪光封印！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Director:   { cry: '「全场开机 · 高燃大戏！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Solar:      { cry: '「日轮天照 · 炽焰净化！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' },
+    Summit:     { cry: '「绝顶俯冲 · 破峰重击！」', fx: 'power',  tag: '⚔️ 本局攻+3防+1' }
   };
   function famOf(c) {
-    return (c && c.waifu && c.waifu.fam) ? c.waifu.fam : 'GPT';
+    var f = (c && c.waifu && c.waifu.fam) ? c.waifu.fam : 'GPT';
+    return f === 'ChatGPT' ? 'GPT' : f;
+  }
+  function campOfFam(fam) {
+    return CAMP_OF[fam] || 'frontier';
+  }
+  function campObjOf(cid) {
+    for (var i = 0; i < CAMPS.length; i++) if (CAMPS[i].id === cid) return CAMPS[i];
+    return CAMPS[0];
+  }
+  function famLabelOf(fam) {
+    var cn = (w.PX_CHAR && w.PX_CHAR[fam]) || FAM_CN_FB[fam] || fam;
+    return cn;
   }
   function ultSpecOf(c) {
     var fam = famOf(c);
-    return FAM_ULT[fam] || FAM_ULT.GPT;
+    var sp = FAM_ULT[fam] || FAM_ULT.GPT;
+    return { fam: fam, famLabel: famLabelOf(fam), cry: sp.cry, fx: sp.fx, tag: sp.tag };
   }
   function famBadgeHtml(c) {
     var fam = famOf(c);
-    var sp = FAM_ULT[fam] || FAM_ULT.GPT;
-    return '<span class="p2-fam-tag fam-' + esc(fam) + '">' + esc(sp.famLabel) + '</span>';
+    var camp = campOfFam(fam);
+    return '<span class="p2-fam-tag camp-' + esc(camp) + '">' + esc(famLabelOf(fam)) + '</span>';
   }
 
-  // 6 大夜巡同伴组合羁绊（明牌列出激活条件、实时进度与真实战斗效果）
+  // ==================== 16 条全家族组合羁绊（覆盖 5 大阵营 + 经典双人/稀有度/星级搭配） ====================
   function evalPartyBonds(cards) {
-    var famCnt = {}, fams = [], ssrPlus = 0, totStars = 0, maxSame = 0, i;
+    var famCnt = {}, campCnt = {}, fams = [], ssrPlus = 0, urCnt = 0, totStars = 0, maxSame = 0, i;
     for (i = 0; i < cards.length; i++) {
       var c = cards[i];
       var fm = famOf(c);
+      var cp = campOfFam(fm);
       if (!famCnt[fm]) { famCnt[fm] = 0; fams.push(fm); }
       famCnt[fm] += 1;
+      campCnt[cp] = (campCnt[cp] || 0) + 1;
       if (famCnt[fm] > maxSame) maxSame = famCnt[fm];
       if (c.rarity === 'SSR' || c.rarity === 'UR') ssrPlus++;
+      if (c.rarity === 'UR') urCnt++;
       totStars += (c.stars || 1);
     }
+    var hasAny = function (arr) {
+      for (var k = 0; k < arr.length; k++) if (famCnt[arr[k]]) return true;
+      return false;
+    };
     var dualOn = !!((famCnt.Gemini && famCnt.DeepSeek) || (famCnt.GPT && famCnt.Claude));
-    var idolOn = !!((famCnt.Doubao && famCnt.Qwen) || (famCnt.Doubao && famCnt.Kimi));
+    var idolOn = !!(hasAny(['Doubao', 'Seed']) && hasAny(['Qwen', 'Kimi', 'MiniMax']));
+    var wildOn = !!(famCnt.Grok && hasAny(['GPT', 'Mistral', 'Llama']));
+    var sageOn = !!(hasAny(['Perplexity', 'Ernie', 'GLM']) && hasAny(['Claude', 'Library', 'Ink']));
+    var cineOn = !!(hasAny(['Director', 'Film', 'Photo']) && hasAny(['Music', 'Paint', 'Forest']));
+    var coreOn = !!(hasAny(['Code', 'Chip']) && hasAny(['DeepSeek', 'GPT', 'Llama', 'Qwen']));
+
     var list = [
-      { id: 'same_fam', on: maxSame >= 2, name: '🌸 同门齐心', cond: '任意同家族 ≥2 位', prog: Math.min(2, maxSame) + '/2', desc: '攻击+6 · 防御+2 · 连击伤+10%' },
-      { id: 'tri_fam', on: fams.length >= 3, name: '🌈 三色协奏', cond: '3 位不同家族角色', prog: Math.min(3, fams.length) + '/3', desc: '灵巧+6 · 克制伤害+12%' },
-      { id: 'star_ace', on: ssrPlus >= 1, name: '👑 星辉王牌', cond: '含 SSR/UR ≥1 位', prog: Math.min(1, ssrPlus) + '/1', desc: '生命+28 · 开局2格必杀' },
-      { id: 'dual_mind', on: dualOn, name: '✨ 智算双璧', cond: 'Gemini+DeepSeek 或 GPT+Claude', prog: dualOn ? '✓' : '待配', desc: '完美克制回复 7% 生命' },
-      { id: 'idol_trio', on: idolOn, name: '🎀 萌音女团', cond: 'Doubao + (Qwen 或 Kimi)', prog: idolOn ? '✓' : '待配', desc: '宝箱/奇遇名声+30% · 护盾+15%' },
-      { id: 'full_star', on: totStars >= 6, name: '🔥 满星共鸣', cond: '全队总星级 ≥6 星', prog: Math.min(6, totStars) + '/6', desc: '全队攻防血灵 ×1.12' }
+      // —— 5 大阵营羁绊（任意 2 位同阵营即激活，让所有 31 家族都有归属！）——
+      { id: 'camp_frontier', on: (campCnt.frontier || 0) >= 2, name: '🌌 星穹议会', cond: '星穹先驱 ≥2 位 (GPT/Claude/Gemini/Grok/Perplexity)', prog: Math.min(2, campCnt.frontier || 0) + '/2', desc: '攻击+8 · 暴击率+10%' },
+      { id: 'camp_orient',   on: (campCnt.orient || 0) >= 2,   name: '🏮 东方星河', cond: '东方星河 ≥2 位 (DeepSeek/Qwen/Kimi/GLM/豆包/Seed/海螺/文心)', prog: Math.min(2, campCnt.orient || 0) + '/2', desc: '防御+4 · 生命+24 · 护盾+18%' },
+      { id: 'camp_open',     on: (campCnt.open || 0) >= 2,     name: '⚡ 开源极客团', cond: '开源极客 ≥2 位 (Llama/Mistral/Code/Chip/Lab/Office/Parcel)', prog: Math.min(2, campCnt.open || 0) + '/2', desc: '攻击+6 · 无视敌方 20% 防御' },
+      { id: 'camp_art',      on: (campCnt.art || 0) >= 2,      name: '🎨 幻想艺坊', cond: '幻想艺坊 ≥2 位 (Paint/Photo/Director/Film/Music/Forest)', prog: Math.min(2, campCnt.art || 0) + '/2', desc: '灵巧+8 · 灵巧打断伤害+20%' },
+      { id: 'camp_realm',    on: (campCnt.realm || 0) >= 2,    name: '🌿 秘境星灵', cond: '秘境星灵 ≥2 位 (Aqua/Solar/Ink/Library/Summit)', prog: Math.min(2, campCnt.realm || 0) + '/2', desc: '防御+3 · 每回合结束自动回血 4%' },
+      // —— 6 大特色组合羁绊 ——
+      { id: 'dual_mind',     on: dualOn, name: '✨ 智算双璧', cond: '双子娘+鲸鱼娘 或 白龙娘+克劳德娘', prog: dualOn ? '✓' : '待配', desc: '完美克制回复 7% 生命' },
+      { id: 'idol_trio',     on: idolOn, name: '🎀 萌音女团', cond: '(豆包/Seed) + (千问/Kimi/海螺)', prog: idolOn ? '✓' : '待配', desc: '宝箱/奇遇名声+30% · 护盾+15%' },
+      { id: 'wild_stars',    on: wildOn, name: '🚀 狂想双星', cond: 'Grok娘 + (白龙娘/米斯特拉尔/羊驼娘)', prog: wildOn ? '✓' : '待配', desc: '破阵突袭伤害+18% · 开局连击+1' },
+      { id: 'sage_duo',      on: sageOn, name: '📚 博闻贤者', cond: '(困惑/文心/智谱) + (克劳德/藏书家/青墨)', prog: sageOn ? '✓' : '待配', desc: '防御+3 · 战后名声+20%' },
+      { id: 'cinema_symphony', on: cineOn, name: '🎬 光影乐章', cond: '(导演/放映/摄影) + (弦乐/调色/森绘)', prog: cineOn ? '✓' : '待配', desc: '灵巧+5 · 合体必杀伤害+20%' },
+      { id: 'compute_core',  on: coreOn, name: '💻 算力核心', cond: '(猫耳程序员/芯片师) + (鲸鱼/白龙/羊驼/千问)', prog: coreOn ? '✓' : '待配', desc: '攻击+7 · 护阵弹反伤害+18%' },
+      // —— 5 大通用构筑羁绊 ——
+      { id: 'same_fam',      on: maxSame >= 2, name: '🌸 同门齐心', cond: '任意同家族 ≥2 位', prog: Math.min(2, maxSame) + '/2', desc: '攻击+7 · 防御+2 · 连击伤+10%' },
+      { id: 'tri_fam',       on: fams.length >= 3, name: '🌈 三色协奏', cond: '3 位互不相同家族角色', prog: Math.min(3, fams.length) + '/3', desc: '灵巧+6 · 克制伤害+12%' },
+      { id: 'star_ace',      on: ssrPlus >= 1, name: '👑 星辉王牌', cond: '队伍含 SSR/UR ≥1 位', prog: Math.min(1, ssrPlus) + '/1', desc: '生命+28 · 开局2格必杀' },
+      { id: 'double_ur',     on: urCnt >= 2, name: '💎 巅峰双皇', cond: '队伍含 UR ≥2 位', prog: Math.min(2, urCnt) + '/2', desc: '攻击+12 · 生命+36 · 必杀伤+15%' },
+      { id: 'full_star',     on: totStars >= 6, name: '🔥 满星共鸣', cond: '3 位总星级 ≥6 星', prog: Math.min(6, totStars) + '/6', desc: '全队攻防血灵 ×1.12' }
     ];
-    var map = {};
-    for (i = 0; i < list.length; i++) if (list[i].on) map[list[i].id] = 1;
-    return { list: list, map: map };
+    var map = {}, active = [];
+    for (i = 0; i < list.length; i++) {
+      if (list[i].on) { map[list[i].id] = 1; active.push(list[i]); }
+    }
+    return { list: list, map: map, active: active };
   }
 
-  // ==================== 4 大动态夜巷环境（每 3 层切换一次，真实影响攻防与视觉粒子） ====================
+  // ==================== 5 大动态随机环境（不锁固定层数，每 1~2 层随机轮换 + 精英/首领战中突发变天！） ====================
   var ENVS = {
     sakura_wind: {
       id: 'sakura_wind', icon: '🌸', name: '樱吹雪夜风',
       short: '灵巧打断+15% · 战后额外回血+4%',
-      banner: '樱瓣随夜风卷过青石巷：灵巧打断伤害 +15%，每场胜后额外回血 +4%！'
+      banner: '樱瓣随夜风卷过青石巷：灵巧打断伤害 +15%，胜后额外回血 +4%！'
     },
     crimson_fog: {
       id: 'crimson_fog', icon: '🌫️', name: '幽巷妖雾',
       short: '敌方攻+12% · 破阵突袭克制暴击+20%',
-      banner: '紫色妖雾弥漫深巷：敌方攻击 +12%，但用「⚡破阵突袭」克制时伤害暴涨 +20%！'
+      banner: '紫色妖雾骤然弥漫：敌方攻击 +12%，用「⚡破阵突袭」克制时伤害暴涨 +20%！'
     },
     thunder_rain: {
       id: 'thunder_rain', icon: '⛈️', name: '紫电夜雨',
@@ -163,26 +254,38 @@
     blood_moon: {
       id: 'blood_moon', icon: '🌕', name: '绯月降临',
       short: '敌方攻防+15% · 名声+30% · 克制满能加速',
-      banner: '绯红满月高悬屋檐：妖灵攻防 +15%，名声获取 +30%，精准克制必杀充能加速！'
+      banner: '绯红满月高悬屋檐：妖灵攻防 +15%，名声获取 +30%，克制必杀充能加速！'
+    },
+    starlight_mist: {
+      id: 'starlight_mist', icon: '🌠', name: '星屑流光夜',
+      short: '每回合必杀+1 · 双方暴击率+15%',
+      banner: '金色流星划破幽巷夜空：每回合结束自动 +1 必杀能量，双方暴击率 +15%！'
     }
   };
-  function envOfFloor(floor) {
-    var f = clampInt(num(floor, 1), 1, CFG.floors);
-    if (f <= 3) return ENVS.sakura_wind;
-    if (f <= 6) return ENVS.crimson_fog;
-    if (f <= 9) return ENVS.thunder_rain;
-    return ENVS.blood_moon;
+  var ENV_IDS = ['sakura_wind', 'crimson_fog', 'thunder_rain', 'blood_moon', 'starlight_mist'];
+  function envById(id) {
+    return (id && ENVS[id]) ? ENVS[id] : ENVS.sakura_wind;
+  }
+  function rollNextEnv(prevId, rndFn) {
+    var pool = [], i;
+    for (i = 0; i < ENV_IDS.length; i++) if (ENV_IDS[i] !== prevId) pool.push(ENV_IDS[i]);
+    var pick = pool[Math.floor(rndFn() * pool.length) % pool.length] || ENV_IDS[0];
+    var dur = rndFn() < 0.55 ? 2 : 1; // 动态持续 1~2 层即变天
+    return { id: pick, dur: dur };
+  }
+  function envOfRun(run) {
+    return envById(run && run.envId);
   }
 
-  // ==================== 7 大妖怪图鉴（普怪 4 种 + 精英 2 种 + 双阶段首领 1 种） ====================
+  // ==================== 7 大妖怪图鉴 ====================
   var MONSTERS = {
-    mob_fox:    { id: 'mob_fox',    kind: 'fight', name: '提灯影妖',   img: 'assets/tycoon/foe_mob.png',    hpMul: 1.00, atkMul: 1.00, defMul: 0.90, intents: [1, 1, 0, 2], tag: '敏捷潜行 · 偏迷雾设伏' },
-    mob_tanuki: { id: 'mob_tanuki', kind: 'fight', name: '铜锣狸侍',   img: 'assets/tycoon/foe_tanuki.png', hpMul: 1.22, atkMul: 0.96, defMul: 1.50, intents: [0, 0, 1, 0], tag: '重甲铁壁 · 偏蓄力猛击' },
+    mob_fox:    { id: 'mob_fox',    kind: 'fight', name: '提灯影妖',     img: 'assets/tycoon/foe_mob.png',    hpMul: 1.00, atkMul: 1.00, defMul: 0.90, intents: [1, 1, 0, 2], tag: '敏捷潜行 · 偏迷雾设伏' },
+    mob_tanuki: { id: 'mob_tanuki', kind: 'fight', name: '铜锣狸侍',     img: 'assets/tycoon/foe_tanuki.png', hpMul: 1.22, atkMul: 0.96, defMul: 1.50, intents: [0, 0, 1, 0], tag: '重甲铁壁 · 偏蓄力猛击' },
     mob_kappa:  { id: 'mob_kappa',  kind: 'fight', name: '幽水河童术师', img: 'assets/tycoon/foe_kappa.png',  hpMul: 0.96, atkMul: 1.12, defMul: 0.95, intents: [2, 2, 0, 1], tag: '妖术法球 · 偏妖术咏唱' },
-    mob_tengu:  { id: 'mob_tengu',  kind: 'fight', name: '绯羽鸦天狗', img: 'assets/tycoon/foe_tengu.png',  hpMul: 0.90, atkMul: 1.24, defMul: 0.85, intents: [1, 0, 1, 2], tag: '双扇高速 · 高攻连击' },
-    elite_blade:{ id: 'elite_blade',kind: 'elite', name: '赤瞳剑姬',   img: 'assets/tycoon/foe_elite.png',  hpMul: 1.52, atkMul: 1.24, defMul: 1.25, intents: [0, 1, 2, 0], tag: '中继精英 · 斩击大师' },
-    elite_oni:  { id: 'elite_oni',  kind: 'elite', name: '雷鼓酒吞鬼将', img: 'assets/tycoon/foe_oni.png',    hpMul: 1.72, atkMul: 1.32, defMul: 1.55, intents: [0, 0, 2, 1], tag: '守关精英 · 雷霆重锤' },
-    boss_fox:   { id: 'boss_fox',   kind: 'boss',  name: '绯月狐仙',   img: 'assets/tycoon/foe_boss.png',   hpMul: 1.78, atkMul: 1.34, defMul: 1.42, intents: [2, 0, 1, 2], tag: '双阶段首领 · 绯月真身' }
+    mob_tengu:  { id: 'mob_tengu',  kind: 'fight', name: '绯羽鸦天狗',   img: 'assets/tycoon/foe_tengu.png',  hpMul: 0.90, atkMul: 1.24, defMul: 0.85, intents: [1, 0, 1, 2], tag: '双扇高速 · 高攻连击' },
+    elite_blade:{ id: 'elite_blade',kind: 'elite', name: '赤瞳剑姬',     img: 'assets/tycoon/foe_elite.png',  hpMul: 1.52, atkMul: 1.22, defMul: 1.28, intents: [0, 1, 2, 0], tag: '中继精英 · 斩击大师' },
+    elite_oni:  { id: 'elite_oni',  kind: 'elite', name: '雷鼓酒吞鬼将', img: 'assets/tycoon/foe_oni.png',    hpMul: 1.72, atkMul: 1.30, defMul: 1.52, intents: [0, 0, 2, 1], tag: '守关精英 · 雷霆重锤' },
+    boss_fox:   { id: 'boss_fox',   kind: 'boss',  name: '绯月狐仙',     img: 'assets/tycoon/foe_boss.png',   hpMul: 1.72, atkMul: 1.30, defMul: 1.38, intents: [2, 0, 1, 2], tag: '双阶段首领 · 绯月真身' }
   };
   var NORMAL_MON_IDS = ['mob_fox', 'mob_tanuki', 'mob_kappa', 'mob_tengu'];
 
@@ -193,9 +296,8 @@
     return MONSTERS.mob_fox;
   }
 
-  // 敌方意图与战术克制系统（真实改写攻防数值：弹反减伤 / 破雾暴击 / 眩晕打断）
   var INTENTS = [
-    { id: 'smash',  icon: '💢', name: '蓄力猛击', counter: 'guard', atkMul: 1.55, hint: '敌方蓄力重击（1.55×伤）！用「🛡️ 护阵反击」可减伤88%并弹反高额反伤！' },
+    { id: 'smash',  icon: '💢', name: '蓄力猛击', counter: 'guard', atkMul: 1.55, hint: '敌方蓄力重击（1.55×伤）！用「🛡️ 护阵反击」可减伤85%并弹反高额反伤！' },
     { id: 'ambush', icon: '🌫️', name: '迷雾设伏', counter: 'rush',  atkMul: 1.15, hint: '敌方隐入迷雾（闪避非突袭）！用「⚡ 破阵突袭」可破雾必暴击并破甲！' },
     { id: 'hex',    icon: '🔮', name: '妖术咏唱', counter: 'feint', atkMul: 1.28, hint: '敌方正在咏唱穿甲妖术！用「🍀 灵巧打断」可直接眩晕敌人使其本回合无法攻击！' }
   ];
@@ -203,7 +305,7 @@
   var KIND = {
     fight: { icon: '🏮', name: '幽巷妖灵', desc: '多回合攻防交锋' },
     elite: { icon: '⚔️', name: '精英强敌', desc: '高额名声与祝福' },
-    boss:  { icon: '👑', name: '绯月狐仙', desc: '双阶段幽巷之主 · 击败必得奇物盲盒 + 120s 金币 + 返还提灯！' },
+    boss:  { icon: '👑', name: '绯月狐仙', desc: '双阶段幽巷之主 · 击败必得奇物盲盒 + 95s 金币 + 返还提灯！' },
     treasure: { icon: '🎁', name: '遗落宝箱', desc: '白得名声与必杀充能' },
     shop:  { icon: '🍜', name: '夜市热汤摊', desc: '用名声回复生命' },
     event: { icon: '🦊', name: '幽巷奇遇', desc: '随机事件，二选一' }
@@ -256,11 +358,11 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
-  // ==================== 存档与提灯体力自动回复 ====================
+  // ==================== 存档与 5 提灯体力自动回复 ====================
   function freshDive() {
     return {
       best: 0, runs: 0, clears: 0, badge: 0,
-      lanterns: CFG.lanternMax, nextLanternAt: Date.now() + CFG.lanternRegenMs,
+      lanterns: CFG.lanternMax, nextLanternAt: Date.now() + CFG.lanternRegenMs, lanternCapVer: 2,
       perks: { street: 0, hp: 0, power: 0, def: 0, luck: 0, gold: 0 },
       bossBags: 0, run: null
     };
@@ -303,6 +405,11 @@
     d.badge = Math.max(0, Math.floor(num(d.badge, 0)));
     d.bossBags = Math.max(0, Math.floor(num(d.bossBags, 0)));
     if (typeof d.lanterns !== 'number' || !isFinite(d.lanterns)) d.lanterns = CFG.lanternMax;
+    // 老存档从 3 盏上限无缝升级至 5 盏时赠送 +2 盏差额体验
+    if (!d.lanternCapVer || d.lanternCapVer < 2) {
+      d.lanterns = Math.min(CFG.lanternMax, d.lanterns + 2);
+      d.lanternCapVer = 2;
+    }
     if (typeof d.nextLanternAt !== 'number' || !isFinite(d.nextLanternAt)) d.nextLanternAt = Date.now() + CFG.lanternRegenMs;
     syncLanterns(d);
     var pk = (d.perks && typeof d.perks === 'object') ? d.perks : {};
@@ -318,8 +425,8 @@
     d.run = normRun(d.run);
     return d;
   }
-  function calcFoeStats(floor, mon) {
-    var env = envOfFloor(floor);
+  function calcFoeStats(floor, mon, envId) {
+    var env = envById(envId);
     var baseHp = (CFG.foeHpBase + (floor - 1) * CFG.foeHpPerFl) * Math.pow(CFG.foeHpGrow, floor - 1);
     var baseAtk = CFG.foeAtkBase + (floor - 1) * CFG.foeAtkPerFl;
     var baseDef = CFG.foeDefBase + (floor - 1) * CFG.foeDefPerFl;
@@ -336,6 +443,8 @@
     var floor = Math.floor(num(r.floor, 1));
     if (!(floor >= 1 && floor <= CFG.floors)) return null;
     var seed = (Math.floor(num(r.seed, 1)) || 1);
+    var envId = (r.envId && ENVS[r.envId]) ? r.envId : ENV_IDS[(seed + floor) % ENV_IDS.length];
+    var envLeft = clampInt(num(r.envLeft, 1), 1, 3);
     var nodes = [], i;
     if (r.nodes && r.nodes.length) {
       for (i = 0; i < r.nodes.length; i++) {
@@ -345,7 +454,7 @@
         if (!KIND[k]) k = 'fight';
         var monId = (n.monId && MONSTERS[n.monId]) ? n.monId : (k === 'boss' ? 'boss_fox' : k === 'elite' ? (floor >= 9 ? 'elite_oni' : 'elite_blade') : NORMAL_MON_IDS[(floor + i) % NORMAL_MON_IDS.length]);
         var mon = MONSTERS[monId];
-        var fs = calcFoeStats(floor, mon);
+        var fs = calcFoeStats(floor, mon, envId);
         var hpM = Math.max(20, Math.round(num(n.hpMax, fs.hpMax)));
         var hpC = clampInt(num(n.hp, hpM), 0, hpM);
         if (hpC <= 0 && !n.done) hpC = hpM;
@@ -364,7 +473,7 @@
         });
       }
     }
-    if (!nodes.length) nodes = genNodesFor(seed, floor);
+    if (!nodes.length) nodes = genNodesFor(seed, floor, envId);
     var hpMax = Math.max(1, Math.round(num(r.hpMax, CFG.hpBase)));
     var hp = Math.max(0, Math.min(hpMax, Math.round(num(r.hp, hpMax))));
     if (!(hp > 0)) return null;
@@ -403,7 +512,7 @@
       winPwr: Math.max(0, num(r.winPwr, 0)),
       ult: clampInt(num(r.ult, 1), 0, 3),
       bonds: (r.bonds && typeof r.bonds === 'object') ? r.bonds : {},
-      lastEnvId: String(r.lastEnvId || '')
+      envId: envId, envLeft: envLeft
     };
   }
   function ensurePlay() {
@@ -517,7 +626,7 @@
     return '<span class="p2-ava p2-ava-ph">' + esc((c && c.name) ? c.name.charAt(0) : '？') + '</span>';
   }
 
-  // ==================== 编队与属性汇总 ====================
+  // ==================== 编队与 16 条羁绊汇总 ====================
   var partySel = [null, null, null], partyInited = false;
   function partyKeys() {
     var out = [];
@@ -566,10 +675,20 @@
       luck += Math.round((CFG.cardLuckW[r] || CFG.cardLuckW.R) * sm);
     }
     var bonds = evalPartyBonds(cards);
-    if (bonds.map.same_fam) { power += 6; def += 2; }
-    if (bonds.map.tri_fam) luck += 6;
-    if (bonds.map.star_ace) hpMax += 28;
-    if (bonds.map.full_star) {
+    var bm = bonds.map;
+    if (bm.camp_frontier) power += 8;
+    if (bm.camp_orient) { def += 4; hpMax += 24; }
+    if (bm.camp_open) power += 6;
+    if (bm.camp_art) luck += 8;
+    if (bm.camp_realm) def += 3;
+    if (bm.same_fam) { power += 7; def += 2; }
+    if (bm.tri_fam) luck += 6;
+    if (bm.sage_duo) def += 3;
+    if (bm.cinema_symphony) luck += 5;
+    if (bm.compute_core) power += 7;
+    if (bm.star_ace) hpMax += 28;
+    if (bm.double_ur) { power += 12; hpMax += 36; }
+    if (bm.full_star) {
       hpMax = Math.round(hpMax * 1.12);
       power = Math.round(power * 1.12);
       def = Math.round(def * 1.12);
@@ -578,40 +697,56 @@
     return { hpMax: Math.max(1, Math.round(hpMax)), power: Math.round(power), def: Math.round(def), luck: Math.round(luck), cards: cards, bonds: bonds };
   }
 
-  // ==================== 楼层节点生成（7 种妖怪差异分布 + 动态天气） ====================
+  // 计算将某角色放入 pickerSlot 后能「新增激活」的羁绊列表（用于选人页智能高亮！）
+  function previewAddedBonds(slot, candKey) {
+    var baseCards = [], nextCards = [], i;
+    for (i = 0; i < 3; i++) {
+      if (i === slot) continue;
+      var bc = partySel[i] ? getCard(partySel[i]) : null;
+      if (bc) { baseCards.push(bc); nextCards.push(bc); }
+    }
+    var cc = getCard(candKey);
+    if (cc) nextCards.push(cc);
+    var b0 = evalPartyBonds(baseCards).map;
+    var b1 = evalPartyBonds(nextCards).active;
+    var added = [];
+    for (i = 0; i < b1.length; i++) if (!b0[b1[i].id]) added.push(b1[i]);
+    return added;
+  }
+
+  // ==================== 楼层节点生成 ====================
   function pickMonsterIntent(mon, rnd) {
     var arr = (mon && mon.intents && mon.intents.length) ? mon.intents : [0, 1, 2];
     return arr[Math.floor(rnd() * arr.length) % arr.length];
   }
-  function mkCombatNode(id, kind, floor, monId, renown, rnd) {
+  function mkCombatNode(id, kind, floor, monId, renown, rnd, envId) {
     var mon = MONSTERS[monId] || MONSTERS.mob_fox;
-    var fs = calcFoeStats(floor, mon);
+    var fs = calcFoeStats(floor, mon, envId);
     return {
       id: id, kind: kind, done: false, monId: mon.id,
       hp: fs.hpMax, hpMax: fs.hpMax, atk: fs.atk, def: fs.def,
       renown: Math.max(2, Math.round(renown)),
       ev: 0, intent: pickMonsterIntent(mon, rnd), turn: 1,
-      bossPhase: kind === 'boss' ? 1 : 1, lastLog: ''
+      bossPhase: 1, lastLog: ''
     };
   }
-  function genNodesFor(seed, floor) {
+  function genNodesFor(seed, floor, envId) {
     var rnd = mkRand(((seed >>> 0) ^ Math.imul(floor, 2654435761)) >>> 0);
     var base = floor * CFG.renownPerFloorMul;
     var nodes = [], i;
     if (floor >= CFG.floors) {
-      nodes.push(mkCombatNode('f' + floor + '_0', 'boss', floor, 'boss_fox', base * CFG.bossRewardMul, rnd));
+      nodes.push(mkCombatNode('f' + floor + '_0', 'boss', floor, 'boss_fox', base * CFG.bossRewardMul, rnd, envId));
       return nodes;
     }
-    // 第 5 层「赤瞳剑姬」与第 11 层「雷鼓酒吞鬼将」为必经中继/守关精英
     if (floor === 5 || floor === 11) {
       var eId = floor === 5 ? 'elite_blade' : 'elite_oni';
-      nodes.push(mkCombatNode('f' + floor + '_0', 'elite', floor, eId, base * 1.65, rnd));
+      nodes.push(mkCombatNode('f' + floor + '_0', 'elite', floor, eId, base * 1.65, rnd, envId));
       nodes.push({ id: 'f' + floor + '_1', kind: 'shop', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: 0, intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
       nodes.push({ id: 'f' + floor + '_2', kind: 'event', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: Math.floor(rnd() * CFG.events.length), intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
       return nodes;
     }
     var m0 = NORMAL_MON_IDS[Math.floor(rnd() * NORMAL_MON_IDS.length) % NORMAL_MON_IDS.length];
-    nodes.push(mkCombatNode('f' + floor + '_0', 'fight', floor, m0, base, rnd));
+    nodes.push(mkCombatNode('f' + floor + '_0', 'fight', floor, m0, base, rnd, envId));
     var pool = ['fight', 'fight', 'fight', 'fight', 'fight', 'fight', 'fight',
       'elite', 'elite', 'treasure', 'treasure', 'shop', 'shop', 'shop', 'event', 'event', 'event'];
     for (i = 1; i < CFG.nodesPerFloor; i++) {
@@ -619,10 +754,10 @@
       if (kind === 'elite' && floor < 3) kind = 'fight';
       if (kind === 'fight') {
         var mId = NORMAL_MON_IDS[(NORMAL_MON_IDS.indexOf(m0) + i + Math.floor(rnd() * 3)) % NORMAL_MON_IDS.length];
-        nodes.push(mkCombatNode('f' + floor + '_' + i, 'fight', floor, mId, base, rnd));
+        nodes.push(mkCombatNode('f' + floor + '_' + i, 'fight', floor, mId, base, rnd, envId));
       } else if (kind === 'elite') {
         var elId = floor >= 8 ? 'elite_oni' : 'elite_blade';
-        nodes.push(mkCombatNode('f' + floor + '_' + i, 'elite', floor, elId, base * 1.5, rnd));
+        nodes.push(mkCombatNode('f' + floor + '_' + i, 'elite', floor, elId, base * 1.5, rnd, envId));
       } else if (kind === 'treasure') {
         nodes.push({ id: 'f' + floor + '_' + i, kind: 'treasure', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: CFG.treasureRenown, ev: 0, intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
       } else if (kind === 'shop') {
@@ -659,17 +794,17 @@
   }
 
   // ==================== 环境切换提醒横幅 ====================
-  function triggerEnvBanner(env) {
+  function triggerEnvBanner(env, titlePrefix) {
     if (!opened || !layer || !env) return;
     var old = doc.getElementById('p2EnvBanner');
     if (old && old.parentNode) old.parentNode.removeChild(old);
     var el = doc.createElement('div');
     el.id = 'p2EnvBanner';
     el.className = 'p2-env-banner';
-    el.innerHTML = '<b>⚠️ 夜巷环境异变 · ' + env.icon + ' ' + esc(env.name) + '</b><span>' + esc(env.banner) + '</span>';
+    el.innerHTML = '<b>' + esc(titlePrefix || '⚠️ 动态天气切换') + ' · ' + env.icon + ' ' + esc(env.name) + '</b><span>' + esc(env.banner) + '</span>';
     layer.appendChild(el);
     sfx('flip', 2);
-    w.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2300);
+    w.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2350);
   }
 
   // ==================== 局生命周期 ====================
@@ -692,7 +827,6 @@
         for (i = 0; i < 3 && i < owned.length; i++) keys.push(owned[i].key);
       }
     }
-    // 消耗 1 盏提灯
     var wasFull = d.lanterns >= CFG.lanternMax;
     d.lanterns = Math.max(0, d.lanterns - 1);
     if (wasFull) d.nextLanternAt = Date.now() + CFG.lanternRegenMs;
@@ -700,25 +834,29 @@
     var st = partyStats(keys);
     var sd = Math.floor(num(seed, 0));
     if (!(sd > 0)) sd = ((Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0xffffffff)) >>> 0) || 1;
-    var env1 = envOfFloor(1);
+    var initRnd = mkRand((sd ^ 0x517cc1b7) >>> 0);
+    var initEnvRoll = rollNextEnv('', initRnd);
+    var env1 = envById(initEnvRoll.id);
+    var bm = (st.bonds && st.bonds.map) ? st.bonds.map : {};
     var run = {
       seed: sd, rng: (sd ^ 0x9e3779b9) >>> 0,
       floor: 1, hp: st.hpMax, hpMax: st.hpMax,
       power: st.power, def: st.def, luck: st.luck, shield: 0,
-      renown: 0, combo: 0, party: keys, nodes: genNodesFor(sd, 1), pick: null,
-      log: ['夜巡开始 · 第 1 层（' + env1.name + '）。'], startedAt: Date.now(), phase: 'map', cur: null,
+      renown: 0, combo: bm.wild_stars ? 1 : 0, party: keys,
+      nodes: genNodesFor(sd, 1, env1.id), pick: null,
+      log: ['夜巡开始 · 第 1 层（动态天象：' + env1.name + '）。'], startedAt: Date.now(), phase: 'map', cur: null,
       winPwr: 0,
-      ult: (st.bonds && st.bonds.map && st.bonds.map.star_ace) ? 2 : 1,
-      bonds: (st.bonds && st.bonds.map) ? st.bonds.map : {},
-      lastEnvId: env1.id
+      ult: bm.star_ace ? 2 : 1,
+      bonds: bm,
+      envId: env1.id, envLeft: initEnvRoll.dur
     };
     d.run = run;
     d.runs = Math.floor(num(d.runs, 0)) + 1;
     savePlay();
-    lastResult = null; titleMode = false; pickerSlot = null; seg = 'dive';
+    lastResult = null; titleMode = false; pickerSlot = null; bondCodexMode = false; seg = 'dive';
     if (opened) {
       render();
-      triggerEnvBanner(env1);
+      triggerEnvBanner(env1, '🌙 夜巡启程天象');
     }
     return run;
   }
@@ -752,7 +890,7 @@
     return true;
   }
 
-  // ==================== 真实多回合攻防结算（攻/防/护盾/暴击/眩晕/敌方反击） ====================
+  // ==================== 真实多回合攻防结算（整合 16 条羁绊 + 5 大动态环境 + 战中突发变天） ====================
   function act(kind, opts) {
     var deferRender = !!(opts && opts.deferRender);
     var d = ensurePlay();
@@ -785,14 +923,19 @@
         return { ok: false, reason: 'no-ult' };
       }
 
-      var env = envOfFloor(run.floor);
+      var env = envOfRun(run);
       var mon = monOfNode(node);
       var intent = INTENTS[clampInt(num(node.intent, 0), 0, INTENTS.length - 1)] || INTENTS[0];
       var bonds = run.bonds || {};
       var isCounter = (k !== 'ult') && (intent.counter === k);
       var turnNum = node.turn || 1;
       var envDmgMul = env.id === 'thunder_rain' ? 1.15 : 1.0;
-      var critRate = clamp(0.08, 0.72, 0.08 + run.luck * 0.008 + (env.id === 'thunder_rain' ? 0.12 : 0) + (k === 'feint' ? 0.15 : 0));
+      var openPierce = bonds.camp_open ? 0.80 : 1.0;
+      var critRate = clamp(0.08, 0.78, 0.08 + run.luck * 0.008 +
+        (env.id === 'thunder_rain' ? 0.12 : 0) +
+        (env.id === 'starlight_mist' ? 0.15 : 0) +
+        (bonds.camp_frontier ? 0.10 : 0) +
+        (k === 'feint' ? 0.15 : 0));
 
       var pDmg = 0, isCrit = false, enemyStunned = false, shieldAdd = 0, healAmt = 0;
       var ultTags = [], moveLabel = '', counterNote = '';
@@ -808,7 +951,8 @@
           var sp = ultSpecOf(uc);
           if (!uFxMap[sp.fx]) { uFxMap[sp.fx] = 1; ultTags.push(sp.tag); }
         }
-        pDmg = Math.max(24, Math.round((run.power * 2.75 + run.luck * 0.75) * (1 + run.combo * 0.06) * envDmgMul));
+        var ultBondMul = 1 + (bonds.cinema_symphony ? 0.20 : 0) + (bonds.double_ur ? 0.15 : 0);
+        pDmg = Math.max(24, Math.round((run.power * 2.75 + run.luck * 0.75) * ultBondMul * (1 + run.combo * 0.06) * envDmgMul));
         isCrit = true;
         if (uFxMap.energy) run.ult = Math.min(3, run.ult + 1);
         if (uFxMap.heal) {
@@ -818,12 +962,12 @@
         if (uFxMap.power) { run.power += 3; run.def += 1; }
         if (uFxMap.renown) node._ultRenownBonus = 1;
         run.combo = Math.min(CFG.comboCap, run.combo + 1);
-        enemyStunned = true; // 合体必杀强力压制打断本回合敌方反击！
+        enemyStunned = true;
         counterNote = '压制破甲' + (ultTags.length ? (' · ' + ultTags.join(' ')) : '');
       } else if (k === 'rush') {
         moveLabel = '⚡ 破阵突袭';
-        var effDefR = isCounter ? (node.def * 0.45) : (node.def * 0.72);
-        var multR = isCounter ? (1.55 + (env.id === 'crimson_fog' ? 0.20 : 0) + (bonds.tri_fam ? 0.12 : 0)) : 1.24;
+        var effDefR = (isCounter ? (node.def * 0.45) : (node.def * 0.72)) * openPierce;
+        var multR = (isCounter ? (1.55 + (env.id === 'crimson_fog' ? 0.20 : 0) + (bonds.tri_fam ? 0.12 : 0)) : 1.24) + (bonds.wild_stars ? 0.18 : 0);
         var rawR = run.power * multR * (1 + run.combo * (0.05 + (bonds.same_fam ? 0.04 : 0))) - effDefR;
         isCrit = isCounter || (runRand(run) < critRate);
         if (isCrit && !isCounter) rawR *= 1.32;
@@ -833,12 +977,13 @@
         if (isCounter) counterNote = '破雾暴击！';
       } else if (k === 'guard') {
         moveLabel = '🛡️ 护阵反击';
-        var shBase = Math.round((run.def * 1.45 + run.hpMax * 0.15) * (bonds.idol_trio ? 1.15 : 1.0));
+        var shMul = 1 + (bonds.camp_orient ? 0.18 : 0) + (bonds.idol_trio ? 0.15 : 0);
+        var shBase = Math.round((run.def * 1.45 + run.hpMax * 0.15) * shMul);
         shieldAdd = isCounter ? Math.round(shBase * 1.35) : shBase;
         run.shield = Math.max(run.shield || 0, shieldAdd);
         guardMitigate = isCounter ? 0.85 : 0.45;
-        var multG = isCounter ? (1.35 + (bonds.tri_fam ? 0.12 : 0)) : 0.78;
-        var rawG = (run.power * multG + run.def * 0.7) - node.def * 0.85;
+        var multG = (isCounter ? (1.35 + (bonds.tri_fam ? 0.12 : 0) + (bonds.compute_core ? 0.18 : 0)) : 0.78);
+        var rawG = (run.power * multG + run.def * 0.7) - node.def * 0.85 * openPierce;
         isCrit = runRand(run) < critRate;
         if (isCrit) rawG *= 1.28;
         pDmg = Math.max(5, Math.round(rawG * envDmgMul));
@@ -846,12 +991,11 @@
         if (isCounter) counterNote = '完美弹反！';
       } else if (k === 'feint') {
         moveLabel = '🍀 灵巧打断';
-        var envF = env.id === 'sakura_wind' ? 1.15 : 1.0;
+        var envF = (env.id === 'sakura_wind' ? 1.15 : 1.0) + (bonds.camp_art ? 0.20 : 0);
         var multF = isCounter ? (1.34 + (bonds.tri_fam ? 0.12 : 0)) : 0.92;
-        var rawF = (run.power * 0.82 + run.luck * 0.65) * multF * envF - node.def * 0.7;
+        var rawF = (run.power * 0.82 + run.luck * 0.65) * multF * envF - node.def * 0.7 * openPierce;
         isCrit = runRand(run) < critRate;
         if (isCrit) rawF *= 1.32;
-        // 若敌方处于迷雾设伏而未用破阵突袭，伤害减免 40%
         if (intent.id === 'ambush') rawF *= 0.62;
         pDmg = Math.max(5, Math.round(rawF * envDmgMul));
         run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1));
@@ -867,10 +1011,8 @@
         healAmt += dmHeal;
       }
 
-      // 若敌方迷雾设伏且我方用 guard（非 rush），受迷雾闪避微减伤
       if (k === 'guard' && intent.id === 'ambush') pDmg = Math.max(4, Math.round(pDmg * 0.7));
 
-      // 扣减敌方 HP
       node.hp = Math.max(0, node.hp - pDmg);
       var foeHpAfter = node.hp;
       var phase2Triggered = false;
@@ -887,32 +1029,37 @@
         node.turn = turnNum + 1;
         phase2Triggered = true;
         foeHpAfter = node.hp;
-        node.lastLog = '第' + turnNum + '回合：' + moveLabel + '造成 ' + pDmg + ' 伤害！👑 绯月狐仙觉醒【二阶段·绯月真身】，切换意图为 ' + INTENTS[node.intent].icon + INTENTS[node.intent].name + '！';
+        // 二阶段觉醒同时引动天气异变！
+        var p2Env = rollNextEnv(run.envId, function () { return runRand(run); });
+        run.envId = p2Env.id; run.envLeft = 2;
+        var p2EnvObj = envById(p2Env.id);
+        node.lastLog = '第' + turnNum + '回合：' + moveLabel + '造成 ' + pDmg + ' 伤！👑 绯月狐仙觉醒【绯月真身】，天象突变为 ' + p2EnvObj.icon + p2EnvObj.name + '！';
         run.shield = 0;
         savePlay();
         if (!deferRender) {
           note('👑 击破一阶段！绯月狐仙觉醒【绯月真身】！', 3);
+          triggerEnvBanner(p2EnvObj, '👑 首领引动天象骤变');
           sfx('burst', 2);
           render();
         }
         return {
           ok: true, act: k, round: turnNum, playerDmg: pDmg, isCrit: isCrit, isCounter: isCounter,
           healAmt: healAmt, shieldAdd: shieldAdd, enemyStunned: true, enemyDmg: 0, blockedDmg: 0,
-          enemyAlive: true, phase2Triggered: true, enemyDefeated: false, playerDefeated: false,
+          enemyAlive: true, phase2Triggered: true, shiftedEnv: p2EnvObj, enemyDefeated: false, playerDefeated: false,
           foeHpAfter: foeHpAfter, foeHpMax: node.hpMax, allyHpAfter: run.hp,
           note: '👑 击破一阶段！绯月狐仙进入【绯月真身】！', logLine: node.lastLog, ultTags: ultTags
         };
       }
 
       if (node.hp <= 0) {
-        // 击败敌方！
         enemyDefeated = true;
         node.done = true;
         run.shield = 0;
         var envRenMul = env.id === 'blood_moon' ? 1.30 : 1.0;
+        var bondRenMul = bonds.sage_duo ? 1.20 : 1.0;
         var ultRenMul = node._ultRenownBonus ? 1.25 : 1.0;
         var comboStep = CFG.comboRewardStep + (bonds.same_fam ? 0.10 : 0);
-        var gainW = Math.max(2, Math.round(node.renown * envRenMul * ultRenMul * (1 + run.combo * comboStep)));
+        var gainW = Math.max(2, Math.round(node.renown * envRenMul * bondRenMul * ultRenMul * (1 + run.combo * comboStep)));
         run.renown += gainW;
         if (run.winPwr < CFG.powerGrowCap) {
           var pg = Math.min(CFG.winPowerGain, CFG.powerGrowCap - run.winPwr);
@@ -934,9 +1081,7 @@
           offerPick(run);
           savePlay();
         }
-        if (!deferRender) {
-          if (node.kind !== 'boss') { note('✅ ' + winMsg, 2); sfx('claim', 2); render(); }
-        }
+        if (!deferRender && node.kind !== 'boss') { note('✅ ' + winMsg, 2); sfx('claim', 2); render(); }
         return {
           ok: true, act: k, round: turnNum, playerDmg: pDmg, isCrit: isCrit, isCounter: isCounter,
           healAmt: healAmt, shieldAdd: shieldAdd, enemyStunned: enemyStunned, enemyDmg: 0, blockedDmg: 0,
@@ -953,7 +1098,8 @@
         foeActionTxt = k === 'ult' ? '合体必杀压制，敌方本回合无法出手！' : '敌方咏唱被打断陷入眩晕，本回合跳过攻击！';
       } else {
         var defPierce = intent.id === 'hex' ? 0.5 : (intent.id === 'ambush' ? 0.7 : 1.0);
-        var rawFoe = node.atk * intent.atkMul * envDmgMul - run.def * defPierce;
+        var foeCritMul = (env.id === 'starlight_mist' && runRand(run) < 0.15) ? 1.25 : 1.0;
+        var rawFoe = node.atk * intent.atkMul * envDmgMul * foeCritMul - run.def * defPierce;
         var preMit = Math.max(4, Math.round(rawFoe));
         var afterGuard = guardMitigate > 0 ? Math.max(1, Math.round(preMit * (1 - guardMitigate))) : preMit;
         var shUse = Math.min(run.shield || 0, afterGuard);
@@ -965,7 +1111,25 @@
         foeActionTxt = mon.name + '发动' + intent.icon + intent.name + (blockedDmg > 0 ? ('，格挡 ' + blockedDmg + '，') : '，') + '造成 ' + enemyDmg + ' 伤害！';
       }
 
-      // 敌方切换下一回合意图
+      // 回合末被动：秘境星灵回血 + 星屑流光夜自动充能
+      if (run.hp > 0 && bonds.camp_realm) {
+        var rmHeal = Math.max(2, Math.round(run.hpMax * 0.04));
+        run.hp = Math.min(run.hpMax, run.hp + rmHeal);
+        healAmt += rmHeal;
+      }
+      if (run.hp > 0 && env.id === 'starlight_mist') {
+        run.ult = Math.min(3, (run.ult || 0) + 1);
+      }
+
+      // 动态战中变天：精英/首领战第 3 回合起有 30% 概率突发天气异变！
+      var shiftedEnv = null;
+      if (run.hp > 0 && (node.kind === 'elite' || node.kind === 'boss') && turnNum >= 2 && runRand(run) < 0.30) {
+        var midRoll = rollNextEnv(run.envId, function () { return runRand(run); });
+        run.envId = midRoll.id; run.envLeft = midRoll.dur;
+        shiftedEnv = envById(midRoll.id);
+        foeActionTxt += ' ⚠️ 战局骤变：天象切换为' + shiftedEnv.icon + shiftedEnv.name + '！';
+      }
+
       node.turn = turnNum + 1;
       node.intent = pickMonsterIntent(mon, function () { return runRand(run); });
       node.lastLog = '第' + turnNum + '回合：' + moveLabel + (counterNote ? ('【' + counterNote + '】') : '') + '造成 ' + pDmg + ' 伤；' + foeActionTxt;
@@ -976,12 +1140,15 @@
         defRes = settleRun('defeat', deferRender);
       } else {
         savePlay();
-        if (!deferRender) render();
+        if (!deferRender) {
+          render();
+          if (shiftedEnv) triggerEnvBanner(shiftedEnv, '⚠️ 战中突发变天');
+        }
       }
       return {
         ok: !playerDefeated, act: k, round: turnNum, playerDmg: pDmg, isCrit: isCrit, isCounter: isCounter,
         healAmt: healAmt, shieldAdd: shieldAdd, enemyStunned: enemyStunned, enemyDmg: enemyDmg, blockedDmg: blockedDmg,
-        enemyAlive: true, phase2Triggered: false, enemyDefeated: false, playerDefeated: playerDefeated,
+        enemyAlive: true, phase2Triggered: false, shiftedEnv: shiftedEnv, enemyDefeated: false, playerDefeated: playerDefeated,
         result: defRes, foeHpAfter: foeHpAfter, foeHpMax: node.hpMax, allyHpAfter: run.hp,
         note: node.lastLog, logLine: node.lastLog, ultTags: ultTags
       };
@@ -1034,16 +1201,22 @@
   }
 
   function advanceFloor(run) {
-    var prevEnv = envOfFloor(run.floor);
     if (run.floor < CFG.floors) run.floor = run.floor + 1;
     run.phase = 'map'; run.cur = null; run.shield = 0;
-    run.nodes = genNodesFor(run.seed, run.floor);
     run.pick = null;
-    var nextEnv = envOfFloor(run.floor);
-    if (nextEnv.id !== prevEnv.id) {
-      run.lastEnvId = nextEnv.id;
-      run.log.push('⚠️ 环境异变：' + nextEnv.icon + nextEnv.name + '！');
-      w.setTimeout(function () { triggerEnvBanner(nextEnv); }, 180);
+    // 动态天气倒计时：每 1~2 层随机轮换新环境，不再锁死固定层数！
+    run.envLeft = (run.envLeft || 1) - 1;
+    var shifted = null;
+    if (run.envLeft <= 0) {
+      var roll = rollNextEnv(run.envId, function () { return runRand(run); });
+      run.envId = roll.id;
+      run.envLeft = roll.dur;
+      shifted = envById(roll.id);
+      run.log.push('⚠️ 动态变天：' + shifted.icon + shifted.name + '（预计持续 ' + roll.dur + ' 层）！');
+    }
+    run.nodes = genNodesFor(run.seed, run.floor, run.envId);
+    if (shifted) {
+      w.setTimeout(function () { triggerEnvBanner(shifted, '⚠️ 动态天气变换'); }, 180);
     }
   }
 
@@ -1069,7 +1242,7 @@
     return true;
   }
 
-  // ==================== 阶梯结算（彻底封堵第 1~3 层提前退出刷奖） ====================
+  // ==================== 阶梯结算（5 提灯平衡 + 第 4 层防刷奖门槛） ====================
   function settleRun(mode, silentRender) {
     var d = ensurePlay();
     if (!d) return null;
@@ -1087,7 +1260,6 @@
       pgold = (!earlyQuit && fl >= CFG.minFullFloor) ? Math.floor(Math.max(0, num(d.perks.gold, 0)) * CFG.perkGain.gold * yard) : 0;
       gold = Math.floor(renownGain * yard * CFG.goldSecPerRenown) + pgold + (cleared ? Math.floor(yard * CFG.bossClearGoldSec) : 0);
     }
-    // 阶梯里程碑奖池（仅第4层+开放徽章，第6层/破5层精英保底礼券，第9层情报卡，第12层奇物盒+灯火券+返还提灯）
     var vouchers = 0, relicBoxes = 0, intel = 0, lanternTk = 0, refundLantern = 0;
     if (!earlyQuit) {
       var vByRenown = Math.floor(renownGain / CFG.voucherPerRenown);
@@ -1101,13 +1273,12 @@
       relicBoxes = CFG.bossRelicBox;
       d.bossBags = Math.floor(num(d.bossBags, 0)) + relicBoxes;
       lanternTk = 1;
-      badge = CFG.badgeBaseFloor4 + 6 + CFG.badgePerClear; // 满贯 19 徽章（稳健高回报）
+      badge = CFG.badgeBaseFloor4 + 4 + CFG.badgePerClear; // 通关 14 徽章（适配 5 提灯节奏）
       if (d.lanterns < CFG.lanternMax) { d.lanterns += 1; refundLantern = 1; }
     } else if (fl >= CFG.minFullFloor) {
-      badge = CFG.badgeBaseFloor4 + Math.floor((fl - CFG.minFullFloor) * 0.8);
-      if (mode === 'defeat') badge = Math.max(2, Math.floor(badge * 0.7));
+      badge = CFG.badgeBaseFloor4 + Math.floor((fl - CFG.minFullFloor) * 0.65);
+      if (mode === 'defeat') badge = Math.max(1, Math.floor(badge * 0.7));
     } else {
-      // 第 1~3 层提前撤退 0 徽章；战败仅 1 安慰徽章
       badge = mode === 'defeat' ? 1 : 0;
     }
     d.badge = Math.floor(num(d.badge, 0)) + badge;
@@ -1142,7 +1313,7 @@
         note('🧺 收摊结算：金币 +' + fmt(gold) + ' · 徽章 +' + badge, 2);
         sfx('claim', 1);
       }
-      titleMode = false; pickerSlot = null;
+      titleMode = false; pickerSlot = null; bondCodexMode = false;
       render();
     }
     return res;
@@ -1233,9 +1404,11 @@
     updateDot();
   }
 
-  // ==================== 全屏层与双段回合演出 ====================
+  // ==================== 全屏层、状态与双段回合演出 ====================
   var layer = null;
   var opened = false, seg = 'dive', titleMode = false, pickerSlot = null, lastResult = null;
+  var bondCodexMode = false;
+  var pickerCamp = 'all', pickerFam = 'all';
   var clashLock = false;
   var vfxTimers = [];
 
@@ -1267,7 +1440,6 @@
     pushVfxTimer(function () { if (p.parentNode) p.parentNode.removeChild(p); }, 900);
   }
 
-  // 两阶段真实攻防演出：阶段A（我方差异招式 + 伤害飘字 + 敌血条下降）→ 阶段B（若敌方存活未眩晕：敌方反击扑击 + 猩红爪斩 + 我方受击飘字）
   function playTurnVfx(res, run, cb) {
     var arena = doc.getElementById('p2Arena');
     if (!arena || !res) { if (cb) cb(); return; }
@@ -1314,6 +1486,9 @@
         sfx('claim', 2);
       }
       if (cb) cb();
+      if (res.shiftedEnv) {
+        w.setTimeout(function () { triggerEnvBanner(res.shiftedEnv, res.phase2Triggered ? '👑 首领引动天象骤变' : '⚠️ 战中突发变天'); }, 120);
+      }
     }
 
     function runEnemyCounterPhase(startAt) {
@@ -1329,7 +1504,6 @@
         pushVfxTimer(cleanupAndFinish, startAt + 420);
         return;
       }
-      // 敌方反击扑击 + 猩红爪斩 + 我方飘字
       pushVfxTimer(function () {
         arena.classList.remove('lunge');
         arena.classList.remove('hit');
@@ -1448,7 +1622,7 @@
     cleanupAndFinish();
   }
 
-  // ==================== 舞台环境粒子渲染 ====================
+  // ==================== 5 大动态环境粒子渲染 ====================
   function envParticlesHtml(env) {
     var h = '<div class="p2-env-fx" aria-hidden="true">';
     var i;
@@ -1468,18 +1642,23 @@
       for (i = 0; i < 7; i++) {
         h += '<span class="p2-ember" style="left:' + (10 + i * 13) + '%;animation-delay:' + (i * 0.42).toFixed(2) + 's;"></span>';
       }
+    } else if (env.id === 'starlight_mist') {
+      for (i = 0; i < 9; i++) {
+        h += '<span class="p2-star-drop" style="left:' + (8 + i * 10) + '%;animation-delay:' + (i * 0.24).toFixed(2) + 's;"></span>';
+      }
     }
     h += '</div>';
     return h;
   }
 
-  function viewEnvBar(floor) {
-    var env = envOfFloor(floor);
-    return '<div class="p2-env-bar env-' + env.id + '"><b>' + env.icon + ' ' + env.name + '</b><span>' + env.short + '</span></div>';
+  function viewEnvBar(run) {
+    var env = envOfRun(run);
+    var left = Math.max(1, Math.floor(num(run && run.envLeft, 1)));
+    return '<div class="p2-env-bar env-' + env.id + '"><b>' + env.icon + ' ' + env.name + ' <small style="opacity:0.8;font-weight:700;">(' + left + '层后变天)</small></b><span>' + env.short + '</span></div>';
   }
 
   function viewArena(run, node, foeLabel, intentObj) {
-    var env = envOfFloor(run.floor);
+    var env = envOfRun(run);
     var allies = '';
     var pKeys = (run && run.party && run.party.length) ? run.party : [];
     for (var i = 0; i < pKeys.length && i < 3; i++) {
@@ -1499,7 +1678,7 @@
       '</div>';
     }
     var shieldHtml = (run.shield > 0) ? ('<span class="p2-ally-shield">🛡️ 护盾 ' + run.shield + '</span>') : '';
-    return viewEnvBar(run.floor) +
+    return viewEnvBar(run) +
       '<div class="p2-arena env-' + env.id + (isBoss ? ' boss-stage' : '') + '" id="p2Arena">' +
         envParticlesHtml(env) +
         '<div class="p2-ally-wrap"><div class="p2-arena-side ally">' + allies + '</div>' + shieldHtml + '</div>' +
@@ -1522,7 +1701,7 @@
       '<header class="p2-top">' +
         '<button type="button" class="p2-back" data-p2="back" aria-label="返回">←</button>' +
         '<div class="p2-top-t">🌃 星樱幽巷 · 夜巡奇谭</div>' +
-        '<div class="p2-top-chips"><div class="p2-chip lantern">🌙 <b id="p2Lantern">3/3</b></div><div class="p2-chip">🎖 <b id="p2Badge">0</b></div></div>' +
+        '<div class="p2-top-chips"><div class="p2-chip lantern">🌙 <b id="p2Lantern">5/5</b></div><div class="p2-chip">🎖 <b id="p2Badge">0</b></div></div>' +
       '</header>' +
       '<nav class="p2-segs" id="p2Segs">' +
         '<button type="button" class="p2-seg on" data-p2="seg" data-seg="dive">🌃 夜巡</button>' +
@@ -1556,7 +1735,7 @@
     opened = true;
     layer.hidden = false;
     doc.body.classList.add('p2-open');
-    seg = 'dive'; pickerSlot = null; titleMode = false; lastResult = null;
+    seg = 'dive'; pickerSlot = null; bondCodexMode = false; titleMode = false; lastResult = null;
     render();
     w.setTimeout(function () { if (layer) layer.classList.remove('out'); }, 20);
     return true;
@@ -1566,7 +1745,7 @@
     if (!opened) return;
     opened = false;
     savePlay();
-    pickerSlot = null; lastResult = null;
+    pickerSlot = null; bondCodexMode = false; lastResult = null;
     if (layer) layer.classList.add('out');
     doc.body.classList.remove('p2-open');
     var toasts = doc.getElementById('p2Toasts');
@@ -1576,6 +1755,7 @@
   function handleBack() {
     if (!opened) return false;
     if (pickerSlot != null) { pickerSlot = null; render(); return true; }
+    if (bondCodexMode) { bondCodexMode = false; render(); return true; }
     if (seg === 'perks') { seg = 'dive'; render(); return true; }
     if (lastResult) { lastResult = null; titleMode = true; render(); return true; }
     var d = ensurePlay();
@@ -1605,8 +1785,8 @@
     }
     var activeBondsHtml = '';
     var bEval = evalPartyBonds(pCards);
-    for (var bi1 = 0; bi1 < bEval.list.length; bi1++) {
-      if (bEval.list[bi1].on) activeBondsHtml += '<span class="p2-bond-pill on">' + bEval.list[bi1].name + '</span>';
+    for (var bi1 = 0; bi1 < bEval.active.length; bi1++) {
+      activeBondsHtml += '<span class="p2-bond-pill on">' + bEval.active[bi1].name + '</span>';
     }
     return '<div class="p2-hud ty-card">' +
       '<div class="p2-hud-top">' +
@@ -1652,7 +1832,7 @@
     }
     html += '</div>';
     if (run.floor >= CFG.floors) {
-      html += '<div class="ty-subbox amber">👑 第 12 层双阶段首领【绯月狐仙】：击破一阶段后将觉醒「绯月真身」！彻底击败必得 120s 金币 + 奇物盲盒×1 + 礼券×2 + 情报卡×1 + 灯火券×1 + 返还提灯×1！</div>';
+      html += '<div class="ty-subbox amber">👑 第 12 层双阶段首领【绯月狐仙】：击破一阶段觉醒「绯月真身」并引动天象骤变！击败必得 95s 金币 + 奇物盲盒×1 + 礼券×2 + 情报卡×1 + 灯火券×1 + 返还提灯×1！</div>';
     }
     html += '</div>';
     return html;
@@ -1702,8 +1882,7 @@
       html += actButton('guard', intent.counter === 'guard' ? 'gold' : 'tonal', '🛡️ 护阵反击' + (intent.counter === 'guard' ? ' ★完美弹反' : ''), '护盾 +' + estGuardSh + ' · 克制💢猛击减伤85%并反伤');
       html += actButton('feint', intent.counter === 'feint' ? 'cyan' : 'tonal', '🍀 灵巧打断' + (intent.counter === 'feint' ? ' ★眩晕打断' : ''), '预计伤 ~' + estFeint + ' · 克制🔮妖术直接眩晕跳过敌攻');
       if (node.kind !== 'boss' && (node.turn || 1) === 1) html += actButton('skip', 'tonal', '🚶 绕路避战', '未交手可绕行 · 跳过本层强化');
-      html += '</div>';
-      html += '</div>';
+      html += '</div></div>';
       return html;
     }
     if (node.kind === 'shop') {
@@ -1749,7 +1928,7 @@
       '</button>';
     }
     html += '</div>';
-    html += '<div class="ty-muted">选完自动回复 ' + Math.round(CFG.healOnFloorMul * 100) + '% 生命进入下一层；第 4 层后撤退才发放徽章与阶梯道具。</div>';
+    html += '<div class="ty-muted">选完自动回复 ' + Math.round(CFG.healOnFloorMul * 100) + '% 生命进入下一层；动态天象每 1~2 层随机轮换！</div>';
     html += '</div>';
     return html;
   }
@@ -1775,8 +1954,31 @@
     if (r.refundLantern > 0) html += '<div class="p2-res-row"><span>🌙 通关返还夜巡提灯</span><b>+' + r.refundLantern + '</b></div>';
     html += '<div class="p2-res-row"><span>🎖 徽章点</span><b>+' + r.badge + '</b></div>';
     html += '</div>';
-    html += '<div class="p2-title-acts"><button type="button" class="ty-btn pink" data-p2="retry">🔁 再来一局（消耗1提灯）</button><button type="button" class="ty-btn tonal" data-p2="back">返回标题</button></div>';
+    html += '<div class="p2-title-acts"><button type="button" class="ty-btn pink" data-p2="retry">🔁 再来一局（耗1提灯）</button><button type="button" class="ty-btn tonal" data-p2="back">返回标题</button></div>';
     html += '</div>';
+    return html;
+  }
+
+  // ==================== 16 条完整羁绊图鉴页（按需展开，不占编队主页！） ====================
+  function viewBondCodex() {
+    var st = partyStats(partyKeys());
+    var list = (st.bonds && st.bonds.list) ? st.bonds.list.slice(0) : [];
+    // 已激活的排在最前面
+    list.sort(function (a, b) { return (b.on ? 1 : 0) - (a.on ? 1 : 0); });
+    var activeCnt = (st.bonds && st.bonds.active) ? st.bonds.active.length : 0;
+    var html = '<div class="p2-picker">' +
+      '<div class="p2-picker-head"><span class="ty-sec-title">📖 夜巡全羁绊图鉴 (' + activeCnt + '/' + list.length + ' 已激活)</span><button type="button" class="ty-btn sm tonal" data-p2="back">返回编队</button></div>' +
+      '<div class="ty-muted">覆盖全部 31 家族与 5 大阵营（星穹先驱 / 东方星河 / 开源极客 / 幻想艺坊 / 秘境星灵），选人页可直接按阵营与「✨可凑羁绊」一键筛选！</div>' +
+      '<div class="p2-bond-grid">';
+    for (var i = 0; i < list.length; i++) {
+      var bd = list[i];
+      html += '<div class="p2-bond-card' + (bd.on ? ' on' : '') + '">' +
+        '<div class="p2-bond-card-hd"><span>' + bd.name + '</span><span>' + (bd.on ? '✓已激活' : bd.prog) + '</span></div>' +
+        '<div class="p2-bond-cond">条件：' + esc(bd.cond) + '</div>' +
+        '<div class="p2-bond-eff">' + esc(bd.desc) + '</div>' +
+      '</div>';
+    }
+    html += '</div></div>';
     return html;
   }
 
@@ -1790,8 +1992,8 @@
     var html = '<div class="p2-title">';
     html += '<div class="ty-card p2-hero">' +
       '<div class="p2-hero-t"><span>🌃</span><b>星樱幽巷 · 夜巡奇谭</b></div>' +
-      '<div class="ty-muted">12 层多回合攻防肉鸽（7 种妖怪 · 4 大动态夜巷环境 · 双阶段首领）：按家族搭配 6 大羁绊，识破意图格挡弹反/打断眩晕，攒满 3 格触发出战角色专属三联 Cut-In！</div>' +
-      '<div class="p2-lantern-row"><span>' + esc(lanternTimerStr(d)) + '</span><b>第12层通关返还1盏</b></div>' +
+      '<div class="ty-muted">12 层多回合攻防肉鸽（7 种妖怪 · 5 大动态随机天象 · 16 条全家族羁绊 · 双阶段首领）：读懂意图格挡弹反/打断眩晕，攒满 3 格触发出战角色专属三联 Cut-In！</div>' +
+      '<div class="p2-lantern-row"><span>' + esc(lanternTimerStr(d)) + '</span><b>上限5盏 · 每15分+1 · 通关返1</b></div>' +
       '<div class="p2-hero-stats"><span>🏆 最佳 <b>' + best + '</b> 层</span><span>🌙 夜巡 <b>' + runs + '</b> 次</span><span>👑 通关 <b>' + clears + '</b> 次</span><span>🎖 徽章 <b>' + badge + '</b></span></div>' +
     '</div>';
     if (runMode && run) {
@@ -1804,7 +2006,7 @@
       '</div>';
     } else {
       initParty();
-      html += '<div class="ty-sec-title">👥 同伴三选 <span class="ty-tag">点击看家族与必杀</span></div>';
+      html += '<div class="ty-sec-title">👥 同伴三选 <span class="ty-tag">点击按阵营/羁绊筛选</span></div>';
       html += '<div class="p2-party">';
       for (var i = 0; i < 3; i++) {
         var key = partySel[i];
@@ -1824,19 +2026,22 @@
       }
       html += '</div>';
       var st = partyStats(partyKeys());
-      var bCardsHtml = '';
-      if (st.bonds && st.bonds.list) {
-        for (var bi = 0; bi < st.bonds.list.length; bi++) {
-          var bd = st.bonds.list[bi];
-          bCardsHtml += '<div class="p2-bond-card' + (bd.on ? ' on' : '') + '">' +
-            '<div class="p2-bond-card-hd"><span>' + bd.name + '</span><span>' + (bd.on ? '✓已激活' : bd.prog) + '</span></div>' +
-            '<div class="p2-bond-cond">条件：' + esc(bd.cond) + '</div>' +
-            '<div class="p2-bond-eff">' + esc(bd.desc) + '</div>' +
-          '</div>';
+      var actBonds = (st.bonds && st.bonds.active) ? st.bonds.active : [];
+      var totBonds = (st.bonds && st.bonds.list) ? st.bonds.list.length : 16;
+      // 队伍下方只展示「当前已激活」的羁绊，整洁不杂乱！附带「📖 羁绊图鉴」按钮按需查全表
+      var actHtml = '';
+      if (actBonds.length) {
+        for (var bi = 0; bi < actBonds.length; bi++) {
+          actHtml += '<span class="p2-bond-pill on" title="' + esc(actBonds[bi].desc) + '">' + actBonds[bi].name + ' · ' + esc(actBonds[bi].desc) + '</span>';
         }
+      } else {
+        actHtml = '<span class="ty-muted" style="font-size:11px;">当前未激活羁绊 · 点选角色时可用「✨可凑羁绊」一键筛选</span>';
       }
       html += '<div class="ty-subbox p2-preview">开局战备：❤️血<b>' + st.hpMax + '</b> · ⚔️攻<b>' + st.power + '</b> · 🛡️防<b>' + st.def + '</b> · 🍀灵<b>' + st.luck + '</b>' +
-        '<div class="p2-bond-grid">' + bCardsHtml + '</div>' +
+        '<div class="p2-active-bonds-bar">' +
+          '<div class="p2-active-bonds-list">' + actHtml + '</div>' +
+          '<button type="button" class="p2-codex-btn" data-p2="codex">📖 羁绊图鉴 (' + actBonds.length + '/' + totBonds + ')</button>' +
+        '</div>' +
         (owned.length ? '' : '<br>还没有抽到看板娘：可先空手开始，或去抽卡页试试手气。') + '</div>';
       html += '<div class="p2-title-acts">' +
         '<button type="button" class="ty-btn pink" data-p2="start"' + (d.lanterns > 0 ? '' : ' disabled') + '>' + (d.lanterns > 0 ? '🌙 开始夜巡（耗1提灯）' : '🌙 提灯恢复中') + '</button>' +
@@ -1844,26 +2049,93 @@
       '</div>';
     }
     html += '<div class="ty-card p2-rules"><div class="ty-sec-title">📖 攻防机制与阶梯奖池</div><div class="ty-muted">' +
-      '· <b>真实多回合攻防</b>：敌我均有血量与攻防，敌方存活会反击！🛡️护阵反击克💢猛击（高盾减伤+弹反）、⚡破阵突袭克🌫️迷雾（破甲暴击）、🍀灵巧打断克🔮妖术（直接眩晕敌方跳过反击）<br>' +
-      '· <b>4 大动态环境</b>：1~3层樱吹雪 · 4~6层幽巷妖雾 · 7~9层紫电夜雨 · 10~12层绯月降临，自带粒子动画与战局增益<br>' +
-      '· <b>防浅层刷奖</b>：进场消耗 1 盏夜巡提灯（每10分回1盏），<b>第 4 层前撤退无徽章与礼券</b>；突破第5层精英得礼券、第9层得情报卡、第12层击败双阶段绯月狐仙得奇物盲盒 + 120s金币 + 返还提灯！' +
+      '· <b>真实多回合攻防</b>：敌我均有血量与攻防，敌方存活会反击！🛡️护阵反击克💢猛击（高盾减伤+弹反）、⚡破阵突袭克🌫️迷雾（破甲暴击）、🍀灵巧打断克🔮妖术（眩晕跳过敌攻）<br>' +
+      '· <b>5 大动态随机天象</b>：樱吹雪 / 幽巷妖雾 / 紫电夜雨 / 绯月降临 / 星屑流光夜每 1~2 层随机轮换，精英与首领战还会突发变天！<br>' +
+      '· <b>5 提灯平衡节奏</b>：提灯上限 5 盏（每15分回1盏），<b>第 4 层前撤退无徽章与礼券</b>；破第5层精英得礼券、第9层得情报卡、第12层击败双阶段绯月狐仙得奇物盲盒 + 95s金币 + 返还1提灯！' +
       '</div></div>';
     html += '</div>';
     return html;
   }
 
+  // ==================== 分类选人页（一级阵营/可凑羁绊 + 二级具体家族芯片！） ====================
   function viewPicker() {
     var owned = ownedCards();
     var slot = pickerSlot == null ? 0 : pickerSlot;
     var html = '<div class="p2-picker">';
-    html += '<div class="p2-picker-head"><span class="ty-sec-title">选择第 ' + (slot + 1) + ' 位同伴（标明所属家族与必杀）</span><button type="button" class="ty-btn sm tonal" data-p2="back">取消</button></div>';
+    html += '<div class="p2-picker-head"><span class="ty-sec-title">选择第 ' + (slot + 1) + ' 位同伴</span><button type="button" class="ty-btn sm tonal" data-p2="back">取消</button></div>';
     if (!owned.length) {
       html += '<div class="ty-subbox">还没有抽到看板娘。先去抽卡页试试手气，或直接开始夜巡。</div></div>';
       return html;
     }
+    // 统计各阵营数量、可凑羁绊数量与各家族数量
+    var campCounts = {}, matchCnt = 0, addedMap = {}, i;
+    for (i = 0; i < owned.length; i++) {
+      var oc = owned[i];
+      var cp = campOfFam(famOf(oc));
+      campCounts[cp] = (campCounts[cp] || 0) + 1;
+      var inTeam0 = partySel.indexOf(oc.key) >= 0 && partySel[slot] !== oc.key;
+      var adds = inTeam0 ? [] : previewAddedBonds(slot, oc.key);
+      addedMap[oc.key] = adds;
+      if (adds.length > 0) matchCnt++;
+    }
+    // 一级分类栏：全部 / ✨可凑羁绊 / 5大阵营
+    html += '<div class="p2-filter-row" id="p2CampFilters">' +
+      '<button type="button" class="p2-fchip' + (pickerCamp === 'all' ? ' on' : '') + '" data-p2="fcamp" data-v="all">全部 (' + owned.length + ')</button>' +
+      '<button type="button" class="p2-fchip match' + (pickerCamp === 'match' ? ' on' : '') + '" data-p2="fcamp" data-v="match">✨ 可凑羁绊 (' + matchCnt + ')</button>';
+    for (i = 0; i < CAMPS.length; i++) {
+      var cm = CAMPS[i];
+      var cc = campCounts[cm.id] || 0;
+      if (cc === 0 && pickerCamp !== cm.id) continue;
+      html += '<button type="button" class="p2-fchip' + (pickerCamp === cm.id ? ' on' : '') + '" data-p2="fcamp" data-v="' + cm.id + '">' + cm.icon + ' ' + cm.name + ' (' + cc + ')</button>';
+    }
+    html += '</div>';
+
+    // 先按一级条件过滤
+    var step1 = [];
+    var famCounts = {}, famOrder = [];
+    for (i = 0; i < owned.length; i++) {
+      var c1 = owned[i];
+      var fm1 = famOf(c1);
+      var cp1 = campOfFam(fm1);
+      if (pickerCamp === 'match' && !(addedMap[c1.key] && addedMap[c1.key].length)) continue;
+      if (pickerCamp !== 'all' && pickerCamp !== 'match' && cp1 !== pickerCamp) continue;
+      step1.push(c1);
+      if (!famCounts[fm1]) { famCounts[fm1] = 0; famOrder.push(fm1); }
+      famCounts[fm1]++;
+    }
+    if (pickerFam !== 'all' && !famCounts[pickerFam]) pickerFam = 'all';
+
+    // 二级具体家族芯片栏（超过 1 个家族时显示，一键直达具体家族！）
+    if (famOrder.length > 1) {
+      html += '<div class="p2-filter-row" id="p2FamFilters">' +
+        '<button type="button" class="p2-fchip sub' + (pickerFam === 'all' ? ' on' : '') + '" data-p2="ffam" data-v="all">全部家族</button>';
+      for (i = 0; i < famOrder.length; i++) {
+        var fmKey = famOrder[i];
+        html += '<button type="button" class="p2-fchip sub' + (pickerFam === fmKey ? ' on' : '') + '" data-p2="ffam" data-v="' + esc(fmKey) + '">' + esc(famLabelOf(fmKey)) + ' (' + famCounts[fmKey] + ')</button>';
+      }
+      html += '</div>';
+    }
+
+    // 最终角色列表（可凑羁绊模式自动按新增羁绊数降序排序）
+    var shown = [];
+    for (i = 0; i < step1.length; i++) {
+      if (pickerFam !== 'all' && famOf(step1[i]) !== pickerFam) continue;
+      shown.push(step1[i]);
+    }
+    if (pickerCamp === 'match') {
+      shown.sort(function (a, b) {
+        return ((addedMap[b.key] || []).length - (addedMap[a.key] || []).length);
+      });
+    }
+
+    if (!shown.length) {
+      html += '<div class="ty-subbox">当前分类下没有角色，换个阵营标签看看吧。</div></div>';
+      return html;
+    }
+
     html += '<div class="p2-cards">';
-    for (var i = 0; i < owned.length; i++) {
-      var c = owned[i];
+    for (i = 0; i < shown.length; i++) {
+      var c = shown[i];
       var r = String(c.rarity || 'R');
       var sm = 1 + CFG.starStep * (c.stars - 1);
       var pw = Math.round((CFG.cardPowerW[r] || CFG.cardPowerW.R) * sm + c.score * CFG.scorePowerW);
@@ -1872,11 +2144,20 @@
       var lw = Math.round((CFG.cardLuckW[r] || CFG.cardLuckW.R) * sm);
       var sp = ultSpecOf(c);
       var inTeam = partySel.indexOf(c.key) >= 0 && partySel[slot] !== c.key;
+      var addsC = addedMap[c.key] || [];
+      var synHtml = '';
+      if (addsC.length) {
+        var nmArr = [];
+        for (var ai = 0; ai < addsC.length && ai < 3; ai++) nmArr.push(addsC[ai].name);
+        synHtml = '<span class="p2-card-synergy">✨ 上阵激活：' + esc(nmArr.join(' · ')) + (addsC.length > 3 ? (' 等' + addsC.length + '条') : '') + '</span>';
+      }
+      var campInfo = campObjOf(campOfFam(famOf(c)));
       html += '<button type="button" class="p2-cardrow' + (inTeam ? ' used' : '') + '" data-p2="card" data-key="' + esc(c.key) + '"' + (inTeam ? ' disabled' : '') + '>' +
         avatarHtml(c) +
         '<span class="p2-cardrow-main"><b>' + esc(c.name) + ' ' + famBadgeHtml(c) + '</b>' +
-          '<span class="p2-cardrow-meta"><span class="ty-rar ' + esc(r) + '">' + esc(r) + '</span> ' + starStr(c.stars) + ' · 🌸必杀: ' + esc(sp.tag) + '</span>' +
+          '<span class="p2-cardrow-meta">' + campInfo.icon + campInfo.name + ' · <span class="ty-rar ' + esc(r) + '">' + esc(r) + '</span> ' + starStr(c.stars) + ' · 🌸' + esc(sp.tag) + '</span>' +
           '<span class="p2-cardrow-contrib">⚔️+' + pw + ' · 🛡️+' + df + ' · ❤️+' + hpw + ' · 🍀+' + lw + '</span>' +
+          synHtml +
         '</span>' +
       '</button>';
     }
@@ -1888,7 +2169,7 @@
     var badge = d ? Math.floor(num(d.badge, 0)) : 0;
     var maxLv = CFG.perkCosts.length;
     var html = '<div class="p2-perks"><div class="ty-sec-title">🎖 徽章台 <span class="ty-tag">徽章点 ' + badge + '</span></div>';
-    html += '<div class="ty-muted">深入第 4 层及以上结算可获大量徽章点（通关第 12 层单局 +19 🎖），兑换永久强化跨局保留。</div>';
+    html += '<div class="ty-muted">深入第 4 层及以上结算获徽章点（通关第 12 层单局 +14 🎖），兑换永久强化跨局保留。</div>';
     for (var i = 0; i < PERKS.length; i++) {
       var p = PERKS[i];
       var lv = clampInt(num(d && d.perks ? d.perks[p.k] : 0, 0), 0, maxLv);
@@ -1925,6 +2206,7 @@
     var html = '';
     if (seg === 'perks') html = viewPerks(d);
     else if (pickerSlot != null) html = viewPicker();
+    else if (bondCodexMode) html = viewBondCodex();
     else if (lastResult) html = viewResult(d);
     else if (!d || !d.run) html = viewTitle(d, false);
     else if (titleMode) html = viewTitle(d, true);
@@ -1932,7 +2214,7 @@
     else if (d.run.phase === 'enc' && d.run.cur != null) html = viewEncounter(d, d.run);
     else html = viewMap(d, d.run);
     bodyEl.innerHTML = html;
-    if (seg === 'dive' && d && d.run && !lastResult && pickerSlot == null) {
+    if (seg === 'dive' && d && d.run && !lastResult && pickerSlot == null && !bondCodexMode) {
       var isEarly = d.run.floor < CFG.minFullFloor;
       footEl.innerHTML = isEarly
         ? '<button type="button" class="ty-btn p2-settle p2-settle-warn" data-p2="settle">⚠️ 提前折返（第4层前无徽章 · 仅20%金币）</button>'
@@ -1971,12 +2253,32 @@
     var k = el.getAttribute('data-p2');
     if (k === 'back') {
       if (pickerSlot != null) { pickerSlot = null; render(); return; }
+      if (bondCodexMode) { bondCodexMode = false; render(); return; }
       handleBack();
       return;
     }
     if (k === 'seg') {
       var sg = el.getAttribute('data-seg') === 'perks' ? 'perks' : 'dive';
-      seg = sg; pickerSlot = null;
+      seg = sg; pickerSlot = null; bondCodexMode = false;
+      sfx('nav', 0);
+      render();
+      return;
+    }
+    if (k === 'codex') {
+      bondCodexMode = true;
+      sfx('nav', 0);
+      render();
+      return;
+    }
+    if (k === 'fcamp') {
+      pickerCamp = el.getAttribute('data-v') || 'all';
+      pickerFam = 'all';
+      sfx('nav', 0);
+      render();
+      return;
+    }
+    if (k === 'ffam') {
+      pickerFam = el.getAttribute('data-v') || 'all';
       sfx('nav', 0);
       render();
       return;
@@ -2004,6 +2306,8 @@
     if (k === 'party') {
       pickerSlot = Number(el.getAttribute('data-i'));
       if (!(pickerSlot >= 0 && pickerSlot <= 2)) pickerSlot = 0;
+      pickerCamp = 'all';
+      pickerFam = 'all';
       sfx('nav', 0);
       render();
       return;
@@ -2047,7 +2351,7 @@
 
   // ==================== 对外导出 ====================
   w.TycoonPlay = {
-    version: 2,
+    version: 3,
     open: openGame,
     close: closeGame,
     isOpen: function () { return opened; },

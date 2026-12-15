@@ -1532,3 +1532,123 @@ body.p2-open { overflow: hidden; }
   color: #fef3c7 !important;
   font-size: 12.5px !important;
 }
+
+/* ==================== 13. 精简羁绊栏、选人分类筛选栏与第5种星屑环境 ==================== */
+/* 额外阵营色标（覆盖全部 31 家族） */
+.p2-fam-tag.camp-frontier { background: rgba(59, 130, 246, 0.36); border-color: #93c5fd; color: #dbeafe; }
+.p2-fam-tag.camp-orient   { background: rgba(236, 72, 153, 0.36); border-color: #f9a8d4; color: #fce7f3; }
+.p2-fam-tag.camp-open     { background: rgba(16, 185, 129, 0.36); border-color: #6ee7b7; color: #d1fae5; }
+.p2-fam-tag.camp-art      { background: rgba(168, 85, 247, 0.38); border-color: #d8b4fe; color: #f3e8ff; }
+.p2-fam-tag.camp-realm    { background: rgba(245, 158, 11, 0.36); border-color: #fcd34d; color: #fef3c7; }
+
+/* 精简已激活羁绊条（队伍下方只放已激活项 + 一键查图鉴） */
+.p2-active-bonds-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.16);
+}
+.p2-active-bonds-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.p2-codex-btn {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  background: rgba(180, 83, 9, 0.42);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 900;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.p2-codex-btn:active { transform: scale(0.95); }
+
+/* 选人页：一级阵营分类 + 二级家族筛选芯片 */
+.p2-filter-row {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+}
+.p2-filter-row::-webkit-scrollbar { display: none; }
+.p2-fchip {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(24, 16, 52, 0.78);
+  color: #d8cdf0;
+  font-size: 11px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.p2-fchip.on {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  border-color: #fde047;
+  color: #fff;
+  box-shadow: 0 0 10px rgba(236, 72, 153, 0.45);
+}
+.p2-fchip.sub {
+  padding: 3px 9px;
+  font-size: 10px;
+  background: rgba(15, 10, 34, 0.72);
+}
+.p2-fchip.sub.on {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border-color: #bae6fd;
+}
+.p2-fchip.match { border-color: rgba(251, 191, 36, 0.65); color: #fde68a; }
+.p2-card-synergy {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: rgba(251, 191, 36, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* 第 5 种动态环境：🌠 星屑流光夜 */
+.p2-env-bar.env-starlight_mist {
+  background: linear-gradient(90deg, rgba(49, 46, 129, 0.88), rgba(107, 33, 168, 0.85));
+  border-color: #fde047;
+  color: #fef9c3;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.28);
+}
+.p2-arena.env-starlight_mist {
+  border-color: rgba(253, 224, 71, 0.82);
+  background: radial-gradient(circle at 40% 25%, rgba(250, 204, 21, 0.22), transparent 55%), linear-gradient(180deg, rgba(30, 20, 74, 0.92), rgba(24, 12, 54, 0.96));
+}
+.p2-star-drop {
+  position: absolute;
+  top: -16px;
+  width: 3px;
+  height: 22px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, transparent, #fde047, #ffffff);
+  box-shadow: 0 0 10px #fde047;
+  transform: rotate(28deg);
+  animation: p2StarFall 1.9s linear infinite;
+}
+@keyframes p2StarFall {
+  0% { transform: translate3d(24px, -16px, 0) rotate(28deg); opacity: 0; }
+  20% { opacity: 1; }
+  85% { opacity: 0.9; }
+  100% { transform: translate3d(-66px, 145px, 0) rotate(28deg); opacity: 0; }
+}
