@@ -15,40 +15,77 @@
   --p2-cyan: #38bdf8;
 }
 
-/* ==================== 1. 入口按钮（商业街右下侧悬浮霓虹灯笼勋章） ==================== */
+/* ==================== 1. 入口按钮（第五街道「星海灯会」专属 · 精致夜灯横牌） ==================== */
+#tycoonLayer:not([data-dist="lantern"]) .p2-rail {
+  display: none !important;
+}
 .p2-rail {
   position: absolute;
-  right: 12px;
-  bottom: calc(146px + env(safe-area-inset-bottom, 0px));
-  z-index: 11;
+  left: 12px;
+  bottom: calc(144px + env(safe-area-inset-bottom, 0px));
+  z-index: 12;
   display: flex;
   flex-direction: column;
   gap: 8px;
   pointer-events: none;
+  animation: p2EntryIn 0.28s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+}
+@keyframes p2EntryIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.94); }
+  to { opacity: 1; transform: none; }
 }
 .p2-entry {
   pointer-events: auto;
   position: relative;
-  width: 54px;
-  min-height: 54px;
-  border-radius: 18px;
-  border: 2px solid #f472b6;
-  background: linear-gradient(145deg, rgba(46, 16, 101, 0.94), rgba(131, 24, 67, 0.94));
-  box-shadow: 0 4px 0 #701a4e, 0 0 18px rgba(244, 114, 182, 0.45);
+  min-height: 46px;
+  border-radius: 16px;
+  border: 1.5px solid #fde047;
+  background: linear-gradient(135deg, rgba(34, 17, 74, 0.94), rgba(118, 24, 78, 0.92));
+  box-shadow: 0 5px 16px rgba(15, 8, 36, 0.52), 0 0 14px rgba(253, 224, 71, 0.3);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 4px 0;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
   cursor: pointer;
   color: #fff;
   font-family: var(--sans, system-ui, sans-serif);
-  transition: transform 0.16s cubic-bezier(0.2, 1.3, 0.4, 1);
+  transition: transform 0.16s cubic-bezier(0.2, 1.3, 0.4, 1), box-shadow 0.2s ease;
 }
-.p2-entry i { font-style: normal; font-size: 20px; line-height: 1.05; filter: drop-shadow(0 0 6px rgba(254, 240, 138, 0.7)); }
-.p2-entry span { font-size: 10px; font-weight: 900; color: #fde68a; line-height: 1; letter-spacing: 0.5px; }
-.p2-entry:active { transform: translateY(2px) scale(0.95); }
+.p2-entry-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.28), rgba(46, 16, 101, 0.65));
+  border: 1px solid rgba(253, 224, 71, 0.65);
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 18px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.p2-entry-tx {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+}
+.p2-entry-tx b {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #fef08a;
+  line-height: 1.15;
+  letter-spacing: 0.4px;
+}
+.p2-entry-tx span {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fbcfe8;
+  line-height: 1.15;
+}
+.p2-entry:active { transform: translateY(2px) scale(0.96); }
 .p2-dot {
   position: absolute;
   top: -3px;
@@ -1574,15 +1611,45 @@ body.p2-open { overflow: hidden; }
 }
 .p2-codex-btn:active { transform: scale(0.95); }
 
-/* 选人页：一级阵营分类 + 二级家族筛选芯片 */
+/* 选人页：一级阵营分类 + 二级家族筛选芯片（自动换行，无需横向滑动，手机/桌面一键点选） */
 .p2-filter-row {
   display: flex;
-  gap: 5px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 6px;
   padding: 2px 0 4px;
-  scrollbar-width: none;
 }
-.p2-filter-row::-webkit-scrollbar { display: none; }
+.p2-exch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.p2-exch-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 10px 10px 9px !important;
+  border-color: rgba(251, 191, 36, 0.36) !important;
+}
+.p2-exch-hd {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.p2-exch-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  flex: 0 0 auto;
+}
+.p2-exch-tx { min-width: 0; flex: 1; }
+.p2-exch-tx b { display: block; font-size: 12.5px; color: #fff; line-height: 1.25; }
+.p2-exch-tx small { display: block; font-size: 10px; color: #cbbde2; line-height: 1.3; margin-top: 1px; }
 .p2-fchip {
   flex: 0 0 auto;
   padding: 5px 10px;

@@ -93,6 +93,16 @@
     { k: 'gold', icon: '🪙', name: '结算强化', desc: '每次第4层以上结算额外 +' + CFG.perkGain.gold + ' 秒稳态收益 / 级' }
   ];
 
+  // 徽章常驻补给兑换表（满级强化后徽章永不浪费；严格遵循全局经济规范：星钻仍仅由彩票屋/创投所产出，此处可兑换礼券与情报卡助力赚星钻！）
+  var BADGE_EXCHANGE = [
+    { id: 'gold',          icon: '🪙', name: '商铺稳态补给金', cost: 8,  goldSec: 60, desc: '按已购商铺标尺秒产 ×60s 发放金币' },
+    { id: 'voucher',       icon: '🎟️', name: '刮刮乐礼券 ×1',  cost: 12, desc: '去彩票屋刮卡赢取 💎 星钻与金币' },
+    { id: 'intel',         icon: '🕵️', name: '创投情报卡 ×1',  cost: 14, desc: '去创投所尽调止盈赚取 💎 星钻' },
+    { id: 'box',           icon: '🏺', name: '镇店奇物盲盒 ×1', cost: 26, desc: '开箱升星镇店奇物，永久增幅商业街' },
+    { id: 'lanternTk',     icon: '🏮', name: '五街灯火券 ×1',  cost: 10, desc: '补充星海灯会祈愿/炼金券（上限4）' },
+    { id: 'patrolLantern', icon: '🌙', name: '夜巡提灯 ×1',    cost: 16, desc: '立刻补充 1 盏夜巡提灯（上限5）' }
+  ];
+
   // ==================== 全部 31 家族 → 5 大阵营分类（与 px-pool.js 100% 同步） ====================
   var CAMPS = [
     { id: 'frontier', icon: '🌌', name: '星穹先驱', desc: 'GPT/Claude/Gemini/Grok/Perplexity' },
@@ -1076,7 +1086,7 @@
 
         var clearRes = null;
         if (node.kind === 'boss') {
-          clearRes = settleRun('clear', deferRender);
+          clearRes = settleRun('clear', deferRender, run);
         } else {
           offerPick(run);
           savePlay();
@@ -1137,7 +1147,7 @@
       var playerDefeated = run.hp <= 0;
       var defRes = null;
       if (playerDefeated) {
-        defRes = settleRun('defeat', deferRender);
+        defRes = settleRun('defeat', deferRender, run);
       } else {
         savePlay();
         if (!deferRender) {
@@ -1178,21 +1188,25 @@
       var evs = CFG.events;
       var ev = evs.length ? (evs[Math.floor(num(node.ev, 0)) % evs.length] || evs[0]) : null;
       if (!ev) return null;
-      var mi = /^opt(\d+)$/.exec(k);
-      if (!mi) return null;
-      var oi = Math.floor(num(Number(mi[1]), -1));
-      var opt = ev.opts && ev.opts[oi];
-      if (!opt) return null;
-      if (run.renown < num(opt.cost, 0)) { note('名声不足，选不了这一项', 0); return { ok: false, reason: 'poor' }; }
-      run.renown -= Math.max(0, num(opt.cost, 0));
-      for (var ei = 0; ei < (opt.effects || []).length; ei++) applyEffect(run, opt.effects[ei]);
-      res = { ok: true, act: k, note: ev.name + '：' + opt.label };
+      if (k === 'leave') {
+        res = { ok: true, act: 'leave', note: ev.name + '：转身离开' };
+      } else {
+        var mi = /^opt(\d+)$/.exec(k);
+        if (!mi) return null;
+        var oi = Math.floor(num(Number(mi[1]), -1));
+        var opt = ev.opts && ev.opts[oi];
+        if (!opt) return null;
+        if (run.renown < num(opt.cost, 0)) { note('名声不足，选不了这一项', 0); return { ok: false, reason: 'poor' }; }
+        run.renown -= Math.max(0, num(opt.cost, 0));
+        for (var ei = 0; ei < (opt.effects || []).length; ei++) applyEffect(run, opt.effects[ei]);
+        res = { ok: true, act: k, note: ev.name + '：' + opt.label };
+      }
       node.done = true; run.phase = 'map'; run.cur = null;
       run.log.push('第' + run.floor + '层 · ' + res.note);
       if (run.log.length > 40) run.log.splice(0, run.log.length - 40);
       note('🦊 ' + res.note, 1);
       sfx('claim', 0);
-      if (run.hp <= 0) { res.defeat = true; res.result = settleRun('defeat'); return res; }
+      if (run.hp <= 0) { res.defeat = true; res.result = settleRun('defeat', false, run); return res; }
       offerPick(run); savePlay(); render();
       return res;
     }
@@ -1243,10 +1257,10 @@
   }
 
   // ==================== 阶梯结算（5 提灯平衡 + 第 4 层防刷奖门槛） ====================
-  function settleRun(mode, silentRender) {
+  function settleRun(mode, silentRender, runOverride) {
     var d = ensurePlay();
     if (!d) return null;
-    var run = d.run;
+    var run = runOverride || d.run;
     if (!run) return lastResult || null;
     var cleared = mode === 'clear';
     var fl = Math.floor(num(run.floor, 1));
@@ -1344,7 +1358,7 @@
     return startRun(party);
   }
 
-  // ==================== 徽章台 ====================
+  // ==================== 徽章台（永久强化 + 常驻补给兑换） ====================
   function buyPerk(k) {
     var d = ensurePlay();
     if (!d) return false;
@@ -1365,12 +1379,95 @@
     return true;
   }
 
-  // ==================== 入口按钮 ====================
+  function exchangeBadge(id) {
+    var d = ensurePlay();
+    var s = S0();
+    if (!d || !s) return false;
+    var item = null, i;
+    for (i = 0; i < BADGE_EXCHANGE.length; i++) if (BADGE_EXCHANGE[i].id === id) item = BADGE_EXCHANGE[i];
+    if (!item) return false;
+    var badge = Math.floor(num(d.badge, 0));
+    if (badge < item.cost) { note('徽章点不足（需要 ' + item.cost + ' 🎖）', 0); return false; }
+    if (id === 'gold') {
+      var yard = yardstick();
+      var gAdd = yard > 0 ? Math.round(yard * item.goldSec) : 0;
+      if (!(gAdd > 0)) { note('请先在商业街开一家商铺再兑换稳态补给金', 0); return false; }
+      d.badge = badge - item.cost;
+      s.gold = num(s.gold, 0) + gAdd;
+      savePlay();
+      note('🪙 兑换成功！获得 ' + fmt(gAdd) + ' 金币', 2);
+      sfx('claim', 2);
+      render();
+      return true;
+    }
+    if (id === 'voucher') {
+      d.badge = badge - item.cost;
+      s.vouchers = Math.floor(num(s.vouchers, 0)) + 1;
+      savePlay();
+      note('🎟️ 兑换成功！获得刮刮乐礼券 ×1（可去彩票屋赚星钻）', 2);
+      sfx('claim', 2);
+      render();
+      return true;
+    }
+    if (id === 'intel') {
+      d.badge = badge - item.cost;
+      s.intelCards = Math.floor(num(s.intelCards, 0)) + 1;
+      savePlay();
+      note('🕵️ 兑换成功！获得创投情报卡 ×1（可去创投所赚星钻）', 2);
+      sfx('claim', 2);
+      render();
+      return true;
+    }
+    if (id === 'box') {
+      d.badge = badge - item.cost;
+      s.relicBoxes = Math.floor(num(s.relicBoxes, 0)) + 1;
+      savePlay();
+      note('🏺 兑换成功！获得镇店奇物盲盒 ×1', 3);
+      sfx('burst', 1);
+      render();
+      return true;
+    }
+    if (id === 'lanternTk') {
+      var curTk = Math.floor(num(s.lanternTickets, 0));
+      if (curTk >= 4) { note('五街灯火券已满 (4/4)，先去祈愿或炼金吧', 0); return false; }
+      d.badge = badge - item.cost;
+      s.lanternTickets = Math.min(4, curTk + 1);
+      savePlay();
+      note('🏮 兑换成功！五街灯火券 +1（当前 ' + s.lanternTickets + '/4）', 2);
+      sfx('claim', 1);
+      render();
+      return true;
+    }
+    if (id === 'patrolLantern') {
+      syncLanterns(d);
+      if (d.lanterns >= CFG.lanternMax) { note('夜巡提灯已满 (' + CFG.lanternMax + '/' + CFG.lanternMax + ')', 0); return false; }
+      d.badge = badge - item.cost;
+      d.lanterns = Math.min(CFG.lanternMax, d.lanterns + 1);
+      savePlay();
+      note('🌙 兑换成功！夜巡提灯 +1（当前 ' + d.lanterns + '/' + CFG.lanternMax + '）', 2);
+      sfx('claim', 1);
+      render();
+      return true;
+    }
+    return false;
+  }
+
+  // ==================== 入口按钮（仅在第五街道「星海灯会」显示） ====================
   function updateDot() {
     var dot = doc.getElementById('p2Dot');
+    var subEl = doc.getElementById('p2EntrySub');
+    var rail = doc.getElementById('p2Rail');
+    var s = null, d = null;
+    try { s = S0(); d = (s && s.play && s.play.dive) || null; } catch (e) { d = null; }
+    if (rail && s) {
+      rail.hidden = (s.currentDistrict !== 'lantern');
+    }
+    if (d) syncLanterns(d);
+    if (subEl) {
+      if (d && d.run) subEl.textContent = '继续第 ' + d.run.floor + ' 层 ›';
+      else subEl.textContent = '🌙 ' + (d ? d.lanterns : CFG.lanternMax) + '/' + CFG.lanternMax + ' 提灯 · 进入 ›';
+    }
     if (!dot) return;
-    var d = null;
-    try { var s = S0(); d = (s && s.play && s.play.dive) || null; } catch (e) { d = null; }
     var show = false;
     if (d) {
       if (d.run) show = true;
@@ -1380,6 +1477,7 @@
           var cur = Math.floor(num(pk[k], 0));
           if (cur < CFG.perkCosts.length && badge >= CFG.perkCosts[cur]) { show = true; break; }
         }
+        if (!show && badge >= 8) show = true;
       }
     }
     dot.hidden = !show;
@@ -1391,7 +1489,12 @@
     var rail = doc.createElement('div');
     rail.id = 'p2Rail';
     rail.className = 'p2-rail';
-    rail.innerHTML = '<button type="button" id="p2Entry" class="p2-entry" data-p2="open" aria-label="星樱幽巷·夜巡奇谭"><i>🌃</i><span>夜巡</span><em id="p2Dot" class="p2-dot" hidden></em></button>';
+    rail.innerHTML =
+      '<button type="button" id="p2Entry" class="p2-entry" data-p2="open" aria-label="星樱幽巷·夜巡奇谭">' +
+        '<i class="p2-entry-ic">🌃</i>' +
+        '<span class="p2-entry-tx"><b>夜巡奇谭</b><span id="p2EntrySub">🌙 5/5 提灯 · 进入 ›</span></span>' +
+        '<em id="p2Dot" class="p2-dot" hidden></em>' +
+      '</button>';
     tl.appendChild(rail);
     var btn = doc.getElementById('p2Entry');
     if (btn) {
@@ -1904,10 +2007,16 @@
         '<div class="p2-foe-hd"><span class="p2-foe-ic">' + esc(ev.icon || '🦊') + '</span><div class="p2-foe-tx"><b>' + esc(ev.name || '奇遇') + '</b><span class="ty-muted">' + esc(ev.desc || '') + '</span></div></div>' +
       '</div>';
       html += '<div class="p2-acts">';
+      var hasFree = false;
       for (var j = 0; j < (ev.opts || []).length; j++) {
         var opt = ev.opts[j];
-        var can = run.renown >= num(opt.cost, 0);
-        html += actButton('opt' + j, j === 0 ? 'pink' : 'tonal', esc(opt.label || ('选项 ' + (j + 1))), (num(opt.cost, 0) > 0 ? '花费 ' + opt.cost + ' 名声' : '无消耗'), !can);
+        var costJ = num(opt.cost, 0);
+        if (costJ <= 0) hasFree = true;
+        var can = run.renown >= costJ;
+        html += actButton('opt' + j, j === 0 ? 'pink' : 'tonal', esc(opt.label || ('选项 ' + (j + 1))), (costJ > 0 ? '花费 ' + opt.cost + ' 名声' : '无消耗'), !can);
+      }
+      if (!hasFree) {
+        html += actButton('leave', 'tonal', '🚶 转身离开', '无消耗 · 继续前进');
       }
       html += '</div></div>';
       return html;
@@ -2168,8 +2277,10 @@
   function viewPerks(d) {
     var badge = d ? Math.floor(num(d.badge, 0)) : 0;
     var maxLv = CFG.perkCosts.length;
-    var html = '<div class="p2-perks"><div class="ty-sec-title">🎖 徽章台 <span class="ty-tag">徽章点 ' + badge + '</span></div>';
-    html += '<div class="ty-muted">深入第 4 层及以上结算获徽章点（通关第 12 层单局 +14 🎖），兑换永久强化跨局保留。</div>';
+    var s = S0();
+    var yard = yardstick();
+    var html = '<div class="p2-perks"><div class="ty-sec-title">🎖 徽章台 · 永久强化 <span class="ty-tag">徽章点 ' + badge + '</span></div>';
+    html += '<div class="ty-muted">深入第 4 层及以上结算获徽章点（通关第 12 层单局 +14 🎖），先升永久强化，溢出徽章可直接在下方长期兑换主街资源！</div>';
     for (var i = 0; i < PERKS.length; i++) {
       var p = PERKS[i];
       var lv = clampInt(num(d && d.perks ? d.perks[p.k] : 0, 0), 0, maxLv);
@@ -2183,7 +2294,30 @@
         '<button type="button" class="ty-btn sm gold" data-p2="perk" data-k="' + p.k + '"' + (can ? '' : ' disabled') + '>' + (lv >= maxLv ? '已满级' : ('升级 · ' + cost + '🎖')) + '</button>' +
       '</div>';
     }
-    html += '</div>';
+    // 徽章常驻补给兑换区（永久保值：按标尺换金币 / 礼券 / 情报卡 / 盲盒 / 灯火券 / 提灯）
+    html += '<div class="ty-sec-title" style="margin-top:6px;">🏪 徽章常驻补给兑换 <span class="ty-tag">长期保值</span></div>';
+    html += '<div class="ty-subbox sky" style="font-size:11px;line-height:1.5;">💡 按全局经济规范，💎星钻仅由【彩票屋】与【创投所】产出；此处可用徽章比例兑换 <b>稳态金币 / 刮卡礼券 / 创投情报卡 / 奇物盲盒</b>，助你稳定变现星钻与金币！</div>';
+    html += '<div class="p2-exch-grid">';
+    for (var ei = 0; ei < BADGE_EXCHANGE.length; ei++) {
+      var ex = BADGE_EXCHANGE[ei];
+      var descTx = ex.desc;
+      var disEx = badge < ex.cost;
+      var btnTx = '兑换 · ' + ex.cost + '🎖';
+      if (ex.id === 'gold') {
+        var gPreview = yard > 0 ? Math.round(yard * ex.goldSec) : 0;
+        descTx = gPreview > 0 ? ('当前可领 +' + fmt(gPreview) + ' 金币 (60s)') : '需先在商业街开1家店';
+        if (!(gPreview > 0)) disEx = true;
+      } else if (ex.id === 'lanternTk' && s && Math.floor(num(s.lanternTickets, 0)) >= 4) {
+        disEx = true; btnTx = '已满 4/4';
+      } else if (ex.id === 'patrolLantern' && d && d.lanterns >= CFG.lanternMax) {
+        disEx = true; btnTx = '已满 ' + CFG.lanternMax + '/' + CFG.lanternMax;
+      }
+      html += '<div class="ty-card p2-exch-card">' +
+        '<div class="p2-exch-hd"><span class="p2-exch-ic">' + ex.icon + '</span><div class="p2-exch-tx"><b>' + esc(ex.name) + '</b><small>' + esc(descTx) + '</small></div></div>' +
+        '<button type="button" class="ty-btn sm pink" data-p2="exch" data-id="' + ex.id + '"' + (disEx ? ' disabled' : '') + '>' + btnTx + '</button>' +
+      '</div>';
+    }
+    html += '</div></div>';
     return html;
   }
 
@@ -2303,6 +2437,7 @@
     if (k === 'resume') { resumeRun(); return; }
     if (k === 'start') { startRun(); return; }
     if (k === 'perk') { buyPerk(el.getAttribute('data-k')); return; }
+    if (k === 'exch') { exchangeBadge(el.getAttribute('data-id')); return; }
     if (k === 'party') {
       pickerSlot = Number(el.getAttribute('data-i'));
       if (!(pickerSlot >= 0 && pickerSlot <= 2)) pickerSlot = 0;
@@ -2356,6 +2491,8 @@
     close: closeGame,
     isOpen: function () { return opened; },
     handleBack: handleBack,
+    syncEntry: updateDot,
+    exchangeBadge: exchangeBadge,
     state: function () { var s = S0(); return (s && s.play && s.play.dive) || null; },
     startRun: startRun,
     pickNode: pickNode,

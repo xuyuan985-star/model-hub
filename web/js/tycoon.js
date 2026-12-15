@@ -1434,6 +1434,7 @@
     var selected = distBox.querySelector('.on');
     distBox.scrollLeft = selected.offsetLeft - distBox.offsetLeft - (distBox.clientWidth - selected.offsetWidth) / 2;
     patchTop();
+    if (w.TycoonPlay && w.TycoonPlay.syncEntry) w.TycoonPlay.syncEntry();
   }
 
   function bumpFestProgress(now) {
