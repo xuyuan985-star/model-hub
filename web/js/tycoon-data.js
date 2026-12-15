@@ -169,7 +169,7 @@
     { id: 'fb_ur1', name: '🌈 神谕降临商业帝国', minUR: 1, bonusPct: 0.40, desc: '图鉴拥有至少 1 张 UR 传说角色：全街营收 +40%' }
   ];
 
-  // ==================== 3. 四大街区 × 28 家二次元商铺 ====================
+  // ==================== 3. 四大街区 × 28 家二次元商铺 + 每街一座「传世伟大建筑」 ====================
   var DISTRICTS = [
     { id: 'sakura', name: '樱花通学街', sub: '学园烟火与治愈日常', unlockCost: 0, reqPrev: 0, accent: '#ff5c8d', particle: 'sakura' },
     { id: 'akiba', name: '秋叶霓虹街', sub: '二次元圣地与偶像狂欢', unlockCost: 11510, reqPrev: 5, accent: '#38bdf8', particle: 'neon' },
@@ -177,6 +177,38 @@
     { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
     { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' }
   ];
+
+  // 四大商业街专属「传世伟大建筑」（比普通店铺更宏伟华丽，仅加成所在街区的 7 家商铺，进入加算池杜绝膨胀）
+  var WONDERS = {
+    sakura: {
+      id: 'w_sakura', district: 'sakura', icon: '🏯', name: '千年樱皇天守阁',
+      sub: '三层朱金御殿 · 樱海灯火中枢',
+      desc: '矗立于樱花通学街制高点的三层御殿天守，盛放千年神樱护佑整条通学街客流暴涨！',
+      img: 'assets/tycoon/wonder_sakura.png', accent: '#f43f5e', glow: 'rgba(251, 113, 133, 0.38)',
+      reqShops: 3, costs: [3200, 12000, 48000, 185000, 720000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
+    },
+    akiba: {
+      id: 'w_akiba', district: 'akiba', icon: '🗼', name: '赛博星穹电波塔',
+      sub: '全息翼冠旗舰 · 霓虹声浪中枢',
+      desc: '秋叶霓虹街核心的赛博电波圣塔，悬浮全息星翼向全城广播二次元潮流信号！',
+      img: 'assets/tycoon/wonder_akiba.png', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.42)',
+      reqShops: 3, costs: [120000, 450000, 1650000, 6200000, 24000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
+    },
+    harajuku: {
+      id: 'w_harajuku', district: 'harajuku', icon: '🎠', name: '幻梦星光旋转宫殿',
+      sub: '粉金水晶穹顶 · 游园童话地标',
+      desc: '原宿潮玩大道花园正中的洛丽塔水晶旋转宫殿，每一圈流光都吸引全城潮人慕名打卡！',
+      img: 'assets/tycoon/wonder_harajuku.png', accent: '#ec4899', glow: 'rgba(244, 114, 182, 0.40)',
+      reqShops: 3, costs: [4800000, 18000000, 68000000, 260000000, 980000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
+    },
+    skyline: {
+      id: 'w_skyline', district: 'skyline', icon: '🏛️', name: '白金天穹星仪圣殿',
+      sub: '云端黄金浑天仪 · 财阀帝国之冠',
+      desc: '悬浮于星穹中央 CBD 云巅的黄金浑天仪圣殿，执掌跨次元商业帝国的终极荣光！',
+      img: 'assets/tycoon/wonder_skyline.png', accent: '#f59e0b', glow: 'rgba(251, 191, 36, 0.44)',
+      reqShops: 3, costs: [180000000, 680000000, 2600000000, 9800000000, 38000000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
+    }
+  };
 
   // 第五街区「星光炼金茶吧」原料与隐藏配方图鉴（10种秘制特调）
   var LANTERN_INGS = [
@@ -466,6 +498,7 @@
     PACK_SHOP: PACK_SHOP,
     FAMILY_BONDS: FAMILY_BONDS,
     DISTRICTS: DISTRICTS,
+    WONDERS: WONDERS,
     MILESTONES: MILESTONES,
     SHOPS: SHOPS,
     SCRATCH_CFG: SCRATCH_CFG,

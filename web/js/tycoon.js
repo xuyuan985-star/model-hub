@@ -582,6 +582,7 @@
 
       currentDistrict: 'sakura',
       unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, lantern: true },
+      wonders: { sakura: 0, akiba: 0, harajuku: 0, skyline: 0 },
       lanternTickets: 3,
       nextLanternTicketAt: now + 360000,
       lanternBuffUntil: 0,
@@ -600,10 +601,13 @@
       combo: 0,
       comboUntil: 0,
 
-      // 首席秘书娘互动与好感
+      // 首席秘书娘互动与好感（摸头好感充能机制：每 15 分钟回 1 次，上限 5 次，杜绝无限连点刷好感）
       secKey: '',
       secExp: 0,
       secLv: 1,
+      secPatCharges: 5,
+      nextSecPatAt: now + 900000,
+      lastSecPatAt: 0,
       secLineIdx: 0,
       lastAutoTipAt: now,
 
@@ -652,6 +656,10 @@
     for (k in f) if (raw[k] === undefined) raw[k] = f[k];
     raw.shops = Object.assign({}, f.shops, raw.shops || {});
     raw.unlockedDist = Object.assign({}, f.unlockedDist, raw.unlockedDist || {});
+    raw.wonders = Object.assign({}, f.wonders, raw.wonders || {});
+    if (typeof raw.secPatCharges !== 'number' || !isFinite(raw.secPatCharges)) raw.secPatCharges = 5;
+    if (typeof raw.nextSecPatAt !== 'number' || !isFinite(raw.nextSecPatAt)) raw.nextSecPatAt = Date.now() + 900000;
+    if (typeof raw.lastSecPatAt !== 'number' || !isFinite(raw.lastSecPatAt)) raw.lastSecPatAt = 0;
     if (!D.DISTRICTS.some(function (d) { return d.id === raw.currentDistrict; })) raw.currentDistrict = 'sakura';
     for (var i = 0; i < D.SHOPS.length; i++) {
       var sh = D.SHOPS[i], st = raw.shops[sh.id];
@@ -821,7 +829,11 @@
     var alchPerm = Object.keys(S.alchemyCodex || {}).length * 0.012;
     var divePerks = (S.play && S.play.dive && S.play.dive.perks) || null;
     var patrolPerm = (divePerks && typeof divePerks.street === 'number') ? (divePerks.street * 0.025) : 0;
-    var pool = prodMult + staffRate + bondBonus + globalRelic + catRelic + secBonus + alchPerm + patrolPerm;
+    // 当前商业街专属「传世伟大建筑」加成（仅作用于本街 7 家商铺，进入加算池，Lv1~5: +15% ~ +90%）
+    var wDef = D.WONDERS && D.WONDERS[shopDef.district];
+    var wLv = (S.wonders && S.wonders[shopDef.district]) || 0;
+    var wonderBonus = (wDef && wLv > 0) ? (wDef.bonuses[Math.min(wLv, wDef.bonuses.length) - 1] || 0) : 0;
+    var pool = prodMult + staffRate + bondBonus + globalRelic + catRelic + secBonus + alchPerm + patrolPerm + wonderBonus;
 
     var temp = 0;
     if (S.feverUntil > now) temp += 0.85;
@@ -946,6 +958,13 @@
         S.nextLanternTicketAt = now + 360000;
       }
     }
+    if ((S.secPatCharges || 0) < 5) {
+      var addPat = Math.floor(awaySec / 900);
+      if (addPat > 0) {
+        S.secPatCharges = Math.min(5, (S.secPatCharges || 0) + addPat);
+        S.nextSecPatAt = now + 900000;
+      }
+    }
 
     // 离线盈利股票股东分红（严格来自投资收益，单次离线封顶 20 💎）
     var offDia = 0;
@@ -1031,6 +1050,12 @@
       S.nextLanternTicketAt = now + 360000;
     } else if ((S.lanternTickets || 0) >= 4) {
       S.nextLanternTicketAt = now + 360000;
+    }
+    if ((S.secPatCharges || 0) < 5 && now >= (S.nextSecPatAt || 0)) {
+      S.secPatCharges = (S.secPatCharges || 0) + 1;
+      S.nextSecPatAt = now + 900000;
+    } else if ((S.secPatCharges || 0) >= 5) {
+      S.nextSecPatAt = now + 900000;
     }
 
     // 70秒徽章摇奖机开奖
@@ -1505,6 +1530,13 @@
       return;
     }
 
+    // 1.6) 四大商业街「传世伟大建筑」点击交互！
+    if (hit.type === 'wonder' && hit.distId) {
+      playSfx('claim', 1);
+      openWonderModal(hit.distId);
+      return;
+    }
+
     // 2) 直接点击地图上的商铺或空地：弹出单店经营/建设抽屉！（真正手游点建筑交互！）
     var sh = hit.shop;
     if (stage.triggerShopFx && S.shops[sh.id] && S.shops[sh.id].owned) stage.triggerShopFx(sh.id, 'tap');
@@ -1616,6 +1648,14 @@
     return h;
   }
 
+  function secPatStr(now) {
+    var ch = Math.max(0, Math.min(5, Math.floor(S.secPatCharges || 0)));
+    if (ch >= 5) return '5/5';
+    var left = Math.max(1, Math.ceil(((S.nextSecPatAt || now) - now) / 1000));
+    var m = Math.floor(left / 60), s = left % 60;
+    return ch + '/5 · ' + m + '分' + s + '秒+1';
+  }
+
   function renderSecDrawerHtml() {
     var cards = getOwnedCards();
     var sec = getSecretaryCard(cards);
@@ -1624,6 +1664,8 @@
     var pks = (w.Game && w.Game.packCounts) ? w.Game.packCounts() : { basic: 0 };
     var needExp = S.secLv * 60;
     var affPct = Math.min(1, (S.secExp || 0) / Math.max(1, needExp));
+    var now = Date.now();
+    var ch = Math.max(0, Math.min(5, Math.floor(S.secPatCharges || 0)));
     return '<div class="ty-sec-title"><span>💗 首席秘书看板娘</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-card" style="flex-direction:row;align-items:center;gap:12px;">' +
         '<img id="tySecPortrait" src="' + esc(TS.pxUrl(sec.waifu.pxFile)) + '" style="width:68px;height:68px;image-rendering:pixelated;border-radius:16px;background:#fff0f6;border:2px solid #ff85a2;" alt="">' +
@@ -1632,10 +1674,11 @@
           '<div class="ty-subbox">' + esc(line) + '</div>' +
           '<div class="ty-aff-bar"><div class="ty-aff-fill" style="transform:scaleX(' + affPct.toFixed(3) + ');"></div></div>' +
           '<div class="ty-muted">好感 <b>' + (S.secExp || 0) + '/' + needExp + '</b> · 全街营收光环 <b class="ty-good">+' + ((S.secLv - 1) * 6) + '%</b></div>' +
+          '<div class="ty-muted" style="font-size:11px;">摸头好感充能：<b>' + esc(secPatStr(now)) + '</b>（每次 +15 好感，满 15 分钟回 1 次；赠礼不限次）</div>' +
         '</div>' +
       '</div>' +
       '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
-        '<button class="ty-btn pink" style="flex:1;" data-ty="touch-sec">💗 摸头互动</button>' +
+        '<button class="ty-btn pink" style="flex:1;" data-ty="touch-sec">💗 摸头互动 (' + ch + '/5)</button>' +
         '<button class="ty-btn gold" style="flex:1;" data-ty="gift-modal">🎁 赠送礼物</button>' +
         (cards.length > 1 ? '<button class="ty-btn tonal" data-ty="pick-sec">🔄 更换秘书</button>' : '') +
         (!cards.length && (pks.basic || 0) > 0 ? '<button class="ty-btn cyan" data-ty="quick-open3">✨ 拆3包免费卡</button>' : '') +
@@ -1711,6 +1754,19 @@
     }
 
     var dShops = D.SHOPS.filter(function (s) { return s.district === dist.id; });
+    var wdHere = D.WONDERS && D.WONDERS[dist.id];
+    if (ul && wdHere) {
+      var wLvH = (S.wonders && S.wonders[dist.id]) || 0;
+      var wPctH = wLvH > 0 ? Math.round((wdHere.bonuses[Math.min(wLvH, wdHere.bonuses.length) - 1] || 0) * 100) : 0;
+      h += '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;background:linear-gradient(135deg,#fffbeb,#fdf2f8);border:2px solid #f59e0b;">' +
+        '<img src="' + esc(wdHere.img) + '" style="width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 3px 8px rgba(180,83,9,0.28));" alt="">' +
+        '<div style="flex:1;min-width:0;">' +
+          '<b style="font-size:14px;color:#78350f;">👑 ' + esc(wdHere.name) + (wLvH > 0 ? (' · Lv.' + wLvH + '/5') : ' · 未兴建') + '</b>' +
+          '<div class="ty-muted" style="font-size:11px;">' + (wLvH > 0 ? ('本街 7 家商铺营收永久 <b style="color:#d97706;">+' + wPctH + '%</b>') : ('传世伟大建筑 · 兴建享本街营收 +15%~+90%！')) + '</div>' +
+        '</div>' +
+        '<button class="ty-btn sm gold" data-ty="open-wonder" data-id="' + dist.id + '">' + (wLvH >= 5 ? '满阶' : (wLvH > 0 ? '扩建 ›' : '兴建 ›')) + '</button>' +
+      '</div>';
+    }
     for (i = 0; i < dShops.length; i++) {
       var sh = dShops[i], st = S.shops[sh.id];
       var bd = getShopBreakdown(sh, cmap, bb, now);
@@ -2289,6 +2345,55 @@
   var shrineState = null;
   var auctionState = null;
 
+  // ==================== 四大商业街「传世伟大建筑」兴建与升阶弹窗 ====================
+  function openWonderModal(distId) {
+    var wd = D.WONDERS && D.WONDERS[distId];
+    var dist = D.DISTRICTS.filter(function (d) { return d.id === distId; })[0];
+    if (!wd || !dist) return;
+    var ul = !!S.unlockedDist[distId];
+    var lv = (S.wonders && S.wonders[distId]) || 0;
+    var maxLv = wd.costs.length;
+    var ownedInDist = D.SHOPS.filter(function (sh) { return sh.district === distId && S.shops[sh.id] && S.shops[sh.id].owned; }).length;
+    var curPct = lv > 0 ? Math.round((wd.bonuses[Math.min(lv, maxLv) - 1] || 0) * 100) : 0;
+    var nextCost = lv < maxLv ? wd.costs[lv] : 0;
+    var nextPct = lv < maxLv ? Math.round((wd.bonuses[lv] || 0) * 100) : curPct;
+    var meetShops = ownedInDist >= wd.reqShops;
+    var canBuild = ul && lv < maxLv && meetShops && S.gold >= nextCost;
+
+    var tiersHtml = '';
+    for (var ti = 0; ti < maxLv; ti++) {
+      var done = lv >= (ti + 1);
+      var pctT = Math.round(wd.bonuses[ti] * 100);
+      tiersHtml += '<div style="flex:1;padding:6px 4px;border-radius:10px;text-align:center;border:1.5px solid ' + (done ? '#f59e0b' : '#e5e7eb') + ';background:' + (done ? '#fef3c7' : '#f9fafb') + ';">' +
+        '<div style="font-size:10px;font-weight:900;color:' + (done ? '#b45309' : '#6b7280') + ';">Lv.' + (ti + 1) + '</div>' +
+        '<div style="font-size:11.5px;font-weight:900;color:' + (done ? '#d97706' : '#374151') + ';">+' + pctT + '%</div>' +
+      '</div>';
+    }
+
+    var h = '<div class="ty-sec-title"><span>👑 ' + esc(dist.name) + ' · 传世伟大建筑</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
+      '<div class="ty-lm-hero" style="background:linear-gradient(135deg,#2e1065,#831843,#78350f);border-color:#fde047;flex-direction:column;text-align:center;padding:14px 12px;">' +
+        '<img src="' + esc(wd.img) + '" style="width:144px;height:144px;object-fit:contain;filter:drop-shadow(0 8px 20px rgba(253,224,71,0.55));" alt="">' +
+        '<b style="font-size:17px;color:#fef08a;margin-top:4px;">' + wd.icon + ' ' + esc(wd.name) + (lv > 0 ? (' · Lv.' + lv + '/' + maxLv) : '（待兴建）') + '</b>' +
+        '<div style="font-size:11.5px;color:#fde68a;line-height:1.5;margin-top:3px;">' + esc(wd.desc) + '</div>' +
+      '</div>' +
+      '<div class="ty-subbox amber" style="text-align:center;font-weight:800;">' +
+        (lv > 0
+          ? ('✨ 当前生效：【' + esc(dist.name) + '】全部 7 家商铺营收永久 <b style="color:#d97706;font-size:15px;">+' + curPct + '%</b>')
+          : ('🏗️ 兴建后立刻为【' + esc(dist.name) + '】全部 7 家商铺提供 <b style="color:#d97706;">+15%</b> 营收加成，满阶高达 <b>+90%</b>！')) +
+      '</div>' +
+      '<div style="display:flex;gap:5px;">' + tiersHtml + '</div>' +
+      (!ul
+        ? '<button class="ty-btn tonal" disabled>🔒 请先解锁【' + esc(dist.name) + '】</button>'
+        : !meetShops
+          ? '<button class="ty-btn tonal" disabled>🏪 需在本街开业满 ' + wd.reqShops + ' 家商铺（当前 ' + ownedInDist + '/' + wd.reqShops + '）</button>'
+          : lv >= maxLv
+            ? '<button class="ty-btn gold" disabled>👑 已达传世巅峰满阶（本街 +' + curPct + '%）</button>'
+            : '<button class="ty-btn pink" style="min-height:46px;font-size:14px;" data-ty="build-wonder" data-id="' + distId + '"' + (canBuild ? '' : ' disabled') + '>' +
+                (lv === 0 ? '🏗️ 兴建传世奇观' : ('✨ 扩建升阶 Lv.' + lv + ' → Lv.' + (lv + 1) + ' (+' + nextPct + '%)')) +
+                ' · ' + fmt(nextCost) + ' 金</button>');
+    showModal(h, 'wonder_' + distId);
+  }
+
   // ==================== 第五街区「星海灯会水街」三大手绘地标交互系统（灯火券节奏 + 推理炼金永久被动 + 10分钟长效护佑） ====================
   function ltRestockStr(now) {
     var lt = S.lanternTickets || 0;
@@ -2830,20 +2935,92 @@
     // 需求 ⑩：抽卡台改成层内子页（原来是 close() 关掉整层再跳 tab，上下文全丢）
     if (act === 'goto-gacha') { showModal(htmlGachaPage(), 'gacha'); return; }
 
+    if (act === 'open-wonder') {
+      openWonderModal(b.getAttribute('data-id') || S.currentDistrict);
+      return;
+    }
+    if (act === 'build-wonder') {
+      var wDid = b.getAttribute('data-id');
+      var wDefB = D.WONDERS && D.WONDERS[wDid];
+      if (!wDefB || !S.unlockedDist[wDid]) return;
+      S.wonders = S.wonders || { sakura: 0, akiba: 0, harajuku: 0, skyline: 0 };
+      var curWLv = S.wonders[wDid] || 0;
+      if (curWLv >= wDefB.costs.length) return;
+      var ownedW = D.SHOPS.filter(function (sh) { return sh.district === wDid && S.shops[sh.id] && S.shops[sh.id].owned; }).length;
+      if (ownedW < wDefB.reqShops) { toast('需先在本街开业满 ' + wDefB.reqShops + ' 家商铺！'); return; }
+      var wCost = wDefB.costs[curWLv];
+      if (S.gold < wCost) { toast('金币不足！'); return; }
+      S.gold -= wCost;
+      S.wonders[wDid] = curWLv + 1;
+      var newWPct = Math.round(wDefB.bonuses[curWLv] * 100);
+      var distObjW = D.DISTRICTS.filter(function (d) { return d.id === wDid; })[0];
+      if (stage && stage.triggerShopFx) stage.triggerShopFx('wonder_' + wDid, 'milestone');
+      playChord(3);
+      save(); renderHeader(); openWonderModal(wDid);
+      showBanner('👑 传世伟大建筑' + (curWLv === 0 ? '盛大落成！' : ('升阶 Lv.' + (curWLv + 1) + '！')), wDefB.name + ' · 本街营收 +' + newWPct + '%', 'prismatic');
+      showRewardBurst({
+        badge: wDefB.icon,
+        title: (curWLv === 0 ? '👑 奇观落成：' : '✨ 奇观扩建：') + wDefB.name,
+        sub: '【' + (distObjW ? distObjW.name : '') + '】全部 7 家商铺营收永久提升至 +' + newWPct + '%！',
+        tier: 3,
+        items: [
+          { kind: 'fever', icon: '👑', val: 'Lv.' + (curWLv + 1) + '/5', label: '传世伟大建筑等阶' },
+          { kind: 'gold', icon: '📈', val: '+' + newWPct + '%', label: '本街专属永久加成' }
+        ]
+      });
+      return;
+    }
+
     if (act === 'touch-sec') {
+      var nowP = Date.now();
       S.secLineIdx = ((S.secLineIdx || 0) + 1) % 4;
-      S.secExp = (S.secExp || 0) + 4;
+      var secImg = doc.getElementById('tySecPortrait') || doc.querySelector('.ty-hud-ava');
+      var sPos = btnCenter(secImg || b);
+      // 先同步离线/时间充能
+      if ((S.secPatCharges || 0) < 5 && nowP >= (S.nextSecPatAt || 0)) {
+        var addP = 1 + Math.floor((nowP - (S.nextSecPatAt || nowP)) / 900000);
+        S.secPatCharges = Math.min(5, (S.secPatCharges || 0) + addP);
+        S.nextSecPatAt = S.secPatCharges >= 5 ? (nowP + 900000) : ((S.nextSecPatAt || nowP) + addP * 900000);
+      }
+      if (S.secLv >= 10) {
+        spawnHearts(sPos.x, sPos.y - 10, 4);
+        spawnFloatText(sPos.x, sPos.y - 24, '💗 好感满级♡', 'heart');
+        playSfx('fav', 1);
+        save(); renderHeader();
+        if (activeDrawer === 'sec') renderBody();
+        return;
+      }
+      var cdGap = Math.ceil(((S.lastSecPatAt || 0) + 6000 - nowP) / 1000);
+      if (cdGap > 0) {
+        spawnHearts(sPos.x, sPos.y - 10, 2);
+        playSfx('tick', 0);
+        toast('💗 慢一点啦店长~ ' + cdGap + '秒后再摸头才能继续加好感哦', 0);
+        save(); renderHeader();
+        if (activeDrawer === 'sec') renderBody();
+        return;
+      }
+      if ((S.secPatCharges || 0) <= 0) {
+        spawnHearts(sPos.x, sPos.y - 10, 3);
+        playSfx('fav', 0);
+        toast('💗 今日摸头已心满意足（' + secPatStr(nowP) + '），赠送礼物可继续涨好感！', 0);
+        save(); renderHeader();
+        if (activeDrawer === 'sec') renderBody();
+        return;
+      }
+      var wasFullP = (S.secPatCharges || 0) >= 5;
+      S.secPatCharges = Math.max(0, (S.secPatCharges || 0) - 1);
+      if (wasFullP) S.nextSecPatAt = nowP + 900000;
+      S.lastSecPatAt = nowP;
+      S.secExp = (S.secExp || 0) + 15;
       var need = S.secLv * 60;
       var leveled = false;
       if (S.secExp >= need && S.secLv < 10) {
         S.secExp -= need; S.secLv += 1;
         leveled = true;
       }
-      var secImg = doc.getElementById('tySecPortrait') || doc.querySelector('.ty-hud-ava');
-      var sPos = btnCenter(secImg || b);
-      spawnHearts(sPos.x, sPos.y - 10, leveled ? 10 : 5);
+      spawnHearts(sPos.x, sPos.y - 10, leveled ? 10 : 6);
       flyResource('heart', sPos.x, sPos.y, 3);
-      spawnFloatText(sPos.x, sPos.y - 24, '💗 +4 好感', 'heart');
+      spawnFloatText(sPos.x, sPos.y - 24, '💗 +15 好感 (' + S.secPatCharges + '/5)', 'heart');
       playSfx('fav', leveled ? 3 : 1);
       save(); renderHeader();
       if (activeDrawer === 'sec') renderBody();
