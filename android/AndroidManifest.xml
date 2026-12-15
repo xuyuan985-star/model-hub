@@ -5,16 +5,52 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 抽卡冷却到点提醒（Android 13+ 需要；已授权时系统才展示通知） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- calendar_list 只读日程需要；运行时另需用户授予 -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- 手机操控任务的前台服务通知（PhoneSystemActions 建了「手机操控」通知渠道） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <!-- R3-N24：明文 http 一律关闭。原生侧同步收紧（Http.hostProblem 只放行 https；
+         AgentWebActivity / openAgentWeb 入口只收 https）。确需明文的域名要另开
+         network_security_config.xml（res/xml 不在本轮写范围）。 -->
     <application
+        android:extractNativeLibs="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:hardwareAccelerated="true"
+        android:largeHeap="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="true">
+        android:networkSecurityConfig="@xml/lingda_network"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
@@ -28,10 +64,33 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AgentWebActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|fontScale"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".AgentAccService"
+            android:exported="true"
+            android:label="@string/acc_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/agent_accessibility" />
+        </service>
+
+        <!-- R3-N25：不再对任意应用导出。安装器靠 installApk 那个 Intent 上的
+             FLAG_GRANT_READ_URI_PERMISSION 拿到一次性读授权；grantUriPermissions 保留正是为了
+             「未导出也能按 URI 授权」这条路径。ApkProvider.requireFixedUri 再钉死唯一 URI。 -->
         <provider
             android:name=".ApkProvider"
             android:authorities="app.modelhub.files"
-            android:exported="true"
-            android:grantUriPermissions="true" />
+            android:exported="false"
+            android:grantUriPermissions="true"
+            android:readPermission="android.permission.INSTALL_PACKAGES" />
     </application>
 </manifest>

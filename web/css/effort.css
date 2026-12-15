@@ -1,0 +1,70 @@
+/* The range stays native for TalkBack, touch and keyboard. Only the rail is decorative. */
+.ch #chEffort:not([hidden]) {
+  --tint:var(--wk-blue); --start:#4a91e5; --end:#526ee4; --glow:rgba(66,122,220,.14);
+  display:flex; align-items:center; gap:10px; padding:0 9px; margin:-5px 0 3px;
+  color:var(--ink2); font:550 13px/1.2 var(--sans);
+}
+.ch .ch-foot.ws-writing #chEffort:not([hidden]),.ch #chEffort[hidden] { display:none; }
+.ch #chEffort[data-level=low] { --start:#6094c9; --end:#5098c8; }
+.ch #chEffort[data-level=high] {
+  --tint:var(--wk-violet); --start:#4599ef; --end:#8c58e8; --glow:rgba(124,87,231,.22);
+}
+.ch #chEffort[data-level=max] {
+  --tint:#9740ae; --start:#3f9df7; --end:#dc56a5; --glow:rgba(194,76,197,.26);
+}
+[data-theme=dark] .ch #chEffort[data-level=max] { --tint:#feb2e0; }
+.ef-title { display:flex; gap:5px; align-items:center; white-space:nowrap; }
+.ef-title svg { width:16px; height:16px; stroke:var(--tint); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; fill:var(--glow); }
+.ef-value { color:var(--tint); font-weight:650; white-space:nowrap; }
+.ef-track { flex:1; position:relative; height:40px; }
+.ef-track input {
+  position:absolute; inset:0; z-index:1; cursor:pointer; width:100%; height:100%; border:0; margin:0; padding:0;
+  appearance:none; -webkit-appearance:none; background:transparent; opacity:0; touch-action:pan-y;
+}
+.ef-track input::-webkit-slider-thumb { -webkit-appearance:none; width:20px; height:32px; }
+.ef-track input::-moz-range-thumb { width:20px; height:32px; border:none; }
+.ef-rail {
+  position:absolute; inset:50% 10px auto; margin-top:-3px; height:6px; border-radius:8px;
+  pointer-events:none; background:var(--line); isolation:isolate;
+}
+.ef-track input:focus-visible + .ef-rail { outline:2px solid var(--wk-blue); outline-offset:8px; }
+.ef-track input:disabled { cursor:default; }
+.ef-track input:disabled + .ef-rail { opacity:.65; }
+.ef-dots { position:absolute; inset:0 -2px; display:flex; align-items:center; justify-content:space-between; }
+.ef-dots i { width:4px; height:4px; background:var(--ink3); border-radius:50%; opacity:.65; }
+.ef-fill {
+  position:absolute; inset:0 auto 0 0; width:var(--at); border-radius:inherit; overflow:hidden; z-index:1;
+  background:linear-gradient(90deg,var(--start),var(--end));
+}
+.ef-knob {
+  position:absolute; left:var(--at); top:50%; transform:translate(-50%,-50%); box-sizing:border-box;
+  width:18px; height:18px; border-radius:50%; border:3px solid var(--surface);
+  background:var(--end); z-index:3; box-shadow:0 1px 4px #11152a38,0 0 0 3px var(--glow);
+}
+#chEffort:not([data-level=low]) .ef-fill { box-shadow:0 0 8px var(--glow); }
+#chEffort:not([data-level=low]) .ef-fill:after {
+  content:""; position:absolute; inset:0; background:linear-gradient(105deg,transparent 35%,#ffffff9c,transparent 65%);
+  animation:ef-flow 4s infinite ease-in-out;
+}
+#chEffort[data-level=high] .ef-fill:after { animation-duration:3.2s; }
+#chEffort[data-level=max] .ef-fill {
+  background:linear-gradient(95deg,#36b5ef,#5368f3 32%,#9554f6 58%,#ec61ba 84%,#ffba70);
+  box-shadow:0 0 9px var(--glow),0 2px 11px #9a6bfd40;
+}
+#chEffort[data-level=max] .ef-fill:after { animation-duration:2.4s; }
+#chEffort[data-level=max] .ef-knob {
+  background:radial-gradient(circle at 42% 33%,#ffdc90,#ff9366 46%,#db4897);
+  box-shadow:0 0 0 3px var(--glow),0 0 13px #ff974f8f;
+}
+.ef-star { display:none; position:absolute; z-index:2; width:9px; height:9px; top:-6px; left:26%;
+  background:var(--end); clip-path:polygon(50% 0,63% 36%,100% 50%,63% 64%,50% 100%,37% 64%,0 50%,37% 36%);
+  animation:ef-star 2.8s ease-in-out infinite alternate;
+}
+#chEffort[data-level=high] .ef-star:first-of-type,#chEffort[data-level=max] .ef-star { display:block; }
+.ef-star:nth-of-type(2) { left:51%; top:3px; width:8px; height:8px; animation-delay:-2s; background:#b777ff; }
+.ef-star:nth-of-type(3) { left:79%; top:-8px; width:12px; height:12px; animation-delay:-1s; background:#ffad4e; }
+@keyframes ef-flow { 0%,18% { transform:translateX(-100%); } 83%,100% { transform:translateX(100%); } }
+@keyframes ef-star { from { transform:scale(.6); opacity:.55; } to { transform:scale(1.08); opacity:1; } }
+@media (prefers-reduced-motion:reduce) {
+  #chEffort .ef-star,#chEffort:not([data-level=low]) .ef-fill:after { animation:none; }
+}

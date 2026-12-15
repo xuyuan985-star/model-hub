@@ -6,6 +6,17 @@
   var UA = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
   var NS = {};
 
+  // 快讯页自己的样式表（css/news.css）按需注入：index.html 不一定带这个 <link>，
+  // 没注入也只是少几条 X 卡片的细节样式，不影响功能。
+  (function () {
+    try {
+      if (document.querySelector('link[href$="css/news.css"]')) return;
+      var l = document.createElement('link');
+      l.rel = 'stylesheet'; l.href = 'css/news.css';
+      (document.head || document.documentElement).appendChild(l);
+    } catch (e) { /* 没有 DOM 时忽略 */ }
+  })();
+
   NS.customFeeds = C.store.get('custom-rss.json', []);
   NS.saveFeeds = function () { C.store.set('custom-rss.json', NS.customFeeds); };
 
@@ -20,7 +31,8 @@
         .replace(/&#x([0-9a-f]+);/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
         .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(+n); });
     }
-    return t.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/<[^>]*$/g, '').replace(/\s+/g, ' ').trim();
+    return t.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+      .replace(/^#{1,6}\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/<[^>]*$/g, '').replace(/\s+/g, ' ').trim();
   }
 
   /** 详情页正文：用 markdown-it 渲染 + DOMPurify 净化；库不可用时退回纯文本段落。 */
@@ -73,7 +85,7 @@
   function fetchAllCustom() {
     if (!NS.customFeeds.length) return Promise.resolve([]);
     return Promise.all(NS.customFeeds.map(function (f) {
-      return C.net(f.url, { timeoutMs: 12000, headers: { 'User-Agent': UA } }).then(function (r) {
+      return C.net(f.url, { reader: true, timeoutMs: 12000, headers: { 'User-Agent': UA } }).then(function (r) {
         if (!r.status || r.status >= 400) return [];
         try { return parseCustomRss(r.body, f); } catch (e) { return []; }
       }).catch(function () { return []; });
@@ -84,10 +96,32 @@
     });
   }
 
+  // 部分远程快照只有普通快讯。保留两周内的 X 原帖，并为它们预留展示名额。
+  function retainPosts(rows, previous) {
+    var cutoff = Date.now() - 14 * 86400000, seen = Object.create(null), posts = [];
+    function collect(list) {
+      (list || []).forEach(function (x) {
+        if (!isX(x) || !x.url || seen[x.url] || !(tsOf(x) >= cutoff)) return;
+        seen[x.url] = true;
+        posts.push(x);
+      });
+    }
+    collect(rows);
+    collect(previous);
+    if (!posts.length) {
+      var seed = C.store.asset('web/seed/news.json');
+      collect(seed && seed.data && seed.data.items);
+    }
+    posts.sort(function (a, b) { return tsOf(b) - tsOf(a); });
+    posts = posts.slice(0, 24);
+    return rows.filter(function (x) { return !isX(x); }).slice(0, 100 - posts.length).concat(posts);
+  }
+
   // 注册 news 数据源：优先走国内免梯 CDN 读仓库 web/seed/news.json（内置 snapshots 秒开）
   C.defSource({
     id: 'news', title: 'AI 快讯', ttlMin: 90,
-    fetch: function () {
+    valid: function (d) { return Array.isArray(d.items) && d.items.length > 0; },
+    fetch: function (source) {
       var baseP = C.fetchMirrorSeed ? C.fetchMirrorSeed('news') : Promise.reject(new Error('无镜像'));
       return Promise.all([baseP.catch(function (e) { return { err: e }; }), fetchAllCustom()]).then(function (res) {
         var r0 = res[0], extra = res[1] || [];
@@ -96,11 +130,12 @@
           throw (r0 && r0.err) || new Error('快讯获取失败');
         }
         var seen = {}, items = [];
-        baseItems.concat(extra).forEach(function (x) {
+        (baseItems.length ? baseItems : (source.data && source.data.items || [])).concat(extra).forEach(function (x) {
           if (!x || !x.title || seen[x.url || x.id]) return;
           seen[x.url || x.id] = 1;
           items.push(x);
         });
+        items = retainPosts(items, source.data && source.data.items);
         items.sort(function (a, b) {
           return (Number(!!b.pin) - Number(!!a.pin)) || (Number(!!b.urgent) - Number(!!a.urgent)) || ((b.at || 0) - (a.at || 0));
         });
@@ -111,6 +146,9 @@
       });
     }
   });
+
+  var initial = C.sources.news;
+  if (initial.data) initial.data.items = retainPosts(initial.data.items);
 
   /** 把本机监测到的调价/上新记录转成快讯卡片条目，融合进「模型与调价」分类。 */
   function localPriceItems() {
@@ -143,8 +181,49 @@
   };
 
   function catLabel(c) {
-    return { pin: '置顶速报', model: '模型/调价', tool: '工具/平台', industry: '行业动态', custom: '自定义' }[c] || '资讯';
+    return { pin: '置顶速报', model: '模型/调价', tool: '工具/平台', industry: '行业动态', custom: '自定义', x: 'X 大佬' }[c] || '资讯';
   }
+
+  /** 是不是 X 大佬帖子：老 news.json 没有 kind/source 时返回 false（向后兼容，不报错） */
+  function isX(x) { return !!x && (x.kind === 'x' || x.source === 'x'); }
+  /** 条目归属的分类：X 帖子归「x」，置顶归「pin」，其余按 cat（缺省算行业动态） */
+  function catOf(x) {
+    if (isX(x)) return 'x';
+    if (x.pin) return 'pin';
+    return x.cat || 'industry';
+  }
+  /** 时间戳：优先 at，其次 publishedAt（X 条目两者都可能缺，缺了就是 0） */
+  function tsOf(x) {
+    return (x && x.at) || (x && x.publishedAt ? Date.parse(x.publishedAt) : 0) || 0;
+  }
+  /** X 帖子的作者行：@handle · 作者名 */
+  function xWho(x) {
+    var h = x.handle ? '@' + x.handle : '', a = x.author || '';
+    return h && a ? h + ' · ' + a : (h || a);
+  }
+  /** 摘要 sheet / 观看页顶部那行「来源 · 时间」 */
+  function metaLine(x) {
+    var t = tsOf(x), tm = t ? C.ago(t) : (isX(x) ? '时间未知' : '');
+    if (isX(x)) { var who = xWho(x); return (who ? who + ' · ' : '') + tm; }
+    return (x.src || catLabel(x.cat)) + (tm ? ' · ' + tm : '');
+  }
+  /** 打开外部链接：优先原生桥，桥没加载出来时退回 window.open */
+  function openExternal(u) {
+    if (!u) return;
+    try { if (w.Native && w.Native.openUrl) { w.Native.openUrl(u); return; } } catch (e) {}
+    try { w.open(u, '_blank', 'noopener'); } catch (e2) {}
+  }
+
+  // 快讯页分类 chip（「X 大佬」排在第二位，方便一眼找到）
+  var NEWS_CATS = [
+    { k: 'all', n: '全部' },
+    { k: 'x', n: 'X 大佬' },
+    { k: 'pin', n: '置顶速报' },
+    { k: 'model', n: '模型/调价' },
+    { k: 'tool', n: '工具/平台' },
+    { k: 'industry', n: '行业动态' },
+    { k: 'custom', n: '自定义' }
+  ];
 
   /** 注册独立的「AI 快讯」整页视图。 */
   NS.registerView = function (A) {
@@ -179,90 +258,162 @@
     function viewNews() {
       var s = C.sources.news;
       var remote = (s && s.data && s.data.items) || [];
-      var cat = st.newsCat || 'all';
       var locals = localPriceItems();
       var all = remote.concat(locals);
       all.sort(function (a, b) {
         return (Number(!!b.pin) - Number(!!a.pin)) || (Number(!!b.urgent) - Number(!!a.urgent)) || (Number(!!a.local) - Number(!!b.local)) || ((b.at || 0) - (a.at || 0));
       });
-      var cats = [
-        ['all', '全部'],
-        ['pin', '置顶速报'],
-        ['model', '模型与调价'],
-        ['tool', '工具与平台'],
-        ['industry', '行业快讯']
-      ];
-      if (NS.customFeeds.length) cats.push(['custom', '自定义源']);
-
-      var rows = all.filter(function (x) {
-        if (cat === 'all') return true;
-        if (cat === 'pin') return !!x.pin;
-        return x.cat === cat;
-      });
+      var rows = all;
       if (st.newsQ) {
         var q = st.newsQ.toLowerCase();
-        rows = rows.filter(function (x) { return (x.title + ' ' + (x.summary || '') + ' ' + (x.src || '')).toLowerCase().indexOf(q) >= 0; });
+        rows = rows.filter(function (x) {
+          return (x.title + ' ' + (x.summary || '') + ' ' + (x.src || '') + ' ' + (x.handle || '') + ' ' + (x.author || '')).toLowerCase().indexOf(q) >= 0;
+        });
       }
+      // 分类 chip：先按搜索结果数出各分类条数，再按当前分类收窄（「X 大佬」= kind === 'x'）
+      var cat = st.newsCat || 'all';
+      var counts = { all: rows.length };
+      rows.forEach(function (x) { var c = catOf(x); counts[c] = (counts[c] || 0) + 1; });
+      if (cat !== 'all') rows = rows.filter(function (x) { return catOf(x) === cat; });
       var shown = rows.slice(0, st.rankLimit || 50);
-      // 进入快讯页即视为看过置顶速报，底部标签的红点随之熄灭
-      if (rows.some(function (x) { return !!x.pin; })) NS.markPinsSeen();
+      // 进入快讯页即视为看过置顶速报，底部标签的红点随之熄灭。
+      // 必须用未收窄的 all：rows 已经被搜索词 / 分类收窄过，停在「工具/平台」这类没有置顶的
+      // 分类时 rows 里一条 pin 都没有，红点就永远熄不掉。
+      if (all.some(function (x) { return !!x.pin; })) NS.markPinsSeen();
 
-      var html = '<div class="chips">' + cats.map(function (c) {
-        var n = c[0] === 'all' ? all.length : c[0] === 'pin' ? all.filter(function (x) { return !!x.pin; }).length : all.filter(function (x) { return x.cat === c[0]; }).length;
-        return '<button class="chip' + (c[0] === cat ? ' on' : '') + '" data-nc="' + c[0] + '">' + esc(c[1]) + (n ? ' ' + n : '') + '</button>';
-      }).join('') + '</div>' +
-        '<div class="tools"><div class="sbox"><input class="search" id="newsQ" placeholder="搜索快讯关键词（如 GPT、调价、DeepSeek）" value="' + esc(st.newsQ || '') + '">' +
-        (st.newsQ ? '<button class="sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div>' +
-        '<button class="tog" id="rssCfg">订阅源</button></div>' +
-        '<div class="hint"><span>' + rows.length + ' 条快讯 · 每日自动轮换</span><span>订阅源可自定义</span></div>';
+      // 顶部：搜索栏 + 分类 chip（「X 大佬」筛 kind === 'x'）
+      var html = '<div class="tools ld-news-search"><div class="sbox"><input class="search" id="newsQ" aria-label="搜索快讯" placeholder="搜索快讯、来源或模型" value="' + esc(st.newsQ || '') + '">' +
+        (st.newsQ ? '<button class="sclr news-sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div></div>' +
+        '<div class="chips" id="newsCats">' + NEWS_CATS.map(function (c) {
+          var n = counts[c.k] || 0;
+          return '<button class="chip' + (cat === c.k ? ' on' : '') + '" type="button" data-ncat="' + c.k + '">' + esc(c.n) +
+            (c.k === 'all' ? '' : ' <span style="opacity:.6;font-size:11.5px">' + n + '</span>') + '</button>';
+        }).join('') + '</div>';
 
+      if (cat === 'x') {
+        var newest = remote.filter(isX).reduce(function (t, x) { return Math.max(t, tsOf(x)); }, 0);
+        html += '<div class="x-freshness"><span>' + (newest ? '最新原帖 · ' + esc(C.ago(newest)) : '等待原帖更新') +
+          '</span><button id="xRefresh" type="button">刷新</button></div>';
+      }
       if (!shown.length) {
-        html += '<div class="empty"><b>' + (cat === 'pin' ? '暂时没有置顶速报' : '没有符合的快讯') + '</b>' +
-          '<p>' + (cat === 'pin' ? '在 GitHub 仓库新建带「快讯」标签的 Issue，1 分钟内会自动推送到这里。' : '点右上角刷新或切换其他分类看看。') + '</p></div>';
+        // 「X 大佬」分类本身一条都没有时显示「暂无」
+        html += (cat === 'x' && !st.newsQ && !counts.x)
+          ? '<div class="empty"><b>暂无</b><p>还没抓到 X 大佬的帖子，下拉刷新或稍后再来。</p></div>'
+          : '<div class="empty"><b>没有符合的快讯</b><p>换个关键词或分类试试，或下拉刷新。</p></div>';
       } else {
-        html += '<div class="list">' + shown.map(function (x, i) {
+        html += '<div class="list ld-news">' + shown.map(function (x, i) {
           var ct = cleanText(x.title), cs = cleanText(x.summary);
-          return '<button class="row news-row' + (x.pin ? ' is-pin' : '') + '" data-ni="' + i + '">' +
+          var xr = isX(x), ts = tsOf(x);
+          // X 卡片：标签写「X 大佬」，作者行写 @handle · 作者名，右侧写时间（解析不出时间写「时间未知」）
+          var tagTxt = x.pin ? '置顶速报' : xr ? 'X 大佬' : (x.src || catLabel(x.cat));
+          var tagCls = 'tag' + (x.pin ? ' zhu' : x.local ? ' good' : '');
+          var tagSty = xr ? ' style="background:var(--dian-soft);border-color:transparent;color:var(--dian)"' : '';
+          var who = xr ? xWho(x) : '';
+          // 行本身直接进应用内观看页；右侧「⋯」才开摘要 sheet（X 帖子点行也走 sheet，x.com 在阅读器里渲染不出来）
+          return '<div class="row news-row' + (x.pin ? ' is-pin' : '') + (xr ? ' is-x' : '') + '" role="button" tabindex="0" data-ni="' + i + '">' +
             '<div class="mid">' +
             '<div class="news-meta">' +
-              '<span class="tag' + (x.pin ? ' zhu' : x.local ? ' good' : '') + '">' + esc(x.pin ? '置顶速报' : x.src || catLabel(x.cat)) + '</span>' +
-              '<span class="news-time">' + (x.at ? C.ago(x.at) : '') + '</span>' +
+              '<span style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">' +
+                '<span class="' + tagCls + '"' + tagSty + '>' + esc(tagTxt) + '</span>' +
+                (who ? '<span class="news-author" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--ink2)">' + esc(who) + '</span>' : '') +
+              '</span>' +
+              '<span class="news-time">' + esc(ts ? C.ago(ts) : xr ? '时间未知' : '') + '</span>' +
             '</div>' +
             '<div class="news-title">' + esc(ct) + '</div>' +
             (cs ? '<div class="news-sum">' + esc(cs) + '</div>' : '') +
-            '</div></button>';
+            (w.NewsTranslate && w.NewsTranslate.english(ct+' '+cs)?'<div class="nt-bar compact"></div>':'') +
+            '</div>' +
+            '</div>';
         }).join('') + '</div>';
       }
       if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreN">再看 ' + Math.min(30, rows.length - shown.length) + ' 条</button></div>';
 
+      var oldBar = page.querySelector('#newsCats');
+      var previousX = oldBar && oldBar.scrollLeft || 0;
       page.innerHTML = html;
-      page.querySelector('.chips').addEventListener('click', function (e) {
-        var b = e.target.closest('[data-nc]'); if (!b) return;
-        st.newsCat = b.getAttribute('data-nc'); st.rankLimit = 50; render();
-      });
+      var strip = page.querySelector('#newsCats'), current = strip.querySelector('.on');
+      strip.scrollLeft = previousX;
+      if (current) {
+        var bounds = strip.getBoundingClientRect(), rect = current.getBoundingClientRect();
+        var shift = Math.min(0,rect.left - bounds.left - 12) + Math.max(0,rect.right - bounds.right + 12);
+        if (shift) strip.scrollBy({left:shift,behavior:oldBar && !w.PageMotion.quiet() ? 'smooth' : 'auto'});
+      }
       $('#newsQ').addEventListener('input', A.debounce(function (e) {
         st.newsQ = e.target.value; st.rankLimit = 50;
         var pos = e.target.selectionStart; render();
         var q = $('#newsQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); }
       }, 250));
       var clr = page.querySelector('[data-clr="newsQ"]'); if (clr) clr.onclick = function () { st.newsQ = ''; render(); };
-      $('#rssCfg').onclick = customRssSheet;
+      var refreshX = $('#xRefresh', page);
+      if (refreshX) refreshX.onclick = function () {
+        refreshX.disabled = true; refreshX.textContent = '正在刷新…';
+        var before = remote.filter(isX).map(function (x) { return x.url; });
+        C.refresh('news', true).then(function (ok) {
+          var count = (s.data && s.data.items || []).filter(function (x) { return isX(x) && before.indexOf(x.url) < 0; }).length;
+          refreshX.disabled = false; refreshX.textContent = '刷新';
+          if (st.tab === 'news' && st.newsCat === 'x') toast(!ok ? '更新失败，保留上次的原帖' :
+            count ? '已更新 ' + count + ' 条原帖' : '暂无新原帖，保留已有内容');
+        });
+      };
+      var catBar = page.querySelector('#newsCats');
+      if (catBar) catBar.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-ncat]') : null;
+        if (!b || b.classList.contains('on')) return;
+        st.newsCat = b.getAttribute('data-ncat') || 'all';
+        st.rankLimit = 50;
+        render();
+      });
       if ($('#moreN')) $('#moreN').onclick = function () { st.rankLimit += 30; render(); };
       var lst = page.querySelector('.list');
+      if(lst&&w.NewsTranslate)lst.querySelectorAll('.nt-bar').forEach(function(bar){
+        var row=bar.closest('[data-ni]');
+        w.NewsTranslate.mount(bar,[row.querySelector('.news-title'),row.querySelector('.news-sum')],{short:true,always:true});
+      });
       if (lst) lst.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-ni]'); if (!b) return;
+        var b = e.target.closest ? e.target.closest('[data-ni]') : null;
+        if (!b) return;
         var x = shown[+b.getAttribute('data-ni')];
+        if (!x) return;
         var ct = cleanText(x.title), cs = cleanText(x.summary);
+        var xr = isX(x);
+        // 版本公告含多个下载链接，直接打开官方发布页，避免阅读器剥离附件。
+        if (x.pin && /^https:\/\/github\.com\/xuyuan985-star\/model-hub\/releases\/tag\/v[\d.]+$/.test(x.url)) {
+          openExternal(x.url);
+          return;
+        }
+        // 点行：直接进应用内观看页（不再先弹 sheet）；Viewer 没加载出来时降级回外部打开。
+        // X 帖子例外：x.com 在阅读器里渲染不出来，点行也走下面这个摘要 sheet。
+        if (!xr) {
+          if (x.url && w.Viewer && w.Viewer.openArticle) {
+            w.Viewer.openArticle({ title: ct, url: x.url, src: x.src || catLabel(x.cat), at: x.at, summary: cs });
+            return;
+          }
+          if (x.url) { openExternal(x.url); return; }
+          // 本机监测条目没有原文链接（url 为空）：退回摘要 sheet
+        }
+        // 走到这里只有两种情况：X 帖子（x.com 在阅读器里渲染不出来），或没有原文链接的本机监测条目。
+        // 两种都开下面这个摘要 sheet —— sheet 里才有「去 X 看原帖 / 复制链接」两个按钮。
+        // （原来这里有一行 `if (x.url) { w.Native.openUrl(x.url); return; }` 直接跳浏览器：
+        //  它把 sheet 连同那两个按钮变成了死代码；桥没加载时还会抛错，用户点了没有任何反应。）
         openSheet('<h2>' + esc(ct) + '</h2>' +
-          '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(x.src || catLabel(x.cat)) + (x.at ? ' · ' + C.ago(x.at) : '') + '</p>' +
-          '<p style="margin:0 0 14px;line-height:1.65;color:var(--ink)">' + (cs ? mdToHtml(cs) : '暂无更多摘要，点下方按钮阅读原文。') + '</p>' +
+          '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(metaLine(x)) + '</p>' +
+          '<div class="nt-bar" id="ntPost"></div><div class="vw-art" id="ntContent">' + (cs ? mdToHtml(cs) : '暂无更多摘要，点下方按钮阅读原文。') + '</div>' +
           '<div class="btns">' +
-          (x.url ? '<button class="btn main" id="nOpen">阅读原文</button><button class="btn" id="nCopy">复制链接</button>' : '') +
+          (xr && x.url ? '<button class="btn main" id="nOpenExt">去 X 看原帖</button><button class="btn" id="nCopy">复制链接</button>' : '') +
           '<button class="btn" id="cl">关闭</button></div>', function () {
-          if ($('#nOpen')) $('#nOpen').onclick = function () { w.Native.openUrl(x.url); };
-          if ($('#nCopy')) $('#nCopy').onclick = function () { w.Native.copy(x.url); toast('已复制原文链接'); };
+          if(w.NewsTranslate)w.NewsTranslate.mount($('#ntPost'),[$('#sheet h2'),$('#ntContent')],{post:true,active:function(){return !$('#sheet').hidden;}});
+          if ($('#nOpenExt')) $('#nOpenExt').onclick = function () { openExternal(x.url); };
+          if ($('#nCopy')) $('#nCopy').onclick = function () { if (w.Native && w.Native.copy) w.Native.copy(x.url); toast('已复制原文链接'); };
           $('#cl').onclick = closeSheet;
         });
+      });
+      // 行是 div[role=button]：补键盘回车 / 空格
+      if (lst) lst.addEventListener('keydown', function (e) {
+        if (e.target.closest('button') || e.key !== 'Enter' && e.key !== ' ') return;
+        var b = e.target.closest ? e.target.closest('[data-ni]') : null;
+        if (!b) return;
+        e.preventDefault();
+        b.click();
       });
     }
 

@@ -1,0 +1,172 @@
+/* game-packskin.css — 厂家专属卡包皮肤（需求 8）
+ * 挂在 web/css/game-polish5.css 之后（index.html:23 那一行后面），只追加规则：不改 game.css / game-tear.css / game.js。
+ * 皮肤由 web/js/game-packskin.js 挂：主卡包 #gpPack 与架子小卡包 .gp-sp-pack 上加 .vs-<slug> 和 data-vs，
+ * 并写 --vs-brand / --vs-accent 两个变量；配色本体全部写死在这里的 .vs-<slug> 规则里。
+ * 推断不出厂商（或者该厂商没有专属图）时一个类都不挂 → 袋口退回 game-tear.css 的 .gp-pack.t-v 通用配色，
+ * 包身退回 assets/pack/body/pack-v.webp，不会出现空皮肤。
+ * 约束：Chrome 91 WebView（不嵌套、不用关系伪类、不用容器查询、不用新颜色函数、不注册自定义属性）；
+ *       这里一条动画都不加，不动任何 transform / opacity 时序。
+ */
+
+/* ---------- 封条标签角标：包型 / 厂家名 ----------
+ * 文案走 --ts-tag（五档包型由 game-tear.css 给：R / SR / SSR / UR；厂家包由下面各 .vs-* 覆盖成厂商名）。
+ * --ts-tag 没定义时 content 取 none，整个伪元素不生成（.gp-pack.t-v 又没有厂家皮肤时就是这种情况）。 */
+.gp-pack .gp-strip .gp-strip-lab::after{
+  content:var(--ts-tag,none);
+  position:absolute;left:100%;top:50%;margin-left:5px;transform:translateY(-50%);
+  padding:2px 5px;border-radius:3px;white-space:nowrap;pointer-events:none;
+  background:var(--ts-tag-bg,transparent);color:var(--ts-tag-ink,#fff);
+  font-size:7.5px;font-weight:900;letter-spacing:.06em;line-height:1;
+}
+/* 「撕 开」标签整块压到引导层之上：game-polish4.css:49 的 .gp-strip::before（z-index:3 尾巴）和
+ * game-polish4.css:71 的 .gp-hint-dot（z-index:4 圆点）默认盖在 z-index:auto 的 .gp-strip-lab 上，
+ * 白色引导尾巴会横穿「撕 开」和这里的厂家角标（实测截图 tagover-1-on-nofix.png）。
+ * 标签本身是实心底色块，压上去只是让引导线从它背后穿过，不碰任何 animation / transition 时序。 */
+.gp-pack .gp-strip .gp-strip-lab{z-index:5}
+/* 五档包型的角标底色（跟各自的箭头色同一套，文字色在这里补齐） */
+.gp-pack.t-basic{--ts-tag-bg:#e11d48;--ts-tag-ink:#ffffff}
+.gp-pack.t-sr{--ts-tag-bg:#4c1d95;--ts-tag-ink:#f5f3ff}
+.gp-pack.t-ssr{--ts-tag-bg:#7c2d12;--ts-tag-ink:#fffbeb}
+.gp-pack.t-ur{--ts-tag-bg:#fde047;--ts-tag-ink:#4c0519}
+
+/* ---------- 厂家专属：主卡包（袋身兜底色 + 袋口配色 + 角标 + 品牌色） ---------- */
+.gp-pack.vs-openai{
+  --pk1:#e2e8f0;--pk2:#1e293b;--pk3:#0b1120;
+  --ts-c1:#e2e8f0;--ts-c2:#94a3b8;--ts-c3:#1e293b;--ts-c4:#475569;
+  --ts-foil:#0f172a;
+  --ts-hi:rgba(248,250,252,.98);--ts-hi2:rgba(226,232,240,.9);--ts-hi3:rgba(226,232,240,.45);
+  --ts-lo:rgba(0,0,0,.62);
+  --ts-wr-a:rgba(226,232,240,.5);--ts-wr-b:rgba(0,0,0,.4);
+  --ts-dash:rgba(0,0,0,.6);
+  --ts-lab-bg:rgba(15,23,42,.92);--ts-lab-ink:#f8fafc;
+  --ts-chip-bg:#0f172a;--ts-chip-ink:#f8fafc;
+  --ts-arw:#10a37f;
+  --ts-dust:rgba(148,163,184,.95);
+  --ts-e1:rgba(2,6,23,.82);--ts-e2:rgba(15,23,42,.66);--ts-edge:rgba(148,163,184,.6);
+  --ts-tag:"OPENAI";--ts-tag-bg:#0f172a;--ts-tag-ink:#f8fafc;
+  --vs-brand:#1f1f1f;--vs-accent:#10a37f;
+}
+.gp-pack.vs-anthropic{
+  --pk1:#fde8d7;--pk2:#cc785c;--pk3:#7c2d12;
+  --ts-c1:#fde8d7;--ts-c2:#f0b08a;--ts-c3:#cc785c;--ts-c4:#e8a583;
+  --ts-foil:#b4532f;
+  --ts-hi:rgba(255,247,237,.98);--ts-hi2:rgba(254,235,213,.9);--ts-hi3:rgba(255,247,237,.5);
+  --ts-lo:rgba(124,45,18,.5);
+  --ts-wr-a:rgba(254,235,213,.55);--ts-wr-b:rgba(124,45,18,.3);
+  --ts-dash:rgba(124,45,18,.6);
+  --ts-lab-bg:rgba(124,45,18,.92);--ts-lab-ink:#fff7ed;
+  --ts-chip-bg:#7c2d12;--ts-chip-ink:#fff7ed;
+  --ts-arw:#431407;
+  --ts-dust:rgba(240,176,138,.95);
+  --ts-e1:rgba(124,45,18,.8);--ts-e2:rgba(154,52,18,.62);--ts-edge:rgba(240,176,138,.62);
+  --ts-tag:"ANTHROPIC";--ts-tag-bg:#7c2d12;--ts-tag-ink:#fff7ed;
+  --vs-brand:#cc785c;--vs-accent:#431407;
+}
+.gp-pack.vs-google{
+  --pk1:#ffffff;--pk2:#e8eaed;--pk3:#202124;
+  --ts-c1:#ffffff;--ts-c2:#f1f5f9;--ts-c3:#dbeafe;--ts-c4:#f8fafc;
+  --ts-foil:#e8eaed;
+  --ts-hi:rgba(255,255,255,.98);--ts-hi2:rgba(241,245,249,.9);--ts-hi3:rgba(255,255,255,.6);
+  --ts-lo:rgba(32,33,36,.35);
+  --ts-wr-a:rgba(255,255,255,.6);--ts-wr-b:rgba(32,33,36,.22);
+  --ts-dash:rgba(32,33,36,.55);
+  --ts-lab-bg:rgba(32,33,36,.9);--ts-lab-ink:#ffffff;
+  --ts-chip-bg:#202124;--ts-chip-ink:#ffffff;
+  --ts-arw:#c5221f;
+  --ts-dust:rgba(232,234,237,.95);
+  --ts-e1:rgba(32,33,36,.74);--ts-e2:rgba(60,64,67,.52);--ts-edge:rgba(232,234,237,.7);
+  --ts-tag:"GOOGLE";--ts-tag-bg:#1a73e8;--ts-tag-ink:#ffffff;
+  --vs-brand:#34A853;--vs-accent:#c5221f;
+}
+.gp-pack.vs-deepseek{
+  --pk1:#60a5fa;--pk2:#1e3a8a;--pk3:#0b1f6b;
+  --ts-c1:#60a5fa;--ts-c2:#2563eb;--ts-c3:#1e3a8a;--ts-c4:#1d4ed8;
+  --ts-foil:#1e3a8a;
+  --ts-hi:rgba(219,234,254,.98);--ts-hi2:rgba(191,219,254,.9);--ts-hi3:rgba(191,219,254,.5);
+  --ts-lo:rgba(8,20,60,.55);
+  --ts-wr-a:rgba(191,219,254,.5);--ts-wr-b:rgba(8,20,60,.35);
+  --ts-dash:rgba(8,20,60,.6);
+  --ts-lab-bg:rgba(10,24,80,.92);--ts-lab-ink:#eff6ff;
+  --ts-chip-bg:#0b1f6b;--ts-chip-ink:#eff6ff;
+  --ts-arw:#7dd3fc;
+  --ts-dust:rgba(96,165,250,.95);
+  --ts-e1:rgba(8,20,60,.82);--ts-e2:rgba(10,30,90,.64);--ts-edge:rgba(96,165,250,.6);
+  --ts-tag:"DEEPSEEK";--ts-tag-bg:#0b1f6b;--ts-tag-ink:#eff6ff;
+  --vs-brand:#2243e6;--vs-accent:#7dd3fc;
+}
+.gp-pack.vs-alibaba{
+  --pk1:#ffb066;--pk2:#ff7018;--pk3:#7c2d12;
+  --ts-c1:#fff1e0;--ts-c2:#ffb066;--ts-c3:#ff7018;--ts-c4:#ff9a4d;
+  --ts-foil:#c2410c;
+  --ts-hi:rgba(255,247,237,.98);--ts-hi2:rgba(255,237,213,.9);--ts-hi3:rgba(255,237,213,.5);
+  --ts-lo:rgba(124,45,18,.5);
+  --ts-wr-a:rgba(255,237,213,.55);--ts-wr-b:rgba(124,45,18,.3);
+  --ts-dash:rgba(124,45,18,.6);
+  --ts-lab-bg:rgba(124,45,18,.92);--ts-lab-ink:#fff7ed;
+  --ts-chip-bg:#7c2d12;--ts-chip-ink:#fff7ed;
+  --ts-arw:#431407;
+  --ts-dust:rgba(255,154,77,.95);
+  --ts-e1:rgba(124,45,18,.8);--ts-e2:rgba(154,52,18,.62);--ts-edge:rgba(255,154,77,.62);
+  --ts-tag:"ALIBABA";--ts-tag-bg:#7c2d12;--ts-tag-ink:#fff7ed;
+  --vs-brand:#ff7018;--vs-accent:#431407;
+}
+.gp-pack.vs-bytedance{
+  --pk1:#7dd3fc;--pk2:#0ea5e9;--pk3:#0c4a6e;
+  --ts-c1:#e0f7fe;--ts-c2:#7dd3fc;--ts-c3:#0ea5e9;--ts-c4:#38bdf8;
+  --ts-foil:#0284c7;
+  --ts-hi:rgba(240,249,255,.98);--ts-hi2:rgba(224,242,254,.9);--ts-hi3:rgba(224,242,254,.5);
+  --ts-lo:rgba(12,74,110,.5);
+  --ts-wr-a:rgba(224,242,254,.55);--ts-wr-b:rgba(12,74,110,.3);
+  --ts-dash:rgba(12,74,110,.6);
+  --ts-lab-bg:rgba(8,47,73,.92);--ts-lab-ink:#f0f9ff;
+  --ts-chip-bg:#0c4a6e;--ts-chip-ink:#f0f9ff;
+  --ts-arw:#082f49;
+  --ts-dust:rgba(56,189,248,.95);
+  --ts-e1:rgba(8,47,73,.8);--ts-e2:rgba(12,74,110,.62);--ts-edge:rgba(125,211,252,.6);
+  --ts-tag:"BYTEDANCE";--ts-tag-bg:#0c4a6e;--ts-tag-ink:#f0f9ff;
+  --vs-brand:#3c8bff;--vs-accent:#082f49;
+}
+.gp-pack.vs-microsoft{
+  --pk1:#7ab8f5;--pk2:#0078d5;--pk3:#00204a;
+  --ts-c1:#e6f2ff;--ts-c2:#7ab8f5;--ts-c3:#0078d5;--ts-c4:#3b9be8;
+  --ts-foil:#005a9e;
+  --ts-hi:rgba(240,248,255,.98);--ts-hi2:rgba(214,235,255,.9);--ts-hi3:rgba(214,235,255,.5);
+  --ts-lo:rgba(0,40,85,.5);
+  --ts-wr-a:rgba(214,235,255,.55);--ts-wr-b:rgba(0,40,85,.3);
+  --ts-dash:rgba(0,40,85,.6);
+  --ts-lab-bg:rgba(0,32,74,.92);--ts-lab-ink:#f0f8ff;
+  --ts-chip-bg:#00204a;--ts-chip-ink:#f0f8ff;
+  --ts-arw:#f0f8ff;
+  --ts-dust:rgba(58,155,232,.95);
+  --ts-e1:rgba(0,32,74,.8);--ts-e2:rgba(0,50,105,.62);--ts-edge:rgba(122,184,245,.6);
+  --ts-tag:"MICROSOFT";--ts-tag-bg:#00204a;--ts-tag-ink:#f0f8ff;
+  --vs-brand:#0078D5;--vs-accent:#f0f8ff;
+}
+
+/* ---------- 厂家专属：架子上的小卡包（只有袋身兜底色 + 品牌色） ---------- */
+.gp-sp-pack.vs-openai{--pk1:#e2e8f0;--pk2:#1e293b;--pk3:#0b1120;--vs-brand:#1f1f1f;--vs-accent:#10a37f}
+.gp-sp-pack.vs-anthropic{--pk1:#fde8d7;--pk2:#cc785c;--pk3:#7c2d12;--vs-brand:#cc785c;--vs-accent:#431407}
+.gp-sp-pack.vs-google{--pk1:#ffffff;--pk2:#e8eaed;--pk3:#202124;--vs-brand:#34A853;--vs-accent:#c5221f}
+.gp-sp-pack.vs-deepseek{--pk1:#60a5fa;--pk2:#1e3a8a;--pk3:#0b1f6b;--vs-brand:#2243e6;--vs-accent:#7dd3fc}
+.gp-sp-pack.vs-alibaba{--pk1:#ffb066;--pk2:#ff7018;--pk3:#7c2d12;--vs-brand:#ff7018;--vs-accent:#431407}
+.gp-sp-pack.vs-bytedance{--pk1:#7dd3fc;--pk2:#0ea5e9;--pk3:#0c4a6e;--vs-brand:#3c8bff;--vs-accent:#082f49}
+.gp-sp-pack.vs-microsoft{--pk1:#7ab8f5;--pk2:#0078d5;--pk3:#00204a;--vs-brand:#0078D5;--vs-accent:#f0f8ff}
+
+/* Google：热封压纹换成厂家签名纹 */
+.gp-pack.vs-google .gp-strip .gp-crimp.t{background:repeating-linear-gradient(90deg,#4285f4 0 25%,#ea4335 25% 50%,#fbbc05 50% 75%,#34a853 75% 100%)}
+/* Microsoft：热封压纹换成厂家签名纹 */
+.gp-pack.vs-microsoft .gp-strip .gp-crimp.t{background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 2px,rgba(0,0,0,0) 2px 9px),repeating-linear-gradient(180deg,rgba(255,255,255,.55) 0 2px,rgba(0,0,0,0) 2px 9px)}
+
+/* ---------- 圆章：品牌色描边 + 品牌色内环（徽记 = logos.js 的 logo 形状 + 该厂商品牌色） ---------- */
+.gp-pack[data-vs] .gp-pack-in .gp-seal{
+  border-color:var(--vs-brand,#151a2c);
+  box-shadow:0 0 0 4px #fff,0 0 0 7px var(--vs-brand,#151a2c),0 10px 0 rgba(0,0,0,.28);
+}
+.gp-pack[data-vs] .gp-pack-in .gp-seal::after{
+  content:"";position:absolute;left:8px;top:8px;right:8px;bottom:8px;border-radius:50%;
+  border:2px solid var(--vs-brand,#151a2c);opacity:.42;pointer-events:none;
+}
+.gp-sp-pack[data-vs] .gp-seal{
+  border-color:var(--vs-brand,#151a2c);
+  box-shadow:0 0 0 2px #fff,0 0 0 3px var(--vs-brand,#151a2c);
+}

@@ -1,0 +1,83 @@
+/* A clean hit box holds a moving foil envelope. Gesture distances use its untransformed width. */
+.gp-stage.foil-stage { perspective:1100px; overflow:visible; isolation:isolate; }
+#gpPack.foil-pack {
+  --pull:0; --lean:0deg; --charge:0;
+  aspect-ratio:640/920; transform:none; border:none; box-shadow:none; background:none; border-radius:0;
+  animation:none; transition:none; overflow:visible; transform-style:flat;
+}
+#gpPack.foil-pack::before,#gpPack.foil-pack::after,#gpPack.foil-pack .gp-strip::before,#gpPack.foil-pack .gp-strip::after { content:none!important; }
+.foil-hull,.foil-shell,.foil-print,.foil-shine { display:block; position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.foil-hull { transform-origin:50% 60%; transform-style:preserve-3d; animation:foilDrift 5.8s ease-in-out infinite; }
+.foil-shell { transform:translateX(var(--pk-hx,0px)) rotateZ(calc(var(--lean) + var(--pk-hr,0deg))); }
+.foil-print { filter:drop-shadow(2px 5px 4px #0005) drop-shadow(0 10px 18px #03071555); }
+.foil-shine {
+  top:10%; height:85%; overflow:hidden;
+  background:linear-gradient(112deg,transparent 29%,#d0f3ff0d 38%,#fff5 43%,#c2a9ff30 47%,transparent 61%);
+  background-size:330% 100%; animation:foilLustre 5.8s ease-in-out infinite;
+}
+#gpPack.foil-pack .gp-strip {
+  position:absolute; top:0; left:0; right:0; height:13%; width:100%; border:0; padding:0; border-radius:0;
+  pointer-events:auto; clip-path:none; -webkit-mask:none; background:none; animation:none; transform:none;
+  overflow:visible; box-shadow:none; filter:none; transition:none;
+}
+.foil-edge { display:block; position:absolute; width:100%; height:265.89%; left:0; top:-183.95%; pointer-events:none; }
+#gpPack.foil-pack[data-done] .gp-strip { display:none!important; }
+.foil-pack .foil-shell::after {
+  content:""; position:absolute; inset:10% 0 5%; opacity:var(--charge);
+  box-shadow:0 0 34px #c3edff, inset 0 0 35px #b9cfff; border-radius:6px; pointer-events:none;
+}
+.foil-hull::before {
+  content:""; position:absolute; top:11%; left:-40%; width:180%; height:103%; border-radius:50%;
+  background:repeating-conic-gradient(from 23deg,transparent 0 12deg,#a5ddff4d 13deg 16deg,transparent 18deg 24deg);
+  opacity:var(--pull); -webkit-mask-image:radial-gradient(ellipse,#000 0%,transparent 68%);
+}
+.foil-hull::after {
+  content:""; position:absolute; top:101%; left:5%; width:90%; height:10%; border-radius:50%;
+  background:radial-gradient(ellipse,#000b,transparent 70%); transform:rotateX(30deg);
+}
+#gpPack.foil-enter .foil-hull { animation:foilIn .55s cubic-bezier(.16,.74,.25,1) both,foilDrift 5.8s .55s ease-in-out infinite; }
+#gpPack.foil-return .foil-hull { animation:foilIn .56s .21s cubic-bezier(.2,.65,.27,1) both,foilDrift 5.8s .77s ease-in-out infinite; }
+#gpPack.gripped .foil-hull,#gpPack.gripped .foil-shine,#gpPack.reeling .foil-hull,#gpPack.finishing .foil-hull {
+  animation-play-state:paused;
+}
+#gpPack.gripped .foil-shine { background-position:calc(40% + var(--pull) * 75%) 50%; animation:none; }
+#gpPack.foil-pack.tear .foil-hull,#gpPack.foil-pack.torn .foil-hull { animation:foilSink .54s ease-in both; }
+#gpPack.foil-pack.torn .foil-shell::before,#gpPack.foil-pack.tear .foil-shell::before {
+  content:""; position:absolute; z-index:4; pointer-events:none; inset:-40%;
+  background:radial-gradient(ellipse at center,#fff 4%,#ebf8ffba 32%,#c9e3ff00 70%); animation:foilBloom .48s ease-out both;
+}
+#gpOv:not(.stack) .gp-card.out { animation:foilCard .32s cubic-bezier(.2,.74,.29,1) both; }
+#gpOv .foil-next {
+  min-height:44px; margin:15px auto 0; padding:10px 25px; background:#f1f4ff; color:#172035;
+  font:600 14px/1.4 var(--sans); border:none; border-radius:25px; cursor:pointer;
+}
+#gpOv .foil-next:disabled { visibility:hidden; }
+@keyframes foilDrift {
+  0%,100% { transform:perspective(960px) translateY(0) rotateY(-9deg) rotateZ(2deg); }
+  50% { transform:perspective(960px) translateY(-7px) rotateY(10deg) rotateZ(-2.2deg); }
+}
+@keyframes foilLustre { 0%,100% { background-position:86% 50%; } 50% { background-position:6% 50%; } }
+@keyframes foilIn {
+  0% { opacity:0; transform:perspective(960px) translateY(20px) rotateY(-86deg) rotateZ(-5deg); }
+  52% { opacity:1; }
+  100% { transform:perspective(960px) rotateY(-9deg) rotateZ(2deg); }
+}
+@keyframes foilSink {
+  0% { transform:translateY(0); }
+  36% { transform:translateY(-4%) scale(1.07); opacity:1; }
+  to { transform:translateY(21%) scale(.89); opacity:0; }
+}
+@keyframes foilBloom { 0%,33% { opacity:0; } 72% { opacity:.88; } to { opacity:0; } }
+@keyframes foilCard { from { opacity:0; transform:translateY(16px) scale(.94); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion:reduce) {
+  #gpPack.foil-pack,#gpPack.foil-pack *,#gpPack.foil-pack *::before,#gpOv:not(.stack) .gp-card.out { animation:none!important; transition:none!important; transform:none!important; }
+  #gpPack.foil-pack .foil-shell::before { content:none; }
+  #gpPack.foil-pack .foil-shine { background-position:40%; }
+}
+.gp-shelf .gp-sp-pack.foil-mini { background:linear-gradient(130deg,#528acc,#122458 46%,#5681cf 73%,#121d52); border-radius:3px; overflow:hidden; }
+.gp-shelf .foil-mini.r-sr { background:linear-gradient(135deg,#c29bed,#382268 53%,#9045d3); }
+.gp-shelf .foil-mini.r-ssr { background:linear-gradient(135deg,#fde790,#773812 53%,#e19833); }
+.gp-shelf .foil-mini.r-ur { background:linear-gradient(135deg,#d7a3ff,#7c194a 53%,#fc9472); }
+.gp-shelf .foil-mini .gp-seal { display:none; }
+.gp-shelf .foil-mini .gp-sp-art { inset:0; display:grid; place-items:center; background:none; }
+.gp-shelf .foil-mini .gp-sp-art img { width:80%; height:auto; mix-blend-mode:screen; border-radius:50%; }

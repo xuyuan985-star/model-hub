@@ -6,9 +6,21 @@ ROOT="$(pwd)"
 BT="$HOME/tools/android-build-tools/android-15"
 JDK="/c/Program Files/Microsoft/jdk-21.0.8.9-hotspot/bin"
 AJAR="$ROOT/toolchain/android-35/android.jar"
-B="$ROOT/build"
+B="${BUILD_DIR:-$ROOT/build}"
+PY="${PYTHON:-python}"
 # DEBUG=1 -> 打成可调试包（manifest 加 debuggable，开启 WebView CDP），输出 dist/modelhub-debug.apk
 DEBUG="${DEBUG:-0}"
+# DIST_DIR：产物落盘目录。默认仓库 dist/；验证阶段可指到 E:/apk/.tmp/build/ 之类的隔离目录，不覆盖 dist/。
+DIST_DIR="${DIST_DIR:-$ROOT/dist}"
+# 随包预置端侧模型（t52）：SKIP_BUNDLED=1 本次不打模型；BUNDLED_MODEL_SRC 指定模型源文件；
+# REQUIRE_BUNDLED=1 找不到模型源直接失败（默认只警告，保证无模型的普通构建仍能出包）
+SKIP_BUNDLED="${SKIP_BUNDLED:-0}"
+BUNDLED_MODEL_SRC="${BUNDLED_MODEL_SRC:-}"
+REQUIRE_BUNDLED="${REQUIRE_BUNDLED:-0}"
+# APK 体积告警阈值（MB）。预置 469 MB 模型后正常约 590 MB，超过 700 MB 说明多打了一份或模型变了
+APK_SIZE_WARN_MB="${APK_SIZE_WARN_MB:-700}"
+AAPT_NOCOMPRESS=""
+BUNDLED_STAGED=0
 if [ "$DEBUG" = "1" ]; then
   APK_NAME="modelhub-debug.apk"
   AAPT_FLAGS="--debug-mode"
@@ -22,39 +34,148 @@ if [ -z "${VERSION:-}" ] && [ -f VERSION ]; then VERSION="$(tr -d ' \r\n' < VERS
 VER="${VERSION:-1.0.0}"
 IFS=. read -r V1 V2 V3 <<< "$VER"
 VCODE=$(( ${V1:-1} * 10000 + ${V2:-0} * 100 + ${V3:-0} ))
+# 同 Windows 构建。之前的 1.1.7 测试包已用到 10109。
+if (( VCODE >= 10107 )); then VCODE=$((VCODE + 3)); fi
 echo "[版本] $VER (code $VCODE)"
+# 版本一致性提示：未发版时 latest.json 落后是正常的，只做提醒，不阻止构建
+if [ -f latest.json ]; then
+  LATEST_VER="$("$PY" -c "import json;print(json.load(open('latest.json',encoding='utf-8'))['version'])" 2>/dev/null || true)"
+  if [ -n "$LATEST_VER" ] && [ "$LATEST_VER" != "$VER" ]; then
+    echo "[提醒] VERSION=$VER，latest.json 仍是 $LATEST_VER（未发版则忽略；发版请用 RELEASE=1）"
+  fi
+fi
 
-rm -rf "$B"; mkdir -p "$B/classes" "$B/assets" "$ROOT/dist"
+rm -rf "$B"; mkdir -p "$B/classes" "$B/assets" "$DIST_DIR"
 
 echo "[1/6] 编译资源"
 "$BT/aapt2.exe" compile --dir android/res -o "$B/res.zip"
 
 echo "[2/6] 复制网页文件"
 mkdir -p "$B/assets/web"
-cp -r web/index.html web/css web/js web/seed web/assets "$B/assets/web/"
-# 像素冒险（web/game/）是独立整屏页面，单独整目录拷进 assets
-if [ -d web/game ]; then cp -r web/game "$B/assets/web/game"; fi
+cp -r web/index.html web/css web/js web/seed web/assets web/vendor "$B/assets/web/"
+
+# ---------- 随包预置端侧模型（t52）----------
+# Java 侧只认 assets/models/<BUNDLED_ID>.gguf（见 LlmModels.assetName()）。
+# 登记值（id / bytes / sha256）一律从 LlmModels.java 解析，脚本里不另抄一份。
+MODEL_JAVA="$ROOT/android/src/app/modelhub/llm/LlmModels.java"
+BUNDLED_ID=""
+if [ -f "$MODEL_JAVA" ]; then
+  # grep 无命中时退出码是 1，set -o pipefail 下会让整条命令替换失败、set -e 直接终止脚本
+  # （BUNDLED_ID 置空 / 预置取消后就是这种情况）。这里显式兜住：解析不到就是空串，
+  # 交给下面「本次不打包端侧模型」的警告分支，不当作构建失败。
+  BUNDLED_ID="$(grep -oE 'BUNDLED_ID[[:space:]]*=[[:space:]]*"[^"]+"' "$MODEL_JAVA" | head -1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+fi
+if [ "$SKIP_BUNDLED" = "1" ]; then
+  echo "[模型] SKIP_BUNDLED=1：本次不打包端侧模型（装完仍需联网下载）"
+elif [ -z "$BUNDLED_ID" ]; then
+  echo "[模型] 警告：解析不到 BUNDLED_ID（$MODEL_JAVA），本次不打包端侧模型"
+else
+  [ -d android/assets ] && cp -r android/assets/. "$B/assets/"
+  mkdir -p "$B/assets/models"
+  DST="$B/assets/models/$BUNDLED_ID.gguf"
+  if [ ! -f "$DST" ]; then
+    SRC=""
+    for c in "$BUNDLED_MODEL_SRC" \
+             "$ROOT/android/assets/models/$BUNDLED_ID.gguf" \
+             "$ROOT/../.tmp/llm-native/verify/$BUNDLED_ID.gguf" \
+             "E:/apk/.tmp/llm-native/verify/$BUNDLED_ID.gguf"; do
+      if [ -n "$c" ] && [ -f "$c" ]; then SRC="$c"; break; fi
+    done
+    if [ -n "$SRC" ]; then
+      echo "[模型] $SRC -> assets/models/$BUNDLED_ID.gguf"
+      cp "$SRC" "$DST"
+    elif [ "$REQUIRE_BUNDLED" = "1" ]; then
+      echo "[错误] REQUIRE_BUNDLED=1 但找不到模型源文件（可用 BUNDLED_MODEL_SRC 指定）"; exit 1
+    else
+      echo "[模型] 警告：找不到预置模型源文件，本次 APK 不含端侧模型（装完仍需下载）"
+      echo "[模型]       可用 BUNDLED_MODEL_SRC=<模型文件> 指定，或放到 android/assets/models/$BUNDLED_ID.gguf"
+    fi
+  fi
+  if [ -f "$DST" ]; then
+    # 打包前先校验散装文件：长度 / sha256 与 LlmModels 登记值不符就不出包（省掉一次 590 MB 的打包）
+    # 注意：$PY 是 Windows 原生 Python，不认 /e/... 这种 MSYS 路径，必须 cygpath -w 转一次。
+    if ! "$PY" tools/verify-bundled-model.py --java "$(cygpath -w "$MODEL_JAVA")" --loose "$(cygpath -w "$DST")"; then
+      echo "[错误] 预置模型与 LlmModels 登记值不符，不出包"; exit 1
+    fi
+    # noCompress：AssetManager.openFd() 要拿得到 fd/长度。压缩了不会崩（落盘走普通流），
+    # 只是拿不到长度、首次落盘更慢更占内存，所以这里只是尽量保证，不作为硬失败条件。
+    AAPT_NOCOMPRESS="-0 gguf"
+    BUNDLED_STAGED=1
+    echo "[模型] 已纳入打包：assets/models/$BUNDLED_ID.gguf（aapt2 $AAPT_NOCOMPRESS）"
+  fi
+fi
 
 echo "[3/6] 打包清单和资源"
 "$BT/aapt2.exe" link -o "$B/base.apk" -I "$AJAR" --manifest android/AndroidManifest.xml \
-  --min-sdk-version 24 --target-sdk-version 31 --version-code "$VCODE" --version-name "$VER" \
-  $AAPT_FLAGS -A "$B/assets" -R "$B/res.zip" --auto-add-overlay
+  --min-sdk-version 24 --target-sdk-version 33 --version-code "$VCODE" --version-name "$VER" \
+  $AAPT_FLAGS $AAPT_NOCOMPRESS -A "$B/assets" -R "$B/res.zip" --auto-add-overlay
 
 echo "[4/6] 编译 Java"
-"$JDK/javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$AJAR" -d "$B/classes" android/src/app/modelhub/*.java
-(cd "$B/classes" && "$JDK/jar.exe" cf ../classes.jar app)
-"$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 24 --lib "$AJAR" --output "$B" "$B/classes.jar"
+find android/src -name '*.java' > "$B/sources.txt"
+READER="$ROOT/toolchain/news-reader"
+"$PY" tools/reader-deps.py "$(cygpath -w "$READER")" > "$B/reader-jars.txt"
+READER_JARS=()
+READER_CP="$(cygpath -w "$AJAR")"
+while IFS= read -r jar; do
+  p="$(cygpath -w "$READER/${jar%$'\r'}")"
+  READER_JARS+=("$p")
+  READER_CP="$READER_CP;$p"
+done < "$B/reader-jars.txt"
+"$JDK/javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$READER_CP" -d "$B/classes" @"$B/sources.txt"
+if [ -d "$B/classes/com" ]; then JAR_PKGS="app com"; else JAR_PKGS="app"; fi
+(cd "$B/classes" && "$JDK/jar.exe" cf ../classes.jar $JAR_PKGS)
+# R8 混淆（替代 D8）：--pg-conf 指向 android/proguard-rules.pro，路径由 $ROOT 拼，不写死绝对路径。
+# 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
+"$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$AJAR" \
+  --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar" "${READER_JARS[@]}"
 (cd "$B" && "$BT/aapt.exe" add base.apk classes.dex >/dev/null)
 
 echo "[5/6] 修正路径、对齐并签名"
-python tools/fix-apk-paths.py "$(cygpath -w "$B/base.apk")" "$(cygpath -w "$B/fixed.apk")"
-"$BT/zipalign.exe" -f -p 4 "$B/fixed.apk" "$B/aligned.apk"
+# 端侧模型原生库：aapt add 默认把 .so 压成 DEFLATE，下一步 fix-apk-paths.py 会统一改成 STORED
+SO_DIR="${SO_LIB_DIR:-$ROOT/android/lib/arm64-v8a}"
+SO_COUNT=0
+if [ -d "$SO_DIR" ]; then
+  SO_COUNT="$(find "$SO_DIR" -maxdepth 1 -name '*.so' | wc -l | tr -d ' ')"
+fi
+if [ "$SO_COUNT" -gt 0 ]; then
+  mkdir -p "$B/lib/arm64-v8a"
+  cp "$SO_DIR"/*.so "$B/lib/arm64-v8a/"
+  (cd "$B" && "$BT/aapt.exe" add base.apk lib/arm64-v8a/*.so >/dev/null)
+  echo "[so] 已加入 $SO_COUNT 个 arm64-v8a 原生库（STORED 由 fix-apk-paths.py 统一处理）"
+else
+  echo "[so] $SO_DIR 下没有 .so，跳过（无原生库的包）"
+fi
+"$PY" tools/fix-apk-paths.py "$(cygpath -w "$B/base.apk")" "$(cygpath -w "$B/fixed.apk")"
+# -P 16：未压缩的 .so 落到 16KB 页边界（-P 与 -p 不能同时用）
+"$BT/zipalign.exe" -f -P 16 4 "$B/fixed.apk" "$B/aligned.apk"
+"$BT/zipalign.exe" -c -P 16 4 "$B/aligned.apk" && echo "[对齐] 16KB 页对齐校验通过"
 KS="$ROOT/tools/debug.keystore"
 if [ ! -f "$KS" ]; then
   "$JDK/keytool.exe" -genkeypair -keystore "$(cygpath -w "$KS")" -storepass modelhub -keypass modelhub -alias modelhub \
     -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=ModelHub" >/dev/null 2>&1
 fi
-"$JDK/java.exe" -jar "$BT/lib/apksigner.jar" sign --ks "$KS" --ks-pass pass:modelhub --key-pass pass:modelhub --out "$ROOT/dist/$APK_NAME" "$B/aligned.apk"
+"$JDK/java.exe" -jar "$BT/lib/apksigner.jar" sign --ks "$KS" --ks-pass pass:modelhub --key-pass pass:modelhub --out "$DIST_DIR/$APK_NAME" "$B/aligned.apk"
 
 echo "[6/6] 完成"
-ls -la "$ROOT/dist/$APK_NAME"
+ls -la "$DIST_DIR/$APK_NAME"
+APK_BYTES="$(stat -c %s "$DIST_DIR/$APK_NAME")"
+echo "[体积] $APK_BYTES B（$(( APK_BYTES / 1048576 )) MB）"
+if [ "$APK_BYTES" -gt $(( APK_SIZE_WARN_MB * 1048576 )) ]; then
+  echo "[体积] 警告：超过告警阈值 ${APK_SIZE_WARN_MB} MB，请确认没有重复打包模型（APK_SIZE_WARN_MB 可调）"
+fi
+# 打包后闸门：资产里的模型长度 / sha256 必须与 LlmModels 登记值一致，不一致不许出包。
+# 只读 APK 条目（不重打包），所以放在签名之后对最终产物做；失败时把产物删掉，不留一个坏包在 dist/。
+if [ "$BUNDLED_STAGED" = "1" ]; then
+  if ! "$PY" tools/verify-bundled-model.py --java "$(cygpath -w "$MODEL_JAVA")" --apk "$(cygpath -w "$DIST_DIR/$APK_NAME")"; then
+    echo "[错误] 最终 APK 里的预置模型与登记值不符，已删除产物，不出包"
+    rm -f "$DIST_DIR/$APK_NAME" "$DIST_DIR/$APK_NAME.idsig"
+    exit 1
+  fi
+else
+  echo "[模型] 本次未打包端侧模型，跳过资产校验"
+fi
+# 发版：RELEASE=1 时同步写 latest.json（版本、大小、sha256 都来自刚构建的正式包）
+if [ "${RELEASE:-0}" = "1" ]; then
+  if [ "$APK_NAME" != "modelhub.apk" ]; then echo "[错误] RELEASE=1 只能用于正式包（不要同时设 DEBUG=1）"; exit 1; fi
+  "$PY" tools/sync-latest.py "$DIST_DIR/$APK_NAME" "$VER" "$ROOT"
+fi

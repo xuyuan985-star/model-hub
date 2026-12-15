@@ -1,0 +1,27 @@
+{
+  "revision": 2,
+  "demo": false,
+  "limit": 75,
+  "modes": [
+    {"name":"三人乱斗","teams":[1,2,3]},
+    {"name":"单挑","teams":[1,2]},
+    {"name":"双人组队","teams":[1,1,2,2]},
+    {"name":"三人挑战","teams":[1,1,1,2],"boss":3}
+  ],
+  "skills": {
+    "pulse":{"name":"星潮","cooldown":6,"range":202,"effects":[{"kind":"burst","power":52,"radius":100,"push":65}]},
+    "drift":{"name":"折跃","cooldown":4,"range":185,"effects":[{"kind":"dash"},{"kind":"hit","power":47,"push":55}]},
+    "orbit":{"name":"光环","cooldown":7,"range":180,"effects":[{"kind":"shield","power":45},{"kind":"hit","power":33}]},
+    "echo":{"name":"回响","cooldown":6,"range":220,"effects":[{"kind":"hit","power":36},{"kind":"heal","power":33}]},
+    "nova":{"name":"静默","cooldown":5,"range":160,"effects":[{"kind":"hit","power":34,"stun":0.85}]},
+    "flare":{"name":"流星","cooldown":7,"range":310,"effects":[{"kind":"hit","power":75,"push":85}]}
+  },
+  "fighters":[
+    {"model":"GPT-6.3 Astra","name":"Astra","trait":"charge","perk":"每第 3 次普攻让星潮提前 1 秒","hp":790,"power":14,"speed":78,"range":130,"interval":0.94,"skills":["pulse"]},
+    {"model":"DeepSeek V4.1 Flash 1017","name":"深潜","trait":"guard","perk":"生命首次降到一半时获得 85 护盾","hp":872,"power":16,"speed":102,"range":67,"interval":0.9,"skills":["drift"]},
+    {"model":"MiniMax-M4","name":"MiniMax","trait":"reflect","perk":"带盾时普攻伤害增加 35%","hp":794,"power":15,"speed":83,"range":115,"interval":0.91,"skills":["orbit"]},
+    {"model":"Claude Opus 5.5","name":"Opus","trait":"drain","perk":"普攻暴击时恢复 28 生命","hp":685,"power":18,"speed":75,"range":140,"interval":1.08,"skills":["echo"]},
+    {"model":"GLM-5.4","name":"智谱","trait":"rapid","perk":"生命低于一半时普攻间隔缩短 25%","hp":815,"power":17,"speed":86,"range":94,"interval":0.96,"skills":["nova"]},
+    {"model":"Gemini 3.1 Pro Preview","name":"双子","trait":"focus","perk":"距离超过 120 时普攻伤害增加 25%","hp":775,"power":16,"speed":89,"range":159,"interval":1.16,"skills":["flare"]}
+  ]
+}

@@ -35,9 +35,33 @@
   };
 
   /** 内置宠物形象：清单只能引用名字，图由 web/assets/pets/<name>.svg 提供，不接受外部地址。 */
-  var PETS = { 'blue-fish': { label: '蓝鱼' } };
+  var PETS = { 'whale-girl': { label: '鲸鱼娘' } };
+  /** 内置背景：清单只能选名字，图由 web/assets/backgrounds/<name>.webp 提供。 */
+  var BACKGROUNDS = { 'palace': { label: '宫殿' } };
 
   function str(v, max) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
+
+  /** 当前 App 版本（来自原生 info，取不到时视为 0.0.0，即只能安装不限版本的插件）。 */
+  function appVersion() {
+    var v = w.Core && w.Core.info && w.Core.info.version;
+    return typeof v === 'string' && SEMVER_RE.test(v) ? v : '0.0.0';
+  }
+  /** 插件声明的适配范围：minApp / maxApp（可选，x.y.z）。不在范围内返回错误文字，否则返回 null。 */
+  function compat(raw) {
+    var app = appVersion();
+    var min = typeof raw.minApp === 'string' ? raw.minApp : '';
+    var max = typeof raw.maxApp === 'string' ? raw.maxApp : '';
+    if (min && !SEMVER_RE.test(min)) return '适配版本 minApp 格式不对';
+    if (max && !SEMVER_RE.test(max)) return '适配版本 maxApp 格式不对';
+    if (min && cmp(app, min) < 0) return '需要 App ' + min + ' 或更高版本（当前 ' + app + '）';
+    if (max && cmp(app, max) > 0) return '此插件仅适配到 App ' + max + '（当前 ' + app + '）';
+    return null;
+  }
+  function cmp(a, b) {
+    var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+    for (var i = 0; i < 3; i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+    return 0;
+  }
 
   /** 校验并规范化清单。返回 {ok, mod} 或 {ok:false, error}。 */
   function validate(raw) {
@@ -49,7 +73,13 @@
     var version = str(raw.version, 20);
     if (!SEMVER_RE.test(version)) return { ok: false, error: 'version 需为 x.y.z 格式' };
     var cat = CATEGORIES[raw.category] ? raw.category : 'ui';
-    var base = { id: id, name: name, version: version, author: str(raw.author, 30), description: str(raw.description, 120), category: cat };
+    var base = { id: id, name: name, version: version, author: str(raw.author, 30), description: str(raw.description, 120), category: cat,
+      minApp: str(raw.minApp, 20), maxApp: str(raw.maxApp, 20), demo: raw.demo === true };
+    if (raw.type === 'background') {
+      if (!BACKGROUNDS[raw.background]) return { ok: false, error: '背景只能是 ' + Object.keys(BACKGROUNDS).join(' / ') };
+      base.type = 'background'; base.background = raw.background;
+      return { ok: true, mod: base };
+    }
     if (raw.type === 'pet') {
       if (!PETS[raw.sprite]) return { ok: false, error: '宠物形象只能是 ' + Object.keys(PETS).join(' / ') };
       base.type = 'pet'; base.sprite = raw.sprite;
@@ -61,7 +91,7 @@
       base.type = 'effect'; base.style = raw.style;
       return { ok: true, mod: base };
     }
-    if (raw.type !== 'theme') return { ok: false, error: '暂只支持 type 为 theme / effect / pet 的插件' };
+    if (raw.type !== 'theme') return { ok: false, error: '暂只支持 type 为 theme / effect / pet / background 的插件' };
     base.type = 'theme';
     base.light = pickVars(raw.light); base.dark = pickVars(raw.dark);
     if (!Object.keys(base.light).length && !Object.keys(base.dark).length) return { ok: false, error: '插件没有任何有效的颜色变量' };
@@ -79,14 +109,15 @@
   }
 
   // ---------- 已安装插件的存储 ----------
-  var state = C.store.get(STORE, { enabled: null, effect: null, pet: null, list: [] });
-  if (!state || !Array.isArray(state.list)) state = { enabled: null, effect: null, pet: null, list: [] };
+  var state = C.store.get(STORE, { enabled: null, effect: null, pet: null, background: null, list: [] });
+  if (!state || !Array.isArray(state.list)) state = { enabled: null, effect: null, pet: null, background: null, list: [] };
+  if (state.background === undefined) state.background = null;
   if (state.effect === undefined) state.effect = null;
   if (state.pet === undefined) state.pet = null;
   var mods = {};
   state.list.forEach(function (m) { var r = validate(m); if (r.ok) mods[r.mod.id] = r.mod; });
 
-  function save() { C.store.set(STORE, { enabled: state.enabled, effect: state.effect, pet: state.pet, list: Object.keys(mods).map(function (k) { return mods[k]; }) }); C.emit('mods'); }
+  function save() { C.store.set(STORE, { enabled: state.enabled, effect: state.effect, pet: state.pet, background: state.background, list: Object.keys(mods).map(function (k) { return mods[k]; }) }); C.emit('mods'); }
 
   /** 把当前启用的主题覆盖写入页面（<style id="modStyle">，在 app.css 之后生效） */
   function apply() {
@@ -123,10 +154,59 @@
       for (var i = 0; i < 3; i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
       return 0;
     },
+    /** 检查一条收录项（或清单）能否在当前 App 版本上安装；兼容返回 null，否则返回原因。 */
+    compat: function (entry) { return compat(entry || {}); },
+    /**
+     * 只读解读一份清单：给「AI 总结」的本地降级用，不安装、不改任何状态。
+     * 返回 {ok, error, type, typeLabel, changes:[中文短句], vars:[变量名], note}。读不懂时 ok 为 false，其余字段尽力给。
+     */
+    describe: function (raw) {
+      var out = { ok: false, error: '', type: '', typeLabel: '', changes: [], vars: [], note: '' };
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { out.error = '清单不是 JSON 对象'; return out; }
+      var v = validate(raw);
+      out.ok = !!v.ok; out.error = v.ok ? '' : v.error;
+      var m = v.ok ? v.mod : raw;
+      var type = typeof m.type === 'string' ? m.type : '';
+      var TYPES = { theme: '主题', effect: '效果', pet: '桌宠', background: '背景' };
+      out.type = TYPES[type] ? type : '';
+      out.typeLabel = TYPES[type] || '未知类型';
+      var light = pickVars(m.light), dark = pickVars(m.dark);
+      var names = [], seen = {};
+      [light, dark].forEach(function (o) { Object.keys(o).forEach(function (k) { if (!seen[k]) { seen[k] = 1; names.push(k); } }); });
+      out.vars = names;
+      if (type === 'theme') {
+        out.changes.push('浅色模式改 ' + Object.keys(light).length + ' 个颜色变量');
+        out.changes.push('深色模式改 ' + Object.keys(dark).length + ' 个颜色变量');
+        out.note = '只能覆盖白名单里的 ' + ALLOWED.length + ' 个颜色变量';
+      } else if (type === 'effect') {
+        out.changes.push('给榜单前三名套用内置「' + ((EFFECTS[m.style] || {}).label || m.style || '未知') + '」样式');
+        out.note = '只能从内置样式表里选，不能带自定义 CSS';
+      } else if (type === 'pet') {
+        out.changes.push('在屏幕底部放一只内置形象的桌宠「' + ((PETS[m.sprite] || {}).label || m.sprite || '未知') + '」');
+        out.note = '只能引用内置形象，图片来自应用自带资源';
+      } else if (type === 'background') {
+        out.changes.push('把列表与卡片改成透明底，铺上内置背景「' + ((BACKGROUNDS[m.background] || {}).label || m.background || '未知') + '」');
+        out.note = '只能引用内置背景图，不接受外部地址';
+      } else {
+        out.note = '类型不在支持范围内';
+      }
+      return out;
+    },
+    appVersion: appVersion,
     CATEGORIES: CATEGORIES,
     get enabledId() { return state.enabled; },
     get effectId() { return state.effect; },
     get petId() { return state.pet; },
+    get backgroundId() { return state.background; },
+    BACKGROUNDS: BACKGROUNDS,
+    /** 启用/停用背景（与主题、效果、宠物独立）。传 null 关闭。 */
+    enableBackground: function (id) {
+      if (id && (!mods[id] || mods[id].type !== 'background')) return false;
+      state.background = id || null;
+      save(); apply();
+      C.emit('background');
+      return true;
+    },
     PETS: PETS,
     /** 启用/停用宠物（与主题、效果独立）。传 null 关闭。 */
     enablePet: function (id) {
@@ -149,6 +229,9 @@
       try { raw = typeof src === 'string' ? JSON.parse(src) : src; } catch (e) { return { ok: false, error: 'JSON 解析失败' }; }
       var r = validate(raw);
       if (!r.ok) return r;
+      // 适配检查只在安装时做：已装插件不会因为 App 升级而从列表里消失
+      var blocked = compat(r.mod);
+      if (blocked) return { ok: false, error: blocked };
       mods[r.mod.id] = r.mod;
       save();
       return { ok: true, mod: r.mod };
@@ -159,6 +242,7 @@
       if (state.enabled === id) state.enabled = null;
       if (state.effect === id) state.effect = null;
       if (state.pet === id) state.pet = null;
+      if (state.background === id) state.background = null;
       save(); apply();
       return true;
     },

@@ -5,6 +5,9 @@ dist/
 
 # 签名密钥（不要上传；本地保留，换掉会导致已装版本无法覆盖升级）
 tools/debug.keystore
+trial.bin
+.env
+.env.local
 
 # 研究用的大文件与临时下载
 research/
@@ -13,7 +16,18 @@ toolchain/
 # 系统
 .DS_Store
 Thumbs.db
+.local/
+__pycache__/
+*.pyc
 tools/_*
 
 # 本地测试截图（不入库）
 docs/shots/
+shots/
+out/
+
+# 调试构建中间产物（不入库）
+build-dbg/
+
+# Dart Remote build cache
+remote/.dart_tool/

@@ -1,0 +1,47 @@
+/* game-fx2.css — 特效层叠收口：卡面 / 详情页的「内容永远在最上」
+ *
+ * 只覆盖 game.css / game-detail.css / game-fx.css 里几条「特效层盖在内容层之上」的规则，
+ * 这三个文件本身一个字都不改。加载顺序：所有 game-*.css 之后、motion.css 之前（index.html:41），
+ * 同特异性下靠后加载覆盖。
+ *
+ * 判据：内容层（立绘 .gp-img / 卡名 .gp-nm / 稀有度角标 .gp-c-badge / .gp-c-dupe「+N 星辰」/
+ *       .gp-c-fresh「NEW」/ 详情页标题与数值）必须在所有扫光、箔膜、爆发、火花之上；
+ *       特效只允许在内容之下走 transform / opacity。
+ *
+ * 兼容 Chrome 91 WebView：不用嵌套 / :is() / :where() / 容器查询 / color-mix() / oklch() /
+ * @property / :has() / clip-path:path() / @layer；动效只动 transform / opacity。
+ */
+
+/* ---------- 1. UR 卡面扫光：降到内容之下 ---------- */
+/* game.css:316 的 .gp-card.fx-UR .gp-face-f::after 是 z-index:1，盖在 .gp-c-in（卡名 / 稀有度角标 /
+ * 立绘 / 说明文字）之上，峰值 alpha .78 —— 一道白带每 3s 横穿卡面一次，卡名和立绘整条被洗白。
+ * .gp-face-f 自带 transform:rotateY(180deg)（层叠上下文），所以 z-index:-1 仍留在卡面内、
+ * 压在卡面底色之上，但低于 .gp-c-in（position:absolute, z-index:auto）与 .gp-c-dupe / .gp-c-fresh
+ * （z-index:4）：扫光只剩金属边框那一圈在走。峰值 alpha 同步 .78 → .45。 */
+.gp-card.fx-UR .gp-face-f::after{
+  z-index:-1;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.45),rgba(255,255,255,0));
+}
+
+/* ---------- 2. 详情页箔膜扫光：降到正文之下 ---------- */
+/* game-detail.css:146 的 #gpDetail .gp-d-card::before 是 z-index:2，整张卡面盖在标题 / 数值 /
+ * 雷达 / 关键数据之上。.gp-d-card 带 clip-path（层叠上下文），负值仍留在卡面内、压在卡面底色之上。
+ * 目标层序（从下到上）：彩虹环 -3 < 纸色 -2 < 箔膜 -1 < 正文（正文是普通流，负值层永远在它下面）。 */
+#gpDetail .gp-d-card::before{z-index:-1}
+#gpDetail.rar-UR .gp-d-card .gp-d-hd::before,
+#gpDetail .gp-d-card.holo .gp-d-hd::before,
+#gpDetail.flash .gp-d-card .gp-d-hd::before{z-index:-2}
+#gpDetail.rar-UR .gp-d-card::after,
+#gpDetail .gp-d-card.holo::after,
+#gpDetail.flash .gp-d-card::after{z-index:-3}
+
+/* ---------- 3. 卡牌上的火花：降到卡面之下 ---------- */
+/* game.js 的 burstAround() 把 .gp-spark（game.css:505，z-index:3）直接追加进 .gp-card，
+ * 6px 的亮点从卡名 / 立绘上划过去。.gp-card 自带 perspective:900px（层叠上下文），
+ * 压到 -1 后火花从卡牌背后往外飞，只在卡牌轮廓之外可见。 */
+.gp-card > .gp-spark{z-index:-1}
+
+/* ---------- 4. 减弱动态效果 ---------- */
+@media (prefers-reduced-motion: reduce){
+  .gp-card > .gp-spark{display:none}
+}

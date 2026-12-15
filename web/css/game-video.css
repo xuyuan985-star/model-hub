@@ -1,0 +1,19 @@
+/* game-video.css — 抽卡动效视频层（只追加规则，不改既有文件）
+ * 视频一律：静音、playsinline、pointer-events:none、object-fit:cover；播完 / 超时 / 浮层摘掉就整段移除。
+ * prefers-reduced-motion 下整层 display:none（JS 侧也会直接不插）。
+ */
+.gp-vid-scn{position:absolute;left:0;top:0;width:100%;height:100%;display:block;object-fit:cover;object-position:50% 50%;pointer-events:none;z-index:1;opacity:0;transition:opacity .4s linear}
+/* 视频就绪（loadeddata / readyState>=2）之后才由 JS 加 .ok：CSS 只动 opacity 淡入 .4s，
+ * 淡入期间底下的 CSS 天空 / 太阳 / 山 / 云还在；淡完（JS +420ms）才加 .has-vid 整批下屏 —— 切换零黑帧。 */
+.gp-scn-fx.ok .gp-vid-scn{opacity:1}
+/* 视频在场时让 CSS 天空 / 太阳 / 山 / 云 / 星光 / 浮尘整批下屏：既避免和视频抢合成层，也保住真机的光栅预算 */
+.gp-scn-fx.has-vid .scn-sky,.gp-scn-fx.has-vid .scn-sun,.gp-scn-fx.has-vid .scn-stars,.gp-scn-fx.has-vid .scn-rays,.gp-scn-fx.has-vid .scn-motes,.gp-scn-fx.has-vid .scn-cloud,.gp-scn-fx.has-vid .scn-mtn{display:none}
+/* 标题必须在视频淡入期间也压在视频之上，所以不带 .has-vid 条件 */
+.gp-scn-fx .scn-cap{z-index:2}
+/* 视频在场时，卡背上的迷你景色换成极光配色，和整屏景色对得上 */
+.gp-ov.vid-scn .gp-scn-mini{background:linear-gradient(180deg,#040a1c 0%,#0a2748 32%,#136a5a 56%,#57c98a 72%,#d8f5ff 100%)}
+/* UR 爆发：金色放射光，screen 混合（黑底直接透明），淡入带一点放大，播完淡出。
+ * z-index:0 —— 压在 .gp-ov-burst / .gp-ov-rays 之上、.gp-ov-box(z-index:1) 之下：光从卡牌四周放射出来，卡面本身保持清晰可读。 */
+.gp-vid-ur{position:absolute;left:0;top:0;width:100%;height:100%;display:block;object-fit:cover;object-position:50% 50%;pointer-events:none;z-index:0;mix-blend-mode:screen;opacity:0;animation:gpVidUr 2.7s ease-out both}
+@keyframes gpVidUr{0%{opacity:0;transform:scale(.58)}16%{opacity:.92;transform:scale(1)}72%{opacity:.85;transform:scale(1.02)}100%{opacity:0;transform:scale(1.06)}}
+@media (prefers-reduced-motion: reduce){.gp-vid-scn,.gp-vid-ur{display:none}}

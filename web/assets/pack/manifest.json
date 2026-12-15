@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "kind": "pack-cover",
+  "generatedAt": "2026-12-12",
+  "spec": {
+    "w": 1080,
+    "h": 1440,
+    "encoder": "libwebp quality 95 compression_level 6 preset picture",
+    "maxBytes": 921600
+  },
+  "assets": [
+    {
+      "key": "basic",
+      "file": "pack-basic.webp",
+      "bytes": 303178,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Silver grey brushed aluminium foil booster pack, cool steel tones, subtle diagonal brushed metal sheen, restrained minimal luxury, trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "正面封面，中央留空面板可放 logo / 字标；无文字无水印"
+    },
+    {
+      "key": "sr",
+      "file": "pack-sr.webp",
+      "bytes": 347634,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Deep violet purple metallic foil booster pack, amethyst and lavender gradient sheen, faint crystalline facets in the foil, magical premium feel, trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "正面封面，中央留空面板可放 logo / 字标；无文字无水印"
+    },
+    {
+      "key": "ssr",
+      "file": "pack-ssr.webp",
+      "bytes": 376322,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Radiant gold foil booster pack, rich 24k gold metallic sheen, fine engraved filigree pattern on the foil border, warm golden highlights, luxurious, trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "正面封面，中央留空面板可放 logo / 字标；无文字无水印"
+    },
+    {
+      "key": "ur",
+      "file": "pack-ur.webp",
+      "bytes": 389150,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Crimson red and gold luxury foil booster pack, deep ruby red foil with ornate gold foil filigree trim and gold edging, intense specular highlights, highest rarity feel, trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "正面封面，中央留空面板可放 logo / 字标；无文字无水印"
+    },
+    {
+      "key": "v",
+      "file": "pack-v.webp",
+      "bytes": 293730,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Dark obsidian black carbon foil booster pack with subtle iridescent holographic edge sheen, matte black centre panel with thin neon cyan accent lines at the borders, vendor edition, trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "正面封面，中央留空面板可放 logo / 字标；无文字无水印"
+    },
+    {
+      "key": "v-openai",
+      "file": "pack-v-openai.webp",
+      "bytes": 251120,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Matte graphite black and pure white foil booster pack, monochrome minimalist, subtle embossed concentric hexagon pattern on the foil border, crisp high contrast, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "OpenAI 专属：石墨黑 + 银色六边形压纹，中央黑面板；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-openai.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 116678
+      },
+      "thumb": {
+        "file": "thumb/pack-v-openai.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 4630
+      }
+    },
+    {
+      "key": "v-anthropic",
+      "file": "pack-v-anthropic.webp",
+      "bytes": 233994,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Warm terracotta clay orange and cream foil booster pack, soft sand and rust tones, gentle matte foil with fine paper grain, calm minimal, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "Anthropic 专属：赤陶橙 + 奶油色波浪，中央米色面板；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-anthropic.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 115716
+      },
+      "thumb": {
+        "file": "thumb/pack-v-anthropic.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 5804
+      }
+    },
+    {
+      "key": "v-google",
+      "file": "pack-v-google.webp",
+      "bytes": 216670,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Clean white foil booster pack with thin accent stripes in blue, red, yellow and green along the foil border, bright and friendly, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "Google 专属：白箔 + 蓝红黄绿四色边框；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-google.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 63350
+      },
+      "thumb": {
+        "file": "thumb/pack-v-google.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 4656
+      }
+    },
+    {
+      "key": "v-deepseek",
+      "file": "pack-v-deepseek.webp",
+      "bytes": 271074,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Deep ocean blue metallic foil booster pack, cobalt and azure gradient sheen, subtle embossed wave lines on the foil border, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "DeepSeek 专属：深海钴蓝 + 波浪浮雕；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-deepseek.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 120154
+      },
+      "thumb": {
+        "file": "thumb/pack-v-deepseek.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 7848
+      }
+    },
+    {
+      "key": "v-alibaba",
+      "file": "pack-v-alibaba.webp",
+      "bytes": 276212,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Vibrant tangerine orange metallic foil booster pack, warm orange gradient with fine diagonal ribbed texture, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "Alibaba 专属：亮橙 + 斜向细棱；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-alibaba.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 131520
+      },
+      "thumb": {
+        "file": "thumb/pack-v-alibaba.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 7930
+      }
+    },
+    {
+      "key": "v-bytedance",
+      "file": "pack-v-bytedance.webp",
+      "bytes": 240334,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Bright azure blue and aqua cyan foil booster pack, cool blue gradient with fine vertical pinstripe texture on the foil border, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "ByteDance Seed 专属：天蓝 / 青 + 竖条纹 + 银线框；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-bytedance.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 92740
+      },
+      "thumb": {
+        "file": "thumb/pack-v-bytedance.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 4988
+      }
+    },
+    {
+      "key": "v-microsoft",
+      "file": "pack-v-microsoft.webp",
+      "bytes": 316834,
+      "w": 1080,
+      "h": 1440,
+      "mime": "image/webp",
+      "model": "dola-seedream-5-5-261028",
+      "prompt": "Cool azure blue foil booster pack with subtle square grid embossing on the foil border, clean corporate blue, vendor edition trading card game booster pack front view, vertical portrait, sealed foil wrapper with crimped zigzag top and bottom edges, realistic aluminium foil metallic reflections and fine crinkles, clean empty flat rectangular panel in the centre of the pack reserved for a logo, absolutely no text, no letters, no numbers, no watermark, no logo, studio product render, dark neutral backdrop, soft dramatic rim lighting, ultra detailed, sharp focus, 8k",
+      "note": "Microsoft 专属：蔚蓝 + 方格压纹；正面封面，中央留空面板可放 logo；无文字无水印",
+      "body": {
+        "file": "body/pack-v-microsoft.webp",
+        "w": 900,
+        "h": 1047,
+        "bytes": 141610
+      },
+      "thumb": {
+        "file": "thumb/pack-v-microsoft.webp",
+        "w": 180,
+        "h": 209,
+        "bytes": 8862
+      }
+    }
+  ]
+}

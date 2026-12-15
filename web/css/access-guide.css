@@ -1,0 +1,56 @@
+/* First launch and the in-chat Remote panel use the same theme as AI Work. */
+#accessGuide {
+  position: fixed; inset: 0; z-index: 12000; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  background: var(--surface); color: var(--ink); font: 14px/1.55 var(--sans);
+}
+#accessGuide > * { width: 100%; max-width: 540px; margin: 0 auto; padding: 0 22px; }
+#accessGuide header, #accessGuide header div, .ag-choices button {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+#accessGuide header { min-height: 62px; flex-shrink: 0; font-size: 18px; font-weight: 700; }
+#accessGuide header img { width: 33px; height: 33px; }
+#accessGuide header button { min-height: 44px; color: var(--ink2); font-size: 14px; font-weight: 500; }
+#accessGuide main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-block: clamp(10px,3vh,44px) 12px; }
+.ag-step { color: var(--dian); font-size: 13px; font-weight: 600; }
+#accessGuide h1 { font: 700 clamp(22px,6.7vw,28px)/1.35 var(--sans); margin: 6px 0 10px; outline: none; }
+#accessGuide p { color: var(--ink2); margin: 0; line-height: 1.65; }
+.ag-choices { margin-top: 22px; display: grid; gap: 9px; }
+.ag-choices button { text-align: left; background: var(--surface-2); padding: 12px 15px; border: 1px solid var(--line); border-radius: 14px; min-height: 56px; }
+.ag-choices b { font-size: 15px; }
+.ag-choices small { font-size: 12px; display: block; color: var(--ink2); margin-top: 2px; }
+.ag-choices i { flex: none; border-radius: 50%; border: 1.5px solid var(--ink3); width: 21px; height: 21px; color: transparent; }
+.ag-choices svg { width: 100%; display: block; }
+.ag-choices [aria-pressed=true]:enabled { border-color: var(--dian); background: var(--dian-soft); }
+.ag-choices [aria-pressed=true] i { color: white; border-color: #2B5B8A; background: #2B5B8A; }
+.ag-choices em { color: var(--good); font: 500 13px var(--sans); }
+.ag-choices em.ag-off { color: var(--ink2); }
+.ag-focus { padding: 20px; margin-top: 28px; border-radius: 16px; background: var(--paper); }
+.ag-focus small { color: var(--ink2); font-size: 13px; }
+.ag-focus b { font-size: 18px; display: block; margin: 4px 0 12px; }
+#accessGuide .ag-state { margin: 20px 0; color: var(--dian); }
+#accessGuide footer { padding-block: 12px 16px; }
+#accessGuide footer button { width: 100%; min-height: 46px; color: var(--ink2); }
+#accessGuide footer button:first-child, #wkRemote .wk-primary {
+  border: none; background: #2B5B8A; color: white; border-radius: 12px; font: 600 15px var(--sans);
+}
+#accessGuide footer button:disabled { opacity: .6; }
+#accessGuide button:enabled:active, #wkRemote button:active { opacity: .75; }
+#wkRemote { overflow-wrap: anywhere; }
+#wkRemote .wk-actions .wk-primary { margin: 0; }
+#wkRemote .pc-paste { display: flex; align-items: center; gap: 12px; margin: 14px 0 8px; }
+#wkRemote .pc-paste input { flex: 1; min-width: 0; margin: 0; }
+#wkRemote .pc-web { border-top: 1px solid var(--line); margin-top: 10px; }
+#wkRemote .pc-web summary { color: var(--ink2); font-size: 13px; padding: 14px 0; cursor: pointer; }
+#wkRemote .pc-host, #wkRemote .pc-origin, #wkRemote .pc-code {
+  margin: 12px 0; background: var(--paper); border-radius: 12px; padding: 14px; overflow-wrap: anywhere;
+}
+#wkRemote .pc-host small + small { margin-top: 12px; }
+#wkRemote .pc-host code { font-size: 12px; user-select: text; }
+#wkRemote .pc-code { font: 700 28px/1.5 var(--num); letter-spacing: .15em; text-align: center; font-variant-numeric: tabular-nums; }
+#wkRemote .pc-scanner { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 1; background: #0b1118; }
+#wkRemote video { width: 100%; height: 100%; object-fit: cover; }
+#wkRemote .pc-scanner span { position: absolute; inset: 12%; border-radius: 16px; border: 2px solid white; box-shadow: 0 0 0 100vw #0005; }
+#wkRemote .pc-busy { padding: 24px 0; text-align: center; }
+#wkRemote .pc-state { color: var(--dian); }
+#wkRemote .pc-error:empty, #pcPhoto[hidden] { display: none !important; }

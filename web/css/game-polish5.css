@@ -1,0 +1,128 @@
+/* game-polish5.css —— 参考站 ani.linxy.dev 抽卡细节第 5 轮移植
+ * 范围：mouth 撕封条袋口光带（--shine 的降级实现）/ gripped 抓握期间冻结浮动 /
+ *       result-progress 结果页进度胶囊 / 卡架两侧渐隐 + 包格错峰入场 /
+ *       按钮按压「厚度压扁」/ 圆钮图标统一 / .gp 最小宽度兜底
+ * 约束：Chrome 91 WebView —— 不用 CSS 嵌套 / :is() / :where() / :has() / 容器查询 /
+ *       color-mix() / oklch() / @property / clip-path:path() / @layer；
+ *       关键帧只动 transform / opacity；mask 一律 -webkit-mask-image + mask-image 双写。
+ * 首屏骨架不动：packPage() 的 DOM 顺序与 fitPack() 的尺寸计算一个字不改，
+ *       新增节点全部 position:absolute 或挂在已存在的容器里，不参与 .gp-stage 的高度计算。
+ * 回归口径：--pl / --pr 的数值时序、finishing / data-done 的标志时机、
+ *       .landed / .flip / .settled 时序、#gpTip 文案一律不改。
+ */
+
+/* ============ §1 mouth：撕封条袋口光带（参考站 .mouth{opacity:var(--shine)} + :after）============
+ * 参考站用 --tear 百分比驱动一条 radial 光带、--shine 驱动整体亮度。
+ * 我们只有 --pl / --pr（0~100 的裸数字），所以：
+ *   亮度  = min(档位上限, max(--pl,--pr) * .032)   （参考站 p*3.2，p 是 0~1）
+ *   光带  = 每侧一条 ::after / ::before，宽度跟该侧进度走，自身透明度也跟该侧进度走
+ * 不写 mix-blend-mode：.gp-pack 是 preserve-3d，混合模式在三维渲染上下文里不合成。
+ * 先写一条 opacity:0 兜底：min()/max() 万一解析失败，整条声明被丢掉也不会漏光。
+ */
+.gp-pack { --m-glow: rgba(203, 213, 225, .55); --m-glow2: rgba(255, 255, 255, .72); }
+.gp-pack.t-sr  { --m-glow: rgba(59, 130, 246, .6);   --m-glow2: rgba(147, 197, 253, .75); }
+.gp-pack.t-ssr { --m-glow: rgba(245, 158, 11, .65);  --m-glow2: rgba(253, 230, 138, .8); }
+.gp-pack.t-ur  { --m-glow: rgba(236, 72, 153, .7);   --m-glow2: rgba(255, 240, 168, .85); }
+.gp-pack.t-v   { --m-glow: rgba(20, 184, 166, .6);   --m-glow2: rgba(134, 242, 226, .75); }
+
+.gp-mouth {
+  position: absolute; left: 0; right: 0; top: calc(var(--strip-h) - 34px);
+  height: 68px; z-index: 4; pointer-events: none;
+  opacity: 0;
+  opacity: min(.72, max(var(--pl, 0), var(--pr, 0)) * .032);
+}
+/* tier >= 2（SR / SSR / UR / 厂商包）亮度上限放到 1 */
+.gp-pack.t-sr .gp-mouth, .gp-pack.t-ssr .gp-mouth, .gp-pack.t-ur .gp-mouth, .gp-pack.t-v .gp-mouth {
+  opacity: min(1, max(var(--pl, 0), var(--pr, 0)) * .032);
+}
+.gp-mouth::after, .gp-mouth::before {
+  content: ""; position: absolute; top: 0; height: 68px; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--m-glow2) 0%, var(--m-glow) 36%, rgba(0, 0, 0, 0) 100%);
+  filter: blur(10px);
+}
+/* 从左撕：光带从左边缘铺到撕口再多 20% */
+.gp-mouth::after { left: -10%; width: calc(var(--pl, 0) * 1% + 20%); opacity: calc(var(--pl, 0) * .007); }
+/* 从右撕：镜像 */
+.gp-mouth::before { right: -10%; width: calc(var(--pr, 0) * 1% + 20%); opacity: calc(var(--pr, 0) * .007); }
+/* 撕满 / 开包退场：袋口光带收掉（参考站 .stage.opening .mouth{opacity:0}） */
+.gp-pack.torn .gp-mouth, .gp-stage.opening .gp-mouth { opacity: 0; }
+.gp-pack.torn .gp-mouth::after, .gp-pack.torn .gp-mouth::before,
+.gp-stage.opening .gp-mouth::after, .gp-stage.opening .gp-mouth::before { opacity: 0; }
+
+/* ============ §2 gripped：抓握期间冻结浮动（参考站 .pack-wrap.gripped{animation-play-state:paused}）============
+ * 手指按在包上撕的时候袋身不该还在上下漂 —— 暂停而不是 animation:none，
+ * 松手后从停住的那一帧接着浮，不会跳回平面姿态。
+ */
+.gp-pack.gripped .gp-pack-in,
+.gp-pack.gripped .gp-strip,
+.gp-pack.gripped .gp-pk-slab,
+.gp-pack.gripped .gp-foil::before { animation-play-state: paused; }
+
+/* ============ §3 result-progress：结果页进度胶囊（参考站 .result-progress）============
+ * 绝对定位挂在 .gp-ov-box（position:relative）下沿之外：不挤动卡牌，
+ * 多张卡时显示「第几张 / 共几张」，等宽数字不抖。
+ */
+.gp-progress {
+  position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%);
+  margin: 0; padding: 3px 10px; white-space: nowrap;
+  border: 1px solid rgba(191, 174, 147, .47); border-radius: 12px;
+  background: #fffaf2; color: #61513e;
+  font-size: 11px; font-weight: 700; line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+html[data-theme=dark] .gp-progress { background: var(--surface); color: var(--ink2); border-color: var(--line); }
+/* .gp-ov 自带 overflow:hidden：盒子贴近视口底边时挂在外面的胶囊会被裁一半，宁可整条收掉 */
+@media (max-height: 640px) { .gp-progress { display: none; } }
+
+/* ============ §4 卡架：两侧渐隐 + 包格错峰入场（参考站 .tray / tray-pack-in）============
+ * 只在真的还有内容可滚的那一侧开渐隐（34px），全部放得下时一条边都不淡。
+ * more-l / more-r 由 game.js 的 shelfEdges() 按 scrollLeft 维护。
+ */
+.gp-shelf.more-l {
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 34px);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 34px);
+}
+.gp-shelf.more-r {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 34px), rgba(0, 0, 0, 0));
+  mask-image: linear-gradient(90deg, #000 calc(100% - 34px), rgba(0, 0, 0, 0));
+}
+.gp-shelf.more-l.more-r {
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 34px, #000 calc(100% - 34px), rgba(0, 0, 0, 0));
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 34px, #000 calc(100% - 34px), rgba(0, 0, 0, 0));
+}
+/* 包格错峰：backwards 只管延迟期间，播完就把 transform 还给 .gp-sp.on（选中态上浮 2px 不能被吃掉） */
+.gp-sp { animation: gpTrayPackIn .6s calc(var(--i, 0) * 70ms) cubic-bezier(.2, .8, .2, 1) backwards; }
+@keyframes gpTrayPackIn { from { opacity: 0; transform: translateY(10px) scale(.9); } }
+.gp.gp-entered .gp-sp { animation: none; }
+
+/* ============ §5 按钮按压「厚度压扁」（参考站 .primary:active translateY(3px) + 阴影 4px→1px）============ */
+/* R3-08 豁免：box-shadow .12s 是 :active「厚度压扁」（4px→1px）的视觉核心，
+   * 且只在按下/松开两个离散瞬间各跑一次 120ms，不是连续动画 —— 保留。 */
+.gp .btn.main {
+  box-shadow: 0 4px 0 rgba(0, 0, 0, .28);
+  transition: transform .12s cubic-bezier(.2, .8, .2, 1), opacity .12s, box-shadow .12s;
+}
+.gp .btn.main:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0, 0, 0, .28); }
+.gp-dlg-ok { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 10px 22px -10px rgba(240, 184, 60, .9), 0 4px 0 #8a6428; }
+.gp-dlg-btn:active, .gp-dlg-ok:active {
+  transform: translateY(3px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 8px 16px -10px rgba(240, 184, 60, .9), 0 1px 0 #8a6428;
+}
+
+/* ============ §6 圆钮图标统一（参考站 .icon-button：34px 高 / 17px 圆角 / svg 15px）============ */
+.gp-gift svg { width: 15px; height: 15px; }
+
+/* ============ §7 最小宽度兜底（参考站 body{min-width:280px}，作用域收到抽卡模块内）============ */
+.gp { min-width: 280px; }
+
+/* ============ §8 reduced-motion：逐条关掉 ============ */
+@media (prefers-reduced-motion: reduce) {
+  .gp-mouth, .gp-mouth::after, .gp-mouth::before { opacity: 0; }
+  .gp-sp { animation: none; }
+  .gp .btn.main:active, .gp-dlg-btn:active, .gp-dlg-ok:active { transform: none; }
+}
+
+/* 需求 13：去掉教人拆包的小字提示。game.js 已把 .gp-howto 文案置空，空 <p> 会从 26.1px 塌成 10px
+ * （padding 4px×2 + border 1px×2），卡包整体上移破坏首屏布局。min-height 保住原占位高度。 */
+.gp-howto{min-height:26px;visibility:hidden}

@@ -93,7 +93,7 @@
   P.importConfig = function (text) {
     var j;
     try { j = JSON.parse(String(text || '').trim()); } catch (e) { throw new Error('内容不是有效的配置文本'); }
-    if (!j || j.app !== 'modelhub') throw new Error('这不是「模型行情」导出的配置');
+    if (!j || j.app !== 'modelhub') throw new Error('这不是「灵搭」导出的配置');
     if (j.settings && typeof j.settings === 'object') {
       // 只合并白名单字段
       var allow = ['theme', 'currency', 'blend', 'pinned', 'favorites', 'aaDedupe', 'est', 'alertUsd', 'alertCny'];

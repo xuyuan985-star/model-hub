@@ -1,0 +1,11 @@
+name: lingda_remote
+publish_to: none
+environment:
+  sdk: ^3.13.4
+dependencies:
+  dsh_remote:
+    path: ../../dsh-go/packages/dsh_remote
+hooks:
+  user_defines:
+    sqlite3:
+      source: system

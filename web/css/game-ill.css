@@ -1,0 +1,44 @@
+/* game-ill.css —— Seedream 立绘接入样式（web/assets/cards/<家族>-<稀有度>.webp，1080×1440 透明底；缩略图在 thumb/ 144×192）
+ *
+ * game.js 的 cardImg(m) / cardThumb(m) 在 px-bg.js 的 PX_CARD 登记命中、且该模型没被手动切回像素小人时输出：
+ *   <span class="gp-img gp-ill"><img src="assets/cards/…" alt="" loading="lazy"></span>
+ * class 里 gp-ill 故意放在 gp-img 之后：game.js 有 cardImg(m).replace('gp-img','gp-img big')，
+ * 命中第一个 "gp-img"，结果正好是 "gp-img big gp-ill"，两个钩子都在。
+ *
+ * 特异性说明：game.css 的 .gp-c-art .gp-img(0,2,0) / .gp-card.big .gp-c-art .gp-img(0,3,0)、
+ * game-detail.css 的 #gpDetail .gp-d-top .gp-img.big.gp-img-px(1,3,0) 都会给 .gp-img 定宽高和圆章边框，
+ * 这里统一多写一个 .gp-ill 把特异性抬到 0,4,0 / 1,4,0，避免依赖样式表加载顺序。
+ *
+ * 版式：外层 span 绝对铺满卡图区，img 用 object-fit:contain + object-position 50% 100% ——
+ * 人物按高度撑满、底部贴齐、左右居中，露出的两侧交给家族背景图（.gp-c-bg）。
+ * 不加 filter / 大面积渐变 / 动画（巨型合成层预算由 game-polish* 统一管）。 */
+
+/* ── 卡面卡图区（.gp-c-art，display:grid + place-items:center） ── */
+.gp-c-art .gp-img.gp-ill.gp-ill{position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;display:block;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;pointer-events:none}
+.gp-c-art .gp-img.gp-ill.gp-ill img{position:absolute;left:0;top:0;display:block;width:100%;height:100%;padding:0;margin:0;box-sizing:border-box;object-fit:contain;object-position:50% 100%;image-rendering:auto}
+
+/* ── 详情页卡图区（#gpDetail .gp-d-top，168px 高） ── */
+#gpDetail .gp-d-top .gp-img.gp-ill.gp-ill{position:absolute;left:0;top:0;right:0;bottom:0;z-index:2;display:block;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;pointer-events:none}
+#gpDetail .gp-d-top .gp-img.gp-ill.gp-ill img{position:absolute;left:0;top:0;display:block;width:100%;height:100%;padding:0;margin:0;box-sizing:border-box;object-fit:contain;object-position:50% 100%;image-rendering:auto}
+/* 立绘不需要像素小人的底座光圈 */
+#gpDetail .gp-d-top .gp-img.gp-ill.gp-ill::after,#gpDetail .gp-d-top .gp-img.gp-ill.gp-ill::before{content:none;display:none}
+
+/* ── UR 专属演出的特写卡（.gp-fx-feature .tf-art，aspect-ratio 3/4） ── */
+.gp-fx-feature .tf-art .gp-img.gp-ill.gp-ill{position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;display:block;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;pointer-events:none}
+.gp-fx-feature .tf-art .gp-img.gp-ill.gp-ill img{position:absolute;left:0;top:0;display:block;width:100%;height:100%;padding:0;margin:0;box-sizing:border-box;object-fit:contain;object-position:50% 100%;image-rendering:auto}
+
+/* ── 图鉴格子（.gp-btile，34px 方形缩略） ── */
+.gp-btile .gp-img.gp-ill.gp-ill{position:relative;display:block;width:34px;height:34px;margin-top:2px;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+.gp-btile .gp-img.gp-ill.gp-ill img{position:absolute;left:0;top:0;display:block;width:100%;height:100%;padding:0;margin:0;box-sizing:border-box;object-fit:contain;object-position:50% 100%;image-rendering:auto}
+
+/* ── 皮肤条里的「立绘」按钮：46px 方框，取头部 ── */
+.gp-d-skin.gp-d-skin-ill img{image-rendering:auto;object-fit:cover;object-position:50% 6%}
+
+@media (prefers-reduced-motion:reduce){
+  .gp-c-art .gp-img.gp-ill.gp-ill,.gp-c-art .gp-img.gp-ill.gp-ill img,
+  #gpDetail .gp-d-top .gp-img.gp-ill.gp-ill,#gpDetail .gp-d-top .gp-img.gp-ill.gp-ill img,
+  .gp-fx-feature .tf-art .gp-img.gp-ill.gp-ill,.gp-fx-feature .tf-art .gp-img.gp-ill.gp-ill img{animation:none;transition:none}
+}
+
+/* 卡包实拍封面（web/assets/pack/body/，袋身本体已裁掉影棚背景）：铺满 .gp-art / .gp-sp-art。   选择器 .gp-art .gp-art-photo(0,2,0) 压过 game.css:113 的 .gp-art-svg(0,1,0)，不依赖样式表加载顺序。   object-fit:cover：0.86 的图在 0.908 的 .gp-art 盒子里只裁掉约 5% 宽度。 */
+.gp-art .gp-art-photo,.gp-sp-art .gp-art-photo{position:absolute;left:0;top:0;width:100%;height:100%;display:block;object-fit:cover;object-position:50% 50%;pointer-events:none}

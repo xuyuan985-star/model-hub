@@ -1,0 +1,46 @@
+/* pagelink.css — 全站子页面衔接动效层（t41）
+ * 挂载：排在 app.css / subpage-*.css / game-*.css 之后、motion.css 之前（lead 统一代挂）。
+ * 纪律：只动 transform / opacity；填充模式只用 backwards；不常驻合成层提示；不用背景模糊。
+ * 目标 Chrome 91 WebView：不用选择器集合伪类、关系伪类、容器查询、颜色混合函数、
+ * 自定义属性注册、层级规则、路径裁剪、嵌套。 */
+
+/* ---------- 1. 底部弹层 #sheet（进场 240ms / 退场 160ms） ---------- */
+@keyframes plSheetIn{from{transform:translate3d(0,32px,0);opacity:0}to{transform:none;opacity:1}}
+@keyframes plSheetOut{from{transform:none;opacity:1}to{transform:translate3d(0,32px,0);opacity:0}}
+@keyframes plMaskIn{from{opacity:0}to{opacity:1}}
+@keyframes plMaskOut{from{opacity:1}to{opacity:0}}
+#sheet{animation:plSheetIn 240ms cubic-bezier(.22,1,.36,1) backwards}
+#sheet.out{animation:plSheetOut 160ms ease-in backwards;opacity:0}
+#sheetMask{animation:plMaskIn 200ms ease-out backwards}
+#sheetMask.out{animation:plMaskOut 160ms ease-in backwards;opacity:0}
+
+/* ---------- 2. 居中弹层 #dlg（进场 200ms 缩放 .96→1 / 退场 140ms） ---------- */
+@keyframes plDlgIn{from{transform:translate(-50%,-50%) scale(.96);opacity:0}to{transform:translate(-50%,-50%);opacity:1}}
+@keyframes plDlgOut{from{transform:translate(-50%,-50%);opacity:1}to{transform:translate(-50%,-50%) scale(.96);opacity:0}}
+#dlg{animation:plDlgIn 200ms cubic-bezier(.22,1,.36,1) backwards}
+#dlg.out{animation:plDlgOut 140ms ease-in backwards;opacity:0}
+#dlgMask{animation:plMaskIn 180ms ease-out backwards}
+#dlgMask.out{animation:plMaskOut 140ms ease-in backwards;opacity:0}
+
+/* ---------- 6. 抽卡 → 图鉴 → 详情 的层级 ----------
+ * 进场由本文件给；退场（.gp-ov.out / #gpDetail.out / 卡面下滑）game.css 与 game-detail.css 已有，
+ * 它们的 id + .out 特异性更高，本文件不碰退场。 */
+@keyframes plOvIn{from{opacity:0}to{opacity:1}}
+@keyframes plDetIn{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}
+@keyframes plTileIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.gp-ov{animation:plOvIn 200ms ease-out backwards}
+#gpDetail{animation:plDetIn 200ms cubic-bezier(.22,1,.36,1) backwards}
+/* --i 由 game.js 封顶 12 → 12*10ms = 120ms，总错峰上限 120ms；
+   .gp.gp-entered .gp-btile 的 animation:none 特异性更高，已看过的那一屏不重播。 */
+.gp-btile{animation:plTileIn 200ms cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0) * 10ms)}
+
+/* ---------- 系统「减少动态效果」：全部掐掉 ---------- */
+@media (prefers-reduced-motion:reduce){
+  #sheet,#sheet.out,#sheetMask,#sheetMask.out,
+  #dlg,#dlg.out,#dlgMask,#dlgMask.out,
+  .gp-ov,#gpDetail,.gp-btile{
+    animation:none!important;
+    animation-delay:0s!important;
+    transition:none!important;
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "_comment": "sec N26 子资源完整性清单。web/index.html 的 vendor <script> 无法直接挂 integrity：主程序以 file:///android_asset/web/index.html 加载（android/src/app/modelhub/MainActivity.java:278），Chromium 对 file:// 子资源一律拒绝 SRI 校验（无论是否带 crossorigin），会导致 markdownit / DOMPurify / dayjs 三个全局整体缺失、页面白屏。因此 SRI 以本清单形式落地，index.html 用注释指向这里。",
+  "algorithm": "sha384",
+  "note": "integrity 值可直接粘进 <script integrity=\"...\">，一旦改为 http(s) 源或 WebViewAssetLoader 加载即可零改动启用。",
+  "verify": "node -e \"const c=require('crypto'),f=require('fs');for(const k in require('./web/vendor/SRI-MANIFEST.json').files){const b=f.readFileSync('web/'+k);const h='sha384-'+c.createHash('sha384').update(b).digest('base64');console.log(k,h===require('./web/vendor/SRI-MANIFEST.json').files[k].sha384?'OK':'MISMATCH')}\"",
+  "generatedAt": "2026-12-14",
+  "files": {
+    "vendor/markdown-it.min.js": {
+      "library": "markdown-it",
+      "version": "14.3.3",
+      "license": "MIT",
+      "upstream": "https://github.com/markdown-it/markdown-it",
+      "bytes": 125847,
+      "sha384": "sha384-LBg3cu/4PwcPBsol9jWL9Urcnre7UF0sm8zsSI3GeaqIeBt8Pb/EFybhfnkqzEF8",
+      "sha256": "494ba53db1aac9f676317dda7062bd9545b5f0bbe3f12b0ab1ab4f813825cfb0"
+    },
+    "vendor/purify.min.js": {
+      "library": "DOMPurify",
+      "version": "3.5.0",
+      "license": "Apache-2.0 / MPL-2.0",
+      "upstream": "https://github.com/cure53/DOMPurify",
+      "bytes": 30839,
+      "sha384": "sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc",
+      "sha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67"
+    },
+    "vendor/dayjs.min.js": {
+      "library": "dayjs",
+      "version": "1.11.x",
+      "license": "MIT",
+      "upstream": "https://github.com/iamkun/dayjs",
+      "bytes": 7161,
+      "sha384": "sha384-1Ft4/JTNbt7S/44V0himpcjx+YfQ1a6W6SYBJMr94ba6jwZhWoWoLaZsMmtJILgq",
+      "sha256": "0198dd0b1f760cded169c7e7ff7eaf56bc36c4c22c7c9b7c683e59437ed8700e"
+    },
+    "vendor/Readability.js": {
+      "library": "@mozilla/readability",
+      "version": "0.6.0",
+      "bytes": 89980,
+      "sha384": "sha384-e+TY0H9ZOYdOLMJKCM3iXGmTbjVVh+PJ+GTEKuGjQY0+bsSOJohq+GWUAmhGjKOi"
+    },
+    "vendor/jsQR.js": {
+      "library": "jsQR",
+      "version": "1.4.0",
+      "bytes": 256885,
+      "sha384": "sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx"
+    }
+  }
+}

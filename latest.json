@@ -1,10 +1,12 @@
 {
-  "version": "1.1.2",
-  "tag": "v1.1.2",
+  "version": "1.1.7",
+  "tag": "v1.1.7",
+  "packageName": "app.modelhub",
+  "versionCode": 10110,
   "apkName": "modelhub.apk",
-  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.2/modelhub.apk",
-  "size": 859590,
-  "sha256": "a50e6cfedef243fee7881394bf59d9efc4d7535c63f40449353c6a73a5713b72",
-  "publishedAt": "2026-11-27T02:52:00Z",
-  "notes": "模型行情 v1.1.2\n\n**界面整体重排**\n- **榜单页瘦身**：去掉页内快讯条幅与冗余标注，厂商筛选改成带 logo 的主流厂商芯片，其余收进「更多厂商」；榜单按日常实用度分组，其余进「更多榜单」。\n- **新增筛选**：顶部支持「全部 / 中国 / 海外」切换，方便只用国产模型的用户直接筛选。\n- **底部导航调整**：「性价比」并入价格页，底栏改为「快讯」，有置顶速报时显示红点。\n- **价格页整合**：按平台 / 比价 / 套餐 / 算费用，算账与 Token 计算合并，算账页精简。\n\n**新增功能**\n- **中文评测榜**：接入非线智能 ReLE 中文评测，77 个模型、8 个维度，支持按维度排序与「仅中国模型」筛选。\n- **Token / 费用计算器**：粘贴文本即可本地估算 token 数与单次、月度成本，计价模型从你的自选里挑。\n- **居中更新弹窗**：发现新版本直接弹窗提醒，支持一键更新，同一版本 24 小时内不重复打扰。\n- **下拉框重做**：所有原生下拉改为居中小选择器，不再弹出系统大抽屉。\n\n**修复**\n- 子页面（中文评测 / 性价比 / 生图 / 视频等）按返回键可逐层退回，不再需要大退重开。\n- 快讯详情改用 Markdown 渲染，代码、列表、链接显示正常。"
+  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk",
+  "size": 624494099,
+  "sha256": "0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5",
+  "publishedAt": "2026-12-15T03:18:42Z",
+  "notes": "**GitHub 版 1.1.6 用户请手动下载，先保留旧版和数据。** 1.1.7 更换了签名，旧版一键更新和手动覆盖都会失败。卸载会删除本机数据，配置导出无法完整备份聊天记录和游戏存档。仍需这些数据时，请保留旧版。\n\n### 下载灵搭 1.1.7 公测版\n\n[GitHub 原包](https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk) · [镜像 1（gh-proxy.org）](https://gh-proxy.org/https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk) · [镜像 2（ghfast.top）](https://ghfast.top/https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk)\n\n适用于 ARM64 Android 7.0 及以上设备。安装包约 596 MiB，建议使用 Wi-Fi 下载。首次展开 Linux 运行环境请额外预留 1.6 GB。公测版请自行配置 API 或按需下载本地模型。内测版仅私下分发，请联系开发者获取对应安装包。\n\n### 这次可以试试\n\n- **AI 工作**　从同一段对话里切换模型、选择人格卡、使用本地工具或发起手机任务。根据模型能力调节思考档位。首次使用时可逐项了解授权用途，也可跳过。\n- **游戏**　在成就大厅查看抽卡、商业街、对决、电子斗蛐蛐的 146 项成就，按游戏领取奖励。翻牌向左或向右滑都会前进，SSR 和 UR 分别使用暖金与冰蓝星轨。\n- **快讯与媒体**　改进正文排版。点翻译时使用当前对话模型，可切回原文。图片可以缩放，视频可以全屏播放和拖动进度。\n- **电脑任务 · 实验功能**　在 AI 工作的电脑任务里扫描 DSH Remote 插件二维码或粘贴配对链接，核对设备后按提示配对。真实电脑配对仍需继续验证。\n\n从 1.1.7 公测版起，可通过「我的 → 设置 → 版本更新」检查后续同签名版本。使用第三方镜像下载后，请核对文件校验值。\n\nversionCode 10110  \nSHA256 0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5"
 }

@@ -24,7 +24,7 @@
       var t = setTimeout(function () { if (pending[id]) { delete pending[id]; resolve({ status: 0, error: '连接超时' }); } }, tm + 8000);
       pending[id] = function (r) { clearTimeout(t); resolve(r); };
       var body = opt.body == null ? null : (typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body));
-      N.http(id, JSON.stringify({ url: url, method: opt.method || 'GET', headers: opt.headers || {}, body: body, timeoutMs: tm }));
+      N.http(id, JSON.stringify({ reader: opt.reader || undefined, url: url, method: opt.method || 'GET', headers: opt.headers || {}, body: body, timeoutMs: tm }));
     });
   };
 
@@ -68,58 +68,91 @@
   };
   core.settings = Object.assign({}, defaults, core.store.get('settings.json', {}));
   core.saveSettings = function (patch) {
+    // Publish a preference patch only after the Android store accepts it.
+    var next = patch ? Object.assign({}, core.settings, patch) : core.settings;
+    if (!core.store.set('settings.json', next)) return false;
     if (patch) Object.assign(core.settings, patch);
-    core.store.set('settings.json', core.settings);
     core.emit('settings');
+    return true;
   };
 
   // ---------- 数据源 ----------
-  var sources = {};
+  var sources = {}, definitions = {};
   core.sources = sources;
+  // 大快照等到首次访问才跨原生桥读取。保留同步 sources[id] 接口和枚举顺序。
   core.defSource = function (def) {
+    definitions[def.id] = def;
+    if (!def.lazy && !def.defer) return loadSource(def);
+    Object.defineProperty(sources, def.id, {
+      enumerable: true, configurable: true,
+      get: function () { return loadSource(def); }
+    });
+  };
+  function usable(def, data) {
+    return data != null && (!def.valid || def.valid(data));
+  }
+  function loadSource(def) {
     var s = { def: def, data: null, meta: {}, fetchedAt: 0, checkedAt: 0, origin: 'none', error: null, refreshing: false, version: 0, ms: 0, bytes: 0 };
-    sources[def.id] = s;
+    Object.defineProperty(sources, def.id, { enumerable: true, configurable: true, writable: true, value: s });
     var c = core.store.get(def.id + '.json', null);
     var origin = 'cache';
-    if (!c || c.data == null) { c = core.store.asset('web/seed/' + def.id + '.json'); origin = 'seed'; }
-    if (c && c.data != null) {
+    if (!c || !usable(def, c.data)) { c = core.store.asset('web/seed/' + def.id + '.json'); origin = 'seed'; }
+    if (c && usable(def, c.data)) {
       s.data = c.data; s.meta = c.meta || {}; s.fetchedAt = c.fetchedAt || 0;
       s.checkedAt = origin === 'cache' ? (c.checkedAt || c.fetchedAt || 0) : 0; s.origin = origin; s.version = 1;
     }
     return s;
-  };
+  }
   function ttl(s) { var t = s.def.ttlMin; return typeof t === 'function' ? t() : t; }
   function stale(s) { return !s.checkedAt || Date.now() - s.checkedAt > ttl(s) * 60000; }
   core.isStale = stale;
+  // 按需榜单先展示本地数据；只有进入过的榜单才参加本次会话的定时刷新。
+  var active = {};
+  core.useSource = function (id) {
+    var s = sources[id];
+    active[id] = true;
+    if (!s.refreshing && !s.error && stale(s)) core.refresh(id, false);
+    return s;
+  };
   core.refresh = function (id, force) {
     var s = sources[id];
     if (s.refreshing) return s.promise;
-    s.refreshing = true; s.error = null; core.emit('source', s);
+    s.refreshing = true; s.error = null;
     var t0 = Date.now();
+    var changed = false;
     s.promise = Promise.resolve().then(function () { return s.def.fetch(s, !!force); }).then(function (out) {
-      if (out && out.notModified) { s.checkedAt = Date.now(); if (out.meta) s.meta = out.meta; }
+      if (out && out.notModified && s.data != null) { s.checkedAt = Date.now(); if (out.meta) s.meta = out.meta; }
       else {
+        if (!out || !usable(s.def, out.data)) throw new Error(s.def.title + '数据异常，已保留本地数据');
         var prev = s.data;
         s.data = out.data; s.meta = out.meta || {}; s.fetchedAt = s.checkedAt = Date.now(); s.origin = 'live'; s.version++;
+        changed = true;
         if (s.def.onChange && prev) { try { s.def.onChange(prev, s.data); } catch (e) { console.error(e); } }
       }
-      core.store.set(id + '.json', { fetchedAt: s.fetchedAt, checkedAt: s.checkedAt, meta: s.meta, data: s.data });
+      s.cacheFailed = !core.store.set(id + '.json', { fetchedAt: s.fetchedAt, checkedAt: s.checkedAt, meta: s.meta, data: s.data });
       return true;
     }).catch(function (e) {
       s.error = { message: (e && e.message) || String(e), at: Date.now() };
       return false;
     }).then(function (ok) {
-      s.refreshing = false; s.ms = Date.now() - t0; core.emit('source', s); if (ok) core.emit('data', id, s);
+      s.refreshing = false; s.ms = Date.now() - t0; core.emit('source', s); if (changed) core.emit('data', id, s);
       return ok;
     });
+    core.emit('source', s);
     return s.promise;
   };
   core.refreshAll = function (force) {
     return Promise.all(Object.keys(sources).map(function (id) {
+      if (!force && definitions[id].lazy && !active[id]) return true;
       var s = sources[id];
-      if (s.def.lazy && !force && !s.data) return true;
       return (force || stale(s)) ? core.refresh(id, force) : true;
     }));
+  };
+  core.refreshMessage = function (results) {
+    if (!results.some(Boolean)) return '刷新失败，已保留本地数据';
+    if (!results.every(Boolean)) return '部分数据未刷新成功';
+    if (Object.keys(sources).some(function (id) { return sources[id].cacheFailed; })) return '已更新，部分数据未能保存到本机';
+    return '已刷新';
   };
   core.sourceLabel = function (s) {
     if (s.refreshing) return '更新中…';

@@ -1,0 +1,111 @@
+THIRD-PARTY SOFTWARE NOTICES
+============================
+
+This application bundles prebuilt native libraries (lib/arm64-v8a/*.so) and
+Java JNI bindings derived from the Llamatik project and its upstream
+dependencies. The libraries were taken unmodified from the published
+Maven artifact:
+
+    com.llamatik:core-android:2.6.0  (core-android-2.6.0.aar)
+    https://github.com/llamatik/Llamatik
+
+----------------------------------------------------------------------
+1. Llamatik (com.llamatik:core-android:2.6.0)
+----------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2025 Ferran Pons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+ASSET EXCEPTION (from the upstream LICENSE file): the project name
+"Llamatik" and the project's brand assets (logo, icons, screenshots) are
+the exclusive property of Ferran Pons and are NOT covered by the MIT
+license above. This application uses neither the name as its own product
+name nor any of those brand assets; the name appears here only to
+attribute the origin of the bundled libraries.
+
+----------------------------------------------------------------------
+2. Bundled native libraries and their licenses
+----------------------------------------------------------------------
+
+The libraries in lib/arm64-v8a/ are built from these upstream projects:
+
+libllama_jni.so, libllama-common.so, libllama.so,
+libggml.so, libggml-base.so, libggml-cpu-android_armv*.so
+    llama.cpp - https://github.com/ggml-org/llama.cpp
+    Copyright 2023-2026 The ggml authors
+    MIT License
+
+libwhisper.so
+    whisper.cpp - https://github.com/ggml-org/whisper.cpp
+    Copyright 2023-2026 The ggml authors
+    MIT License
+
+libllama_jni.so also contains the stable-diffusion.cpp bindings
+    stable-diffusion.cpp - https://github.com/leejet/stable-diffusion.cpp
+    Copyright 2023 leejet
+    MIT License
+
+libomp.so
+    LLVM OpenMP runtime, built with Clang 21.0
+    https://openmp.llvm.org/
+    Apache License, Version 2.0 with LLVM Exceptions
+    (https://llvm.org/LICENSE.txt)
+
+The MIT license text in section 1 applies to the MIT-licensed projects
+listed above; the copyright lines shown for each project are the ones
+carried in the upstream NOTICE file.
+
+----------------------------------------------------------------------
+3. Model weights
+----------------------------------------------------------------------
+
+NO model weights are bundled with this application. Every model tier is
+downloaded at runtime from its original source and remains under its own
+license. (Bundling of the lightest tier was cancelled on 2026-12-14; the
+provisioning code path is still present but unreachable, because
+LlmModels.BUNDLED_ID is empty and no catalog entry sets bundled=true.)
+
+DOWNLOADED AT RUNTIME (nothing is shipped inside the APK):
+
+Qwen2.5-0.5B-Instruct / Qwen2.5-1.5B-Instruct / Qwen2.5-3B-Instruct
+(GGUF, Q3_K_M and Q4_K_M)
+    https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+    https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF
+    https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF
+    Apache License 2.0
+
+Qwen3-4B-Instruct-2507 (GGUF, Q4_K_M)
+    https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF
+    Apache License 2.0
+
+The Apache License 2.0 text itself is not reproduced in this file; it is
+available at https://www.apache.org/licenses/LICENSE-2.0 and applies to the
+model weights above as well as to libomp.so (with the LLVM exceptions).
+
+----------------------------------------------------------------------
+4. JNI binding sources
+----------------------------------------------------------------------
+
+The Java sources under android/src/com/llamatik/core/platform/ are a
+hand-written, documentation-only re-declaration of the JNI entry points
+exported by libllama_jni.so (53 static native methods). They contain no
+logic copied from the upstream project.

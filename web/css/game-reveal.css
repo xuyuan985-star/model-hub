@@ -1,0 +1,102 @@
+/* 单向消费的牌堆只在入场时控制 transform，之后交还给手势。 */
+#gpOv .gp-card{user-select:none;-webkit-user-select:none}
+#gpOv .gp-card img{-webkit-user-drag:none}
+#gpOv.stack .gp-card.out{animation:none}
+#gpOv.stack:not(.landed) .gp-card.out{animation:orbitDeal .27s cubic-bezier(.2,.75,.3,1) backwards}
+#gpOv .gp-cards .gp-queued{position:absolute;top:0;left:0;z-index:1;pointer-events:none;opacity:1}
+#gpOv .gp-cards.advancing .gp-card:not(.gp-queued){z-index:2}
+#gpOv .gp-stack{right:0;left:0}
+#gpOv.stack .gp-stack-sheet{transition-duration:.18s}
+#gpOv.stack .gp-card{transform-origin:50% 62%}
+#gpOv.stack .gp-card.swipe-reset{transition:transform .24s cubic-bezier(.2,.92,.35,1.18)}
+@keyframes orbitDeal{from{opacity:0;transform:translate3d(4px,9px,0) scale(.97)}}
+.gp-ov[data-grade]{--foil:#f2d294;--night:#20191a;background:radial-gradient(ellipse at 72% 32%,#281f21,#0c0e18 62%,#070910)}
+.gp-ov[data-grade=UR]{--foil:#d2e8ff;--night:#101632;background:radial-gradient(ellipse at 26% 32%,#272451,#0b1025 65%,#060910)}
+.orbit-sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.gp-ov[data-grade] .gp-ov-rays,.gp-ov[data-grade] .gp-ov-burst,
+.gp-ov[data-grade] .gp-cards::before,.gp-ov[data-grade] .gp-cards::after,
+.gp-ov[data-grade] .gp-card::before,.gp-ov[data-grade] .gp-card::after,
+.gp-ov[data-grade] .gp-face-f::before,.gp-ov[data-grade] .gp-face-f::after,
+.gp-card[data-foil] .orbit-back::before,.gp-card[data-foil] .orbit-back::after{display:none}
+.gp-card[data-foil=SSR]{--foil:#f2d294;--night:#20191a}
+.gp-card[data-foil=UR]{--foil:#d2e8ff;--night:#101632}
+.gp-card[data-foil] .orbit-back{
+  display:block;color:var(--foil);border:1px solid currentColor;
+  background:linear-gradient(132deg,#ffffff18,transparent 32%,#ffffff0d 54%,transparent 66%),
+    radial-gradient(ellipse at center,#ffffff1a,transparent 70%),var(--night);
+  box-shadow:inset 0 0 0 3px var(--night),inset 0 0 0 4px currentColor,0 14px 32px #0008;
+}
+.gp-card[data-foil] .orbit-back svg{position:absolute;inset:0;width:100%;height:100%}
+.gp-card[data-foil] .orbit-back b{position:absolute;bottom:7%;left:0;width:100%;font:600 12px Georgia,serif;letter-spacing:.25em}
+.gp-ov[data-grade] .gp-card[data-foil] .gp-face-f{background:linear-gradient(136deg,var(--foil),#fff 22%,var(--night) 45%,var(--foil) 70%,#fff);box-shadow:0 0 0 1px var(--foil),0 14px 36px #0008}
+.gp-ov[data-grade] .gp-card[data-foil] .gp-card-in{transition:none;animation:none}
+.gp-ov[data-grade] .gp-card.flip[data-foil] .gp-card-in{transform:rotateY(180deg)}
+#gpOv[data-grade] .foil-next{background:var(--foil);color:var(--night);box-shadow:none}
+.gp-ov[data-grade] h3{font-size:16px;color:var(--foil);letter-spacing:.12em;font-weight:600}
+@media(prefers-reduced-motion:reduce){
+  #gpOv.stack:not(.landed) .gp-card.out,.gp-ov[data-grade] .gp-card[data-foil] .gp-card-in,#gpOv.stack .gp-card.swipe-reset{animation:none;transition:none}
+}
+
+.gp-ov[data-grade] .gp-card[data-foil] .gp-c-badge{background:var(--night);color:var(--foil);border:1px solid var(--foil);text-shadow:none}
+.gp-ov[data-grade] .gp-card[data-foil] .gp-card-score b{color:#344669}
+.gp-ov[data-grade] .gp-progress{background:#0c1026aa;color:var(--foil);border-color:#ffffff35}
+.gp-ov[data-grade] .gp-ov-sum span{color:var(--foil);background:#10121f99;box-shadow:inset 0 0 0 1px #ffffff20}
+.gp-ov .orbit-earned span{display:none}
+.gp-ov .orbit-earned::after{content:attr(data-reward);color:var(--foil);letter-spacing:.08em;font:600 12px/24px var(--sans)}
+.gp-ov[data-grade] .gp-card.flip[data-foil] .gp-face-f::after{
+  display:block;content:"";position:absolute;inset:0;z-index:5;width:100%;height:100%;pointer-events:none;
+  background:linear-gradient(115deg,transparent 27%,#ffffff54 48%,transparent 64%);
+  animation:orbitShine .64s .24s ease-out both;
+}
+@keyframes orbitShine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media(prefers-reduced-motion:reduce){.gp-ov[data-grade] .gp-card.flip[data-foil] .gp-face-f::after{display:none}}
+
+@media(prefers-reduced-motion:no-preference){
+  .gp-card .orbit-dial{transform-origin:center;animation:orbitDial 4s cubic-bezier(.22,.8,.27,1) both}
+  .gp-card[data-foil] .orbit-back::after{
+    display:block;content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(110deg,transparent 32%,#fff2 49%,transparent 61%);
+    animation:orbitShine 1.12s .08s ease-out both;
+  }
+  .gp-ov .orbit-earned::after{animation:orbitReward .32s ease-out}
+  .gp-ov[data-grade] .gp-card.flip[data-foil] .gp-card-in{animation:orbitTurn .59s cubic-bezier(.42,0,.2,1) backwards}
+}
+@keyframes orbitDial{from{transform:rotate(-54deg);opacity:.22}}
+@keyframes orbitReward{from{opacity:0;transform:translateY(4px)}}
+@keyframes orbitTurn{
+  0%{transform:rotateY(0) scale(1)}
+  20%{transform:rotateY(-7deg) scale(.965)}
+  72%{transform:rotateY(183deg) scale(1.025)}
+  100%{transform:rotateY(180deg) scale(1)}
+}
+
+.gp-hud .gp-bar-wrap{position:relative}
+.gp-hud #gpLvUp{
+  position:absolute;left:0;right:0;top:50%;height:36px;margin-top:-18px;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:0 3px;border:0;border-radius:10px;background:linear-gradient(120deg,#182443,#373568);
+  color:#fff;font:600 11px/1 var(--sans);white-space:nowrap;cursor:pointer;z-index:1;
+}
+#gpLvUp b{font:750 16px/1 var(--num);color:#ffe4a0}
+@media(prefers-reduced-motion:no-preference){
+  .gp-hud #gpLvUp{animation:orbitLevel 3.8s ease-out both}
+}
+@keyframes orbitLevel{
+  0%{opacity:0;transform:translateY(6px)}
+  7%,94%{opacity:1;transform:none}
+  100%{opacity:0;transform:translateY(-4px)}
+}
+@media(max-width:355px){
+  .gp-hud #gpLvUp{flex-direction:column;gap:2px}
+  #gpLvUp b{font-size:14px}
+}
+
+#gpDlg.lu .gp-dlg-panel{background:radial-gradient(ellipse at 15% 0,#313b67,#11182c 74%);box-shadow:inset 0 0 0 1px #c3d6ff45,0 18px 44px #06081580}
+#gpDlg.lu .gp-dlg-rays,#gpDlg.lu .gp-dlg-ok::after{display:none}
+#gpDlg.lu .lu-levels svg{animation:none}
+#gpDlg.lu .lu-new{font-size:clamp(32px,10vw,48px);background:none;color:#fff3cd;filter:none}
+#gpDlg.lu .lu-old{font-size:clamp(19px,6vw,24px)}
+#gpDlg.lu .lu-levels{gap:7px}
+#gpDlg.lu .lu-row{animation-delay:calc(90ms + var(--i)*44ms);animation-duration:.26s}
+#gpDlg.lu .gp-dlg-ok{background:#f3d9a2;box-shadow:none;color:#221d32}
+#gpDlg.lu .lu-row.up .lu-b{color:#90e6ce;text-shadow:none}
