@@ -14,6 +14,7 @@ function run(mode,seed,picks){
     for(const a of battle.all){
       assert(a.hp>=0 && a.hp<=a.max && Number.isFinite(a.damage));
       assert(a.x>=31 && a.x<=329 && a.y>=31 && a.y<=329);
+      assert(Math.abs(a.x-180)+Math.abs(a.y-180)<=204.000001);
     }
     assert(battle.frame<=data.limit / engine.dt + 1);
   }
@@ -25,10 +26,12 @@ function run(mode,seed,picks){
 for(let mode=0;mode<data.modes.length;mode++){
   let total=0,draws=0;
   for(let seed=1;seed<=100;seed++){
-    const match=run(mode,seed);
+    // Mix the high bits so every character can occupy the first slot.
+    const match=run(mode,Math.imul(seed,2654435761)>>>0);
+    assert.equal(!!match.rush,match.time>=engine.rushAt);
     if(!match.result.team) draws++;
     total+=match.time;
-    const replay=run(mode,seed,match.all.map(a=>a.pick));
+    const replay=run(mode,match.seed,match.all.map(a=>a.pick));
     assert.deepEqual(replay.log,match.log);
     assert.deepEqual(replay.all,match.all);
   }

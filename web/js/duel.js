@@ -218,8 +218,7 @@
     return true;
   }
   /* AI：留下当前角色元素 / 万能 / 已攒满能量角色的元素，其余全部重掷 */
-  function autoReroll(S, p) {
-    if (p.rerolls <= 0 && p.rerollAll <= 0) return;
+  function rerollChoices(p) {
     var keep = {}, i, me = p.chars[p.active];
     keep[me.el] = 1; keep[D.OMNI] = 1;
     for (i = 0; i < p.chars.length; i++) {
@@ -228,8 +227,11 @@
     }
     var idx = [];
     for (i = 0; i < p.dice.length; i++) if (!keep[p.dice[i]]) idx.push(i);
-    if (!idx.length) return;
-    reroll(S, p, idx);
+    return idx;
+  }
+  function autoReroll(S, p) {
+    var idx = rerollChoices(p);
+    if (idx.length) reroll(S, p, idx);
   }
 
   /* ============================ 行动消耗 ============================ */
@@ -279,10 +281,13 @@
 
   /* ============================ 伤害 / 治疗 / 死亡 ============================ */
   function pendingOf(S, i) { return S.pending[i] || null; }
+  function damageAfterArmor(ch, dmg) {
+    return ch.equip && ch.equip.fx === 'armor' && dmg > 1 ? dmg - 1 : dmg;
+  }
   function dealDmg(S, side, ci, dmg) {
     var ch = side.chars[ci];
     if (!ch || ch.dead || dmg <= 0) return 0;
-    if (ch.equip && ch.equip.fx === 'armor' && dmg > 1) dmg -= 1;
+    dmg = damageAfterArmor(ch, dmg);
     var ab = Math.min(ch.shield, dmg);
     ch.shield -= ab; dmg -= ab;
     var real = Math.min(ch.hp, dmg);
@@ -369,27 +374,29 @@
   }
 
   /* ============================ 行动 ============================ */
-  function attack(S, p, a) {
+  // 展示与结算共用当前目标、增伤及元素反应。仅结算时消耗增益。
+  function forecast(S, p, a) {
     var o = S.sides[1 - p.idx], me = p.chars[p.active], tg = o.chars[o.active];
     var sk = me.skills[a.t === 'atk' ? 0 : (a.t === 'skill' ? 1 : 2)];
-    var el = sk.el, dmg = sk.dmg, rx = null;
+    var el = sk.el, dmg = sk.dmg + p.mods.atkBonus;
     if (a.t === 'atk' && me.equip && me.equip.fx === 'atkAttach') el = me.el;
-    if (a.t === 'burst') me.energy = 0;
-    dmg += p.mods.atkBonus; p.mods.atkBonus = 0;
-    if (a.t === 'atk' && hasSup(p, 'atkUp')) dmg += 1;
-    if (a.t === 'skill' && hasSup(p, 'skillPing')) dmg += 1;
+    if (a.t === 'atk' && hasSup(p, 'atkUp')) dmg++;
+    if (a.t === 'skill' && hasSup(p, 'skillPing')) dmg++;
     if (a.t === 'burst' && me.equip && me.equip.fx === 'burstUp') dmg += 2;
-    if (el !== D.PHYS) {
-      rx = D.reactionOf(tg.aura, el);
-      if (rx) {
-        dmg += rx.dmg + (hasSup(p, 'reactUp') ? 1 : 0);
-        tg.aura = null;
-      } else if (D.AURA_ELS.indexOf(el) >= 0 && tg.aura !== el) {
-        tg.aura = el;
-      }
-    }
+    var rx = D.reactionOf(tg.aura, el);
+    if (rx) dmg += rx.dmg + (hasSup(p, 'reactUp') ? 1 : 0);
+    var net = Math.max(0, damageAfterArmor(tg, dmg) - tg.shield);
+    return { sk: sk, aura: tg.aura, el: el, dmg: dmg, rx: rx, net: net, loss: Math.min(tg.hp, net) };
+  }
+  function attack(S, p, a) {
+    var o = S.sides[1 - p.idx], me = p.chars[p.active], tg = o.chars[o.active];
+    var f = forecast(S, p, a), sk = f.sk, el = f.el, dmg = f.dmg, rx = f.rx;
+    if (a.t === 'burst') me.energy = 0;
+    p.mods.atkBonus = 0;
+    if (rx) tg.aura = null;
+    else if (D.AURA_ELS.indexOf(el) >= 0) tg.aura = el;
     log(S, p.name + '「' + me.name + '」' + sk.name + (rx ? ' → ' + rx.name : '') + '，' + dmg + ' 点' + (el === D.PHYS ? '物理' : EL[el].name) + '伤害');
-    pushFx(S, { kind: 'attack', fromSide: p.idx, fromIdx: p.active, toSide: o.idx, toIdx: o.active, el: el, dmg: dmg, burst: a.t === 'burst', reaction: rx ? rx.name : '' });
+    pushFx(S, { kind: 'attack', fromSide: p.idx, fromIdx: p.active, toSide: o.idx, toIdx: o.active, el: el, dmg: f.loss, burst: a.t === 'burst', reaction: rx ? rx.name : '' });
     dealDmg(S, o, o.active, dmg);
     if (a.t !== 'burst') me.energy = Math.min(B.ENERGY_MAX, me.energy + sk.energy);
     if (me.equip && me.equip.fx === 'energyOnAct') me.energy = Math.min(B.ENERGY_MAX, me.energy + 1);
@@ -405,7 +412,7 @@
         for (i = 0; i < o.chars.length; i++) if (i !== o.active && !o.chars[i].dead) cand.push(i);
         if (cand.length) { var ti = pick(cand, S.rng); log(S, '　绽放：草原核命中 ' + o.chars[ti].name); dealDmg(S, o, ti, 1); }
       } else if (rx.fx === 'spread') {
-        var j, old = rx.aura;
+        var j, old = f.aura;
         for (j = 0; j < o.chars.length; j++) {
           if (j !== o.active && !o.chars[j].dead && D.AURA_ELS.indexOf(old) >= 0) o.chars[j].aura = old;
         }
@@ -727,18 +734,7 @@
       return s - cost * 0.6;
     }
     if (a.type === 'card') return scoreCard(S, p, a) - cost;
-    var sk = me.skills[a.t === 'atk' ? 0 : (a.t === 'skill' ? 1 : 2)];
-    var el = sk.el, dmg = sk.dmg, v = 0;
-    if (a.t === 'atk' && me.equip && me.equip.fx === 'atkAttach') el = me.el;
-    dmg += p.mods.atkBonus;
-    if (a.t === 'atk' && hasSup(p, 'atkUp')) dmg += 1;
-    if (a.t === 'skill' && hasSup(p, 'skillPing')) dmg += 1;
-    if (a.t === 'burst' && me.equip && me.equip.fx === 'burstUp') dmg += 2;
-    var rx = (el === D.PHYS) ? null : D.reactionOf(tg.aura, el);
-    if (rx) dmg += rx.dmg + (hasSup(p, 'reactUp') ? 1 : 0);
-    if (tg.equip && tg.equip.fx === 'armor' && dmg > 1) dmg -= 1;
-    var eff = dmg - Math.min(tg.shield, dmg);
-    v = eff * 10;
+    var f = forecast(S, p, a), rx = f.rx, eff = f.net, v = eff * 10;
     if (eff >= tg.hp) v += 40;
     if (a.t === 'burst') {
       v += 8;
@@ -927,16 +923,17 @@
   }
 
   function glyph(k) { return (EL[k] && EL[k].glyph) || '?'; }
-  function cssOf(k) { return (EL[k] && EL[k].css) || 'var(--ink3)'; }
+  function cssOf(k) { return w.DuelStage.colors[k] || '#b3c5de'; }
 
   function charHtml(p, i, mine) {
     var ch = p.chars[i], act = i === p.active, h = '';
-    var tag = mine ? 'button type="button"' : 'div';
+    var change = mine && !act && !ch.dead && (pendingOf(S, 0) ||
+      (S.phase === 'action' && !p.ended && canPay(p, costOf(S, p, { type: 'switch' }))));
+    var tag = mine ? 'button type="button"' + (change ? '' : ' disabled') : 'div';
     var close = mine ? 'button' : 'div';
     h += '<' + tag + ' class="dl-ch' + (act ? ' on' : '') + (ch.dead ? ' dead' : '') + '"' +
       (mine ? ' data-dl="switch" data-i="' + i + '"' : '') + ' style="--el:' + cssOf(ch.el) + '">';
     h += '<span class="dl-ch-hd"><b class="dl-el">' + glyph(ch.el) + '</b><i class="dl-ch-nm">' + esc(ch.name) + '</i></span>';
-    h += '<small class="dl-ch-cr">' + esc(ch.creator) + '</small>';
     h += '<span class="dl-hp"><i style="width:' + Math.round(ch.hp / ch.maxHp * 100) + '%"></i></span>';
     h += '<span class="dl-ch-ft"><b class="dl-hpn">' + ch.hp + '/' + ch.maxHp + '</b>';
     h += '<span class="dl-en">';
@@ -957,8 +954,8 @@
     var h = '<div class="dl-dice">', i;
     for (i = 0; i < p.dice.length; i++) {
       var k = p.dice[i];
-      if (mine) {
-        h += '<button type="button" class="dl-die' + (marks[i] ? ' mark' : '') + '" data-dl="die" data-i="' + i + '" style="--el:' + cssOf(k) + '" aria-label="骰子 ' + EL[k].name + (marks[i] ? '，已选重掷' : '') + '">' + glyph(k) + '</button>';
+      if (mine && S.phase === 'reroll' && p.rerolls && !pendingOf(S, 0)) {
+        h += '<button type="button" class="dl-die' + (marks[i] ? ' mark' : '') + '" data-dl="die" aria-pressed="' + !!marks[i] + '" data-i="' + i + '" style="--el:' + cssOf(k) + '" aria-label="骰子 ' + EL[k].name + (marks[i] ? '，已选重掷' : '') + '">' + glyph(k) + '</button>';
       } else {
         h += '<span class="dl-die" style="--el:' + cssOf(k) + '">' + glyph(k) + '</span>';
       }
@@ -987,14 +984,13 @@
   }
   function actsHtml() {
     var me = S.sides[0], ch = me.chars[me.active], h = '', i;
+    if (pendingOf(S, 0)) return '';
     if (S.phase === 'reroll') {
-      h += '<div class="dl-acts">';
-      h += '<button type="button" class="dl-act" data-dl="reroll"><b>重掷</b><small>' + (me.rerolls > 0 ? '已选 ' + Object.keys(marks).length + ' 颗' : '次数用完') + '</small></button>';
-      h += '<button type="button" class="dl-act" data-dl="keep"><b>确认骰子</b><small>进入行动阶段</small></button>';
-      h += '<button type="button" class="dl-act" data-dl="help"><b>规则</b><small>反应与卡牌</small></button>';
-      h += '<button type="button" class="dl-act off" disabled><b>结束回合</b><small>先确认骰子</small></button>';
-      h += '</div>';
-      return h;
+      var n = Object.keys(marks).length;
+      return '<div class="dl-acts">' +
+        '<button class="dl-act" data-dl="suggest"' + (!me.rerolls || !rerollChoices(me).length ? ' disabled' : '') + '><b>推荐选骰</b><small>保留' + glyph(ch.el) + '和万能</small></button>' +
+        '<button class="dl-act" data-dl="reroll"' + (!me.rerolls || !n ? ' disabled' : '') + '><b>重掷 ' + n + ' 颗</b><small>剩余 ' + me.rerolls + ' 次</small></button>' +
+        '<button class="dl-act dl-main" data-dl="keep"><b>确认骰子</b><small>进入行动</small></button></div>';
     }
     if (me.ended) {
       return '<div class="dl-acts"><button type="button" class="dl-act off" disabled><b>已结束回合</b><small>对手行动中</small></button></div>';
@@ -1004,8 +1000,11 @@
       var t = i === 0 ? 'atk' : (i === 1 ? 'skill' : 'burst');
       var sk = ch.skills[i], c = costOf(S, me, { type: 'act', t: t });
       var can = !frozen && !ch.dead && canPay(me, c) && (t !== 'burst' || ch.energy >= B.ENERGY_MAX);
-      var why = frozen ? '被冻结' : (t === 'burst' && ch.energy < B.ENERGY_MAX ? '能量 ' + ch.energy + '/' + B.ENERGY_MAX : '骰子不足');
-      h += actBtn(t, sk.name, sk.dmg + ' 伤害 · ' + c.total + ' 骰', can, why);
+      var f = forecast(S, me, {t:t});
+      var why = frozen ? '被冻结' : t === 'burst' && ch.energy < B.ENERGY_MAX
+        ? '能量 ' + ch.energy + '/' + B.ENERGY_MAX : '需' + c.total + '骰含' + c.el + glyph(ch.el);
+      var subline = (f.rx ? f.rx.name : '预计') + ' −' + f.loss + ' · ' + c.total + '骰';
+      h += actBtn(t, sk.name, subline, can, why);
     }
     h += '<button type="button" class="dl-act" data-dl="end"><b>结束回合</b><small>已用 ' + me.spent + ' 骰</small></button>';
     return '<div class="dl-acts">' + h + '</div>';
@@ -1018,10 +1017,11 @@
       seen[k] = 1;
       var c = D.CARDS[k], cost = costOf(S, me, { type: 'card', key: k });
       var can = S.phase === 'action' && !pendingOf(S, 0) && !me.ended && canPay(me, cost);
+      var copies = me.hand.filter(function (id) { return id === k; }).length;
       h += '<button type="button" class="dl-card' + (can ? '' : ' off') + '" data-dl="card" data-k="' + esc(k) + '"' + (can ? '' : ' disabled') + ' style="--rc:' + (w.GAME_SKILL && w.GAME_SKILL.byKey[k] ? w.GAME_SKILL.RARITY_COLOR[w.GAME_SKILL.byKey[k].rarity] : '#8a94a6') + '">' +
-        '<span class="dl-card-hd"><b>' + c.cost + ' 骰</b><i>' + (c.kind === 'event' ? '事件' : (c.kind === 'support' ? '支援' : '装备')) + '</i></span>' +
+        '<span class="dl-card-hd"><b>' + cost.total + ' 骰</b><i>' + (c.kind === 'event' ? '事件' : (c.kind === 'support' ? '支援' : '装备')) + '</i></span>' +
         '<span class="dl-card-ic">' + (w.GAME_SKILL ? w.GAME_SKILL.iconSvg(iconOf(k)) : '') + '</span>' +
-        '<b class="dl-card-nm">' + esc(nameOf(k)) + '</b>' +
+        '<b class="dl-card-nm">' + (copies > 1 ? '×' + copies + ' ' : '') + esc(nameOf(k)) + '</b>' +
         '<small class="dl-card-rl">' + esc(ruleOf(k)) + '</small></button>';
     }
     if (!me.hand.length) h += '<span class="dl-hand-none">手牌空了</span>';
@@ -1042,6 +1042,7 @@
     var win = S.winner === 0, draw = S.winner < 0;
     return '<div class="dl-result"><b>' + (draw ? '平局' : (win ? '胜利' : '落败')) + '</b>' +
       '<span>第 ' + S.round + ' 回合结束</span>' +
+      '<span>剩余生命　我方 ' + totalHp(S.sides[0]) + '　对手 ' + totalHp(S.sides[1]) + '</span>' +
       '<span class="dl-result-btns"><button type="button" class="dl-btn" data-dl="again">再来一局</button>' +
       '<button type="button" class="dl-btn" data-dl="menu">返回菜单</button></span></div>';
   }
@@ -1055,7 +1056,12 @@
     h += '<div class="dl-opp"><div class="dl-row">' + charHtml(op, 0, false) + charHtml(op, 1, false) + charHtml(op, 2, false) + '</div>' +
       diceHtml(op, false) + supHtml(op) + '</div>';
     h += '<div class="dl-mid"><div class="dl-stage-box" id="dlStageBox"></div><div class="dl-log">' + logHtml() + '</div></div>';
-    h += '<div class="dl-me">' + bannerHtml() +
+    var active = me.chars[me.active], roll = S.phase === 'reroll';
+    var tips = roll ? (me.rerolls ? '点选要重掷的骰子' : '重掷完毕，请确认') :
+      '点替补换人 · ' + costOf(S, me, {type:'switch'}).total + ' 骰';
+    if (active.frozen && !roll) tips = '冻结中，可出牌或换人';
+    var extra = !roll && me.rerollAll && me.dice.length ? '<button data-dl="all">全部重掷 ×' + me.rerollAll + '</button>' : '';
+    h += '<div class="dl-me">' + (bannerHtml() || '<div class="dl-guide"><b>' + (roll ? '投骰' : '行动') + ' · ' + glyph(active.el) + '系</b>' + (extra || tips) + '</div>') +
       '<div class="dl-row">' + charHtml(me, 0, true) + charHtml(me, 1, true) + charHtml(me, 2, true) + '</div>' +
       diceHtml(me, true) + supHtml(me) + actsHtml() + '</div>';
     h += handHtml();
@@ -1063,30 +1069,36 @@
     return h;
   }
 
+  function fillTeam() {
+    var map = modelMap(), used = {}, options = shuffle(pool().slice(), Math.random);
+    sel.forEach(function (k) { if (map[k]) used[D.elOf(map[k])] = true; });
+    sel = sel.map(function (k) {
+      if (map[k]) return k;
+      var m = options.find(function (c) { return !used[D.elOf(c)]; }) || options.pop();
+      if (!m) return null;
+      used[D.elOf(m)] = true;
+      return m.key;
+    });
+  }
   function menuHtml() {
-    var h = '<div class="dl-top"><button type="button" class="dl-ib" data-dl="back">‹ 返回</button>' +
-      '<b class="dl-title">模型对决</b><button type="button" class="dl-ib" data-dl="help">规则</button></div>';
-    h += '<div class="dl-menu">';
-    h += '<p class="dl-lead">仿「七圣召唤」：3 名角色、8 颗元素骰、元素附着与反应。角色卡全部来自榜单，' +
-      'skill 卡当事件牌，mcp 卡当装备牌 / 常驻支援牌。</p>';
-    h += '<div class="dl-team">';
-    for (var i = 0; i < 3; i++) {
-      var m = sel[i] ? modelMap()[sel[i]] : null;
-      var el = m ? D.elOf(m) : null;
-      h += '<button type="button" class="dl-slot" data-dl="slot" data-i="' + i + '">' +
-        '<b class="dl-el" style="--el:' + (el ? cssOf(el) : 'var(--ink3)') + '">' + (el ? glyph(el) : '?') + '</b>' +
-        '<span class="dl-slot-tx"><b>' + (m ? esc(m.name) : '第 ' + (i + 1) + ' 名角色') + '</b>' +
-        '<small>' + (m ? esc(m.creator) + ' · ' + esc(m.rarity || 'R') : '点这里从榜单里挑') + '</small></span>' +
-        '<i class="dl-slot-go">换</i></button>';
-    }
-    h += '</div>';
-    h += '<div class="dl-menu-btns">';
-    h += '<button type="button" class="dl-btn" data-dl="rand">随机一队</button>';
-    h += '<button type="button" class="dl-btn dl-btn-main" data-dl="start">开始对战</button>';
-    h += '</div>';
-    h += '<p class="dl-stat">战绩：' + stat.win + ' 胜 ' + stat.lose + ' 负' + (stat.draw ? ' ' + stat.draw + ' 平' : '') + '</p>';
-    h += '</div>';
-    return h;
+    fillTeam();
+    var team = teamFromSel() || [];
+    var h = '<div class="dl-top"><button class="dl-ib" data-dl="back">‹ 返回</button>' +
+      '<b class="dl-title">模型对决</b><button class="dl-ib" data-dl="help">规则</button></div>' +
+      '<div class="dl-menu"><div class="dl-night"><canvas width="900" height="380"></canvas>' +
+      team.map(function(m) { return '<img alt="" src="' + esc(w.DuelStage.portrait(m)) + '">'; }).join('') +
+      '</div><div class="dl-caption"><strong>出战阵容</strong><span>' + stat.win + ' 胜　' + stat.lose + ' 负　' + stat.draw + ' 平</span></div>' +
+      '<div class="dl-team">';
+    team.forEach(function (m, i) {
+      var el = D.elOf(m);
+      h += '<button class="dl-slot" data-dl="slot" data-i="' + i + '" style="--el:' + cssOf(el) + '">' +
+        '<b class="dl-el">' + glyph(el) + '</b><span class="dl-slot-tx"><b>' + esc(m.name) + '</b>' +
+        '<small>' + (i ? '替补' : '首发') + ' · ' + esc(D.BURST_FX[el].text) + '</small></span><i>换人 ›</i></button>';
+    });
+    h += '</div><div class="dl-menu-btns"><button class="dl-btn" data-dl="rand">随机一队</button>' +
+      '<button class="dl-btn dl-main" data-dl="start">' + (saved ? '另开新局' : '开始对战') + '</button></div>';
+    if (saved) h += '<button class="dl-btn dl-resume" data-dl="resume">继续第 ' + saved.S.round + ' 回合</button>';
+    return h + '<p class="dl-stat">' + (saved ? '另开新局将替换尚未结束的对战' : '先发角色决定起手元素，击败对方三名角色获胜') + '</p></div>';
   }
 
   function pickHtml() {
@@ -1096,7 +1108,9 @@
       if (ta !== tb) return tb - ta;
       return String(a.name).localeCompare(String(b.name));
     });
-    var list = P.filter(function (m) { return f === 'ALL' || (m.rarity || 'R') === f; }).slice(0, 150);
+    var list = P.filter(function (m) {
+      return (f === 'ALL' || (m.rarity || 'R') === f) && (!sub.el || D.elOf(m) === sub.el);
+    });
     h += '<div class="dl-top"><button type="button" class="dl-ib" data-dl="subback">‹ 返回</button>' +
       '<b class="dl-title">挑第 ' + (sub.slot + 1) + ' 名角色</b><button type="button" class="dl-ib" data-dl="rand1">随机</button></div>';
     h += '<div class="dl-chips">';
@@ -1104,15 +1118,18 @@
       h += '<button type="button" class="dl-chip' + (f === r ? ' on' : '') + '" data-dl="chip" data-r="' + r + '">' + (r === 'ALL' ? '全部' : r) + '</button>';
     });
     h += '</div>';
-    h += '<div class="dl-pick">';
+    h += '<div class="dl-elements">' + D.ELEMENTS.map(function (k) {
+      return '<button data-dl="element" data-el="' + k + '" style="--el:' + cssOf(k) +
+        '" aria-pressed="' + (sub.el === k) + '">' + glyph(k) + '</button>';
+    }).join('') + '</div><div class="dl-pick">';
     for (var i = 0; i < list.length; i++) {
       var m = list[i], el = D.elOf(m);
       h += '<button type="button" class="dl-pk" data-dl="pick" data-key="' + esc(m.key) + '">' +
         '<b class="dl-el" style="--el:' + cssOf(el) + '">' + glyph(el) + '</b>' +
-        '<span class="dl-pk-tx"><b>' + esc(m.name) + '</b><small>' + esc(m.creator) + '</small></span>' +
+        '<span class="dl-pk-tx"><b>' + esc(m.name) + '</b><small>' + esc(m.creator) + ' · ' + esc(D.skillsOf(m)[2].name) + '</small></span>' +
         '<i class="dl-pk-r" style="--rc:' + (w.GAME_SKILL ? w.GAME_SKILL.RARITY_COLOR[m.rarity || 'R'] : '#8a94a6') + '">' + esc(m.rarity || 'R') + '</i></button>';
     }
-    if (!list.length) h += '<p class="dl-none">这个稀有度下没有可用模型</p>';
+    if (!list.length) h += '<p class="dl-none">没有符合条件的角色，试试其他元素或稀有度</p>';
     h += '</div>';
     return h;
   }
@@ -1171,7 +1188,15 @@
     if (sub) h = sub.kind === 'pick' ? pickHtml() : (sub.kind === 'target' ? targetHtml() : helpHtml());
     else if (!S) h = menuHtml();
     else h = playHtml();
+    var hand = layer.querySelector('.dl-hand'), scroll = hand ? hand.scrollLeft : 0;
     layer.innerHTML = h;
+    var sky = layer.querySelector('.dl-night canvas');
+    if (sky) {
+      sky.width = sky.clientWidth * 2; sky.height = sky.clientHeight * 2;
+      w.DuelStage.night(sky.getContext('2d'), sky.width, sky.height);
+    }
+    hand = layer.querySelector('.dl-hand');
+    if (hand) hand.scrollLeft = scroll;
     lastPhase = phaseOf();
     markPhase(prevPhase, lastPhase);
     var lg = layer.querySelector('.dl-log');
@@ -1218,8 +1243,9 @@
     }
   }
   function afterStep(r) {
-    if (S && S.phase === 'reroll' && !S.over) autoReroll(S, S.sides[1]);
     settle();
+    if (S && S.phase === 'reroll' && !S.over) autoReroll(S, S.sides[1]);
+    if (!S.over) saveGame();
     render();
     return r;
   }
@@ -1234,11 +1260,13 @@
     var t = e.target && e.target.closest ? e.target.closest('[data-dl]') : null;
     if (!t || t.disabled) return;
     var k = t.getAttribute('data-dl');
+    if (S && S.over && k !== 'again' && k !== 'menu' && k !== 'back') return;
     if (k === 'back') { handleBack(); return; }
     if (k === 'subback') { sub = null; render(); return; }
     if (k === 'help') { sub = { kind: 'help' }; render(); return; }
     if (k === 'slot') { sub = { kind: 'pick', slot: +t.getAttribute('data-i'), rar: 'ALL' }; render(); return; }
     if (k === 'chip') { if (sub && sub.kind === 'pick') { sub.rar = t.getAttribute('data-r'); render(); } return; }
+    if (k === 'element') { sub.el = sub.el === t.dataset.el ? '' : t.dataset.el; render(); return; }
     if (k === 'pick') {
       var key = t.getAttribute('data-key'), slot = sub ? sub.slot : 0;
       sel[slot] = key; saveStat(); sub = null; render(); return;
@@ -1249,19 +1277,26 @@
       sub = null; render(); return;
     }
     if (k === 'rand') {
-      var P2 = pool(), used = {}, i = 0, guard = 0;
-      sel = [null, null, null];
-      while (i < 3 && guard++ < 200) {
-        var m = pick(P2, Math.random), el = D.elOf(m);
-        if (used[el]) continue;
-        used[el] = 1; sel[i++] = m.key;
-      }
+      sel = [null, null, null]; fillTeam();
       saveStat(); render(); return;
     }
+    if (k === 'resume') { resumeGame(); render(); return; }
     if (k === 'start') { startGame(); return; }
     if (k === 'again') { startGame(); return; }
     if (k === 'menu') { saveGame(); S = null; marks = {}; render(); return; }
     if (!S) return;
+    if (k === 'suggest') {
+      marks = {};
+      rerollChoices(S.sides[0]).forEach(function (i) { marks[i] = 1; });
+      render(); return;
+    }
+    if (k === 'all') {
+      var side = S.sides[0];
+      side.rerollAll--;
+      rollDice(S, side, side.dice.length);
+      log(S, '我方使用额外机会，重新投掷所有剩余骰子');
+      saveGame(); render(); return;
+    }
     if (k === 'die') {
       if (S.phase !== 'reroll') return;
       var di = +t.getAttribute('data-i');
@@ -1272,7 +1307,7 @@
       if (S.phase !== 'reroll') return;
       var idx = Object.keys(marks).map(Number);
       if (!idx.length) return;
-      if (reroll(S, S.sides[0], idx)) { marks = {}; render(); }
+      if (reroll(S, S.sides[0], idx)) { marks = {}; saveGame(); render(); }
       return;
     }
     if (k === 'keep') {
@@ -1280,12 +1315,14 @@
       marks = {};
       S.phase = 'action';
       log(S, S.sides[0].name + ' 确认骰子，行动阶段开始');
+      saveGame();
       render(); return;
     }
     if (k === 'end') { playerAct({ type: 'end' }); return; }
     if (k === 'act') { playerAct({ type: 'act', t: t.getAttribute('data-t') }); return; }
     if (k === 'switch') {
       var i2 = +t.getAttribute('data-i');
+      if (i2 === S.sides[0].active || S.sides[0].chars[i2].dead) return;
       if (pendingOf(S, 0)) {
         var me = S.sides[0];
         if (doSwitch(S, me, i2, true)) { S.pending[0] = null; forfeitHead(S, 0); afterStep(runQueue(S)); }
@@ -1327,6 +1364,11 @@
     layer.hidden = false;
     doc.body.classList.add('duel-open');
     loadStat();
+    resumeGame();
+    render();
+    later(function () { if (layer && opened) layer.classList.remove('out'); }, 20);
+  }
+  function resumeGame() {
     if (!S && saved) {
       var g = restoreGame(saved);
       if (g) {
@@ -1336,8 +1378,6 @@
         if (S.phase !== 'reroll') marks = {};
       } else { saved = null; persist(); }
     }
-    render();
-    later(function () { if (layer && opened) layer.classList.remove('out'); }, 20);
   }
   function close() {
     if (!opened) return;
@@ -1362,6 +1402,9 @@
     return true;
   }
 
+  if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', function () {
+    if (doc.hidden && opened && S) saveGame();
+  });
   var prevBack = w.__onBack;
   w.__onBack = function () {
     if (opened && handleBack()) return true;

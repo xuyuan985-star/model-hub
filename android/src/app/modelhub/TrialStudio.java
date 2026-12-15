@@ -74,7 +74,7 @@ final class TrialStudio {
         JSONObject r=new JSONObject(request);
         if(!"POST".equals(r.optString("method"))||!(ORIGIN+"/v1/chat/completions").equals(r.optString("url")))throw new IOException();
         JSONObject body=new JSONObject(r.getString("body"));
-        if(!body.optString("model").matches("minimax-m4|deepseek-v4\\.1-flash(-eco)?|glm-5\\.4|muse-ember-1\\.1")
+        if(!body.optString("model").matches("minimax-m4|deepseek-v4\\.1-flash-(1214|eco)|glm-5\\.4|muse-ember-1\\.1")
                 ||body.optBoolean("stream")||body.toString().contains("{{secret:"))throw new IOException();
         HttpURLConnection c=open("/v1/chat/completions",body,120000);
         try{
@@ -112,8 +112,7 @@ final class TrialStudio {
             String ratio=args.optString("ratio","1:1");
             if(!ratio.matches("1:1|16:9|9:16"))throw new IOException();
             boolean image=model.matches("nano-banana-3|seedream-5\\.[05]");
-            boolean happy=model.equals("happywan");
-            if(!image&&!happy&&!model.equals("magi-2"))throw new IOException();
+            if(!image&&!model.equals("magi-2"))throw new Failure("创作模型不可用");
             String path=image?IMAGE_TASK:VIDEO_TASK;
             String id=args.optString("id");
             if(id.isEmpty()){
@@ -122,8 +121,8 @@ final class TrialStudio {
                 if(image){
                     req.put("output",new JSONObject().put("aspect_ratio",ratio).put("resolution","2K"));
                 }else{
-                    int duration=happy && args.optInt("duration")==10?10:5;
-                    req.put("resolution",happy?"720p":"1080p").put("ratio",ratio).put("duration",duration);
+                    if(args.has("duration")&&args.optDouble("duration")!=5)throw new Failure("Magi-2 仅支持 5 秒视频");
+                    req.put("resolution","1080p").put("ratio",ratio).put("duration",5);
                 }
                 JSONObject job=json(image?IMAGE:path,req);
                 id=job.optString("id",job.optString("task_id"));

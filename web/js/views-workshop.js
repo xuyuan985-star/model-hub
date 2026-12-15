@@ -68,7 +68,7 @@
     };
     var confirmSheet = A.confirmSheet, render = A.render, go = A.go;
     var st = {
-      scope:'work',workQuery:'',workFilter:'all',seg: 'list', detail: null, dsrc: 'official', cat: 'all', ccat: 'all', cq: '', evOpen: false, sumTok: 0
+      scope:'work',workQuery:'',workFilter:'all',workCat:'all',appQuery:'',seg: 'list', detail: null, dsrc: 'official', cat: 'all', ccat: 'all', cq: '', evOpen: false, sumTok: 0
     }; // detail: 插件 id；dsrc: 详情来自收录还是社区；cat / ccat: 分类筛选；cq: 社区搜索词
 
     // ---------- 层级衔接（t43）：列表→详情从右侧推入，详情→列表向右推出，换分段淡入 ----------
@@ -95,17 +95,26 @@
     function disarmNav() { lastWsAt = 0; var r = page.querySelector('.sp'); if (r) r.classList.remove('sp-nav'); }
     function entries() { return w.Workshop.cached ? w.Workshop.cached() : []; }
     function cmEntries() { var cm = CM(); return cm && cm.cached ? cm.cached() : []; }
-    function catOf(x) { return (x && w.Mods.CATEGORIES[x.category]) ? x.category : 'ui'; }
-    function catLabel(x) { return w.Mods.CATEGORIES[catOf(x)]; }
-    /** 社区项的分类：不在内置分类表里的归到「其它」，不硬塞进「界面」 */
-    function cmCatOf(x) { return (x && w.Mods.CATEGORIES[x.category]) ? x.category : 'other'; }
-    function cmCatLabel(k) { return k === 'all' ? '全部' : (w.Mods.CATEGORIES[k] || '其它'); }
+    function catOf(x) {
+      return x && Object.prototype.hasOwnProperty.call(w.Mods.CATEGORIES,x.category) ? x.category : 'other';
+    }
+    function catLabel(x) { return cmCatLabel(catOf(x)); }
+    function cmCatOf(x) { return catOf(x); }
+    function cmCatLabel(k) { return k === 'all' ? '全部' : w.Mods.CATEGORIES[k] || '其他'; }
+    function appMatches(e) {
+      if(st.cat!=='all' && st.cat!==catOf(e))return false;
+      return [e.id,e.name,e.author,e.description,catLabel(e)].join(' ').toLowerCase().includes(st.appQuery.trim().toLowerCase());
+    }
+    function appListing(){
+      var content=st.seg==='installed'?installedView():listView();
+      return '<input type="search" class="ws-query" id="appQuery" maxlength="90" placeholder="搜索插件、作者或功能" aria-label="搜索 App 插件" value="'+esc(st.appQuery)+'"><div id="appResults">'+content+'</div>';
+    }
     function originLabel(o) { return o === 'live' ? '已联网' : o === 'cache' ? '本地缓存' : o === 'builtin' ? '内置示例' : '未加载'; }
 
     function catChips() {
-      var keys = ['all'].concat(Object.keys(w.Mods.CATEGORIES));
+      var keys = ['all'].concat(Object.keys(w.Mods.CATEGORIES),['other']);
       return '<div class="chips">' + keys.map(function (k) {
-        var label = k === 'all' ? '全部' : w.Mods.CATEGORIES[k];
+        var label = cmCatLabel(k);
         return '<button class="chip' + (st.cat === k ? ' on' : '') + '" data-cat="' + k + '">' + label + '</button>';
       }).join('') + '</div>';
     }
@@ -155,8 +164,8 @@
           '<p>' + esc(w.Workshop.error || '点下面的按钮重新拉一次收录清单。') + '</p>' +
           '<div class="btns"><button class="btn sm" id="wsRef">刷新列表</button></div></div>';
       }
-      var shown = st.cat === 'all' ? list : list.filter(function (e) { return catOf(e) === st.cat; });
-      if (!shown.length) return catChips() + '<div class="empty"><i class="sp-ico">?</i><b>这个分类下还没有插件</b><p>切回「全部」看看别的分类。</p></div>';
+      var shown = list.filter(appMatches);
+      if (!shown.length) return catChips() + '<div class="empty"><i class="sp-ico">?</i><b>没有匹配的插件</b><p>试试其他分类或调整搜索词。</p></div>';
       return catChips() + '<div class="list boxed">' + shown.map(function (e) {
         var s = status(e);
         var btn = s.k === 'ok' ? '<span class="sp-state">已安装</span>'
@@ -195,6 +204,7 @@
       }
       var keys = ['all'];
       list.forEach(function (e) { var k = cmCatOf(e); if (keys.indexOf(k) < 0) keys.push(k); });
+      if (!keys.includes(st.ccat)) st.ccat='all';
       var q = st.cq.trim().toLowerCase();
       var shown = list.filter(function (e) {
         if (st.ccat !== 'all' && cmCatOf(e) !== st.ccat) return false;
@@ -241,7 +251,9 @@
     function installedView() {
       var list = w.Mods.list();
       if (!list.length) return '<div class="empty"><i class="sp-ico">＋</i><b>还没有安装插件</b><p>在「收录」或「社区」里下载，或粘贴 mod.json 导入。</p></div>';
-      return '<div class="list boxed">' + list.map(function (m) {
+      list=list.filter(appMatches);
+      if(!list.length)return catChips()+'<p class="ws-blank">没有匹配的已安装插件</p>';
+      return catChips()+'<div class="list boxed">' + list.map(function (m) {
         var active = isActive(m);
         return '<div class="row sp-row" data-detail="' + esc(m.id) + '">' +
           '<div class="mid"><div class="nm"><span class="nt">' + esc(m.name) + '</span> <span class="sp-meta">v' + esc(m.version) + '</span></div>' +
@@ -327,23 +339,40 @@
       w.PageMotion.enter(page.querySelector('.ws-content'),st.scope==='app'?1:-1,true);
       return true;
     }
-    function workRows(){
-      var inventory=w.Workbench.inventory(), q=st.workQuery.trim().toLowerCase();
+    var workCats={all:'全部分类',search:'搜索与知识',creative:'图像与影音',usage:'用量与费用',chat:'会话与记忆',link:'设备与连接',productivity:'办公与开发',other:'其他'};
+    var hints=[
+      ['usage',/用量|余额|费用|单价|额度|预算|计费|花费/],
+      ['creative',/语音|图片|生图|文生图|画图|视频|音色|图层|speech|绘画|绘图|音乐|图像/i],
+      ['search',/知识|搜索|检索|引用管理|search|网页抓取|科研|简报/i],
+      ['chat',/会话|聊天|记忆|上下文|对话|回复|提示词|压缩|文体|归档|审查|接着|迁移/],
+      ['link',/连接|互联|同步|网关|桥|远程|局域|渠道|供应商|adb|ssh|mcp|操控|浏览器|中转|本地模型|直连/i],
+      ['productivity',/工作|技能|项目|任务|办公|开发|文档|文[字本]|日志|代码|造书|json|打印|答题|编辑器|jetbrains|vscode/i]
+    ];
+    function workCategory(p){
+      if(p.category && p.category!=='all')return Object.prototype.hasOwnProperty.call(workCats,p.category)?p.category:'other';
+      var title=p.title||p.name, detail=[p.desc,p.name,p.actions.map(function(a){return a.label;}).join(' ')].join(' ');
+      var hit=hints.find(function(h){return h[1].test(title);})||hints.find(function(h){return h[1].test(detail);});
+      return hit?hit[0]:'other';
+    }
+    function workRows(inventory,bundled){
+      var q=st.workQuery.trim().toLowerCase();
       var list=inventory.items.filter(function(p){
         if(st.workFilter==='installed'&&!p.bundle)return false;
         if(st.workFilter==='actions'&&!p.actions.length)return false;
-        return !q||[p.title,p.desc,p.name,p.actions.map(function(a){return a.label;}).join(' ')].join(' ').toLowerCase().includes(q);
+        var cat=workCategory(p);
+        if(st.workCat!=='all'&&st.workCat!==cat)return false;
+        return !q||[workCats[cat],p.title,p.desc,p.name,p.actions.map(function(a){return a.label+' '+a.key;}).join(' ')].join(' ').toLowerCase().includes(q);
       });
-      if(!list.length)return '<p class="ws-blank">'+(!inventory.running&&st.workFilter!=='all'?'启动服务即可读取本机已安装插件。':'没有匹配的插件。')+'</p>';
+      if(!list.length)return '<p class="ws-blank">'+(!inventory.running&&st.workFilter!=='all'?'启动服务即可读取本机已安装插件。':'没有匹配的插件。')+' <button data-clearfilters>清除筛选</button></p>';
       return list.map(function(p){
         var b=p.bundle;
         function btn(action,label){
           return '<button data-plugin-op="'+action+'" data-plugin-name="'+esc(p.name)+'" '+(inventory.busy?'disabled':'')+'>'+label+'</button>';
         }
         var detail=b?(b.enabled?'已启用':'已停用')+(b.version?' · '+b.version:''):p.local?'内置':p.spec;
-        var options=b?(b.readOnly?'<small>系统管理</small>':btn(b.enabled?'disable':'enable',b.enabled?'停用':'启用')+
+        var options=!bundled?'<small>当前安装包仅可浏览</small>':b?(b.readOnly?'<small>系统管理</small>':btn(b.enabled?'disable':'enable',b.enabled?'停用':'启用')+
           (b.removable?btn('remove','卸载'):'')):btn(p.local?'local':'install',p.local?'安装并启用':'安装');
-        return '<section class="ws-package"><div><b>'+esc(p.title)+'</b><small>'+esc(detail)+'</small></div>'+
+        return '<section class="ws-package"><div><b>'+esc(p.title)+'</b><small>'+workCats[workCategory(p)]+' · '+esc(detail)+'</small></div>'+
           '<p>'+esc(p.desc||'暂无说明')+'</p><div class="ws-ops">'+options+'</div>'+
           p.actions.map(function(a){return '<button class="ws-act" data-use="'+esc(a.key)+'">在对话里使用 · '+esc(a.label)+'　›</button>';}).join('')+
           '</section>';
@@ -351,25 +380,37 @@
     }
     function workView(){
       var api=w.Workbench,inv=api.inventory(),s=api.state();
+      if(!inv.running)st.workFilter='all';
       var status=inv.running?'运行中 · '+inv.count+' 个已安装 · '+inv.actions+' 个可调用动作':s.bundled?'未启动 · 浏览目录无需安装':'当前版本仅可浏览';
       page.innerHTML='<div class="sp sp-page ws-main">'+scopes()+
         '<div class="ws-content"><section class="ws-service"><div><b>本机插件服务</b><p>'+esc(status)+'</p></div>'+
         (s.bundled?'<button data-plugin-op="'+(inv.running?'stop':'start')+'">'+(inv.running?'停止':'启动')+'</button>':'')+'</section>'+
         '<input class="ws-query" type="search" maxlength="90" value="'+esc(st.workQuery)+'" placeholder="搜索名称、功能或动作" aria-label="搜索工作插件">'+
         '<div class="ws-filters">'+[['all','全部 '+inv.items.length],['installed','已安装'],['actions','可调用']].map(function(x){
-          return '<button data-wfilter="'+x[0]+'" aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
+          return '<button data-wfilter="'+x[0]+'" '+(!inv.running&&x[0]!=='all'?'disabled title="请先启动服务" ':'')+'aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
         }).join('')+(inv.running?'<button data-plugin-op="refresh">刷新</button>':'')+'</div>'+
-        '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows()+'</div></div></div>';
+        '<div class="ws-categories" aria-label="功能分类">'+Object.keys(workCats).map(function(k){
+          return '<button data-wcat="'+k+'" aria-pressed="'+(k===st.workCat)+'">'+workCats[k]+'</button>';
+        }).join('')+'</div>'+
+        '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows(inv,s.bundled)+'</div></div></div>';
       var input=page.querySelector('.ws-query');
-      input.oninput=function(){st.workQuery=input.value;page.querySelector('.ws-list').innerHTML=workRows();};
+      input.oninput=function(){st.workQuery=input.value;page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);};
       page.onclick=async function(e){
         if(switchScope(e))return;
+        if(e.target.closest('[data-clearfilters]')){st.workFilter=st.workCat='all';st.workQuery='';workView();return;}
+        var cat=e.target.closest('[data-wcat]');
+        if(cat){
+          if(st.workCat===cat.dataset.wcat)return;
+          st.workCat=cat.dataset.wcat;
+          page.querySelectorAll('[data-wcat]').forEach(function(b){b.setAttribute('aria-pressed',String(cat===b));});
+          page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);return;
+        }
         var f=e.target.closest('[data-wfilter]');
         if(f){
           if(st.workFilter===f.dataset.wfilter)return;
           st.workFilter=f.dataset.wfilter;
           page.querySelectorAll('[data-wfilter]').forEach(function(b){b.setAttribute('aria-pressed',String(f===b));});
-          var list=page.querySelector('.ws-list');list.innerHTML=workRows();
+          var list=page.querySelector('.ws-list');list.innerHTML=workRows(inv,s.bundled);
           w.PageMotion.enter(list,0,true);return;
         }
         var use=e.target.closest('[data-use]');
@@ -416,7 +457,7 @@
         '<button data-seg="community" class="' + (st.seg === 'community' ? 'on' : '') + '">社区</button>' +
         '<button data-seg="installed" class="' + (st.seg === 'installed' ? 'on' : '') + '">已安装</button></div></div>' +
         eventsBar() +
-        (st.seg === 'list' ? listView() : st.seg === 'community' ? communityView() : installedView()) + '</div></div>';
+        (st.seg === 'community' ? communityView() : appListing()) + '</div></div>';
       page.onclick = function (e) {
         if(switchScope(e))return;
         var seg = e.target.closest('[data-seg]');
@@ -455,6 +496,11 @@
         if (row) { st.detail = row.getAttribute('data-detail'); st.dsrc = 'official'; render(); return; }
         var crow = e.target.closest('[data-cdetail]');
         if (crow) { st.detail = crow.getAttribute('data-cdetail'); st.dsrc = 'community'; render(); }
+      };
+      var appQuery = $('#appQuery');
+      if(appQuery)appQuery.oninput=function(){
+        st.appQuery=appQuery.value;
+        $('#appResults').innerHTML=st.seg==='installed'?installedView():listView();
       };
       // 社区搜索：只重绘列表那一块，输入框保持焦点
       var q = $('#cmQ');
@@ -529,7 +575,7 @@
 
     return {
       view: viewWorkshop,
-      reset: function () { st.scope='work';st.workFilter='all';st.workQuery='';st.detail = null; st.dsrc = 'official'; st.seg = 'list'; st.evOpen = false; st.sumTok++; lastWs = ''; lastWsAt = 0; lastWsCls = ''; }
+      reset: function () { st.scope='work';st.workFilter=st.workCat=st.cat=st.ccat='all';st.appQuery=st.workQuery=st.cq='';st.detail = null; st.dsrc = 'official'; st.seg = 'list'; st.evOpen = false; st.sumTok++; lastWs = ''; lastWsAt = 0; lastWsCls = ''; }
     };
   };
 })(window);

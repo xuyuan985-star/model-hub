@@ -1,12 +1,4 @@
-/* duel-stage.js — 七圣召唤「模型对决」轻量级 Canvas 2D 游戏渲染引擎（无第三方依赖、ES2019、面向 Chrome 91 WebView）。
- *
- * 职责：把 duel.js 的纯状态（双方 3 角色、出战位、HP/护盾/能量/元素附着、元素反应与伤害结算）
- * 渲染成带木纹牌桌、元素结界光环、像素角色立绘、攻击弹道、命中爆裂粒子、飘字伤害与震屏的实时 60fps 战场画面。
- * 对外接口 window.DuelStage：
- *   mount(container, S)     挂载 / 同步状态并启动 rAF 循环
- *   sync(S, fxList)         同步最新状态，同时触发 fxList（攻击 / 反应 / 治疗 / 切人 / 结算）特效
- *   unmount()               销毁循环与画布（退出对局 / 切出对战层时调用，零常驻开销）
- */
+/* 模型对决 · 月下擂台。战场和编队共用同一幅夜景。 */
 (function (w) {
   'use strict';
 
@@ -14,12 +6,6 @@
     pyro: '#ef4444', hydro: '#38bdf8', cryo: '#7dd3fc', electro: '#c084fc',
     anemo: '#34d399', dendro: '#a3e635', geo: '#f59e0b', omni: '#f8fafc', phys: '#cbd5e1'
   };
-  var EL_GLOW = {
-    pyro: 'rgba(239,68,68,', hydro: 'rgba(56,189,248,', cryo: 'rgba(125,211,252,', electro: 'rgba(192,132,252,',
-    anemo: 'rgba(52,211,153,', dendro: 'rgba(163,230,53,', geo: 'rgba(245,158,11,', omni: 'rgba(248,250,252,', phys: 'rgba(203,213,225,'
-  };
-  var EL_GLYPH = { pyro: '火', hydro: '水', cryo: '冰', electro: '雷', anemo: '风', dendro: '草', geo: '岩', omni: '万', phys: '物' };
-
   var canvas = null, ctx = null, raf = 0, lastT = 0;
   var state = null, dpr = 1, cw = 320, ch = 176;
   var particles = [], floaters = [], beams = [], flashes = [];
@@ -58,17 +44,9 @@
     return rec;
   }
 
-  /** 计算某个角色卡槽在画布上的中心坐标 */
-  function slotPos(sideIdx, charIdx) {
-    var colX = [cw * 0.21, cw * 0.5, cw * 0.79];
-    var isAct = state && state.sides && state.sides[sideIdx] && state.sides[sideIdx].active === charIdx;
-    var baseY = sideIdx === 1 ? ch * 0.27 : ch * 0.73;
-    var y = baseY + (isAct ? (sideIdx === 1 ? 10 : -10) : 0);
-    if (isAct && lunge[sideIdx] > 0) {
-      var k = Math.sin(lunge[sideIdx] * Math.PI);
-      y += (sideIdx === 1 ? 1 : -1) * k * 18;
-    }
-    return { x: colX[charIdx] || cw * 0.5, y: y, act: !!isAct };
+  function slotPos(sideIdx) {
+    var step = reduced ? 0 : Math.sin(lunge[sideIdx] * Math.PI) * 22;
+    return { x: sideIdx ? cw * .75 - step : cw * .25 + step, y: ch * .51 };
   }
 
   function addParticles(x, y, el, n, speed) {
@@ -100,7 +78,7 @@
       }
       hitFlash[fx.toSide][fx.toIdx] = 1;
       addParticles(toPos.x, toPos.y, el, fx.burst ? 22 : 12, fx.burst ? 110 : 78);
-      if (fx.dmg > 0) addFloater(toPos.x, toPos.y - 12, '-' + fx.dmg, fx.burst ? '#fde68a' : '#fff', fx.burst || fx.dmg >= 3);
+      addFloater(toPos.x, toPos.y - 12, fx.dmg ? '-' + fx.dmg : '格挡', fx.burst ? '#fde68a' : '#fff', fx.burst || fx.dmg >= 3);
       if (fx.reaction) {
         addFloater(toPos.x, toPos.y - 28, fx.reaction + '!', EL_HEX[el] || '#fde68a', true);
         flashes.push({ x: toPos.x, y: toPos.y, el: el, life: 0.42, max: 0.42 });
@@ -131,178 +109,69 @@
     }
   }
 
-  function roundRect(g, x, y, width, height, rad) {
-    var r = Math.min(rad, width / 2, height / 2);
-    g.beginPath();
-    g.moveTo(x + r, y);
-    g.arcTo(x + width, y, x + width, y + height, r);
-    g.arcTo(x + width, y + height, x, y + height, r);
-    g.arcTo(x, y + height, x, y, r);
-    g.arcTo(x, y, x + width, y, r);
-    g.closePath();
-  }
-
-  function drawTable(g, t) {
-    // 七圣召唤深翠金边牌桌底
-    var bg = g.createLinearGradient(0, 0, 0, ch);
-    bg.addColorStop(0, '#131d2e');
-    bg.addColorStop(0.5, '#192a3d');
-    bg.addColorStop(1, '#121b2a');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, cw, ch);
-
-    // 牌桌中轴法阵 + 金色细框
-    g.save();
-    g.strokeStyle = 'rgba(226,179,78,0.22)';
-    g.lineWidth = 1;
-    roundRect(g, 6, 6, cw - 12, ch - 12, 10);
-    g.stroke();
-
-    // 中线
-    g.beginPath();
-    g.moveTo(16, ch / 2);
-    g.lineTo(cw - 16, ch / 2);
-    g.strokeStyle = 'rgba(226,179,78,0.18)';
-    g.stroke();
-
-    // 中心星轮（缓慢旋转）
-    g.translate(cw / 2, ch / 2);
-    g.rotate(reduced ? 0 : t * 0.00025);
-    g.strokeStyle = 'rgba(226,179,78,0.16)';
-    g.beginPath();
-    g.arc(0, 0, Math.min(cw, ch) * 0.17, 0, Math.PI * 2);
-    g.stroke();
-    for (var i = 0; i < 8; i++) {
-      var a = (i / 8) * Math.PI * 2;
-      g.beginPath();
-      g.moveTo(Math.cos(a) * 10, Math.sin(a) * 10);
-      g.lineTo(Math.cos(a) * Math.min(cw, ch) * 0.17, Math.sin(a) * Math.min(cw, ch) * 0.17);
-      g.stroke();
+  function night(g, width, height) {
+    var sky = g.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#121934'); sky.addColorStop(.64, '#655281'); sky.addColorStop(1, '#fcaa88');
+    g.fillStyle = sky; g.fillRect(0, 0, width, height);
+    var x = width / 2, y = height * .37, r = Math.min(height * .2, width * .12);
+    var glow = g.createRadialGradient(x, y, r, x, y, r * 3);
+    glow.addColorStop(0, '#ffc88773'); glow.addColorStop(1, '#ffbe8800');
+    g.fillStyle = glow; g.fillRect(0, 0, width, height);
+    for (var i = 0; i < 96; i++) {
+      g.fillStyle = i % 5 ? '#ffeadbaa' : '#fff';
+      g.fillRect(width * ((i * 37) % 97) / 97, height * ((i * i * 17) % 109) / 178, i % 5 ? 1 : 2, 1);
     }
-    g.restore();
-  }
-
-  function drawCard(g, sideIdx, charIdx, t) {
-    var side = state.sides[sideIdx], c = side.chars[charIdx];
-    var p = slotPos(sideIdx, charIdx);
-    var cardW = Math.min(82, cw * 0.24);
-    var cardH = Math.min(72, ch * 0.39);
-    var x = p.x - cardW / 2, y = p.y - cardH / 2;
-    var elCol = EL_HEX[c.el] || '#94a3b8';
-
-    g.save();
-    if (c.dead) g.globalAlpha = 0.36;
-
-    // 出战位底部呼吸光圈
-    if (p.act && !c.dead) {
-      var pulse = reduced ? 0.55 : (0.4 + 0.28 * Math.sin(t * 0.005));
-      g.fillStyle = (EL_GLOW[c.el] || 'rgba(250,204,21,') + pulse.toFixed(2) + ')';
-      g.beginPath();
-      g.ellipse(p.x, y + cardH + 2, cardW * 0.54, 7, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    // 卡体底与边框
-    roundRect(g, x, y, cardW, cardH, 8);
-    var cg = g.createLinearGradient(x, y, x, y + cardH);
-    cg.addColorStop(0, p.act ? '#26354d' : '#1b2638');
-    cg.addColorStop(1, '#101827');
-    g.fillStyle = cg;
-    g.fill();
-    g.lineWidth = p.act ? 2 : 1;
-    g.strokeStyle = p.act ? elCol : 'rgba(255,255,255,0.16)';
-    g.stroke();
-
-    // 补图 / 像素立绘 / 厂商 logo
-    var sp = spriteOf(c);
-    var sz = Math.min(36, cardH * 0.52);
-    if (sp && sp.ok && sp.img) {
-      // 像素小人与 logo 是方形；补图是 144×192 竖版，按原图宽高比收进 sz×sz 的框里
-      var iw = sp.img.naturalWidth || sp.img.width || sz;
-      var ih = sp.img.naturalHeight || sp.img.height || sz;
-      var bw = sz, bh = sz;
-      if (iw && ih && iw !== ih) {
-        if (iw > ih) { bh = Math.round(sz * ih / iw); } else { bw = Math.round(sz * iw / ih); }
+    g.fillStyle = '#ffe4b0'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#ffdda57a'; g.lineWidth = 1;
+    g.beginPath(); g.arc(x, y, r * 1.19, 0, Math.PI * 2); g.stroke();
+    for (var layer = 0; layer < 3; layer++) {
+      g.fillStyle = ['#64486b','#362e53','#171c39'][layer];
+      g.beginPath(); g.moveTo(0, height);
+      for (var u = 0; u <= 80; u++) {
+        var ridge = .62 + .107 * layer - Math.abs(u - 40) * .006 +
+          Math.sin(.34 * u + layer * 6.9) * .065 + Math.sin(1.77 * u) * .019;
+        g.lineTo(width * u / 80, height * ridge);
       }
-      g.save();
+      g.lineTo(width, height); g.fill();
+    }
+    g.fillStyle = '#11162b'; g.fillRect(0, height * .84, width, height * .16);
+    g.fillStyle = '#d99873'; g.fillRect(0, height * .84, width, 1);
+  }
+
+  var sky;
+  function drawTable(g) {
+    if (!sky || sky.width !== canvas.width || sky.height !== canvas.height) {
+      sky = w.document.createElement('canvas');
+      sky.width = canvas.width; sky.height = canvas.height;
+      var bg = sky.getContext('2d'); bg.scale(dpr, dpr);
+      night(bg, cw, ch);
+    }
+    g.drawImage(sky, 0, 0, cw, ch);
+  }
+
+  function drawFighter(g, idx, t) {
+    var side = state.sides[idx], c = side.chars[side.active], p = slotPos(idx);
+    var size = Math.min(cw * .35, ch * .69), y = ch * .81;
+    var ink = EL_HEX[c.el], sprite = spriteOf(c);
+    g.save();
+    g.translate(Math.round(p.x), Math.round(y));
+    if (c.dead) g.globalAlpha = .35;
+    g.fillStyle = '#0b1024'; g.strokeStyle = ink; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(0, 0, size * .55, size * .095, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = ink + '45'; g.fill();
+    if (c.shield || hitFlash[idx][side.active]) {
+      g.strokeStyle = c.shield ? '#ffdb87' : '#ffffffb0';
+      g.beginPath(); g.arc(0, -size * .48, size * .54, 0, 7); g.stroke();
+    }
+    if (sprite.ok) {
+      var img = sprite.img, scale = size / Math.max(img.width, img.height);
+      var h = Math.round(scale * img.height), width = Math.round(scale * img.width);
+      var bob = reduced ? 0 : Math.round(Math.sin(t * .003 + idx * 3) * 2);
       g.imageSmoothingEnabled = false;
-      g.drawImage(sp.img, p.x - bw / 2, y + 6 + (sz - bh) / 2, bw, bh);
-      g.restore();
-    } else {
-      g.fillStyle = 'rgba(255,255,255,0.12)';
-      g.beginPath();
-      g.arc(p.x, y + 6 + sz / 2, sz * 0.42, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#e2e8f0';
-      g.font = '700 12px sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText((c.name || '?').slice(0, 2), p.x, y + 6 + sz / 2);
+      g.drawImage(img, -Math.round(width / 2), -h + bob, width, h);
     }
-
-    // 左上角元素徽记
-    g.fillStyle = elCol;
-    roundRect(g, x + 3, y + 3, 15, 15, 4);
-    g.fill();
-    g.fillStyle = '#0b1020';
-    g.font = '700 9px sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(EL_GLYPH[c.el] || '?', x + 10.5, y + 10.8);
-
-    // 右上角附着元素 / 护盾
-    if (c.aura) {
-      g.fillStyle = EL_HEX[c.aura] || '#fff';
-      g.beginPath();
-      g.arc(x + cardW - 9, y + 10, 6.5, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#0b1020';
-      g.font = '700 8px sans-serif';
-      g.fillText(EL_GLYPH[c.aura] || '', x + cardW - 9, y + 10.5);
-    }
-    if (c.shield > 0) {
-      g.fillStyle = '#f59e0b';
-      roundRect(g, x + cardW - 18, y + 20, 15, 12, 4);
-      g.fill();
-      g.fillStyle = '#151a2c';
-      g.font = '700 8px sans-serif';
-      g.fillText('盾' + c.shield, x + cardW - 10.5, y + 26.5);
-    }
-
-    // 名字
-    g.fillStyle = '#f1f5f9';
-    g.font = '600 9px sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'alphabetic';
-    var nm = String(c.name || '').slice(0, 8);
-    g.fillText(nm, p.x, y + cardH - 14);
-
-    // HP 血条 + 能量点
-    var barX = x + 5, barW = cardW - 10, barY = y + cardH - 9;
-    g.fillStyle = 'rgba(255,255,255,0.14)';
-    roundRect(g, barX, barY, barW, 4.5, 2);
-    g.fill();
-    var hpPct = Math.max(0, Math.min(1, c.hp / Math.max(1, c.maxHp)));
-    g.fillStyle = hpPct > 0.35 ? '#34d399' : '#f43f5e';
-    if (hpPct > 0) {
-      roundRect(g, barX, barY, Math.max(3, barW * hpPct), 4.5, 2);
-      g.fill();
-    }
-    // 能量 3 颗小钻
-    for (var e = 0; e < 3; e++) {
-      g.fillStyle = e < c.energy ? '#fbbf24' : 'rgba(255,255,255,0.22)';
-      g.beginPath();
-      g.arc(x + cardW - 18 + e * 5.5, y + cardH - 17, 2, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    // 受击白闪
-    var hf = hitFlash[sideIdx][charIdx];
-    if (hf > 0) {
-      g.fillStyle = 'rgba(255,255,255,' + (hf * 0.65).toFixed(2) + ')';
-      roundRect(g, x, y, cardW, cardH, 8);
-      g.fill();
-    }
+    g.fillStyle = '#ffeed1'; g.textAlign = 'center'; g.font = 'bold 12px sans-serif';
+    g.fillText(c.name, 0, ch * .14, cw * .44);
     g.restore();
   }
 
@@ -331,9 +200,8 @@
 
     drawTable(g, t);
 
-    // 双方角色卡
-    for (var i = 0; i < 3; i++) drawCard(g, 1, i, t);
-    for (var j = 0; j < 3; j++) drawCard(g, 0, j, t);
+    drawFighter(g, 0, t);
+    drawFighter(g, 1, t);
 
     // 攻击弹道光束
     for (var bi = beams.length - 1; bi >= 0; bi--) {
@@ -444,10 +312,11 @@
   function unmount() {
     if (raf && w.cancelAnimationFrame) w.cancelAnimationFrame(raf);
     raf = 0;
-    state = null;
+    state = sky = null;
+    lunge = [0, 0]; hitFlash = [[0,0,0],[0,0,0]]; shakeMs = 0;
     particles = []; floaters = []; beams = []; flashes = [];
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
   }
 
-  w.DuelStage = { mount: mount, sync: sync, unmount: unmount };
+  w.DuelStage = { night: night, portrait: legacySprite, colors: EL_HEX, mount: mount, sync: sync, unmount: unmount };
 })(typeof window !== 'undefined' ? window : globalThis);

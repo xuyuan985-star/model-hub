@@ -1,13 +1,13 @@
-/* duel.css — 第 12 条「模型对决」对战图层
- * z-index 39：高于 sheet(11) / dlg(31) / chat(38)，低于 viewer(40/41)。
- * 颜色只用 app.css 变量 + 四个稀有度 hex + 卡包印刷色 + rgba()；动效只用 transform / opacity。
- * 所有可点元素是 <button>，统一 min 44×44。
- */
+/* 月下擂台 */
 .duel {
+  --paper:#0f1429; --ink:#fff6df; --ink2:#d5d9ec; --ink3:#aab4d0;
+  --surface:#19213d; --surface-2:#222c4c; --line:#394567; --line2:#2c3654;
+  --jin:#ffce89; --good:#5ee4bd; --jin-soft:#382d37;
+  padding-inline:max(0px, (100vw - 620px)/2);
   position: fixed; left: 0; top: 0; right: 0; bottom: 0;
   z-index: 39;
   display: flex; flex-direction: column;
-  overflow: hidden;
+  overflow-y:auto; overscroll-behavior:contain;
   background: var(--paper); color: var(--ink);
   font-family: var(--sans);
   -webkit-tap-highlight-color: transparent;
@@ -15,7 +15,7 @@
   transition: transform 200ms ease, opacity 200ms ease;
 }
 .duel[hidden] { display: none; }
-.duel:not([hidden]) { transform: translateY(0); opacity: 1; }
+.duel:not([hidden]) { transform:none; opacity: 1; }
 .duel.out { transform: translateY(18px); opacity: 0; }
 body.duel-open { overflow: hidden; }
 /* 全局 #toast（app.css z-index 20）会被对决层（39）整层盖住：对决层开着时抬到 46，且不拦点击 */
@@ -23,7 +23,7 @@ body.duel-open #toast { z-index: 46; pointer-events: none; }
 /* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
 body.duel-open #page { overflow: hidden; }
 
-.duel button { min-width: 44px; min-height: 44px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.duel :where(button) { min-width: 0; min-height: 42px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .duel button:disabled { cursor: default; }
 /* 按压反馈：只动 transform / opacity；.off 态一律带 disabled（duel.js），不参与按压 */
 .duel button { transition: transform 120ms ease; }
@@ -48,28 +48,23 @@ body.duel-open #page { overflow: hidden; }
 /* ───────── 角色卡 ───────── */
 .dl-row { display: flex; gap: 6px; }
 .dl-ch {
-  position: relative; flex: 1 1 0; min-width: 0; min-height: 78px;
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 56px;
   display: flex; flex-direction: column; gap: 3px;
   padding: 6px 7px; text-align: left;
   border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); color: var(--ink);
 }
 .duel button.dl-ch { border: 1px solid var(--line); }
-.duel button.dl-ch.on, .dl-ch.on { border: 2px solid var(--el, var(--ink2)); padding: 5px 6px; }
-.dl-ch.on::after {
-  content: "出战"; position: absolute; right: 4px; top: 4px;
-  font: 700 8.5px/1 var(--sans); padding: 2px 4px; border-radius: 4px;
-  background: var(--surface-2); color: var(--ink2); border: 1px solid var(--line);
-}
+.duel button.dl-ch.on, .dl-ch.on { border:2px solid var(--el); padding:5px 6px; background:linear-gradient(110deg,#394265,#202745); }
+.dl-ch.on .dl-hpn { color:#fff; }
 .dl-ch.dead { opacity: .5; }
-.dl-ch-hd { display: flex; align-items: center; gap: 4px; min-width: 0; padding-right: 30px; }
+.dl-ch-hd { display: flex; align-items: center; gap: 4px; min-width: 0; padding-right: 0; }
 .dl-el {
   flex: none; width: 18px; height: 18px; display: grid; place-items: center;
   border-radius: 6px; font: 700 10px/1 var(--sans); font-style: normal;
-  background: var(--el, var(--ink3)); color: rgba(255,255,255,.94);
+  background: var(--el, var(--ink3)); color:#101427;
 }
 .dl-ch-nm { flex: 1; min-width: 0; font: 700 11px/1.25 var(--sans); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-ch-cr { font-size: 9.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-hp { display: block; height: 5px; border-radius: 99px; background: var(--line2); overflow: hidden; }
 .dl-hp i { display: block; height: 100%; background: var(--good); }
 .dl-ch-ft { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
@@ -77,9 +72,9 @@ body.duel-open #page { overflow: hidden; }
 .dl-en { display: flex; gap: 2px; }
 .dl-en i { width: 7px; height: 7px; border-radius: 2px; border: 1px solid var(--line); background: none; }
 .dl-en i.f { background: var(--jin); border-color: var(--jin); }
-.dl-badges { display: flex; flex-wrap: wrap; gap: 2px; min-height: 14px; }
+.dl-badges { display: flex; flex-wrap: wrap; gap: 2px;  }
 .dl-bg {
-  font: 400 8.5px/1 var(--sans); font-style: normal; padding: 2px 4px;
+  font: 500 10px/1 var(--sans); font-style: normal; padding: 2px 4px;
   border-radius: 4px; border: 1px solid var(--line);
   background: rgba(127,127,127,.14); color: var(--ink2); white-space: nowrap;
 }
@@ -93,9 +88,14 @@ body.duel-open #page { overflow: hidden; }
   background: var(--surface-2); color: var(--el, var(--ink));
   font: 700 11px/1 var(--sans);
 }
-.duel button.dl-die { width: 44px; height: 44px; font-size: 17px; border-radius: 10px; }
+.dl-me .dl-dice { flex-wrap:nowrap; overflow-x:auto; padding:5px 3px; }
+.dl-me .dl-die {
+  flex:0 0 min(40px,calc((100% - 28px)/8)); height:39px; min-height:39px;
+  font:800 16px/1 var(--sans); border-radius:9px;
+  box-shadow:inset 0 -3px #080d2273,inset 0 1px #ffffff35;
+}
 .duel button.dl-die.mark {
-  border-width: 2px; border-style: dashed; border-color: var(--ink);
+  background:var(--el); color:#131a32;
   outline: 2px solid var(--ink2); outline-offset: 1px;
   transform: translateY(-3px);
 }
@@ -112,15 +112,15 @@ body.duel-open #page { overflow: hidden; }
 
 /* ───────── 对手区 / 中间战台+日志 / 我方区 ───────── */
 .dl-opp { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 6px 8px 4px; border-bottom: 1px solid var(--line2); }
-.dl-mid { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; }
+.dl-mid { flex:1 0 206px; display:flex; flex-direction:column; gap:4px; padding:4px 8px; }
 .dl-stage-box {
-  flex: 1 1 auto; min-height: 120px; position: relative;
+  flex: 1 1 auto; min-height: 140px; position: relative;
   border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden;
   background: #131d2e;
 }
-.dl-canvas { display: block; width: 100%; height: 100%; }
+.dl-canvas { position:absolute; inset:0; display: block; width: 100%; height: 100%; }
 .dl-log {
-  flex: 0 0 58px; overflow-y: auto; padding: 5px 8px;
+  flex: 0 0 46px; overflow-y: auto; padding: 5px 8px;
   border: 1px solid var(--line); border-radius: var(--r-sm);
   background: var(--surface-2);
 }
@@ -143,9 +143,15 @@ body.duel-open #page { overflow: hidden; }
   border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); color: var(--ink); text-align: center;
 }
-.dl-act b { font: 700 11.5px/1.2 var(--sans); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-act small { font-size: 9px; line-height: 1.2; color: var(--ink3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.duel button.dl-act.off { opacity: .45; border-style: dashed; }
+.dl-act b { font: 700 13px/1.2 var(--sans); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-act small { font-size: 10.5px; line-height: 1.2; color: var(--ink3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel button.dl-act:disabled { opacity:.62; border-style:dashed; }
+.dl-act:not(:disabled) { border-color:#83725f; background:linear-gradient(#373955,#262942); }
+.dl-act:not(:disabled) small { color:var(--jin); }
+.dl-guide { display:flex; justify-content:space-between; align-items:center; font-size:12px; min-height:21px; color:var(--ink2); }
+.dl-guide b,.dl-guide button { color:var(--jin); }
+.dl-guide button { min-height:30px; }
+
 
 /* ───────── 手牌 ───────── */
 .dl-hand {
@@ -154,26 +160,26 @@ body.duel-open #page { overflow: hidden; }
   border-top: 1px solid var(--line); background: var(--surface);
 }
 .dl-card {
-  flex: none; width: 96px; min-width: 96px; height: 92px;
+  flex: none; width: 121px; min-width: 121px; height: 110px;
   display: flex; flex-direction: column; gap: 2px; padding: 5px 6px;
   text-align: left; border: 1px solid var(--rc, #8a94a6); border-radius: 10px;
   background: var(--surface-2); color: var(--ink);
 }
 .duel button.dl-card { border: 1px solid var(--rc, #8a94a6); }
-.duel button.dl-card.off { opacity: .5; border-style: dashed; }
+.duel button.dl-card.off { opacity:.74; border-style:dashed; }
 .dl-card-hd { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
 .dl-card-hd b { font: 700 9.5px/1 var(--num, system-ui); color: var(--ink2); }
-.dl-card-hd i { font: 400 8.5px/1 var(--sans); font-style: normal; padding: 2px 4px; border-radius: 4px; background: rgba(127,127,127,.14); color: var(--ink2); }
+.dl-card-hd i { font: 500 10px/1 var(--sans); font-style: normal; padding: 2px 4px; border-radius: 4px; background: rgba(127,127,127,.14); color: var(--ink2); }
 .dl-card-ic { display: block; width: 18px; height: 18px; color: var(--rc, #8a94a6); }
 .dl-card-ic .gsk-ic { stroke-width: 1.7; }
-.dl-card-nm { font: 700 10.5px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-card-nm { max-width:100%; font: 700 12px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-card-rl {
-  flex: 1; min-height: 0; font-size: 8.5px; line-height: 1.3; color: var(--ink2);
+  flex: 1; min-height: 0; font-size: 11px; line-height: 1.3; color: var(--ink2);
   overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
 }
 
 /* ───────── 菜单 ───────── */
-.dl-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 12px 16px; }
+.dl-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding:0 16px 20px; }
 .dl-lead { margin: 0 0 10px; font-size: 12px; line-height: 1.55; color: var(--ink2); }
 .dl-team { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .dl-slot {
@@ -182,23 +188,55 @@ body.duel-open #page { overflow: hidden; }
   border: 1px dashed var(--line); border-radius: var(--r-md);
   background: var(--surface); color: var(--ink);
 }
-.duel button.dl-slot { border: 1px dashed var(--line); }
+.duel button.dl-slot { border:1px solid var(--line); min-height:68px; }
+.dl-slot i { font:600 12px var(--sans); color:var(--jin); }
+.dl-night { position:relative; height:clamp(148px,28vh,275px); margin:0 -16px; }
+.dl-night canvas { width:100%; height:100%; }
+.dl-night img { position:absolute; object-fit:contain; object-position:bottom; width:31%; height:60%; left:4%; bottom:17%; image-rendering:pixelated; filter:drop-shadow(0 5px 3px #0d0f28); }
+.dl-night img:nth-of-type(1) { left:31%; width:38%; height:68%; bottom:7%; z-index:1; }
+.dl-night img:nth-of-type(3) { left:65%; }
+.dl-caption { display:flex; align-items:center; justify-content:space-between; margin:12px 0; }
+.dl-caption strong { font:800 19px var(--serif); }
+.dl-caption span { font:600 12px var(--sans); color:var(--jin); }
+
 .duel button.dl-slot.off { opacity: .5; }
 .dl-slot .dl-el { width: 30px; height: 30px; font-size: 14px; border-radius: 9px; }
 .dl-slot-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dl-slot-tx b { font: 700 12.5px/1.25 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-slot-tx small { font-size: 10.5px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-slot-go { flex: none; font: 400 10.5px/1 var(--sans); font-style: normal; padding: 4px 7px; border-radius: var(--r-pill); border: 1px solid var(--line); color: var(--ink2); }
+.dl-slot-tx small { font-size:11.5px; line-height:1.45; color:var(--ink2); white-space:normal; }
 .dl-menu-btns { display: flex; gap: 8px; }
 .dl-btn {
   flex: 1 1 0; min-height: 48px; padding: 0 12px;
   border: 1px solid var(--line); border-radius: var(--r-pill);
   background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 700;
 }
-.dl-btn-main { border-color: var(--zhu); background: var(--zhu); color: rgba(255,255,255,.95); }
-.dl-stat { margin: 12px 2px 0; font-size: 11.5px; color: var(--ink3); }
+.duel .dl-main { background:linear-gradient(#ffe5b7,#f5b976); color:#291c29; border-color:#ffe4bb; }
+.duel .dl-act.dl-main small { color:#48314a; }
+.dl-menu-btns .dl-main { flex:1.6; }
+.duel .dl-stat { margin:14px auto; font-size:12px; color:var(--ink3); text-align:center; }
+.dl-resume { width:100%; margin-top:10px; border-color:var(--jin); color:var(--jin); }
+.duel button:focus-visible { outline:2px solid var(--jin); outline-offset:-3px; }
+.dl-help h3 { font-size:16px; color:var(--jin); }
+.dl-help p { font-size:14px; line-height:1.8; }
+@media(max-height:700px){
+  .dl-mid { flex-basis:174px; }
+  .dl-log { flex-basis:31px; }
+  .dl-top { min-height:42px; padding-block:0; }
+  .dl-me,.dl-opp { gap:3px; }
+  .dl-me .dl-die { min-height:34px; height:34px; }
+  .dl-hand { padding-block:4px; }
+  .dl-card { height:96px; }
+  .dl-card-ic { display:none; }
+}
+@media(max-height:610px){
+  .dl-hand { order:1; }
+  .dl-me { order:2; position:sticky; bottom:0; z-index:1; background:var(--paper); }
+}
 
 /* ───────── 选角 / 选目标 ───────── */
+.dl-elements { display:flex; padding:4px 10px; gap:5px; }
+.dl-elements button { flex:1; border-radius:9px; color:var(--el); background:#212b4a; font-weight:700; }
+.dl-elements button[aria-pressed=true] { background:var(--el); color:#121725; }
 .dl-chips { flex: none; display: flex; gap: 6px; padding: 8px 10px 4px; }
 .dl-chip {
   flex: 1 1 0; min-height: 44px; padding: 0 4px;
@@ -237,13 +275,13 @@ body.duel-open #page { overflow: hidden; }
 
 /* ───────── 结算 ───────── */
 .dl-result {
-  position: absolute; left: 50%; top: 46%; z-index: 3;
+  position:fixed; left:50%; top:46%; z-index:3;
   width: 264px; padding: 16px 14px;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   transform: translate(-50%, -50%);
   border: 1px solid var(--line); border-radius: var(--r-md);
   background: var(--surface); color: var(--ink);
-  box-shadow: 0 8px 28px rgba(15,20,30,.28);
+  box-shadow: 0 0 0 120vmax #060b1aa6;
 }
 .dl-result b { font: 700 22px/1.2 var(--serif); }
 .dl-result span { font-size: 12px; color: var(--ink2); }

@@ -155,8 +155,9 @@ def check_work(browser):
     page.goto('https://app.test/web/index.html', wait_until='networkidle')
     page.click('[data-tab=chat]')
     page.click('.ch-menu')
-    assert page.locator('.wk-drawer button').count() == 6
+    assert page.locator('.wk-drawer [data-chact=help]').count() == 1
     page.click('.wk-drawer [data-chact=settings]')
+    assert page.is_visible('[data-ws-hide=api]')
     page.evaluate("""() => {
         window.calls = [];
         let exists = false;
@@ -199,7 +200,26 @@ def check_work(browser):
         page.click('.ch-action')
         page.wait_for_function('!Chat._internal.isBusy()')
 
+    page.click('[data-chact=attach]')
+    with page.expect_file_chooser() as chooser:
+        page.click('[data-ws=pick]')
+    chooser.value.set_files(WEB/'assets/px/ref-gpt.png')
+    page.wait_for_selector('#wsDraft img')
+    assert not page.evaluate('calls.length')
+    assert not page.evaluate("Chat.runGoal('unauthorized fixture')")
+    assert not page.evaluate('calls.length')
+    page.click('#wsDraft img')
+    page.wait_for_selector('.ld-photo.ld-loaded')
+    assert page.evaluate('__onBack()')
+    page.click('[data-ws=remove]')
+    assert not page.is_visible('#wsDraft')
+    with page.expect_file_chooser() as chooser:
+        page.click('[data-chact=attach]')
+    chooser.value.set_files(WEB/'assets/px/ref-gpt.png')
+    page.wait_for_selector('#wsDraft img')
     send()
+    assert page.evaluate("calls[0].messages.at(-1).content.filter(c=>c.type==='image_url').length===2")
+    assert page.evaluate("!JSON.stringify(Chat._internal.sessions()).includes('data:image/')")
     assert page.evaluate("""calls.length===1 && calls[0].messages[0].role==='system'
         && calls[0].messages.at(-1).content[1].image_url.url.startsWith('data:image/')""")
     page.click('.ch-ttl')
@@ -268,6 +288,8 @@ def check_work(browser):
     # 修改审批只影响当前会话。已经出现的确认卡不能因为用户改成 Full 自动放行。
     page.evaluate("""() => {
         window.decisions=[]; window.modes={}; window.ownerId=Chat.threadId();
+        window.phases=[];Native.phoneTaskVisible=()=>false;
+        Native.phoneTaskProgress=(step,phase)=>phases.push([step,phase]);
         Native.phoneApproval=id=>modes[id]||'ask';
         Native.phoneChooseApproval=id=>{modes[id]='full'; __phoneApprovalChanged(id);return true;};
         Native.phoneRun=name=>JSON.stringify(name==='task'?{ok:true}:
@@ -281,6 +303,9 @@ def check_work(browser):
     page.fill('.ch-input textarea', '打开计算器')
     page.click('.ch-action')
     page.click('[data-task=allow]')
+    page.wait_for_selector('.pa-cf')
+    assert '通知已关闭' in page.inner_text('.wk-task')
+    assert page.evaluate('phases.some(p=>p[0]===1 && p[1]===3)')
     page.click('.pa-cf [data-phone-approval]')
     assert page.evaluate("modes[ownerId]==='full' && !decisions.length")
     assert 'Full' in page.inner_text('.wk-task [data-phone-approval]')
@@ -384,6 +409,7 @@ def check_work(browser):
         return !st.running && seen.join()==='task,task';
     }""")
     page.click('[data-tab=game]')
+    page.click('[data-launch=pack]')
     paths = page.evaluate("""() => Game.catalog().list.map(m => {
         const a=Game.pxCard(m), b=TycoonStage.resolveCardWaifu(m);
         if (a.pending || a.f!==b.pxFile) throw Error(m.name);
@@ -437,7 +463,7 @@ def check_trial(browser):
         window.art=[];
         Native.studio=(id,raw)=>{
             let input=JSON.parse(raw);art.push(input);
-            const result=input.action==='save'?{saved:true}:input.model==='happywan'?{id:'job1'}:{name:'a.png'};
+            const result=input.action==='save'?{saved:true}:input.model==='magi-2'?{id:'job1'}:{name:'a.png'};
             setTimeout(()=>__studioDone(id,result),20);
         };
     """)
@@ -448,26 +474,160 @@ def check_trial(browser):
     assert page.locator('[data-chpick=model]').count()==4
     assert page.locator('.ch-sub .wk-option:disabled').count()==1
     assert 'GPT' not in page.inner_text('.ch-sub') and 'Claude' not in page.inner_text('.ch-sub')
-    page.click('[data-chpv="deepseek-v4.1-flash"]')
+    assert not page.locator('[data-chpv="deepseek-v4.1-flash"]').count()
+    assert not page.locator('#chEffort').is_visible()
+    page.click('[data-chpv="deepseek-v4.1-flash-1214"]')
     assert page.evaluate('Chat.features().tools && Chat.features().vision')
+    assert page.locator('#chEffort').is_visible()
     page.click('[data-studio=pick]')
+    assert 'HappyWan' not in page.inner_text('.ch-sub') and '1080p · 5 秒' in page.inner_text('.ch-sub')
+    assert not page.locator('[data-studio^=time-],[data-studio=happywan]').count()
     page.click('[data-studio="ratio-16:9"]')
     page.click('[data-studio="seedream-5.5"]')
+    assert not page.locator('#chEffort').is_visible()
     page.fill('.ch-input textarea','山林和云')
     page.click('.ch-action')
     page.wait_for_selector('.ld-art img',state='attached')
     assert page.evaluate("art.length===1 && art[0].model==='seedream-5.5' && art[0].ratio==='16:9'")
-    page.click('[data-studio=happywan]')
+    page.click('[data-studio=magi-2]')
     page.fill('.ch-input textarea','云朵缓慢移动')
     page.click('.ch-action')
     page.wait_for_function("document.querySelector('.ch-body').innerText.includes('视频生成中')")
-    assert page.evaluate("art.length===2 && art[1].model==='happywan'")
+    assert page.evaluate("art.length===2 && art[1].model==='magi-2'")
     page.reload(wait_until='networkidle')
     page.click('[data-tab=chat]')
     page.wait_for_function("art.length===1 && art[0].id==='job1' && !art[0].prompt")
+    assert page.evaluate('''() => {
+        const old={msgs:[{studio:{model:'happywan',name:'old.mp4',duration:10,ratio:'16:9'}},
+            {studio:{model:'happywan',id:'retired-job',ratio:'16:9'}}]};
+        const count=art.length;
+        Trial.resume(old,()=>{});
+        Trial.action('poll-1',old,()=>{},()=>{});
+        const holder=document.createElement('div');
+        holder.innerHTML=old.msgs.map(Trial.render).join('');
+        if(art.length!==count || !holder.querySelector('video') || !holder.querySelector('[data-studio=save-0]') ||
+            holder.querySelector('[data-studio=poll-1]') || holder.innerText.includes('HappyWan'))return false;
+        Trial.action('save-0',old,()=>{},()=>{});
+        return art.at(-1).action==='save' && art.at(-1).name==='old.mp4';
+    }''')
     assert not errors,errors
     page.close()
-    print('trial locked models, image and resume video OK')
+    print('trial locked models, image and Magi-2 resume OK')
+
+
+def check_effort(browser):
+    page=browser.new_page(viewport={'width':320,'height':640},is_mobile=True,has_touch=True,reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    page.set_default_navigation_timeout(30000)
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(e.stack or str(e)))
+    page.route('**/*',local_only)
+    page.add_init_script(SHIM+"""
+        Native.trialBuild=()=>true;
+        if(!localStorage.getItem("chat.json"))Native.writeFile("chat.json",JSON.stringify({
+            cfg:{model:"deepseek-v4.1-flash"},
+            sessions:[{id:"previous",title:"旧记录",msgs:[{role:"assistant",content:"保留消息",model:"旧模型"}]}]
+        }));
+    """)
+    def enter():
+        page.goto('https://app.test/web/index.html',wait_until='networkidle')
+        page.click('[data-tab=chat]')
+        page.evaluate("""() => {
+            window.sent=[];
+            Core.net=async(url,o)=>{
+                if(!o || !o.body || !o.body.messages)return {status:0,error:'offline'};
+                sent.push(o.body);
+                return {status:200,body:JSON.stringify({choices:[{message:{content:'完成'}}]})};
+            }
+        }""")
+    def pick(model):
+        page.click('.ch-ttl')
+        page.click('[data-chpv="'+model+'"]')
+    def dial(step):
+        box=page.locator('#chEffort input').bounding_box()
+        n=int(page.get_attribute('#chEffort input','max'))
+        page.touchscreen.tap(box['x']+10+step*(box['width']-20)/n,box['y']+20)
+    enter()
+    assert page.evaluate("""() => {
+        let old=JSON.parse(Native.readFile("chat.json"));
+        return Chat.state().model==='deepseek-v4.1-flash-1214' && Chat.features().vision && Chat.features().tools &&
+            old.cfg.model===Chat.state().model && old.cfg.rememberedModels.join()==='minimax-m4,deepseek-v4.1-flash-1214' &&
+            old.sessions[0].msgs[0].model==='旧模型' && old.sessions[0].msgs[0].content==='保留消息';
+    }""")
+    assert '深入' in page.inner_text('#chEffort')
+    for i,level in enumerate(['low','medium','high','max']):
+        dial(i)
+        assert page.get_attribute('#chEffort','data-level')==level
+        page.fill('.ch-input textarea','回复完成')
+        page.click('.ch-action')
+        page.wait_for_function('!Chat._internal.isBusy() && sent.length>'+str(i))
+        assert page.evaluate("sent.at(-1).reasoning_effort") == level
+        assert page.evaluate("sent.at(-1).model==='deepseek-v4.1-flash-1214' && sent.at(-1).tools.length>0")
+    assert page.evaluate("""getComputedStyle(document.querySelector('.ef-star')).animationName==='none' &&
+        getComputedStyle(document.querySelector('.ef-fill'),'::after').animationName==='none'""")
+    pick('glm-5.4')
+    assert page.get_attribute('#chEffort input','max')=='2'
+    dial(0)
+    page.evaluate("Chat.complete({user:'测试'})")
+    assert page.evaluate("sent.at(-1).reasoning_effort==='low'")
+    pick('deepseek-v4.1-flash-eco')
+    assert page.get_attribute('#chEffort','data-level')=='high'
+    pick('minimax-m4')
+    assert not page.locator('#chEffort').is_visible()
+    page.evaluate("Chat.complete({user:'测试'})")
+    assert page.evaluate("!('reasoning_effort' in sent.at(-1))")
+    pick('deepseek-v4.1-flash-1214')
+    page.click('[data-studio=magi-2]')
+    assert not page.locator('#chEffort').is_visible()
+    page.click('[data-studio=chat]')
+    enter()
+    assert page.get_attribute('#chEffort','data-level')=='max'
+    page.locator('#chEffort input').press('ArrowLeft')
+    assert page.get_attribute('#chEffort','data-level')=='high'
+    assert page.evaluate("""() => {
+        let url='https://api.deepseek.com', cfg={}, m='deepseek-flash';
+        const e=WorkEffort.create(cfg,()=>url,id=>id,()=>{});
+        const r=document.createElement('div');
+        e.mount(r); cfg.model=m; e.sync(true,false);
+        if(r.hidden || r.querySelector('input').max!=='2')return false;
+        const a={model:m};e.apply(a);
+        url='https://other.test/v1';
+        const b={model:m};e.apply(b);
+        return a.reasoning_effort==='high' && !('reasoning_effort' in b);
+    }""")
+    assert not errors,errors
+    page.close()
+    print('Flash 1214 migration, reasoning requests, touch, keyboard, persistence, reduced motion OK')
+
+
+def check_starter(browser):
+    page=browser.new_page(viewport={'width':320,'height':640},is_mobile=True,has_touch=True,reduced_motion='reduce')
+    page.set_default_timeout(6000)
+    page.route('**/*',local_only)
+    page.add_init_script(SHIM+"Native.guideAvailable=()=>true;")
+    page.goto('https://app.test/web/index.html',wait_until='networkidle')
+    assert not page.is_visible('#accessGuide')
+    page.evaluate("window.posts=[];Core.net=async (url,options)=>{if(options?.method==='POST')posts.push(url);return {status:500}};true")
+    page.click('[data-start=try]')
+    page.wait_for_selector('#wsEditor')
+    assert page.evaluate('__onBack()')
+    page.click('[data-ws-hide=home]')
+    assert not page.is_visible('.ws-example')
+    page.click('.ch-menu')
+    page.click('.wk-drawer [data-chact=help]')
+    page.click('.ws-example .ws-try')
+    page.fill('#wsEditor textarea','带水，收快递，带水')
+    page.click('[data-ws=run]')
+    assert page.locator('.ws-result label').count()==2
+    page.locator('.ws-result input').first.check()
+    assert page.evaluate('!posts.length && !Chat._internal.usageStats(0).total')
+    page.reload(wait_until='networkidle')
+    assert not page.is_visible('.ws-welcome')
+    page.click('#tabs [data-tab=chat]')
+    assert page.locator('.ws-result input').first.is_checked()
+    assert page.is_visible('.ws-next [data-chact=settings]')
+    page.close()
+    print('Optional first launch, offline example, persistence, skip and reopen OK')
 
 
 def check_player(browser):
@@ -505,12 +665,77 @@ def check_player(browser):
     page.wait_for_selector('.wide[data-state=idle] .ld-play')
     page.click('.wide .ld-play')
     page.wait_for_selector('.wide[data-state=playing]')
+    page.evaluate("() => { window.film=document.querySelector('.wide video'); film.pause(); }")
+    for _ in range(2):
+        page.click('.wide .ld-expand')
+        page.wait_for_selector('dialog.wide.is-full')
+        assert page.evaluate("film.isConnected && film === document.querySelector('.is-full video') && !film.controls")
+        page.set_viewport_size({'width':767,'height':360})
+        assert page.locator('.is-full').bounding_box()['width']==767
+        assert page.evaluate("window.__onBack()")
+        page.set_viewport_size({'width':360,'height':767})
+        assert page.evaluate("film.controls && film.paused && film.isConnected")
+    page.evaluate("film.play()")
+    page.wait_for_selector('.wide[data-state=idle] .ld-play')
+    page.click('.portrait .ld-expand')
+    page.wait_for_selector('.portrait.is-full[data-state=error]')
+    page.click('.ld-leave')
     page.click('.portrait .ld-play')
     page.wait_for_selector('.portrait[data-state=error] .ld-play')
     assert page.locator('.portrait .ld-play').is_enabled()
+    page.click('.portrait .ld-play')
+    page.wait_for_selector('.portrait[data-state=error]')
+    page.evaluate('''() => {
+        const img = new Image();
+        img.dataset.mediaImage = '';
+        img.width=100; img.src=document.querySelector('.wide .ld-cover').src;
+        document.body.prepend(img);
+    }''')
+    page.click('[data-media-image]')
+    page.dblclick('.ld-canvas',delay=45)
+    assert page.inner_text('.ld-fit')=='240%'
+    page.click('.ld-fit')
+    page.evaluate('''() => {
+        let el=document.querySelector('.ld-canvas');
+        el.setPointerCapture=()=>{};
+        const touch=(name,id,x)=>el.dispatchEvent(new PointerEvent(name,{pointerId:id,clientX:x,clientY:375}));
+        touch("pointerdown",1,150);touch("pointerdown",2,210);touch("pointermove",1,60);
+        touch("pointermove",2,300);touch("pointerup",1,60);touch("pointerup",2,300);
+    }''')
+    assert page.inner_text('.ld-fit')=='400%'
+    before=page.locator('.ld-canvas img').bounding_box()['x']
+    page.mouse.move(150,380);page.mouse.down();page.mouse.move(215,380);page.mouse.up()
+    assert page.locator('.ld-canvas img').bounding_box()['x']>before+40
+    page.keyboard.press('Escape')
+    page.wait_for_selector('.ld-photo',state='detached')
+    # The bubble must recover as well as the full image after a transient 404.
+    from base64 import b64decode
+    png=b64decode(page.evaluate("document.querySelector('.wide .ld-cover').src.split(',')[1]"))
+    restored=[]
+    def transient(route):
+        route.fulfill(status=200 if restored else 404,content_type='image/png',
+                      headers={'Cache-Control':'no-store'},body=png if restored else b'')
+    page.route('**/retry-photo.png',transient)
+    page.evaluate("()=>{const im=document.querySelector('[data-media-image]');im.alt='作品';im.src='retry-photo.png'}")
+    page.wait_for_selector('img.ld-broken')
+    page.click('img.ld-broken')
+    page.wait_for_selector('.ld-reload:enabled')
+    restored.append(True)
+    page.click('.ld-reload')
+    page.wait_for_selector('.ld-photo.ld-loaded')
+    assert page.evaluate("window.__onBack()")
+    page.wait_for_function("()=>{const i=document.querySelector('[data-media-image]');return i.naturalWidth>0 && !i.classList.contains('ld-broken') && i.alt==='作品'}")
+    page.evaluate("()=>{document.querySelector('.wide video').play=()=>new Promise(()=>{})}")
+    page.click('.wide .ld-play')
+    page.wait_for_selector('.wide[data-state=loading]')
+    page.click('.wide .ld-play')
+    page.wait_for_selector('.wide[data-state=idle]')
+    page.click('.wide .ld-play')
+    page.evaluate("Object.defineProperty(document,'hidden',{value:true});document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_selector('.wide[data-state=idle]')
     assert not errors,errors
     page.close()
-    print('offline video poster, playback, replay, failed load OK')
+    print('offline video poster, playback, full screen, replay, failed load OK')
 
 
 def check_calls(browser):
@@ -527,7 +752,7 @@ def check_calls(browser):
         window.art=[];window.ops=[];window.sent=[];
         Native.studio=(id,raw)=>{
             let t=JSON.parse(raw);art.push(t);
-            setTimeout(()=>__studioDone(id,{name:t.model==='happywan'?'clip.mp4':'img.png'}),15);
+            setTimeout(()=>__studioDone(id,{name:t.model==='magi-2'?'clip.mp4':'img.png'}),15);
         };
         Native.workOp=(id,name,raw)=>{
             let data=JSON.parse(raw);
@@ -547,7 +772,7 @@ def check_calls(browser):
             sent.push(o.body);
             const last=o.body.messages.at(-1);
             let msg=last.role==='tool'?{content:'总结 '+last.content.slice(0,100)}:
-            {content:'',tool_calls:[{id:'c1',type:'function',function:spec}]};
+            {content:'',reasoning_content:'mock-tool-context',tool_calls:[{id:'c1',type:'function',function:spec}]};
             return {status:200,body:JSON.stringify({choices:[{message:msg}]})};
         };
     }""")
@@ -555,7 +780,13 @@ def check_calls(browser):
         && Trial.campaign(Date.UTC(2026,11,11,16)).includes('活动中')
         && Trial.campaign(Date.UTC(2026,11,17,15,59)).includes('活动中')
         && Trial.campaign(Date.UTC(2026,11,17,16)).includes('已结束')""")
-    assert not page.evaluate("Trial.mediaProposal('generate_image',{model:'happywan',prompt:'x'})")
+    assert not page.evaluate("Trial.mediaProposal('generate_video',{model:'happywan',prompt:'x'})")
+    assert not page.evaluate("Trial.mediaProposal('generate_image',{model:'magi-2',prompt:'x'})")
+    assert page.evaluate('''() => {
+        const tools=Trial.mediaTools(),video=tools.find(t=>t.function.name==='generate_video').function.parameters.properties;
+        return !JSON.stringify(tools).toLowerCase().includes('happywan') && video.model.enum.join()==='magi-2' &&
+            video.duration.enum.join()==='5' && Trial.mediaProposal('generate_video',{prompt:'x'}).media.model==='magi-2';
+    }''')
     assert not page.evaluate("Trial.mediaProposal('generate_video',{model:'magi-2',duration:10,prompt:'x'})")
     assert not page.evaluate("Trial.mediaProposal('generate_image',{model:'gpt',prompt:'x'})")
     assert not page.evaluate("Trial.mediaProposal('generate_video',{ratio:'5:4',prompt:'x'})")
@@ -577,13 +808,13 @@ def check_calls(browser):
     ask('generate_image',image)
     page.wait_for_selector('.ld-art img',state='attached')
     assert page.evaluate("art.length===1 && art[0].ratio==='9:16' && art[0].model==='seedream-5.5'")
-    ask('generate_video',{'prompt':'白云移动','duration':10})
+    ask('generate_video',{'prompt':'白云移动'})
     page.wait_for_selector('.ld-art video',state='attached')
     page.evaluate("""() => {
         window.playingElement=document.querySelector('.ld-player video');
         playingElement.parentNode.dataset.state='playing';
     }""")
-    assert page.evaluate("""art.length===2 && art[1].duration===10 && art[1].model==='happywan'
+    assert page.evaluate("""art.length===2 && art[1].duration===5 && art[1].model==='magi-2'
         && sent.at(-1).messages.some(m=>m.content.includes('生成完成') && m.content.includes('雪山与日出'))""")
     ask('pc_send',{'text':'请计算 12 + 34'})
     page.wait_for_function("document.querySelector('.ch-body').innerText.includes('计算结果 46')")
@@ -595,8 +826,14 @@ def check_calls(browser):
     ask('plugin_manage',{'action':'start','name':''})
     ask('plugin_manage',{'action':'install','name':'local-lingda-text'})
     assert page.evaluate("ops.at(-2).name==='textPlugin' && ops.at(-1).name==='pluginActions'")
+    page.click('.ch-ttl')
+    page.click('[data-chpv="deepseek-v4.1-flash-1214"]')
+    page.locator('#chEffort input').press('End')
     ask('plugin_run',{'key':'demo','text':'测试'})
     assert page.evaluate("ops.at(-1).data.rev==='1' && sent.at(-1).messages.at(-1).content.includes('返回的文本')")
+    assert page.evaluate('''sent.slice(-2).every(r=>r.reasoning_effort==='max' && r.model==='deepseek-v4.1-flash-1214')
+        && sent.at(-1).messages.some(m=>m.tool_calls && m.reasoning_content==='mock-tool-context')
+        && !Native.readFile('chat.json').includes('mock-tool-context')''')
     ask('voice_mode',{'mode':'start'})
     page.wait_for_selector('#wkCall button')
     assert page.evaluate("ops.at(-1).data.action==='listen'")
@@ -639,15 +876,18 @@ def check_remote(browser):
         Native.workOp=(id,key,raw)=>{
             let data=JSON.parse(raw),a=data.action;
             if(a==='inspect')inspected.push(data.text);
-            if(a==='status')online=true;
-            let phases={inspect:'server',cancel:'idle',resolve:'offer',claim:'code',status:'connected'};
+            if(a==='status'||a==='connect')online=true;
+            if(a==='disconnect')online=false;
+            let phases={inspect:'server',cancel:'idle',resolve:'offer',claim:'code',status:'connected',disconnect:'disconnected',connect:'connected'};
             let v={phase:phases[a],server:'https://remote.invalid',name:'Test PC',
-                platform:'Desktop',fingerprint:'FAKE'.repeat(16),saved:online};
+                platform:'Desktop',fingerprint:'FAKE'.repeat(16),saved:online||a==='disconnect'};
             if(a==='claim'){v.code='123456';v.expires=Date.now()+30000}
             setTimeout(()=>__workResult(id,{value:v}),10);
         };
     """)
     page.goto('https://app.test/web/index.html', wait_until='networkidle')
+    assert not page.locator('#accessGuide').count()
+    page.click('[data-start=permissions]')
     page.wait_for_selector('#accessGuide')
     assert not page.evaluate("asked.length")
     assert page.evaluate("document.querySelector('#accessGuide main').scrollWidth<=innerWidth")
@@ -678,6 +918,9 @@ def check_remote(browser):
     page.click('[data-remote=paste]')
     page.wait_for_selector('.pc-error:not(:empty)')
     assert page.evaluate("inspected.length") == 1
+    page.click('[data-remote=scan]')
+    page.wait_for_function("document.querySelector('.pc-error')?.textContent.includes('未开启相机')")
+    assert page.locator('#pcTicket').count()==1
     page.fill('#pcTicket',link)
     page.click('[data-remote=paste]')
     page.wait_for_selector('[data-remote=resolve]')
@@ -690,6 +933,12 @@ def check_remote(browser):
     assert page.evaluate("document.querySelector('#wkRemote').scrollWidth<=innerWidth")
     page.click('[data-remote=claim]')
     assert page.locator('.pc-code').text_content() == '123456'
+    page.click('[data-remote=disconnect]')
+    page.wait_for_selector('[data-remote=connect]')
+    assert not page.evaluate('online')
+    page.click('[data-remote=connect]')
+    page.wait_for_selector('[data-remote=chat]')
+    assert page.evaluate('online')
     page.click('[data-remote=chat]')
     page.wait_for_selector('.ch-input textarea')
     assert not page.evaluate("JSON.stringify(localStorage).includes('pair#v1.')")
@@ -739,7 +988,7 @@ def check_mobile_layout(browser):
         pg.evaluate('Chat.handleBack()')
         pg.click('.ch-top [data-chact=workspace]')
         assert pg.is_visible('.wk-handset [data-phone-approval]')
-        pg.click('[data-chact=phone]')
+        pg.click('.wk-handset [data-chact=phone]')
         pg.click('[data-pa="tab:policy"]')
         assert pg.is_visible('.pa-body [data-phone-approval]')
         pg.click('[data-pa="tab:run"]')
@@ -749,6 +998,64 @@ def check_mobile_layout(browser):
     assert not errors,errors
     pg.close()
     print('Mobile UI, navigation, wallpaper and approval entries OK')
+
+
+def check_work_transitions(browser):
+    pg = new_scene(browser, True)
+    errors = []
+    pg.on('pageerror', lambda exc: errors.append(str(exc)))
+    pg.emulate_media(reduced_motion='no-preference')
+    pg.click('#tabs [data-tab=chat]')
+    pg.wait_for_function("!PageMotion.running(document.querySelector('.ch'))")
+    for width, height in [(320,640),(360,741),(360,767),(360,804),(390,820),(412,915)]:
+        pg.set_viewport_size({'width':width,'height':height})
+        pg.wait_for_function("""() => {
+            const box = document.querySelector('.ch-body');
+            return box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth &&
+              document.querySelectorAll('.ch-qs .ch-q').length === 6 &&
+              box.getBoundingClientRect().bottom - document.querySelector('.ch-qs').getBoundingClientRect().bottom >= 16 &&
+              document.querySelector('.ch-foot').scrollWidth <= innerWidth;
+        }""")
+    # Returning to the selected row should dismiss the drawer, keeping the composer intact.
+    pg.fill('.ch-input textarea', '保留这条未发送的草稿')
+    pg.click('.ch-menu')
+    pg.click('.ch-side [aria-current=true]')
+    pg.wait_for_selector('.ch-side',state='hidden')
+    assert pg.input_value('.ch-input textarea') == '保留这条未发送的草稿'
+    pg.click('.ch-menu')
+    pg.click('[data-chside=search]')
+    pg.fill('#chSideQ','新')
+    assert pg.evaluate("""()=>{let q=document.activeElement;Chat.render();
+        return q.id==='chSideQ' && q===document.activeElement && q.value==='新'}""")
+    pg.click('[data-chside=search]')
+    # There is only one transition while moving from drawer to workspace.
+    assert pg.evaluate("""()=>{const $=s=>document.querySelector(s);
+        $('.wk-drawer [data-chact=workspace]').click();
+        return PageMotion.running($('.ch-side')) && !PageMotion.running($('.ch-page')) &&
+          $('.ch-page').classList.contains('show') && $('.ch-menu').getAttribute('aria-expanded')==='false'}""")
+    pg.wait_for_selector('.ch-side',state='hidden')
+    pg.evaluate('window.__onBack()')
+    pg.wait_for_selector('.ch-page',state='hidden')
+    pg.click('.ch-menu')
+    pg.click('.wk-drawer [data-chact=model]')
+    assert pg.evaluate("document.querySelector('.ch-shade').hidden && !document.querySelector('.ch-mask').hidden")
+    pg.wait_for_function("!PageMotion.running(document.querySelector('.ch-sub'))")
+    # Reopening during dismissal can't leave a stale callback to unmount the sheet.
+    assert pg.evaluate("""()=>{const $=s=>document.querySelector(s);
+        for(let i=0;i<4;i++){Chat.handleBack();$('.ch-ttl').click()}
+        return $('.ch-sub').getAnimations().length===1 && $('.ch-mask').getAnimations().length===1}""")
+    pg.wait_for_function("!PageMotion.running(document.querySelector('.ch-sub'))")
+    assert pg.is_visible('.ch-sub .wk-option')
+    pg.evaluate('Chat.handleBack()')
+    pg.emulate_media(reduced_motion='reduce')
+    pg.wait_for_selector('.ch-sub',state='hidden')
+    assert pg.evaluate("""()=>{const $=s=>document.querySelector(s);
+        $('.ch-ttl').click();Chat.handleBack();
+        $('.ch-menu').click();Chat.handleBack();
+        return ['.ch-sub','.ch-mask','.ch-shade','.ch-side'].every(s=>$(s).hidden && !$(s).getAnimations().length)}""")
+    assert not errors,errors
+    pg.close()
+    print('AI work entry, compact layouts, drawer continuity, sheet reversal and reduced motion OK')
 
 
 def check_motion(browser):
@@ -858,13 +1165,14 @@ def check_reader(browser):
 
 
 def check_shop(browser):
-    pg=new_scene(browser)
+    pg=new_scene(browser,trial=True)
     pg.evaluate("""()=>{
      window.entries=[];window.ops=[];window.live=false
      Native.workState=()=>JSON.stringify({ready:true,bundled:true,remote:'test pc',pairing:'test',plugins:live,voice:true})
      Native.workOp=(id,name,raw)=>{
        const a=JSON.parse(raw);ops.push([name,a]);
        if(name==='pluginsStart'||name==='textPlugin')live=true
+       if(name==='pluginsStop')live=false
        if(name==='textPlugin')entries.push({name:'local-lingda-text',enabled:true,removable:true});
        if(name==='install')entries.push({name:a.spec.slice(0,a.spec.lastIndexOf('@')),enabled:false,removable:true});
        if(name==='enable')entries.find(p=>p.name===a.name).enabled=a.enabled;
@@ -879,13 +1187,23 @@ def check_shop(browser):
     pg.click('#wsOpen')
     pg.wait_for_selector('[data-scope=app]')
     pg.click('[data-scope=app]')
+    pg.evaluate("Workshop.cached=()=>[{id:'unknown',category:'custom',name:'test',version:'1.0.0'}]")
+    pg.fill('#appQuery','empty-filter-42')
+    pg.click('[data-cat=other]')
+    assert '没有匹配' in pg.inner_text('#appResults')
+    pg.fill('#appQuery','')
+    assert pg.locator('[data-detail=unknown]').count()==1
     pg.click('[data-seg=installed]')
     pg.click('[data-scope=work]')
     pg.click('[data-plugin-op=local]')
     pg.wait_for_selector('[data-use]')
     pg.click('[data-scope=work]')
     pg.click('[data-wfilter=all]')
+    pg.click('[data-wcat=creative]')
     pg.fill('.ws-query','AnySearch')
+    assert pg.locator('.ws-blank').count()==1
+    pg.click('[data-wcat=search]')
+    assert pg.locator('.ws-package').count()==1
     pg.locator('[data-plugin-op=install]').first.click()
     pg.wait_for_selector('[data-plugin-op=enable]')
     pg.click('[data-plugin-op=enable]')
@@ -894,7 +1212,21 @@ def check_shop(browser):
     pg.wait_for_selector('[data-plugin-op=enable]')
     pg.click('[data-plugin-op=remove]')
     pg.wait_for_function('entries.length===1')
+    pg.click('[data-clearfilters]')
+    pg.evaluate("entries.push({name:'unclassified',enabled:false,removable:true})")
+    pg.click('[data-plugin-op=refresh]')
+    pg.click('[data-wfilter=installed]')
+    pg.click('[data-wcat=other]')
+    pg.wait_for_selector('.ws-package:has-text("unclassified")')
+    pg.click('[data-plugin-op=stop]')
+    pg.wait_for_selector('[data-wfilter=all][aria-pressed=true]')
+    pg.click('[data-plugin-op=start]')
+    pg.wait_for_selector('[data-plugin-op=stop]')
     pg.click('[data-tab=chat]')
+    pg.click('[data-worktab=plugins]')
+    pg.wait_for_selector('.wk-shop .ws-query')
+    assert not pg.input_value('.ch-input textarea')
+    pg.evaluate('window.__onBack()')
     pg.fill('.ch-input textarea','/插件')
     pg.click('.ch-action')
     pg.wait_for_selector('.wk-shop .ws-query')
@@ -910,15 +1242,210 @@ def check_shop(browser):
     print('Workshop, plugin install/enable/disable/remove, computer direct command OK')
 
 
+def check_preferences(browser):
+    for trial in (False,True):
+        pg=new_scene(browser,trial)
+        errors=[]
+        pg.on('pageerror',lambda e:errors.append(str(e)))
+        def prefs():
+            pg.click('[data-tab=mine]')
+            pg.click('#miscOpen')
+            pg.click('#mSt')
+            pg.wait_for_selector('#pf_cur')
+        def choose(key,value):
+            pg.click('#pf_'+key)
+            pg.click('#dlg [data-pv="'+value+'"]')
+            pg.wait_for_selector('#dlg',state='hidden')
+        def check_state(cur,theme,night=False):
+            assert pg.inner_text('#pf_cur')==('美元 $' if cur=='USD' else '人民币 ¥')
+            assert pg.inner_text('#pf_th')=={'auto':'跟随系统','dark':'深色','light':'浅色'}[theme]
+            expected=('dark' if night else 'light') if theme=='auto' else theme
+            assert pg.evaluate("""()=>{const s=JSON.parse(Native.readFile('settings.json'));
+                return [Core.settings.currency,s.currency,Core.settings.theme,s.theme,document.documentElement.dataset.theme]}""")==[cur,cur,theme,theme,expected]
+        def prices(cur):
+            pg.click('[data-tab=rank]')
+            pg.click('[data-rm=price]')
+            row=pg.locator('#page [data-i]').first
+            assert 'GPT-5 Nano' in row.inner_text()
+            expected=['$0.05','$0.4','$0.138'] if cur=='USD' else ['¥0.35','¥2.8','¥0.963']
+            assert all(x in row.inner_text() for x in expected),row.inner_text()
+            row.click()
+            assert all(x in pg.inner_text('#sheet') for x in expected)
+            pg.evaluate('window.__onBack()')
+        # Simulate a known, cached exchange rate without relying on the live feed.
+        pg.evaluate("Native.writeFile('fx.json',JSON.stringify({fetchedAt:Date.now(),data:{CNY:7}}))")
+        pg.reload(wait_until='networkidle')
+        for cur,theme in [('CNY','dark'),('USD','light'),('CNY','auto'),('USD','auto')]:
+            prefs()
+            choose('cur',cur)
+            choose('th',theme)
+            check_state(cur,theme)
+            pg.evaluate('window.__onSystemTheme(true)')
+            check_state(cur,theme,True)
+            pg.evaluate('window.__onSystemTheme(false)')
+            pg.evaluate('window.__onBack()')
+            pg.click('#mSt')
+            check_state(cur,theme)
+            pg.reload(wait_until='networkidle')
+            prefs()
+            check_state(cur,theme)
+            prices(cur)
+        prefs()
+        choose('bl','5')
+        choose('dd','0')
+        choose('dr','mirror')
+        assert pg.evaluate("Core.settings.blend===5 && !Core.settings.aaDedupe && Core.settings.dataRoute==='mirror'")
+        pg.evaluate("()=>{Native.writeFile=()=>false}")
+        choose('cur','CNY')
+        choose('th','dark')
+        check_state('USD','auto')
+        assert not errors,errors
+        pg.close()
+    print('Preferences, persistence, system theme, write failure and USD/CNY list/detail prices OK')
+
+
+def check_tool_states(browser):
+    pg=new_scene(browser,trial=True)
+    pg.evaluate("""() => {
+       Native.workState=()=>JSON.stringify({ready:false,bundled:false,voice:false,remote:''})
+    }""")
+    pg.click('[data-tab=chat]')
+    pg.click('.ch-qs [data-chact=phone]')
+    pg.wait_for_selector('#paGoal')
+    pg.evaluate('window.__onBack()')
+    pg.wait_for_selector('.pa',state='hidden')
+    pg.click('[data-worktab=voice]')
+    pg.wait_for_selector('.wk-group button:disabled')
+    assert '不支持语音输入' in pg.inner_text('.wk-group')
+    assert not pg.evaluate("Workbench.tools().some(t=>t.function.name==='voice_mode'&&t.function.parameters.properties.mode.enum.includes('start'))")
+    pg.click('[data-work=tab-linux]')
+    pg.wait_for_selector('.wk-group button:disabled')
+    assert '缺少 Linux' in pg.inner_text('.wk-group')
+    pg.click('[data-work=workshop]')
+    assert not pg.locator('[data-plugin-op=install]').count()
+    assert '仅可浏览' in pg.inner_text('.ws-service')
+    pg.evaluate('window.__onBack()')
+    pg.click('[data-worktab=pc]')
+    assert '无法使用 Remote 扫码' in pg.inner_text('.wk-group')
+    pg.evaluate('window.__onBack()')
+    pg.close()
+    print('Unavailable Linux, voice, plugins, Remote and back OK')
+
+
+def check_pack_touch(browser):
+    for reduced in (False, True):
+        pg=new_scene(browser)
+        errors=[]
+        pg.on('pageerror', lambda exc: errors.append(str(exc)))
+        pg.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
+        pg.set_viewport_size({'width':320 if reduced else 405,'height':640 if reduced else 840})
+        pg.tap('#tabs [data-tab=game]')
+        pg.tap('[data-launch=pack]')
+        pg.wait_for_selector('#gpPack .foil-print')
+        pg.wait_for_timeout(700)
+        pack=pg.locator('#gpPack')
+        assert pg.evaluate("getComputedStyle(document.querySelector('.foil-hull')).animationName==='none'")==reduced
+        before=int(pack.get_attribute('data-count'))
+        client=pg.context.new_cdp_session(pg)
+        def touch(kind,x=None,y=None):
+            points=[] if x is None else [{'x':x,'y':y}]
+            client.send('Input.dispatchTouchEvent',{'type':'touch'+kind,'touchPoints':points})
+        def drag(distance,reverse=False,retrace=False,vertical=False):
+            pack.wait_for(state='visible')
+            box=pack.bounding_box()
+            w=box['width']
+            x=box['x']+w*(.86 if reverse else .14)
+            y=box['y']+(.45*box['height'] if vertical else 20)
+            touch('Start',x,y)
+            for i in range(1,17):
+                touch('Move',x+i/16*w*distance*(-1 if reverse else 1),y+(i*7 if vertical else 0))
+            if retrace:
+                touch('Move',x+12,y)
+                touch('Move',x+distance*w,y)
+            touch('End')
+        drag(.08,vertical=True)
+        pg.wait_for_timeout(1200)
+        drag(.18)
+        pg.wait_for_timeout(280)
+        drag(.59,retrace=True)
+        pg.wait_for_timeout(290)
+        assert not pg.locator('#gpOv').count() and not pack.get_attribute('data-done')
+        assert pg.evaluate("document.querySelector('#gpPack').style.getPropertyValue('--pull')==='0.000'")
+        assert int(pack.get_attribute('data-count'))==before
+        for reverse in (False, True):
+            drag(.625,reverse)
+            pg.wait_for_selector('#gpOv.landed')
+            assert not pg.locator('#gpStrip').is_visible()
+            if not pg.locator('#gpOv .gp-card.settled').count():
+                pg.tap('#gpTip')
+                pg.wait_for_selector('#gpOv .gp-card.settled')
+            pg.tap('#gpTip')
+            pg.wait_for_selector('#gpOv',state='detached')
+            pg.wait_for_timeout(850 if not reduced else 250)
+            before-=1
+            assert int(pack.get_attribute('data-count'))==before
+            assert pg.locator('#gpStrip').is_visible()
+        assert not errors,errors
+        pg.close()
+    print('Pouch vertical, short, reversing, continuous L/R tears, collect and return, reduced motion OK')
+
+
+def check_library(browser):
+    pg=new_scene(browser)
+    pg.set_viewport_size({'width':320,'height':650})
+    pg.click('[data-tab=game]')
+    assert pg.inner_text('[data-tab=game]')=='游戏'
+    pg.wait_for_function("Array.from(document.querySelectorAll('.lib-cover img')).every(img=>img.naturalWidth)")
+    assert pg.locator('.lib-cover').count()==4
+    assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth && getComputedStyle(document.querySelector('.lib-cover')).animationName==='none'")
+    for name in ['商业街','电子斗蛐蛐','对决','抽卡']:
+        pg.click('[data-move="1"]')
+        pg.wait_for_timeout(100)
+        assert pg.inner_text('[data-start]')=='进入'+name
+    for k in ['pack','book','ach','reward']:
+        pg.click('[data-launch='+k+']')
+        pg.wait_for_selector('[data-seg='+k+'].on')
+        if k=='pack': pg.click('[data-hall]')
+        else: pg.evaluate('window.__onBack()')
+        pg.wait_for_selector('.lib-hall')
+    for k in ['tycoon','duel']:
+        pg.click('[data-launch='+k+']')
+        pg.wait_for_timeout(180)
+        assert pg.evaluate('window.__onBack()')
+        pg.wait_for_selector('[data-launch='+k+'][aria-current=true]')
+    pg.evaluate("""()=>{
+        Game.grantPacks({basic:1})
+        const old=JSON.parse(Native.readFile('game.json'))
+        old.collected={'unsynced-test-card':'Example', [Game.catalog().list[0].key]:'Example'}
+        localStorage.setItem('library-fixture',JSON.stringify(old))
+    }""")
+    # The document being closed flushes its own state. Load the fixture after that flush.
+    pg.add_init_script("localStorage.setItem('game.json',localStorage.getItem('library-fixture'))")
+    pg.reload(wait_until='networkidle')
+    pg.click('[data-tab=game]')
+    pg.click('[data-launch=book]')
+    assert pg.inner_text('.gp-book-hd b')=='2' and '另有 1 张' in pg.inner_text('.gp-catalog-note')
+    assert pg.evaluate("Game.collectedMap()['unsynced-test-card']==='Example'")
+    pg.close()
+    print('Game library, covers, legacy inventory, navigation and back OK')
+
+
 def check_brawl(browser):
     pg=new_scene(browser)
     pg.click('[data-tab=game]')
     pg.click('[data-brawl]')
-    pg.wait_for_selector('#bfArena canvas')
-    pg.wait_for_function("Array.from(document.querySelectorAll('.bf-roster img')).every(img=>img.naturalWidth>0)")
+    pg.wait_for_selector('.bf-draft')
+    assert not pg.locator('#bfArena canvas').count()
+    assert pg.is_disabled('[data-bf=single]')
+    pg.wait_for_function("Array.from(document.querySelectorAll('.bf-pick img')).every(img=>img.naturalWidth>0)")
     for i in range(4):
         pg.click('[data-mode="'+str(i)+'"]')
-        assert pg.locator('.bf-roster section').count()==[3,2,4,4][i]
+        assert pg.locator('.bf-slots button').count()==[3,2,4,4][i]
+        assert not pg.locator('#bfArena canvas').count()
+    pg.click('[data-bf=random]')
+    pg.click('[data-bf=single]')
+    pg.wait_for_selector('#bfArena canvas')
+    assert pg.locator('.bf-roster section').count()==4
     pg.click('[data-bf=pause]')
     pg.click('[data-bf=log]')
     pg.evaluate('window.__onBack()')
@@ -941,14 +1468,21 @@ if __name__ == '__main__':
         try:
             check(chromium)
             check_motion(chromium)
+            check_work_transitions(chromium)
             check_mobile_layout(chromium)
             check_reader(chromium)
             check_shop(chromium)
+            check_preferences(chromium)
+            check_tool_states(chromium)
+            check_library(chromium)
+            check_pack_touch(chromium)
             check_brawl(chromium)
             check_remote(chromium)
             check_work(chromium)
             check_trial(chromium)
+            check_effort(chromium)
             check_calls(chromium)
+            check_starter(chromium)
             check_player(chromium)
             print('offline smoke OK')
         finally:

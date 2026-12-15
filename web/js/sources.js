@@ -175,7 +175,7 @@
     }
   });
 
-  C.fxRate = function () { var s = C.sources.fx; return (s.data && s.data.CNY) || 7.2; };
+  C.fxRate = function () { var s = C.sources.fx, rate = +(s && s.data && s.data.CNY); return isFinite(rate) && rate > 0 ? rate : 7.2; };
   /** 把美元价格按设置显示，perM 表示"每百万 tokens"。 */
   C.money = function (usd, digits) {
     if (usd == null) return '—';

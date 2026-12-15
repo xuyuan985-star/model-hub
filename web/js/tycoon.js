@@ -326,10 +326,10 @@
     return st >= 3 ? 1.25 : st === 2 ? 1.12 : 1.0;
   }
 
-  function getShopBreakdown(shopDef, ownedMap, bondBonus, now) {
+  function getShopBreakdown(shopDef, ownedMap, bondBonus, now, previewLevel) {
     var st = S.shops[shopDef.id];
-    if (!st || !st.owned) return { gps: 0, baseGpsNow: 0, staffRate: 0, rawStaffRate: 0, saveDisc: 0, msMult: 1 };
-    var msMult = shopMilestoneMult(st.level);
+    if (!previewLevel && (!st || !st.owned)) return { gps: 0, baseGpsNow: 0, staffRate: 0, rawStaffRate: 0, saveDisc: 0, msMult: 1 };
+    var level = previewLevel || st.level, msMult = shopMilestoneMult(level);
     var prodMult = 0, i;
     for (i = 0; i < shopDef.products.length; i++) {
       var pd = shopDef.products[i];
@@ -362,8 +362,8 @@
       }
     }
 
-    var baseGpsNow = D.CALC.shopGps(shopDef.baseGps, st.level, msMult, pool, 0);
-    var gps = D.CALC.shopGps(shopDef.baseGps, st.level, msMult, pool, temp);
+    var baseGpsNow = D.CALC.shopGps(shopDef.baseGps, level, msMult, pool, 0);
+    var gps = D.CALC.shopGps(shopDef.baseGps, level, msMult, pool, temp);
     return { gps: gps, baseGpsNow: baseGpsNow, staffRate: staffRate, rawStaffRate: rawStaffRate, saveDisc: saveDisc, msMult: msMult };
   }
 
@@ -617,7 +617,10 @@
       if (opened) { toast('📸 街区突发互动：' + S.streetEvent.title); renderHeader(); }
     }
 
-    if (opened) patchTop();
+    if (opened) {
+      patchTop();
+      if (!subStack.length && activeDrawer && (activeDrawer === 'shops' || activeDrawer.startsWith('shop:'))) patchShops(now, gps);
+    }
   }
 
   // 第 23 条：两个全局 setInterval 收口到 open()/close()，页面加载不再空转
@@ -660,7 +663,7 @@
     layer.id = 'tycoonLayer';
     layer.hidden = true;
     layer.innerHTML =
-      '<header class="ty-nav"><button data-ty="close" aria-label="返回抽卡">‹ <span>抽卡</span></button><b>星樱商业街</b></header>' +
+      '<header class="ty-nav"><button data-ty="close" aria-label="返回游戏">‹ <span>游戏</span></button><b>星樱商业街</b></header>' +
       '<div class="ty-world-viewport" id="tyWorldViewport">' +
         '<canvas id="tyStreetCanvas" width="740" height="720"></canvas>' +
       '</div>' +
@@ -680,7 +683,7 @@
         '</div>' +
       '</div>' +
       '<div class="ty-side-rail" id="tySideRail"></div>' +
-      '<div class="ty-world-hint" id="tyWorldHint">👆 点建筑开业升级 · 点气泡接客 · 左右滑逛全街</div>' +
+      '<button class="ty-world-hint" id="tyWorldHint" data-ty="goal"><span></span><b></b><i></i></button>' +
       '<nav class="ty-dock" id="tyNav">' +
         '<button class="ty-dock-btn primary" data-ty-drawer="shops"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M9 20v-5h6v5"/></svg></span><span>商铺总览</span></button>' +
         '<button class="ty-dock-btn" data-ty-drawer="lottery"><span class="ty-dock-ic"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M12 5v14" stroke-dasharray="2 2"/></svg></span><span>彩票屋</span></button>' +
@@ -694,11 +697,6 @@
     // 需求 ⑩：滚动位置跟随页面栈（子页返回时原样恢复）
     var mbox = doc.getElementById('tyModalBox');
     if (mbox) mbox.addEventListener('scroll', onBoxScroll, { passive: true });
-    var cvs = doc.getElementById('tyStreetCanvas');
-    if (cvs) {
-      stage.mount(cvs, function () { return S; });
-      cvs.onclick = onCanvasTap;
-    }
     // 支持手机竖屏与鼠标丝滑拖拽全图，并自动防误触（拖动超过 8px 不触发点店铺）
     var vp = doc.getElementById('tyWorldViewport');
     if (vp) {
@@ -731,10 +729,104 @@
     }
   }
 
+  function districtProgress(dist) {
+    var i = D.DISTRICTS.indexOf(dist), prev = D.DISTRICTS[i-1];
+    return D.SHOPS.filter(function (sh) { return sh.district === prev.id && S.shops[sh.id].owned; }).length;
+  }
+
+  function patchGoal(now, gps) {
+    var hint = doc.getElementById('tyWorldHint');
+    var dist = D.DISTRICTS.find(function (d) { return d.id === S.currentDistrict; });
+    var shops = D.SHOPS.filter(function (sh) { return sh.district === dist.id; });
+    var next = shops.find(function (sh) { return !S.shops[sh.id].owned; });
+    var title, detail, progress = 1, cost = 0, target = 'shops';
+    if (!S.unlockedDist[dist.id]) {
+      var have = districtProgress(dist);
+      title = '开拓' + dist.name;
+      if (have < dist.reqPrev) {
+        detail = '上一街区开店 ' + have + '/' + dist.reqPrev;
+        progress = have / dist.reqPrev;
+      } else cost = dist.unlockCost;
+    } else if (S.combo > 1 && S.comboUntil > now) {
+      title = '接待连击 ×' + S.combo;
+      detail = '点顾客气泡续接';
+      progress = (S.comboUntil - now) / 5500;
+      target = '';
+    } else if (S.activeFestival && S.activeFestival.endAt > now) {
+      title = '祭典已接待 ' + S.activeFestival.clicks + ' 次';
+      detail = '查看祭典'; target = 'fest';
+    } else if (next) {
+      title = (shops[0] === next ? '首店开业' : '扩张') + ' · ' + next.name;
+      cost = next.buyCost;
+      target = 'shop:' + next.id;
+    } else {
+      title = dist.name + ' · 全部开业';
+      detail = '查看商会委托'; target = 'quests';
+    }
+    if (cost) {
+      var gap = Math.max(0, cost - S.gold);
+      progress = 1 - gap / cost;
+      detail = gap ? '差 ' + fmt(Math.ceil(gap)) + ' 金' + (gps ? ' · 约' + fmtAway(Math.ceil(gap/gps)) : '') : fmt(cost) + ' 金 ›';
+    }
+    hint.dataset.target = target;
+    hint.disabled = !target;
+    hint.firstElementChild.textContent = title;
+    hint.querySelector('b').textContent = detail;
+    hint.lastElementChild.style.transform = 'scaleX(' + progress + ')';
+  }
+
+  function focusShop(id) {
+    var vp = doc.getElementById('tyWorldViewport');
+    var shops = D.SHOPS.filter(function (sh) { return sh.district === S.currentDistrict; });
+    var i = shops.findIndex(function (sh) { return sh.id === id; });
+    if (i >= 0 && !fitAllMode) vp.scrollLeft = stage.centerOf(S.currentDistrict, i) * vp.scrollWidth - vp.clientWidth / 2;
+  }
+
+  // 只刷新受余额和时间影响的控件，保留滚动位置和触摸中的按钮。
+  function patchShops(now, gps) {
+    var box = doc.getElementById('tyModalBox'), map = {}, refresh = false;
+    getOwnedCards().forEach(function (c) { map[c.key] = c; });
+    box.querySelectorAll('[data-ty][data-sh]').forEach(function (b) {
+      var sh = D.SHOPS.find(function (x) { return x.id === b.dataset.sh; });
+      var st = S.shops[sh.id], name = b.dataset.ty;
+      if (name === 'buy-shop') b.disabled = !S.unlockedDist[sh.district] || S.gold < sh.buyCost;
+      if (name === 'upg-shop') {
+        var plan = getUpgradePlan(sh, map);
+        b.disabled = S.gold < plan.cost;
+        if (S.upgMode === 'max' && +b.dataset.count !== plan.count) {
+          refresh = true;
+        }
+      }
+      if (name === 'buy-prod') {
+        var product = sh.products.find(function (p) { return p.id === b.dataset.p; });
+        b.disabled = st.level < product.lv || S.gold < product.cost;
+      }
+      if (name === 'hawk-shop') {
+        var left = Math.ceil(((S.hawkCd[sh.id] || 0) - now) / 1000);
+        b.disabled = left > 0;
+        b.textContent = b.disabled ? '冷却 ' + left + ' 秒' : '店前揽客';
+      }
+      if ((name === 'recook-prod' || name === 'chef-rush') && b.disabled) {
+        var seconds = Math.ceil((S.chefCd[sh.id] - now) / 1000);
+        if (seconds <= 0) refresh = true;
+        else b.textContent = b.textContent.replace(/\d+s/, seconds + 's');
+      }
+    });
+    if (refresh) { renderBody(); return; }
+    var unlock = box.querySelector('[data-ty="unlock-dist"]');
+    if (unlock) {
+      var dist = D.DISTRICTS.find(function (d) { return d.id === unlock.dataset.id; });
+      unlock.disabled = districtProgress(dist) < dist.reqPrev || S.gold < dist.unlockCost;
+    }
+    var cash = box.querySelector('.ty-budget');
+    if (cash) cash.textContent = '余额 ' + fmt(Math.floor(S.gold)) + ' 金　全街 +' + fmt(gps) + '/秒';
+  }
+
   function patchTop() {
     var gEl = doc.getElementById('tyGold');
     if (!gEl) return;
     var now = Date.now(), gps = getTotalGps(now);
+    patchGoal(now, gps);
     gEl.textContent = fmt(Math.floor(S.gold));
     doc.getElementById('tyGps').textContent = '+' + fmt(gps) + '/s';
     doc.getElementById('tyDia').textContent = fmt(S.diamonds);
@@ -771,7 +863,7 @@
     var secBox = doc.getElementById('tyHudSec');
     var distBox = doc.getElementById('tyDistBar');
     var railBox = doc.getElementById('tySideRail');
-    var hintBox = doc.getElementById('tyWorldHint');
+
     if (!secBox || !distBox || !railBox) return;
 
     var cards = getOwnedCards();
@@ -807,12 +899,9 @@
     railHtml += '<button class="ty-rail-btn" data-ty="goto-gacha"><i>🎴</i><span>抽卡台</span></button>';
     railBox.innerHTML = railHtml;
 
-    if (hintBox) {
-      var comboOn = (S.combo > 1 && S.comboUntil > now);
-      hintBox.innerHTML = comboOn
-        ? ('🔥 接待连击 ×' + S.combo + '！快点下一位心愿顾客！')
-        : (fest ? ('🎪 祭典狂欢中 · 接待 ' + fest.clicks + ' 次拿金奖！') : '👆 点地图建筑开业/升级 · 点气泡接客 · 左右滑逛全街');
-    }
+    var selected = distBox.querySelector('.on');
+    distBox.scrollLeft = selected.offsetLeft - distBox.offsetLeft - (distBox.clientWidth - selected.offsetWidth) / 2;
+    patchTop();
   }
 
   function bumpFestProgress(now) {
@@ -891,7 +980,7 @@
     var hawkLeft = Math.max(0, Math.ceil((((S.hawkCd && S.hawkCd[sh.id]) || 0) - now) / 1000));
     var chefLeft = Math.max(0, Math.ceil((((S.chefCd && S.chefCd[sh.id]) || 0) - now) / 1000));
 
-    var h = '<div class="ty-sec-title"><span>🏪 ' + esc(sh.name) + '</span>' +
+    var h = '<div class="ty-sec-title ty-shop-title"><span>🏪 ' + esc(sh.name) + '</span>' +
       '<div style="display:flex;gap:4px;align-items:center;">' +
         (st.owned ? [1, 10, 'max'].map(function (m) {
           return '<button class="ty-btn sm' + (S.upgMode === m ? ' gold' : ' tonal') + '" data-ty="upg-mode" data-m="' + m + '">' + (m === 'max' ? 'MAX' : '×' + m) + '</button>';
@@ -916,6 +1005,13 @@
         '</div>' +
       '</div>';
 
+    if (ul) {
+      var level = st.owned ? st.level + plan.count : 1;
+      var projected = getShopBreakdown(sh, cmap, bb, now, level).baseGpsNow;
+      var increase = projected - bd.baseGpsNow;
+      var payback = Math.ceil((st.owned ? plan.cost : sh.buyCost) / increase);
+      h += '<div class="ty-forecast"><b>Lv.' + level + ' 常驻 +' + fmt(increase) + '/秒</b><span>约 ' + fmtAway(payback) + ' 回本</span></div>';
+    }
     if (st.owned) {
       if (nextMs) {
         var prevMsLv = 0;
@@ -927,7 +1023,7 @@
         '</div>';
       }
       h += '<div style="display:flex;gap:7px;">' +
-        '<button class="ty-btn gold" style="flex:1.4;" data-ty="upg-shop" data-sh="' + sh.id + '"' + (S.gold >= plan.cost ? '' : ' disabled') + '>⬆️ 升级 +' + plan.count + ' (' + fmt(plan.cost) + '金)</button>' +
+        '<button class="ty-btn gold" style="flex:1.4;" data-ty="upg-shop" data-count="' + plan.count + '" data-sh="' + sh.id + '"' + (S.gold >= plan.cost ? '' : ' disabled') + '>⬆️ 升级 +' + plan.count + ' (' + fmt(plan.cost) + '金)</button>' +
         '<button class="ty-btn pink" style="flex:1;" data-ty="hawk-shop" data-sh="' + sh.id + '"' + (hawkLeft > 0 ? ' disabled' : '') + '>' + (hawkLeft > 0 ? ('📣冷却 ' + hawkLeft + 's') : '📣 店前揽客') + '</button>' +
       '</div>';
       h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' + sh.products.map(function (p) {
@@ -954,7 +1050,7 @@
           '<div class="ty-good" style="font-size:10.5px;">+' + Math.round(ef.bonus * 100) + '%' + (ef.matched ? ' ♥专精' : '') + ' · ' + cObj.stars + '★</div></div></button>';
       }).join('') + '</div>';
     } else if (!ul) {
-      h += '<div class="ty-subbox amber">🔒 请先在上方街区栏解锁该商业街区，即可盘下本店！</div>';
+      h += '<div class="ty-subbox amber">请点街区名称查看开拓条件，解锁后即可开店。</div>';
     } else {
       h += '<button class="ty-btn green" data-ty="buy-shop" data-sh="' + sh.id + '"' + (S.gold >= sh.buyCost ? '' : ' disabled') + '>🔑 盘下店铺盛大开业 (' + fmt(sh.buyCost) + ' 金币)</button>';
     }
@@ -997,7 +1093,7 @@
     } else if (activeDrawer === 'sec') {
       h = renderSecDrawerHtml();
     } else if (activeDrawer === 'shops') {
-      h = '<div class="ty-sec-title"><span>🏗️ 全街商铺总览 (28店)</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlShops();
+      h = '<div class="ty-sec-title"><span>🏗️ 商铺总览</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlShops();
     } else if (activeDrawer === 'lottery') {
       h = '<div class="ty-sec-title"><span>🎟️ 幸运彩票屋 (星钻产区①)</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlLottery();
     } else if (activeDrawer === 'invest') {
@@ -1010,6 +1106,9 @@
       h = '<div class="ty-sec-title"><span>📋 星樱商会委托室</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' + htmlQuests();
     }
     if (h) {
+      if (activeDrawer === 'shops' || activeDrawer.startsWith('shop:')) {
+        h = '<div class="ty-budget">余额 ' + fmt(Math.floor(S.gold)) + ' 金　全街 +' + fmt(getTotalGps()) + '/秒</div>' + h;
+      }
       showModal(h);
       if (activeDrawer === 'invest') {
         var scvs = doc.getElementById('tyStockCanvas');
@@ -1029,7 +1128,7 @@
     var now = Date.now();
     var festOn = S.activeFestival && S.activeFestival.endAt > now;
 
-    var h = '<div class="ty-sec-title">' +
+    var h = '<div class="ty-sec-title ty-shop-title">' +
       '<span>🏪 ' + esc(dist.name) + '</span>' +
       '<div style="display:flex;gap:5px;align-items:center;">' +
         '<button class="ty-btn sm ' + (festOn ? 'pink' : 'tonal') + '" data-ty="fest-modal">🎪 ' + (festOn ? '祭典中' : '祭典企划') + '</button>' +
@@ -1041,7 +1140,7 @@
     if (!ul) {
       var dIdx = D.DISTRICTS.indexOf(dist);
       var prevD = D.DISTRICTS[dIdx - 1];
-      var prevCnt = D.SHOPS.filter(function (s) { return s.district === prevD.id && S.shops[s.id].owned; }).length;
+      var prevCnt = districtProgress(dist);
       var canUl = prevCnt >= dist.reqPrev && S.gold >= dist.unlockCost;
       h += '<div class="ty-card" style="text-align:center;border-color:#ff85a2;padding:18px 14px;">' +
         '<b style="font-size:15px;">🔒 ' + esc(dist.name) + ' 尚未解锁</b>' +
@@ -1065,7 +1164,7 @@
           '<div style="flex:1;min-width:0;">' +
             '<div style="display:flex;align-items:center;gap:5px;">' +
               '<b style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(sh.name) + '</b>' +
-              '<span class="ty-tag" style="padding:1px 6px;font-size:9.5px;">' + esc(sh.catLabel) + '</span>' +
+
             '</div>' +
             '<div class="ty-muted" style="margin:2px 0;">' + esc(sh.sub) + '</div>' +
             '<div style="font-size:13px;font-weight:900;font-family:var(--num);">' +
@@ -1075,7 +1174,7 @@
             '</div>' +
           '</div>' +
           (st.owned
-            ? '<button class="ty-btn gold ty-shop-upg-inline" data-ty="upg-shop" data-sh="' + sh.id + '"' + (S.gold >= plan.cost ? '' : ' disabled') + '>' +
+            ? '<button class="ty-btn gold ty-shop-upg-inline" data-ty="upg-shop" data-count="' + plan.count + '" data-sh="' + sh.id + '"' + (S.gold >= plan.cost ? '' : ' disabled') + '>' +
                 '<span>升级+' + plan.count + '</span><small>' + fmt(plan.cost) + '金</small></button>'
             : '<button class="ty-btn green ty-shop-upg-inline" data-ty="buy-shop" data-sh="' + sh.id + '"' + (ul && S.gold >= sh.buyCost ? '' : ' disabled') + '>' +
                 '<span>🔑 开业</span><small>' + fmt(sh.buyCost) + '金</small></button>') +
@@ -1894,6 +1993,12 @@
     if (!b) return;
     var act = b.getAttribute('data-ty');
 
+    if (act === 'goal') {
+      var target = b.dataset.target;
+      if (target === 'fest') { openFestModal(); return; }
+      if (target.startsWith('shop:')) focusShop(target.slice(5));
+      openDrawer(target); return;
+    }
     if (act === 'close') { close(); return; }
     if (act === 'm-close') { hideModal(); return; }
     if (act === 'toggle-zoom') {
@@ -2002,11 +2107,16 @@
       return;
     }
 
-    if (act === 'sel-dist') { S.currentDistrict = b.getAttribute('data-id'); renderHeader(); renderBody(); return; }
+    if (act === 'sel-dist') {
+      S.currentDistrict = b.dataset.id;
+      renderHeader(); renderBody();
+      if (!S.unlockedDist[S.currentDistrict]) openDrawer('shops');
+      return;
+    }
     if (act === 'unlock-dist') {
       var did = b.getAttribute('data-id');
       var dd = D.DISTRICTS.filter(function (x) { return x.id === did; })[0];
-      if (dd && S.gold >= dd.unlockCost) {
+      if (dd && !S.unlockedDist[did] && districtProgress(dd) >= dd.reqPrev && S.gold >= dd.unlockCost) {
         S.gold -= dd.unlockCost; S.unlockedDist[did] = true; S.currentDistrict = did;
         save(); renderHeader(); renderBody();
         toast('🎊 成功开拓新商业版图【' + dd.name + '】！');
@@ -2020,9 +2130,9 @@
     }
     if (act === 'buy-shop') {
       var sh1 = D.SHOPS.filter(function (x) { return x.id === b.getAttribute('data-sh'); })[0];
-      if (sh1 && !S.shops[sh1.id].owned && S.gold >= sh1.buyCost) {
+      if (sh1 && S.unlockedDist[sh1.district] && !S.shops[sh1.id].owned && S.gold >= sh1.buyCost) {
         S.gold -= sh1.buyCost; S.shops[sh1.id].owned = true; S.shops[sh1.id].level = 1;
-        addFever(16); save(); renderHeader(); renderBody();
+        focusShop(sh1.id); playSfx('levelUp'); addFever(16); save(); renderHeader(); renderBody();
         toast('🎉 【' + sh1.name + '】盛大开业！');
       }
       return;
@@ -2410,7 +2520,8 @@
     }
     var vp = doc.getElementById('tyWorldViewport');
     if (vp) {
-      setTimeout(function () { vp.scrollLeft = Math.max(0, Math.round((vp.scrollWidth - vp.clientWidth) * 0.16)); }, 20);
+      var upcoming = D.SHOPS.find(function (sh) { return sh.district === S.currentDistrict && !S.shops[sh.id].owned; });
+      if (upcoming) focusShop(upcoming.id);
     }
     renderHeader();
     renderBody();

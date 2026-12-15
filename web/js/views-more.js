@@ -24,7 +24,7 @@
 
   w.registerMoreViews = function (A) {
     var page = A.page, toast = A.toast, openSheet = A.openSheet, closeSheet = A.closeSheet;
-    var confirmSheet = A.confirmSheet, render = A.render, go = A.go, pickDlg = A.pickDlg, openDlg = A.openDlg;
+    var confirmSheet = A.confirmSheet, render = A.render, go = A.go, pickDlg = A.pickDlg;
     var updateDlgFn = null;
     // ---------- 子页面层级衔接（t43） ----------
     // mine 是根 tab：整页进出场交给 app.js 的 #page 动画，这里只给列表项开 stagger；
@@ -44,11 +44,11 @@
 
     // 偏好设置：用居中小选择器代替原生下拉（v1.1.2）
     var PREFS = [
-      { id: 'cur', name: '显示币种', opts: [['USD', '美元 $'], ['CNY', '人民币 ¥']], get: function () { return C.settings.currency || 'USD'; }, set: function (v) { C.saveSettings({ currency: v }); } },
-      { id: 'th', name: '外观主题', opts: [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']], get: function () { return C.settings.theme || 'auto'; }, set: function (v) { C.saveSettings({ theme: v }); } },
-      { id: 'bl', name: '混合价比例', opts: [['1', '1 : 1'], ['3', '3 : 1'], ['5', '5 : 1'], ['10', '10 : 1']], get: function () { return String(C.settings.blend || 3); }, set: function (v) { C.saveSettings({ blend: +v }); toast('已更新混合价比例'); } },
-      { id: 'dd', name: '榜单档位', opts: [['1', '只留最高档'], ['0', '全部档位']], get: function () { return C.settings.aaDedupe ? '1' : '0'; }, set: function (v) { C.saveSettings({ aaDedupe: v === '1' }); toast('已更新'); } },
-      { id: 'dr', name: '数据抓取线路', opts: [['auto', '直连（失败走国内镜像）', '默认，有梯子时更实时'], ['mirror', '仅国内镜像', '无梯推荐'], ['direct', '仅直连原站', '只走官方原站']], get: function () { return C.settings.dataRoute || 'auto'; }, set: function (v) { C.saveSettings({ dataRoute: v }); toast('已切换数据线路'); } }
+      { id: 'cur', name: '显示币种', opts: [['USD', '美元 $'], ['CNY', '人民币 ¥']], get: function () { return C.settings.currency || 'USD'; }, set: function (v) { return C.saveSettings({ currency: v }); } },
+      { id: 'th', name: '外观主题', opts: [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']], get: function () { return C.settings.theme || 'auto'; }, set: function (v) { return C.saveSettings({ theme: v }); } },
+      { id: 'bl', name: '混合价比例', opts: [['1', '1 : 1'], ['3', '3 : 1'], ['5', '5 : 1'], ['10', '10 : 1']], get: function () { return String(C.settings.blend || 3); }, set: function (v) { return C.saveSettings({ blend: +v }); }, notice: '已更新混合价比例' },
+      { id: 'dd', name: '榜单档位', opts: [['1', '只留最高档'], ['0', '全部档位']], get: function () { return C.settings.aaDedupe ? '1' : '0'; }, set: function (v) { return C.saveSettings({ aaDedupe: v === '1' }); }, notice: '已更新' },
+      { id: 'dr', name: '数据抓取线路', opts: [['auto', '直连（失败走国内镜像）', '默认，有梯子时更实时'], ['mirror', '仅国内镜像', '无梯推荐'], ['direct', '仅直连原站', '只走官方原站']], get: function () { return C.settings.dataRoute || 'auto'; }, set: function (v) { return C.saveSettings({ dataRoute: v }); }, notice: '已切换数据线路' }
     ];
     function prefLabel(p) { var cur = p.get(); var hit = p.opts.filter(function (o) { return String(o[0]) === String(cur); })[0]; return hit ? hit[1] : String(cur); }
     function prefRows() {
@@ -368,27 +368,22 @@
       $('#mTh').onclick = function () { go('thanks'); };
     }
 
-    /** 偏好选择弹窗：与 app.js 的 pickDlg 同构，只多传第 3 参 'sp'，
-     *  让选项行跟着对话框一起进出场（app.js 的 pickDlg 不传 cls，#dlg.className 会被清空） */
-    function pickDlgSp(title, items, cur, onPick) {
-      openDlg('<h3>' + esc(title) + '</h3>' + items.map(function (it) {
-        return '<button class="opt' + (String(it[0]) === String(cur) ? ' on' : '') + '" data-pv="' + esc(it[0]) + '"><span>' + esc(it[1]) + (it[2] ? '<small>' + esc(it[2]) + '</small>' : '') + '</span></button>';
-      }).join(''), function (d) {
-        d.onclick = function (e) {
-          var b = e.target.closest('[data-pv]'); if (!b) return;
-          closeDlg(); onPick(b.getAttribute('data-pv'));
-        };
-      }, 'sp');
-    }
-
     /** 设置子页：偏好 */
     function viewSetting() {
       page.innerHTML = '<div class="sp sp-page' + navCls('setting') + '"><div class="sp-hd"><b>偏好设置</b><span>显示币种、外观、榜单档位与数据线路</span></div>' +
         '<div class="card">' + prefRows() +
+        (C.settings.currency === 'CNY' ? '<p class="hint">价格按 1 美元 ≈ ' + (+C.fxRate()).toFixed(4) + ' 元换算。账户余额保留原币种。</p>' : '') +
         '<div class="sp-kv-col"><span>低余额提醒阈值</span><div><input id="au" type="number" class="inline-num sm" value="' + (C.settings.alertUsd != null ? C.settings.alertUsd : 2) + '"><em>美元</em><input id="ac" type="number" class="inline-num sm" value="' + (C.settings.alertCny != null ? C.settings.alertCny : 10) + '"><em>人民币</em></div></div></div></div>';
       PREFS.forEach(function (p) {
         var b = $('#pf_' + p.id); if (!b) return;
-        b.onclick = function () { pickDlgSp(p.name, p.opts, p.get(), function (v) { p.set(v); render(); }); };
+        b.onclick = function () {
+          pickDlg(p.name, p.opts, p.get(), function (v) {
+            if (v === p.get()) return;
+            if (!p.set(v)) return toast('未能保存' + p.name + '，请检查存储空间后重试');
+            if (p.notice) toast(p.notice);
+            render();
+          }, 'sp');
+        };
       });
       $('#au').onchange = function (e) { C.saveSettings({ alertUsd: Math.max(0, +e.target.value || 0) }); toast('已保存提醒阈值'); };
       $('#ac').onchange = function (e) { C.saveSettings({ alertCny: Math.max(0, +e.target.value || 0) }); toast('已保存提醒阈值'); };

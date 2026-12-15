@@ -45,8 +45,13 @@
 <link rel="stylesheet" href="css/brawl.css">
 <link rel="stylesheet" href="css/access-guide.css">
 <link rel="stylesheet" href="css/lingda.css">
+<link rel="stylesheet" href="css/library.css">
 <!-- 整屏动效在各模块样式之后加载 -->
 <link rel="stylesheet" href="css/motion.css">
+<link rel="stylesheet" href="css/media.css">
+<link rel="stylesheet" href="css/work-start.css">
+<link rel="stylesheet" href="css/effort.css">
+<link rel="stylesheet" href="css/pack-foil.css">
 </head>
 <body>
 <div id="app">
@@ -56,7 +61,7 @@
   <nav id="tabs" aria-label="主导航">
     <button data-tab="rank"><b>榜</b><span>榜单</span></button>
     <button data-tab="chat"><b>工</b><span>AI 工作</span></button>
-    <button data-tab="game"><b>抽</b><span>抽卡</span></button>
+    <button data-tab="game"><b>游</b><span>游戏</span></button>
     <button data-tab="news"><b>讯</b><span>快讯</span></button>
     <button data-tab="mine"><b>我</b><span>我的</span></button>
   </nav>
@@ -122,6 +127,8 @@
 <script src="js/game-skill.js"></script>
 <script src="js/brawl-engine.js"></script>
 <script src="js/brawl.js"></script>
+<script src="js/library.js"></script>
+<script src="js/pack-foil.js"></script>
 <script src="js/game.js"></script>
 <script src="js/game-packskin.js"></script>
 <script src="js/game-polish.js"></script>
@@ -131,8 +138,10 @@
 <!-- chat.js 必须排在 app.js 之后：它在加载时包一层 window.__onBack，排在前面会被 app.js 的赋值整层覆盖，返回键就再也关不掉对话层 -->
 <script src="js/personas.js"></script>
 <script src="js/trial.js"></script>
+<script src="js/effort.js"></script>
 <script src="js/remote.js"></script>
 <script src="js/workbench.js"></script>
+<script src="js/work-start.js"></script>
 <script src="js/chat.js"></script>
 <!-- phone-agent.js 必须排在 chat.js 之后：它也要包一层 window.__onBack（返回键先收确认卡/手机层），排在前面会被 chat.js 的赋值整层覆盖 -->
 <script src="js/phone-agent.js"></script>
@@ -152,5 +161,6 @@
 <script src="js/access-guide.js"></script>
 <!-- 整屏层观察器在各模块注册后启动 -->
 <script src="js/motion.js"></script>
+<script src="js/media.js"></script>
 </body>
 </html>

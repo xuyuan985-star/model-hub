@@ -3,7 +3,7 @@
   'use strict';
   var C = w.Core, N = w.Norm, X = w.Extra, esc = C.esc;
   var $ = function (s, r) { return (r || document).querySelector(s); };
-  var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', mine: '我的', misc: '设置', setting: '偏好设置', update: '版本更新', aasrc: '数据源', storage: '存储与备份', thanks: '赞赏', workshop: '插件工坊', game: '抽卡' };
+  var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', mine: '我的', misc: '设置', setting: '偏好设置', update: '版本更新', aasrc: '数据源', storage: '存储与备份', thanks: '赞赏', workshop: '插件工坊', game: '游戏' };
   var st = { tab: 'rank', rankMode: 'llm', priceMode: 'prov', metric: 'ii', q: '', favOnly: false, scope: 'all', creator: '', provider: null, sort: 'in', pq: '', vq: '', showFree: false, rankLimit: 60 };
   var sheetOpen = false;
   /** sheet 开着时收到了新数据：先记账，等 sheet 关掉再补一次 render()（见 C.on('data') / flushData） */
@@ -211,15 +211,17 @@
     flushData();   // 弹层被强制收掉时，底下那份被记账的数据也要补画
   }
   /** 小型居中选择器：items 为 [[value, label, sub?]]，用来替换原生下拉的大抽屉 */
-  function pickDlg(title, items, cur, onPick) {
+  function pickDlg(title, items, cur, onPick, cls) {
     openDlg('<h3>' + esc(title) + '</h3>' + items.map(function (it) {
       return '<button class="opt' + (String(it[0]) === String(cur) ? ' on' : '') + '" data-pv="' + esc(it[0]) + '"><span>' + esc(it[1]) + (it[2] ? '<small>' + esc(it[2]) + '</small>' : '') + '</span></button>';
     }).join(''), function (d) {
       d.onclick = function (e) {
         var b = e.target.closest('[data-pv]'); if (!b) return;
-        closeDlg(); onPick(b.getAttribute('data-pv'));
+        var value = b.getAttribute('data-pv');
+        d.onclick = null;
+        closeDlg(); onPick(value);
       };
-    });
+    }, cls);
   }
   /**
    * 大语言榜的筛选面板（t11 权重布局）：地区 / 厂商 / 思考档位 / 榜单四组全部收进这一个 wide 弹窗。
@@ -583,7 +585,10 @@
     // 抽卡页的图鉴独立入口只在抽卡页有效，离开就复位，免得残留状态去劫持别的 tab 的返回键
     if (st.tab === 'game' && tab !== 'game' && w.Game && w.Game.leave) w.Game.leave();
     if (st.tab !== tab) st.rankLimit = 60;
-    if (tab === 'game' && w.Game) w.Game.enter(sub === 'book' ? 'book' : 'pack', sub === 'book');
+    if (tab === 'game' && w.Game) {
+      if (sub === 'library' && st.tab === 'game') w.Game.leave();
+      w.Game.enter(sub === 'library' ? 'library' : sub === 'book' ? 'book' : 'pack', sub === 'book');
+    }
     // 从底栏点「榜单」回到榜单页时，子榜层级一并归位到智能体榜；返回键退回来的路径在 __onBack 里已先置 llm
     if (tab === 'rank' && sub !== 'other') st.rankMode = 'llm';
     st.tab = tab;
@@ -605,6 +610,7 @@
     var changed = !!lastSig && sig !== lastSig;
     lastSig = sig;
     try { VIEWS[st.tab](); } catch (e) { console.error(e); page.innerHTML = empty('这个页面出错了', String(e && e.message || e)); }
+    if(st.tab==='rank'&&w.AccessGuide)w.AccessGuide.offer(page);
     syncScrollLock();
     upgradeSelects(page);
     renderCmpBar(); updateUsageBadge(); updateNewsBadge();
@@ -641,7 +647,7 @@
       page.scrollTo({top:0,behavior:motion.quiet() ? 'auto' : 'smooth'});
       return;
     }
-    go(t);
+    go(t, t === 'game' ? 'library' : undefined);
   });
 
   // 只更新正在展示的数据。同一帧合并多次通知，编辑中或弹层打开时等到退出再画。

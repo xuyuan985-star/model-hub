@@ -68,9 +68,12 @@
   };
   core.settings = Object.assign({}, defaults, core.store.get('settings.json', {}));
   core.saveSettings = function (patch) {
+    // Publish a preference patch only after the Android store accepts it.
+    var next = patch ? Object.assign({}, core.settings, patch) : core.settings;
+    if (!core.store.set('settings.json', next)) return false;
     if (patch) Object.assign(core.settings, patch);
-    core.store.set('settings.json', core.settings);
     core.emit('settings');
+    return true;
   };
 
   // ---------- 数据源 ----------

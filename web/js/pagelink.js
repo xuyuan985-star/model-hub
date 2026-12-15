@@ -17,11 +17,17 @@
     stop(el);
     if (job.done) job.done();
   }
-  function play(el, frames, ms, done) {
+  function play(el, frames, ms, done, panelExit) {
     if (!el) return;
     stop(el);
     if (quiet() || !el.animate || !el.isConnected) { if (done) done(); return; }
-    var job = {anim:el.animate(frames, {duration:ms, easing:ease}), done:done};
+    var timing = {duration:ms, easing:ease};
+    if (panelExit != null) {
+      // Keep the last frame until the hide callback runs, even on busy WebViews.
+      timing.fill = 'both';
+      if (panelExit) timing.easing = 'cubic-bezier(.34,0,.5,1)';
+    }
+    var job = {anim:el.animate(frames, timing), done:done};
     active.set(el, job);
     job.anim.onfinish = function () { finish(el, job); };
     return job;
@@ -44,27 +50,32 @@
     play(el, [start,end], local ? 170 : 225);
   }
   // 抽屉和子面板在中途折返时沿当前轨迹倒放。关闭完成后才卸下内容。
-  function panel(el, open, kind, after) {
+  function panel(el, open, kind, after, immediate) {
     if (!el) return;
     var cls = kind === 'page' ? 'show' : 'on';
     var job = active.get(el);
     if (el.hidden && !open) { if (after) after(); return; }
+    if (open && !el.hidden && el.classList.contains(cls) && !job) return;
     if (open) el.hidden = false;
     el.classList.toggle(cls, open);
     var done = function () {
       if (!open) el.hidden = true;
       if (after) after();
     };
-    if (job && job.kind === kind && !quiet()) {
+    if (immediate || quiet()) { stop(el); done(); return; }
+    if (job && job.kind === kind) {
       if (job.open !== open) job.anim.reverse();
       job.open = open;
       job.done = done;
       return;
     }
-    var off = kind === 'drawer' ? {transform:'translateX(-100%)'} :
-      kind === 'page' ? {transform:'translateX(26px)',opacity:0} : {opacity:0};
-    var on = kind === 'shade' ? {opacity:1} : {transform:'none',opacity:1};
-    job = play(el, open ? [off,on] : [on,off], open ? (kind === 'drawer' ? 245 : 205) : 175, done);
+    var drawer = kind === 'drawer' || kind === 'shade';
+    var off = kind === 'drawer' ? {transform:'translate3d(-100%,0,0)'} :
+      kind === 'sheet' ? {transform:'translate3d(0,32px,0)',opacity:0} :
+      kind === 'page' ? {transform:'translate3d(22px,0,0)',opacity:0} : {opacity:0};
+    var on = off.transform ? {transform:'none',opacity:1} : {opacity:1};
+    var duration = drawer ? (open ? 248 : 182) : (open ? 210 : 162);
+    job = play(el, open ? [off,on] : [on,off], duration, done, !open);
     if (job) { job.kind = kind; job.open = open; }
   }
   w.PageMotion = {enter:enter, stop:stop, panel:panel, quiet:quiet,

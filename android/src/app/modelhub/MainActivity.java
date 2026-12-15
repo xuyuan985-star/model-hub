@@ -393,6 +393,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (webAlive()) js("window.LingdaPlayer&&window.LingdaPlayer.pause(document)");
         if(runtime!=null){
             js("window.__voiceBackground&&window.__voiceBackground()");
             runtime.pause();
@@ -587,7 +588,35 @@ public class MainActivity extends Activity {
     }
 
     /** 网页能调用的原生能力。只有本应用自带的页面能加载，外部链接一律交给系统浏览器。 */
+    // The web dialog stays in the same WebView. Never recreate the activity to rotate a movie.
+    private boolean mediaOpen;
+    private int mediaBars, mediaOrientation;
+    private void showMedia(boolean open, boolean rotate) {
+        android.view.View decor = getWindow().getDecorView();
+        if (open && !mediaOpen) {
+            mediaBars = decor.getSystemUiVisibility();
+            mediaOrientation = getRequestedOrientation();
+            decor.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if (!open && mediaOpen) {
+            decor.setSystemUiVisibility(mediaBars);
+            setRequestedOrientation(mediaOrientation);
+        } else if (open && rotate) {
+            boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+            setRequestedOrientation(wide ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+        mediaOpen = open;
+    }
+
     private class Bridge {
+        @JavascriptInterface public void mediaDisplay(final boolean open, final boolean rotate) {
+            runOnUiThread(() -> showMedia(open, rotate));
+        }
+
         @JavascriptInterface
         public void notify(final String title, final String body) {
             runOnUiThread(new Runnable() {
@@ -1584,6 +1613,12 @@ public class MainActivity extends Activity {
         public boolean phoneTaskBegin() {
             return phoneAvailable() && PhoneTaskService.begin(MainActivity.this);
         }
+
+        @JavascriptInterface
+        public void phoneTaskProgress(int step, int stage) { PhoneTaskService.progress(step, stage); }
+
+        @JavascriptInterface
+        public boolean phoneTaskVisible() { return PhoneTaskService.visible(MainActivity.this); }
 
         @JavascriptInterface
         public void phoneTaskEnd() { PhoneTaskService.end(MainActivity.this); }

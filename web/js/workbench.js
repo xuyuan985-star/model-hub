@@ -16,7 +16,7 @@
       pending[id]={resolve:resolve,reject:reject,timer:setTimeout(function(){
         w.__workResult(id,{error:'操作超时，请刷新状态后重试'});
       },name==='voice'?75000:240000)};
-      N.workOp(id,name,JSON.stringify(args||{}));
+      try{N.workOp(id,name,JSON.stringify(args||{}));}catch(e){w.__workResult(id,{error:'工具服务未响应，请重试'});}
     });
   }
   function voice(action,text){return op('voice',{action:action,text:text});}
@@ -40,7 +40,7 @@
       arr.push(schema('pc_stop','仅在用户明确要求停止电脑任务时使用。',{}));
     }
     if(s.bundled==null)return;
-    arr.push(schema('voice_mode','语音陪伴。持续语音聊天 start，自动朗读 read，停止 stop。',{mode:{type:'string',enum:Object.keys(voiceModes)}}));
+    arr.push(schema('voice_mode','语音陪伴。持续语音聊天 start，自动朗读 read，停止 stop。',{mode:{type:'string',enum:s.voice?Object.keys(voiceModes):['read','stop']}}));
     arr.push(schema('plugin_search','本地搜索插件，传短关键词，空串查已安装和可用动作。',{query:{type:'string'}}));
     if(s.bundled)arr.push(schema('plugin_manage','管理用户点名的插件，name 传准确包名。本地插件 local-lingda-text 能整理 JSON、提取 Markdown 大纲。start 和 stop 管理本机服务，name 填空串。',{
       action:{type:'string',enum:Object.keys(manager)},name:{type:'string'}}));
@@ -49,7 +49,7 @@
   }
   function extraProposal(key,a,s){
     var thread=w.Chat.threadId();
-    if(key==='voice_mode' && Object.keys(voiceModes).includes(a.mode)){
+    if(key==='voice_mode' && Object.keys(voiceModes).includes(a.mode) && (a.mode!=='start'||s.voice)){
       return {name:key,mode:a.mode,preview:voiceModes[a.mode],hint:a.mode==='start'?
         '开始后使用麦克风，识别的文字会逐轮发给当前模型，离开对话即停止。':'仅改变本对话的朗读设置。'};
     }
@@ -146,7 +146,11 @@
     return null;
   }
   function market(){
-    if(!catalog)try{catalog=JSON.parse(N.readAsset('web/seed/work-market.json'))||[];}catch(e){return [];}
+    if(!catalog)try{
+      var data=JSON.parse(N.readAsset('web/seed/work-market.json'));
+      if(!Array.isArray(data))return [];
+      catalog=data.filter(function(p){return p&&p.name&&p.spec&&p.title;});
+    }catch(e){return [];}
     return catalog;
   }
   function esc(x){return ctx.esc(String(x||''));}
@@ -207,13 +211,15 @@
       '<div class="wk-handset"><button class="wk-option" data-chact="phone">'+w.LingdaIcon('phone')+'<span><b>手机助手</b><small>操作权限、技能与任务记录</small></span>'+w.LingdaIcon('arrow')+'</button>'+
       (w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') + '</div>' +
       header('linux','本机 Linux',s.phase||(s.ready?'已就绪 · 统计、去重和校验':s.bundled?'首次使用需展开运行环境':'当前安装包未包含运行环境'));
-    if(section==='linux'){
+    if(section==='linux'&&!s.bundled&&!s.ready){
+      h+='<div class="wk-group"><button disabled>准备 Linux</button><small>当前版本缺少 Linux 组件，请使用含工作引擎的安装包。</small></div>';
+    }else if(section==='linux'){
       h+='<div class="wk-group">'+(s.ready?'<select id="wkMode" aria-label="文本工具">'+Object.keys(modes).map(function(m){return '<option value="'+m+'" '+(m===chosen?'selected':'')+'>'+modes[m]+'</option>';}).join('')+'</select>'+
         '<textarea id="wkText" maxlength="8192" rows="4" placeholder="粘贴需要处理的文本">'+esc(draft)+'</textarea>'+button('run','在本机处理',true)+
         (result?'<pre class="wk-output">'+esc(result)+'</pre>'+button('insert','带回当前对话'):'')+button('setup','检查运行环境'):
         s.bundled?'<p class="wk-hint">首次展开请预留 1.6 GB，模型仍按需下载。</p>'+button('setup','准备 Linux',true):'')+'</div>';
     }
-    h+=header('pc','电脑任务',s.remote||'连接自己的电脑，按当前对话分配任务');
+    h+=header('pc','电脑任务',s.remote||(s.relaySaved?'已保存配对，查看重连状态':'Remote 实验功能 · 连接自己的电脑'));
     if(section==='pc'){
       if(s.remote){
         var previous=ctx.lastPC(),job=previous&&previous.computer;
@@ -222,16 +228,17 @@
         (job&&job.host===s.remote&&job.pairing===s.pairing?'<small>本会话最近任务 · '+esc(job.state||'等待回复')+'</small>':'')+'</div>';
       }
       if(s.relayReady&&w.RemoteUI)h+='<div id="wkRemote" class="wk-group"></div>';
+      else if(s.bundled==null)h+='<div class="wk-group"><button disabled>连接电脑</button><small>当前版本没有电脑连接组件。</small></div>';
       else h+='<div class="wk-group">'+(s.remote?'<p class="wk-hint">当前主机有 '+sessions.length+' 个会话，'+sessions.filter(function(i){return i.running;}).length+' 个运行中。请在聊天中明确说「发给电脑」。</p>'+
         '<div class="wk-actions">'+button('pcList','刷新状态')+button('pcStop','停止本对话任务')+'</div>'+button('disconnect','断开连接'):
-        '<p class="wk-hint">填写你电脑上 dsh web 服务的 HTTPS 配对链接。连接只在应用运行期间有效，不会把链接交给模型。</p>'+
+        '<p class="wk-hint">当前安装包无法使用 Remote 扫码。填写你电脑上 dsh web 服务的 HTTPS 配对链接。连接只在应用运行期间有效，不会把链接交给模型。</p>'+
         '<input id="wkPair" type="password" autocomplete="off" placeholder="https://主机/?token=…">'+button('pair','连接电脑',true))+'</div>';
     }
     h+='<button class="wk-option" data-work="workshop">'+w.LingdaIcon('plugin')+'<span><b>插件工坊</b><small>'+
       (s.plugins?actions.length+' 个动作可用 · 管理工作与 App 插件':'AI 工作插件与 App 插件')+'</small></span>'+w.LingdaIcon('arrow')+'</button>';
     h+=header('voice','语音陪伴',ctx.auto()?'当前对话自动朗读':'跟随当前人格卡 · 中文朗读');
     if(section==='voice')h+='<div class="wk-group"><p class="wk-hint">'+(s.offlineVoice?'中英离线识别，连续对话只把识别文字发给当前模型。':s.voice?'使用系统语音识别，识别后可编辑再发送。':'本机未提供语音识别服务，可用输入法语音输入。')+'自动朗读使用本机离线中文语音。</p>'+
-      '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入'):'')+'</div>';
+      '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入'):'<button disabled>本机暂不支持语音输入</button>')+'</div>';
     var body=ctx.el.querySelector('.wk-work');
     if(!body)ctx.panel('工作工具','<div class="wk-work">'+h+'</div>');else body.innerHTML=h;
     if(w.RemoteUI){
@@ -259,24 +266,27 @@
     if(key==='workshop')return workshop(c);
     if(key==='directPC'){
       var entry=c.el.querySelector('#pcPrompt');
+      if(!entry||!entry.value.trim())return c.toast('先填写要交给电脑的任务');
       b.disabled=true;
-      c.sendPC(entry.value).finally(function(){b.disabled=false;});
+      c.sendPC(entry.value).catch(function(e){c.toast(e.message||'电脑任务发送失败');}).finally(function(){b.disabled=false;});
       return;
     }
     if(key==='call')return c.call();
     if(key==='mic')return c.mic();
     if(key==='auto'){c.toggle();if(!c.auto())voice('stop').catch(function(){});draw();return;}
-    if(key==='quiet'){voice('stop').catch(function(){});return;}
+    if(key==='quiet'){voice('stop').catch(function(e){c.toast(e.message);});return;}
     if(key==='insert')return c.insert(result);
     if(active)return c.toast('上一项操作尚未结束');
     if(key==='run'){
-      if(!draft)return c.toast('请先填写文本');
+      if(!draft.trim())return c.toast('请先填写文本');
       key='linux_text';data={text:draft,mode:chosen};
     }else if(key==='pair'){
       var field=c.el.querySelector('#wkPair');
+      if(!field||!/^https:\/\/[^/]+/i.test(field.value.trim()))return c.toast('请填写完整的 HTTPS 配对链接');
       data.url=field.value.trim();field.value='';
     }else if(key==='pcList'||key==='pcStop'){
       data.host=s.remote;data.thread=c.thread;data.pairing=s.pairing;
+      if(!s.remote)return c.toast('电脑已断开，请先重新连接');
       if(key==='pcStop'&&!w.confirm('停止这段对话关联的电脑任务？'))return;
     }
     active=key;b.disabled=true;b.textContent='处理中…';
@@ -286,6 +296,7 @@
       if(key==='pair'||key==='pcList')sessions=v;
       if(key==='disconnect')sessions=[];
       if(key==='setup'||key==='pcStop'||key==='disconnect')c.toast(v);
+      if(key==='pair')c.toast('已连接电脑');
     }).catch(function(e){c.toast(e.message);}).then(function(){
       clearInterval(progress);active='';
       if(ctx.el.querySelector('.wk-work'))draw();

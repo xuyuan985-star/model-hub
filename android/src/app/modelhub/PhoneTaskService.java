@@ -19,6 +19,9 @@ public final class PhoneTaskService extends BroadcastReceiver {
     private static PhoneTaskService active;
     private final AgentAccService service;
     private final String action;
+    private boolean paused;
+    private int step, stage;
+    private static final String[] STAGES = {"准备执行", "分析结果", "执行操作", "等待确认"};
     private PhoneTaskService(AgentAccService service, String id) {
         this.service = service;
         action = service.getPackageName() + ".PHONE_TASK." + id;
@@ -89,7 +92,10 @@ public final class PhoneTaskService extends BroadcastReceiver {
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.setSmallIcon(android.R.drawable.ic_dialog_info).setOngoing(true).setOnlyAlertOnce(true)
                 .setContentTitle(paused ? "手机助手已暂停" : "手机助手正在执行任务")
-                .setContentText("点击返回 AI 工作查看进度")
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setShowWhen(false)
+                .setContentText((step > 0 ? "第 " + step + " 步 · " : "")
+                        + (paused ? "已暂停" : STAGES[stage]) + " · 点按返回 AI 工作")
                 .setContentIntent(PendingIntent.getActivity(service, 0, new Intent(service, MainActivity.class)
                         .setData(Uri.fromParts("phone-task", id, null)).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
                 .addAction(0, paused ? "继续" : "暂停", button(paused ? "resume" : "pause"))
@@ -97,11 +103,38 @@ public final class PhoneTaskService extends BroadcastReceiver {
     }
 
     private void present(boolean paused) {
+        this.paused = paused;
         service.startForeground(ID, notification(owner, paused));
     }
 
+    static synchronized boolean visible(Context context) {
+        try {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm == null || !nm.areNotificationsEnabled()) return false;
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel channel = nm.getNotificationChannel(CHANNEL);
+                if (channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+            }
+            return true;
+        } catch (RuntimeException ignored) { return false; }
+    }
+
+    // Coarse status only. The lock screen must never receive app names or screen text.
+    static synchronized void progress(int step, int stage) {
+        if (active == null || stage < 0 || stage >= STAGES.length || step < 0 || step > 9999) return;
+        if (active.step == step && active.stage == stage) return;
+        active.step = step;
+        active.stage = stage;
+        sync(active.paused);
+    }
+
     static synchronized void sync(boolean paused) {
-        if (active != null) active.present(paused);
+        if (active == null) return;
+        active.paused = paused;
+        if (!visible(active.service)) return;
+        try {
+            active.service.getSystemService(NotificationManager.class).notify(ID, active.notification(owner, paused));
+        } catch (RuntimeException ignored) { /* In-chat controls remain available. */ }
     }
 
     @Override public void onReceive(Context context, Intent intent) {
@@ -115,7 +148,7 @@ public final class PhoneTaskService extends BroadcastReceiver {
             } else if ("pause".equals(choice) || "resume".equals(choice)) {
                 boolean paused = "pause".equals(choice);
                 core.pauseTask(paused);
-                present(paused);
+                sync(paused);
             }
         }
     }

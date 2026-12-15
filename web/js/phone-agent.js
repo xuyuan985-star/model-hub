@@ -69,7 +69,10 @@
       var o = { role: m.role, content: m.untrusted ? sealData(m.content, m.source) : (Array.isArray(m.content) ? m.content : String(m.content == null ? '' : m.content)) };
       if (m.tool_call_id) o.tool_call_id = m.tool_call_id;
       if (m.name) o.name = m.name;
-      if (m.tool_calls) o.tool_calls = m.tool_calls;
+      if (m.tool_calls) {
+        o.tool_calls = m.tool_calls;
+        if (typeof m.reasoning_content === 'string') o.reasoning_content = m.reasoning_content;
+      }
       return o;
     });
   }
@@ -368,6 +371,15 @@
       f.name === 'run' ? args.skill || (Array.isArray(args.steps) ? args.steps.length + ' 步' : '') : '';
     return toolNames[f.name] + (subject ? ' · ' + String(subject).slice(0,48) : '');
   }
+  function notifyStage(stage) {
+    if (!st.lookupOnly && has('phoneTaskProgress')) {
+      try { N.phoneTaskProgress(st.step || 0, stage); } catch (e) {}
+    }
+  }
+  function statusFallback() {
+    if (has('phoneTaskVisible') && !N.phoneTaskVisible()) return '通知已关闭，回到 AI 工作可暂停或停止任务。';
+    return '';
+  }
   function report(phase) {
     var c = st.chat;
     if (!c) return;
@@ -461,7 +473,7 @@
     }
     c.begun = true; c.request = ''; clearTimeout(c.timer);
     c.previousGoal = st.goal; st.goal = c.goal;
-    c.note = ''; report('开始执行');
+    c.note = st.lookupOnly ? '' : statusFallback(); report('开始执行');
     if(c.work){
       st.step=1;
       Promise.resolve().then(function(){
@@ -533,6 +545,7 @@
         toast(begun.ok && !begun.isError ? '无法绑定当前会话的审批，已停止' : begun.error || begun.text || '无法开始手机任务'); return false;
       }
     }
+    if (!st.lookupOnly && statusFallback()) toast(statusFallback());
     st.goal = goal; save();
     st.tools = tools;
     st.running = true; st.stopping = false; st.busy = false; st.step = 0; st.roundSnap = null;
@@ -581,7 +594,7 @@
     if (st.lookupOnly && st.step) opt.tools = [];
     var owner = st.messages;
     if (deferTask(owner, round)) return;
-    st.busy = true; report('模型正在分析结果'); renderIsland();
+    st.busy = true; notifyStage(1); report('模型正在分析结果'); renderIsland();
     Ch.completeMessages(outboundMessages(), opt).then(function (r) {
       if (owner !== st.messages || !st.running) return;
       st.busy = false;
@@ -594,7 +607,10 @@
       if (st.chat) account(st.chat,r);
       var msg = r.message, calls = normalizeCalls(msg.tool_calls);
       var rec = { role: 'assistant', content: msg.content || '' };
-      if (calls.length) rec.tool_calls = calls;
+      if (calls.length) {
+        rec.tool_calls = calls;
+        if (typeof msg.reasoning_content === 'string') rec.reasoning_content = msg.reasoning_content;
+      }
       st.messages.push(rec);
       if (msg.content) addLog('model', '模型', msg.content);
       if (!calls.length) return finish(msg.content ? '' : '模型没有再给动作，本轮结束。', msg.content ? 'done' : '');
@@ -639,7 +655,7 @@
       args = JSON.stringify({query:query});
     }
     st.step++;
-    report('正在' + titleFor(tc));
+    notifyStage(2); report('正在' + titleFor(tc));
     var p = runNative(name,args).then(function(out) {
       if (!st.running || owner !== st.messages) return null;
       return out && out.confirmId ? confirmChain(out, name, 0) : out;
@@ -854,7 +870,7 @@
         body: out.confirmBody || out.text || '', detail: out.confirmDetail || '', resolve: resolve, timer: 0,
         round: out.confirmRound === true, handoff: handoff, ttl: handoff ? HANDOFF_MS : CONFIRM_MS
       };
-      st.confirm = card;
+      st.confirm = card; notifyStage(3);
       // 定时器只认自己这张卡：卡已经结清 / 被换掉之后到点，不许再回传原生
       card.timer = setTimeout(function () { if (st.confirm === card) decide('cancel', true); }, handoff ? HANDOFF_MS + HANDOFF_GRACE_MS : CONFIRM_MS);
       renderConfirm();
@@ -883,6 +899,7 @@
     } catch (e3) {}
     try { renderConfirm(); } catch (e4) {}
     try { renderIsland(); } catch (e5) {}
+    if (st.running) notifyStage(2);
     try { c.resolve({ decision: decision, reply: reply, timeout: !!timeout, handoff: !!c.handoff }); } catch (e6) {}
     return true;
   }
@@ -912,7 +929,8 @@
   function confirmHtml(c) {
     return '<div class="pa-cf-mask"></div>' +
       '<div class="pa-cf' + (c.handoff ? ' is-handoff' : '') + '" role="alertdialog" aria-modal="true" aria-labelledby="paCfT">' +
-      '<div class="pa-cf-hd"><i class="pa-seal">' + (c.handoff ? '接' : '批') + '</i><b id="paCfT">' + esc(c.title) + '</b></div>' +
+      '<small class="pa-cf-state">' + (c.handoff ? '等待手动处理' : c.round ? '手机助手 · 等待授权' : '手机助手 · 此步需单独确认') + '</small>' +
+      '<div class="pa-cf-hd"><b id="paCfT">' + esc(c.title) + '</b></div>' +
       (c.body ? '<p class="pa-cf-body">' + esc(c.body) + '</p>' : '') +
       (c.detail ? '<pre class="pa-cf-detail">' + esc(c.detail) + '</pre>' : '') +
       (c.round ? approvalButton() + '<p class="pa-cf-tip">审批变更从下一步生效，当前操作仍需确认。</p>' : '') +

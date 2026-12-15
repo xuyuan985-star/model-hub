@@ -16,7 +16,7 @@
   font-family: var(--sans);
 }
 .ch[hidden] { display: none; }
-.ch.out { opacity:0; pointer-events:none; transition:opacity 170ms ease; }
+.ch.out { pointer-events:none; }
 
 body.ch-open { overflow: hidden; }
 /* 全局 #toast 在 app.css 里是 z-index 20，会被对话层（38）整层盖住：对话层开着时抬到 46，且不拦点击
@@ -569,10 +569,8 @@ body.ch-open #page { overflow: hidden; }
   left: 0; top: 0; right: 0; bottom: 0;
   z-index: 4;
   background: var(--mask);
-  opacity: 0;
-  transition: opacity 180ms ease;
 }
-.ch-mask:not([hidden]) { opacity: 1; }
+.ch-mask:not(.on), .ch-sub:not(.on) { pointer-events:none; }
 .ch-mask[hidden] { display: none; }
 .ch-sub {
   position: absolute;
@@ -585,12 +583,8 @@ body.ch-open #page { overflow: hidden; }
   background: var(--surface);
   border-top: 1px solid var(--line);
   border-radius: 14px 14px 0 0;
-  transform: translateY(16px);
-  opacity: 0;
-  transition: transform 180ms ease, opacity 180ms ease;
 }
 .ch-sub[hidden] { display: none; }
-.ch-sub:not([hidden]) { transform: translateY(0); opacity: 1; }
 .ch-sub h2 { margin: 0 0 10px; font: 700 16px var(--serif); color: var(--ink); }
 .ch-sub .mut { color: var(--ink2); font-size: 12.5px; line-height: 1.55; }
 .ch-sub .bad { color: var(--zhu); }
@@ -1026,8 +1020,6 @@ body.ch-open #page { overflow: hidden; }
 .ch-fbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- 层内衔接（只动 transform / opacity，140–200ms，fill-mode 只用 backwards） ---------- */
-.ch-sub:not([hidden]).leaving { transform: translateX(-18px); opacity: 0; }
-.ch-mask:not([hidden]).leaving { opacity: 0; }
 /* ③ 新消息进场：stagger 由 chat.js 写 animation-delay（单项 ≤20ms、总上限 120ms）；历史消息不带 .in，不 stagger */
 .ch-msg.in { animation: chMsgIn 180ms cubic-bezier(.22, 1, .36, 1) backwards; }
 @keyframes chMsgIn {

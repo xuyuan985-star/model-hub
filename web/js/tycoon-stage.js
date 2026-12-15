@@ -392,15 +392,25 @@
       ctx.fill();
 
       if (!sst.owned) {
+        var rec = getImg('assets/tycoon/shop_' + sh.arch + '.png');
+        var ready = distUnlocked && getStateFn().gold >= sh.buyCost;
+        if (rec.ok) {
+          ctx.save();
+          ctx.globalAlpha = ready ? .92 : distUnlocked ? .56 : .31;
+          ctx.drawImage(getTintedShop(sh.arch, distId, rec.img), r.x + 5, r.y + r.h - r.w * .78, r.w - 10, r.w * .78);
+          ctx.restore();
+        }
         // 通透二次元待建空地蓝图（自然融入石板路面，不遮挡插画美感）
-        roundBox(ctx, r.x + 10, r.y + r.h - 48, r.w - 20, 44, 14, isNight ? 'rgba(20,24,52,0.74)' : 'rgba(255,252,248,0.86)', isNight ? 'rgba(129,140,248,0.88)' : 'rgba(236,72,153,0.60)', 2);
+        roundBox(ctx, r.x + 10, r.y + r.h - 48, r.w - 20, 44, 14, isNight ? '#181936' : '#fffbf5', isNight ? 'rgba(129,140,248,0.88)' : 'rgba(236,72,153,0.60)', 2);
         ctx.fillStyle = isNight ? '#f8fafc' : '#2b2342';
-        ctx.font = '700 12.5px ' + FONT_UI;
+        ctx.font = '700 14px ' + FONT_UI;
         ctx.textAlign = 'center';
-        ctx.fillText(sh.name, cx, r.y + r.h - 28);
-        ctx.font = '700 10.5px ' + FONT_UI;
-        ctx.fillStyle = distUnlocked ? '#ec4899' : '#94a3b8';
-        ctx.fillText(distUnlocked ? '🔨 点击盘下开业' : '🔒 解锁街区可建', cx, r.y + r.h - 11);
+        ctx.fillText(sh.name, cx, r.y + r.h - 28, r.w - 28);
+        ctx.font = '700 12.5px ' + FONT_UI;
+        ctx.fillStyle = ready ? (isNight ? '#60ffcf' : '#007759') : isNight ? '#ffbfdb' : '#913452';
+        var price = sh.buyCost >= 1e8 ? +(sh.buyCost/1e8).toFixed(2)+'亿' :
+          sh.buyCost >= 1e4 ? +(sh.buyCost/1e4).toFixed(2)+'万' : sh.buyCost;
+        ctx.fillText(distUnlocked ? (ready ? '可开业 · ' : '开业 ') + price + ' 金' : '街区待解锁', cx, r.y + r.h - 11);
         return;
       }
 
@@ -452,9 +462,9 @@
       var nameW = Math.min(r.w + 14, Math.max(98, sh.name.length * 12.5 + 22));
       roundBox(ctx, cx - nameW / 2, r.y + r.h - 7, nameW, 21, 10.5, 'rgba(255,255,255,0.96)', sh.roof, 1.8);
       ctx.fillStyle = '#2b2342';
-      ctx.font = '700 11.5px ' + FONT_UI;
+      ctx.font = '700 13px ' + FONT_UI;
       ctx.textAlign = 'center';
-      ctx.fillText(sh.name, cx, r.y + r.h + 7.5);
+      ctx.fillText(sh.name, cx, r.y + r.h + 7.5, nameW - 9);
 
       // 屋顶角标：等级徽章 + 揽客气泡
       roundBox(ctx, r.x + r.w - 46, drawY + 5, 46, 19, 9.5, sst.level >= 10 ? '#ec4899' : '#2b2342', '#fff', 1.6);
@@ -732,6 +742,10 @@
       unmount: function () {
         if (raf) { cancelAnimationFrame(raf); raf = 0; }
         canvas = null; ctx = null;
+      },
+      centerOf: function (district, index) {
+        var r = getSlots(district)[index];
+        return (r.x + r.w / 2) / W;
       },
       hitShop: hitShop,
       hitInteractive: hitInteractive,

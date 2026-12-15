@@ -121,11 +121,25 @@
   };
   var prior=w.__permResult;
   w.__permResult=function(id,ok){if(root&&awaiting===id)result(id);else if(prior)prior(id,ok);};
-  w.AccessGuide={open:function(){open();}};
-  try{
-    if(n.guideAvailable()===true){
-      var state=read();
-      if(!state||!state.done)open(state);
-    }
-  }catch(e){}
+  function offer(page){
+    try{if(!n.guideAvailable()||root||(read()||{}).done||!page||page.querySelector('.ws-welcome'))return;}catch(_){return;}
+    var box=d.createElement('aside');
+    box.className='ws-welcome';
+    box.innerHTML='<button data-start="try"><b>第一次用 AI？试做清单　›</b><small>在本机体验，不用开权限</small></button>'+
+      '<button data-start="permissions">权限用途</button><button data-start="skip">跳过</button>';
+    page.prepend(box);
+    box.onclick=function(e){
+      var btn=e.target.closest('[data-start]');if(!btn)return;
+      box.remove();
+      if(btn.dataset.start==='permissions')return open(read());
+      stage={done:true};save();
+      if(btn.dataset.start==='try'){
+        d.querySelector('#tabs [data-tab=chat]').click();
+        var sample=d.querySelector('.ch-body [data-ws=sample]');
+        if(sample)sample.click();
+      }
+    };
+  }
+  w.AccessGuide={open:function(){open();},offer:offer};
+  offer(d.querySelector('#page'));
 })(window,document);

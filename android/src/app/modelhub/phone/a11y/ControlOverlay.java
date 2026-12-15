@@ -879,16 +879,17 @@ public final class ControlOverlay {
         String text = body == null ? "" : body;
         if (detail != null && !detail.isEmpty()) text = text + (text.isEmpty() ? "" : "\n") + detail;
         ScrollView scroller = new ScrollView(context);
-        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setVerticalScrollBarEnabled(true);
         TextView bodyView = label(text, 15, TEXT, false);
-        bodyView.setMaxLines(8);
-        bodyView.setEllipsize(TextUtils.TruncateAt.END);
+        bodyView.setLineSpacing(dp(3), 1f);
+        bodyView.measure(View.MeasureSpec.makeMeasureSpec(Math.max(dp(80), width - dp(48)), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         scroller.addView(bodyView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(dp(canAllowRound ? 110 : 150), area.height / 3));
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(bodyView.getMeasuredHeight(), Math.min(dp(150), area.height / 4)));
         bodyParams.topMargin = dp(8);
-        box.addView(scroller, bodyParams);
+        if (!text.isEmpty()) box.addView(scroller, bodyParams);
 
         final long armedAt = SystemClock.uptimeMillis() + ARM_MS;
         final long deadline = SystemClock.uptimeMillis() + timeoutMs;
@@ -967,13 +968,20 @@ public final class ControlOverlay {
 
     private String headText(long ms) {
         long seconds = Math.max(0L, (ms + 999L) / 1000L);
-        return "灵搭 · " + seconds + " 秒后自动取消";
+        return "手机助手 · 等待确认 · " + seconds + " 秒后自动取消";
     }
 
     private TextView confirmButton(String text, int color, final long armedAt,
                                    final Pending pending, final String decision) {
         TextView button = label(text, 15, color, true);
-        button.setPadding(dp(10), dp(11), dp(10), dp(11));
+        button.setPadding(dp(8), dp(9), dp(8), dp(9));
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(44));
+        if ("once".equals(decision)) button.setBackground(rounded(0xFF3557B5, 12));
+        LinearLayout.LayoutParams sizes = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sizes.leftMargin = dp(3);
+        button.setLayoutParams(sizes);
         button.setFilterTouchesWhenObscured(true);
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {

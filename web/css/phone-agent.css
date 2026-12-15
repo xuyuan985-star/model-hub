@@ -565,3 +565,11 @@ button.pa-row:active { background: var(--surface-2); transform: scale(.99); opac
     transition: none !important;
   }
 }
+
+.pa-cf-wrap{align-items:flex-end;padding:12px 12px max(12px,env(safe-area-inset-bottom))}
+.pa-cf-wrap .pa-cf{max-height: min(76vh,530px);border-radius:22px;overscroll-behavior:contain}
+.pa-cf-state{display:block;color:var(--dian);font:600 12px/1.5 var(--sans);margin-bottom:5px}
+.pa-cf-hd b{font:700 17px/1.45 var(--sans);overflow-wrap:anywhere}
+.pa-cf-body{font-size:15px;overflow-wrap:anywhere}
+.pa-cf-btns{position:sticky;bottom:-14px;background:var(--surface);padding:6px 0 10px}
+.pa-cf-btns .btn{min-height:44px;padding-inline:4px;font-size:14px}
