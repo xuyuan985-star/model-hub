@@ -174,7 +174,30 @@
     { id: 'sakura', name: '樱花通学街', sub: '学园烟火与治愈日常', unlockCost: 0, reqPrev: 0, accent: '#ff5c8d', particle: 'sakura' },
     { id: 'akiba', name: '秋叶霓虹街', sub: '二次元圣地与偶像狂欢', unlockCost: 11510, reqPrev: 5, accent: '#38bdf8', particle: 'neon' },
     { id: 'harajuku', name: '原宿潮玩大道', sub: '洛丽塔甜点与街头时尚', unlockCost: 364948, reqPrev: 5, accent: '#a855f7', particle: 'sakura' },
-    { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' }
+    { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
+    { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' }
+  ];
+
+  // 第五街区「星光炼金茶吧」原料与隐藏配方图鉴（10种秘制特调）
+  var LANTERN_INGS = [
+    { id: 'sakura', icon: '🌸', name: '樱瓣露' },
+    { id: 'moon', icon: '🌙', name: '月光蜜' },
+    { id: 'star', icon: '⭐', name: '星尘糖' },
+    { id: 'matcha', icon: '🍵', name: '宇治茶' },
+    { id: 'berry', icon: '🍓', name: '雪顶莓' },
+    { id: 'crystal', icon: '🔮', name: '紫晶冰' }
+  ];
+  var LANTERN_RECIPES = [
+    { key: 'berry+moon+sakura', icon: '🍧', name: '初恋樱月雪冰', tier: 2, desc: '甜香四溢 · 全街 60s 营收 +45%', buff: 0.45, reward: 'gold' },
+    { key: 'matcha+moon+sakura', icon: '🍵', name: '京都夜樱玉露', tier: 2, desc: '古韵回甘 · 热力 +45% + 伴手礼', buff: 0.35, reward: 'gift' },
+    { key: 'crystal+moon+star', icon: '🌌', name: '银河星海特调', tier: 3, desc: '传说配方！全街 75s +60% + 礼券', buff: 0.60, reward: 'voucher' },
+    { key: 'berry+sakura+star', icon: '🧁', name: '星樱草莓芭菲', tier: 2, desc: '少女爆款 · 全街 60s +40% + 金币', buff: 0.40, reward: 'gold' },
+    { key: 'crystal+matcha+star', icon: '🧪', name: '翠星炼金灵露', tier: 3, desc: '秘境珍饮！全街 75s +55% + 奇物盒', buff: 0.55, reward: 'box' },
+    { key: 'berry+crystal+moon', icon: '🍷', name: '紫夜莓果月酿', tier: 2, desc: '微醺佳酿 · 全街 60s +45% + 情报卡', buff: 0.45, reward: 'intel' },
+    { key: 'matcha+sakura+star', icon: '🍡', name: '流萤抹茶团子饮', tier: 2, desc: '祭典名物 · 伴手礼×1 + 全街 +35%', buff: 0.35, reward: 'gift' },
+    { key: 'crystal+sakura+star', icon: '✨', name: '幻樱星晶苏打', tier: 3, desc: '闪耀特饮！全街 75s +55% + 礼券', buff: 0.55, reward: 'voucher' },
+    { key: 'berry+matcha+moon', icon: '🍮', name: '月影宇治莓布丁', tier: 2, desc: '丝滑甜点 · 丰厚金币 + 全街 +40%', buff: 0.40, reward: 'gold' },
+    { key: 'crystal+matcha+moon', icon: '🏮', name: '灯会夜岚长明茶', tier: 3, desc: '镇街绝品！全街 90s +65% + 奇物盒', buff: 0.65, reward: 'box' }
   ];
 
   // ★ 等级里程碑：每 25 级一档，扩到 Lv250（档位骨架已定，倍率待 econ 终稿替换）。
@@ -460,6 +483,8 @@
     STREET_EVENTS: STREET_EVENTS,
     // 资产回本节奏常量（sim.js 优先读这里，缺省才回落到它自己的 58 / 1.29）
     PAYBACK_BASE_SEC: PAYBACK_BASE_SEC,
-    PAYBACK_GROW: PAYBACK_GROW
+    PAYBACK_GROW: PAYBACK_GROW,
+    LANTERN_INGS: LANTERN_INGS,
+    LANTERN_RECIPES: LANTERN_RECIPES
   };
 })(window);

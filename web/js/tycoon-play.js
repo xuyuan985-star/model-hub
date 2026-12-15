@@ -63,6 +63,18 @@
       { id: 'ev_clinic', icon: '🏥', name: '幽巷诊所', desc: '白大褂的老板娘递来一杯温热的药茶。', opts: [
         { label: '💊 花 3 名声 · 回复 30% 生命', cost: 3, effects: [{ t: 'heal', v: 0.30 }] },
         { label: '🍀 花 2 名声 · 寻宝 +4', cost: 2, effects: [{ t: 'luck', v: 4 }] }
+      ] },
+      { id: 'ev_fox', icon: '🦊', name: '狐火神社祈愿', desc: '石阶尽头的赤红鸟居亮起狐火，风铃轻响。', opts: [
+        { label: '🔥 虔诚参拜 · 连击 +2 且 战力 +3', cost: 2, effects: [{ t: 'combo', v: 2 }, { t: 'power', v: 3 }] },
+        { label: '🎐 摇动御神签 · 名声 +6', cost: 0, effects: [{ t: 'renown', v: 6 }] }
+      ] },
+      { id: 'ev_books', icon: '📜', name: '深夜旧书摊', desc: '摊主从纸箱底翻出一本泛黄的夜巡手札。', opts: [
+        { label: '🔭 研读手札 · 洞察下层 + 寻宝 +3', cost: 2, effects: [{ t: 'scout', v: 1 }, { t: 'luck', v: 3 }] },
+        { label: '🛡️ 换取护身符 · 生命上限 +15', cost: 3, effects: [{ t: 'hp', v: 15 }] }
+      ] },
+      { id: 'ev_fortune', icon: '🔮', name: '夜樱占卜屋', desc: '水晶球映出樱瓣轨迹，少女微笑着翻开塔罗牌。', opts: [
+        { label: '✨ 抽取星辰牌 · 战力 +4 & 回复 15% 生命', cost: 3, effects: [{ t: 'power', v: 4 }, { t: 'heal', v: 0.15 }] },
+        { label: '🌙 听一句箴言 · 免费名声 +5', cost: 0, effects: [{ t: 'renown', v: 5 }] }
       ] }
     ]
   };
@@ -482,7 +494,7 @@
     return true;
   }
 
-  function act(kind) {
+  function act(kind, timingBonus) {
     var d = ensurePlay();
     if (!d) return null;
     var run = d.run;
@@ -491,6 +503,7 @@
     if (!node || node.done) return null;
     var k = String(kind == null ? '' : kind);
     var res = null;
+    var tb = timingBonus || { oddsAdd: 0, mult: 1, tag: '' };
 
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
       if (k === 'skip') {
@@ -508,16 +521,16 @@
       }
       if (k !== 'hard' && k !== 'smart') return null;
       if (k === 'hard') {
-        var hc = CFG.winChance(run.power, node.diff);
+        var hc = clamp(0.15, 0.98, CFG.winChance(run.power, node.diff) + (tb.oddsAdd || 0));
         if (runRand(run) < hc) {
-          var gainH = Math.round(node.renown * CFG.hardReward * (1 + run.combo * CFG.comboRewardStep));
+          var gainH = Math.round(node.renown * CFG.hardReward * (1 + run.combo * CFG.comboRewardStep) * (tb.mult || 1));
           run.renown += gainH;
           run.combo = Math.min(CFG.comboCap, run.combo + 1);
           if (run.winPwr < CFG.powerGrowCap) {
             var pg = Math.min(CFG.winPowerGain, CFG.powerGrowCap - run.winPwr);
             run.power += pg; run.winPwr += pg;
           }
-          res = { ok: true, act: 'hard', win: true, gain: gainH, note: '硬闯成功！名声 +' + gainH };
+          res = { ok: true, act: 'hard', win: true, gain: gainH, note: (tb.tag ? tb.tag + ' ' : '') + '硬闯成功！名声 +' + gainH };
         } else {
           var dmgH = Math.max(1, Math.round(run.hpMax * CFG.loseHpMul));
           run.hp = Math.max(0, run.hp - dmgH);
@@ -525,11 +538,11 @@
           res = { ok: false, act: 'hard', win: false, damage: dmgH, note: '硬闯失败…生命 -' + dmgH };
         }
       } else {
-        var sc = CFG.smartChance(run.luck, node.diff);
+        var sc = clamp(0.20, 0.98, CFG.smartChance(run.luck, node.diff) + (tb.oddsAdd || 0));
         if (runRand(run) < sc) {
-          var gainS = Math.round(node.renown * CFG.smartReward);
+          var gainS = Math.round(node.renown * CFG.smartReward * (tb.mult || 1));
           run.renown += gainS;
-          res = { ok: true, act: 'smart', win: true, gain: gainS, note: '智取成功，名声 +' + gainS };
+          res = { ok: true, act: 'smart', win: true, gain: gainS, note: (tb.tag ? tb.tag + ' ' : '') + '智取成功，名声 +' + gainS };
         } else {
           var dmgS = Math.max(1, Math.round(run.hpMax * CFG.smartFailHpMul));
           run.hp = Math.max(0, run.hp - dmgS);
@@ -778,6 +791,103 @@
   // ==================== 全屏层 ====================
   var layer = null;
   var opened = false, seg = 'dive', titleMode = false, pickerSlot = null, lastResult = null;
+  var timingState = null;
+
+  function stopTiming() {
+    if (timingState && timingState.raf) { cancelAnimationFrame(timingState.raf); timingState.raf = 0; }
+    if (timingState && timingState.autoT) { clearTimeout(timingState.autoT); timingState.autoT = 0; }
+    timingState = null;
+  }
+
+  function startTimingClash(actType) {
+    stopTiming();
+    var slot = doc.getElementById('p2TimingSlot');
+    var acts = doc.getElementById('p2ActBtns');
+    if (!slot) { act(actType); return; }
+    if (acts) acts.style.display = 'none';
+    slot.innerHTML =
+      '<div class="p2-timing-box">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:900;color:#fde047;">' +
+          '<span>' + (actType === 'hard' ? '⚔️ 连携强攻判定' : '🍀 奇谋破局判定') + '</span>' +
+          '<span>命中金区 +18%胜率 · 1.35×名声!</span>' +
+        '</div>' +
+        '<div class="p2-timing-track" id="p2TimingTrack">' +
+          '<div class="p2-timing-great"></div>' +
+          '<div class="p2-timing-perf">★CRIT★</div>' +
+          '<i class="p2-timing-pin" id="p2TimingPin"></i>' +
+        '</div>' +
+        '<button type="button" class="ty-btn ' + (actType === 'hard' ? 'pink' : 'cyan') + '" style="min-height:48px;font-size:15px;" data-p2="timing-strike">⚡ 瞬间定格出招！</button>' +
+      '</div>';
+    sfx('charge', 2);
+    timingState = { actType: actType, pos: 6, dir: 1, spd: 132, lastTs: 0, raf: 0, autoT: 0, done: false };
+    function stepT(ts) {
+      if (!timingState || timingState.done) return;
+      var dt = timingState.lastTs ? Math.min(0.05, (ts - timingState.lastTs) / 1000) : 0.016;
+      timingState.lastTs = ts;
+      timingState.pos += timingState.dir * timingState.spd * dt;
+      if (timingState.pos >= 95) { timingState.pos = 95; timingState.dir = -1; }
+      else if (timingState.pos <= 5) { timingState.pos = 5; timingState.dir = 1; }
+      var pin = doc.getElementById('p2TimingPin');
+      var trk = doc.getElementById('p2TimingTrack');
+      if (pin && trk) {
+        var tw = trk.clientWidth || 300;
+        pin.style.transform = 'translate3d(' + (tw * timingState.pos / 100).toFixed(1) + 'px,0,0)';
+      }
+      timingState.raf = requestAnimationFrame(stepT);
+    }
+    timingState.raf = requestAnimationFrame(stepT);
+    timingState.autoT = setTimeout(function () {
+      if (timingState && !timingState.done) finishTimingStrike();
+    }, 2800);
+  }
+
+  function finishTimingStrike() {
+    if (!timingState || timingState.done) return;
+    var st = timingState;
+    st.done = true;
+    if (st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; }
+    if (st.autoT) { clearTimeout(st.autoT); st.autoT = 0; }
+    var p = st.pos;
+    var bonus = (p >= 41 && p <= 59)
+      ? { oddsAdd: 0.18, mult: 1.35, tag: '🌟完美连携!' }
+      : (p >= 26 && p <= 74)
+        ? { oddsAdd: 0.08, mult: 1.15, tag: '✨绝赞时机!' }
+        : { oddsAdd: 0, mult: 1.0, tag: '' };
+    var arena = doc.getElementById('p2Arena');
+    if (arena) {
+      arena.classList.add('lunge');
+      var beam = doc.createElement('div');
+      beam.className = 'p2-slash-beam' + (st.actType === 'smart' ? ' smart' : '');
+      arena.appendChild(beam);
+    }
+    var foeCard = doc.getElementById('p2FoeCard');
+    if (foeCard) {
+      var fxOv = doc.createElement('div');
+      fxOv.className = 'p2-clash-fx' + (st.actType === 'smart' ? ' smart' : '');
+      fxOv.innerHTML = '<b>' + (bonus.tag || (st.actType === 'hard' ? '⚔️ 强攻出击！' : '🍀 奇谋发动！')) + '</b>';
+      foeCard.appendChild(fxOv);
+    }
+    sfx(bonus.oddsAdd >= 0.18 ? 'burst' : 'claim', bonus.oddsAdd >= 0.18 ? 3 : 2);
+    w.setTimeout(function () {
+      timingState = null;
+      act(st.actType, bonus);
+    }, 360);
+  }
+
+  function viewArena(run, foeIcon, foeLabel, isBoss) {
+    var allies = '';
+    var pKeys = (run && run.party && run.party.length) ? run.party : [];
+    for (var i = 0; i < pKeys.length && i < 3; i++) {
+      var c = getCard(pKeys[i]);
+      if (c) allies += '<div class="p2-arena-unit">' + avatarHtml(c) + '</div>';
+    }
+    if (!allies) allies = '<div class="p2-arena-unit"><span class="p2-ava p2-ava-ph">🌙</span></div>';
+    return '<div class="p2-arena' + (isBoss ? ' boss-stage' : '') + '" id="p2Arena">' +
+      '<div class="p2-arena-side ally">' + allies + '</div>' +
+      '<div class="p2-arena-vs"><b>VS</b><span>' + esc(foeLabel || ('第' + run.floor + '层')) + '</span></div>' +
+      '<div class="p2-arena-foe">' + (foeIcon || '🏮') + '</div>' +
+    '</div>';
+  }
 
   function ensureLayer() {
     if (layer) return layer;
@@ -833,6 +943,7 @@
     return true;
   }
   function closeGame() {
+    stopTiming();
     if (!opened) return;
     opened = false;
     savePlay();
@@ -881,28 +992,28 @@
   }
 
   function viewMap(d, run) {
-    var html = '<div class="p2-map">' + viewHud(run);
-    html += '<div class="ty-sec-title">🌙 第 ' + run.floor + ' / ' + CFG.floors + ' 层 · 选择路线</div>';
-    if (run.scoutFloor >= run.floor) html += '<div class="ty-subbox sky">🔭 街巷情报生效：已显示本层胜率预估</div>';
-    html += '<div class="p2-nodes">';
+    var html = '<div class="p2-map">' + viewHud(run) + viewArena(run, run.floor >= CFG.floors ? '👑' : '🏮', run.floor >= CFG.floors ? '最终首领' : '前方岔路', run.floor >= CFG.floors);
+    html += '<div class="ty-sec-title">🌙 第 ' + run.floor + ' / ' + CFG.floors + ' 层 · 选择前方幽巷路线</div>';
+    if (run.scoutFloor >= run.floor) html += '<div class="ty-subbox sky">🔭 街巷情报生效：已洞察本层胜率</div>';
+    html += '<div class="p2-nodes' + (run.nodes.length === 1 ? ' single' : '') + '">';
     for (var i = 0; i < run.nodes.length; i++) {
       var node = run.nodes[i];
       var meta = KIND[node.kind] || KIND.fight;
       var odds = '';
       if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
         var sc = run.scoutFloor >= run.floor;
-        odds = '<span class="p2-node-odds">难度 ' + node.diff + ' · 名声 +' + fmt(node.renown) + (sc ? ' · 硬闯 ' + pct(CFG.winChance(run.power, node.diff)) + ' / 智取 ' + pct(CFG.smartChance(run.luck, node.diff)) : '') + '</span>';
+        odds = '<span class="p2-node-odds">难度 ' + node.diff + ' · +' + fmt(node.renown) + '✨' + (sc ? '<br>⚔️' + pct(CFG.winChance(run.power, node.diff)) + ' / 🍀' + pct(CFG.smartChance(run.luck, node.diff)) : '') + '</span>';
       } else if (node.kind === 'treasure') {
-        odds = '<span class="p2-node-odds">名声 +' + fmt(node.renown) + '</span>';
+        odds = '<span class="p2-node-odds">白得 +' + fmt(node.renown) + ' ✨</span>';
       } else if (node.kind === 'shop') {
-        odds = '<span class="p2-node-odds">花 ' + CFG.shopCost + ' 名声 · 回复 ' + Math.round(CFG.shopHealMul * 100) + '% 生命</span>';
+        odds = '<span class="p2-node-odds">-' + CFG.shopCost + '✨ 回' + Math.round(CFG.shopHealMul * 100) + '%❤️</span>';
       } else {
-        odds = '<span class="p2-node-odds">随机奇遇 · 二选一</span>';
+        odds = '<span class="p2-node-odds">二选一奇遇</span>';
       }
       html += '<button type="button" class="p2-node k-' + node.kind + '" style="animation-delay:' + (i * 65) + 'ms;" data-p2="node" data-i="' + i + '">' +
         '<span class="p2-node-ic">' + meta.icon + '</span>' +
-        '<span class="p2-node-main"><b>' + meta.name + '</b><span class="p2-node-sub">' + meta.desc + '</span>' + odds + '</span>' +
-        '<span class="p2-node-go">›</span>' +
+        '<span class="p2-node-main"><b>' + meta.name + '</b><span class="p2-node-sub">' + meta.desc.split('·')[0] + '</span>' + odds + '</span>' +
+        '<span class="p2-node-go">踏入 ›</span>' +
       '</button>';
     }
     html += '</div>';
@@ -921,7 +1032,7 @@
     var node = run.nodes[run.cur];
     if (!node) return viewMap(d, run);
     var meta = KIND[node.kind] || KIND.fight;
-    var html = '<div class="p2-fight">' + viewHud(run);
+    var html = '<div class="p2-fight">' + viewHud(run) + viewArena(run, meta.icon, meta.name, node.kind === 'boss');
     if (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss') {
       var hc = CFG.winChance(run.power, node.diff);
       var sc = CFG.smartChance(run.luck, node.diff);
@@ -931,17 +1042,17 @@
       html += '<div class="ty-card p2-foe' + (node.kind === 'boss' ? ' boss-aura' : '') + '" id="p2FoeCard">' +
         '<div class="p2-foe-hd"><span class="p2-foe-ic">' + meta.icon + '</span><div class="p2-foe-tx"><b>' + meta.name + '</b><span class="ty-muted">' + meta.desc + '</span></div><span class="p2-diff">难度 ' + node.diff + '</span></div>' +
         '<div class="p2-odds">' +
-          '<div class="p2-odds-row"><span>⚔️ 硬闯胜率</span><b>' + pct(hc) + '</b></div>' +
+          '<div class="p2-odds-row"><span>⚔️ 硬闯基础胜率</span><b>' + pct(hc) + '（完美连携 +18%）</b></div>' +
           '<div class="p2-bar-track"><div class="p2-bar-fill hard" style="width:' + (hc * 100).toFixed(1) + '%"></div></div>' +
-          '<div class="p2-odds-row"><span>🍀 智取胜率</span><b>' + pct(sc) + '</b></div>' +
+          '<div class="p2-odds-row"><span>🍀 智取基础胜率</span><b>' + pct(sc) + '（完美连携 +18%）</b></div>' +
           '<div class="p2-bar-track"><div class="p2-bar-fill smart" style="width:' + (sc * 100).toFixed(1) + '%"></div></div>' +
         '</div>' +
-        '<div class="ty-subbox">硬闯成功：名声 +' + fmt(hardGain) + '（连击 ×' + comboMul.toFixed(2) + '）· 失败 −' + Math.round(CFG.loseHpMul * 100) + '% 生命并清空连击<br>智取成功：名声 +' + fmt(smartGain) + ' · 失败 −' + Math.round(CFG.smartFailHpMul * 100) + '% 生命</div>' +
       '</div>';
-      html += '<div class="p2-acts">';
-      html += actButton('hard', 'pink', '⚔️ 硬闯', '胜率 ' + pct(hc) + ' · 名声 +' + fmt(hardGain) + ' · 败 −' + Math.round(CFG.loseHpMul * 100) + '% 生命');
-      html += actButton('smart', 'cyan', '🍀 智取', '胜率 ' + pct(sc) + ' · 名声 +' + fmt(smartGain) + ' · 败 −' + Math.round(CFG.smartFailHpMul * 100) + '% 生命');
-      if (node.kind !== 'boss') html += actButton('skip', 'tonal', '🚶 绕路', '无风险无收益 · 消耗本层强化机会');
+      html += '<div id="p2TimingSlot"></div>';
+      html += '<div class="p2-acts" id="p2ActBtns">';
+      html += actButton('hard', 'pink', '⚔️ 硬闯 · 连携强攻', '基础 ' + pct(hc) + ' · 名声 +' + fmt(hardGain) + ' · 败 −' + Math.round(CFG.loseHpMul * 100) + '%❤️');
+      html += actButton('smart', 'cyan', '🍀 智取 · 奇谋破局', '基础 ' + pct(sc) + ' · 名声 +' + fmt(smartGain) + ' · 败 −' + Math.round(CFG.smartFailHpMul * 100) + '%❤️');
+      if (node.kind !== 'boss') html += actButton('skip', 'tonal', '🚶 绕路避战', '无风险 · 跳过本层强化');
       html += '</div>';
       if (node.kind === 'boss') html += '<div class="ty-muted">首领战不可绕路；失败将按 ' + Math.round(CFG.defeatKeep * 100) + '% 名声结算。</div>';
       html += '</div>';
@@ -988,7 +1099,7 @@
       html += '<button type="button" class="p2-up ty-card" style="animation-delay:' + (i * 85) + 'ms;" data-p2="up" data-i="' + i + '">' +
         '<span class="p2-up-ic">' + esc(u.icon || '✨') + '</span>' +
         '<span class="p2-up-tx"><b>' + esc(u.n || '') + '</b></span>' +
-        '<span class="p2-up-go">›</span>' +
+        '<span class="p2-up-go">选取祝福</span>' +
       '</button>';
     }
     html += '</div>';
@@ -1128,6 +1239,7 @@
   }
 
   function render() {
+    stopTiming();
     if (!opened || !layer) { updateDot(); return; }
     var d = ensurePlay();
     var badgeEl = doc.getElementById('p2Badge');
@@ -1197,17 +1309,14 @@
       return;
     }
     if (k === 'node') { pickNode(Number(el.getAttribute('data-i'))); return; }
+    if (k === 'timing-strike' && timingState && !timingState.done) {
+      finishTimingStrike();
+      return;
+    }
     if (k === 'act') {
       var actType = el.getAttribute('data-act');
-      var foeCard = doc.getElementById('p2FoeCard');
-      if ((actType === 'hard' || actType === 'smart') && foeCard && !foeCard.getAttribute('data-clashing')) {
-        foeCard.setAttribute('data-clashing', '1');
-        var fxOv = doc.createElement('div');
-        fxOv.className = 'p2-clash-fx' + (actType === 'smart' ? ' smart' : '');
-        fxOv.innerHTML = '<b>' + (actType === 'hard' ? '⚔️ 正面强攻！' : '🍀 巧计智取！') + '</b>';
-        foeCard.appendChild(fxOv);
-        sfx(actType === 'hard' ? 'burst' : 'flip', 2);
-        w.setTimeout(function () { act(actType); }, 340);
+      if ((actType === 'hard' || actType === 'smart') && doc.getElementById('p2TimingSlot') && !timingState) {
+        startTimingClash(actType);
         return;
       }
       act(actType);
