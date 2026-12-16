@@ -57,7 +57,7 @@
       },
       hard: {
         id: 'hard', label: '🔥 困难模式', sub: '深渊绯月',
-        hpMul: 2.30, atkMul: 2.05, defMul: 1.65,
+        hpMul: 2.15, atkMul: 2.15, defMul: 1.55,
         renownMul: 1.45, badgeMul: 1.85, voucherMax: 3,
         bossBoxes: 2, bossIntel: 2, bossLanternTk: 2, bossClearGoldSec: 150,
         floorHeal: 0.12,
@@ -308,13 +308,13 @@
 
   // ==================== 7 大妖怪图鉴 ====================
   var MONSTERS = {
-    mob_fox:    { id: 'mob_fox',    kind: 'fight', name: '提灯影妖',     img: 'assets/tycoon/foe_mob.png',    hpMul: 1.00, atkMul: 1.00, defMul: 0.90, intents: [1, 1, 0, 2], tag: '敏捷潜行 · 偏迷雾设伏' },
-    mob_tanuki: { id: 'mob_tanuki', kind: 'fight', name: '铜锣狸侍',     img: 'assets/tycoon/foe_tanuki.png', hpMul: 1.22, atkMul: 0.96, defMul: 1.50, intents: [0, 0, 1, 0], tag: '重甲铁壁 · 偏蓄力猛击' },
-    mob_kappa:  { id: 'mob_kappa',  kind: 'fight', name: '幽水河童术师', img: 'assets/tycoon/foe_kappa.png',  hpMul: 0.96, atkMul: 1.12, defMul: 0.95, intents: [2, 2, 0, 1], tag: '妖术法球 · 偏妖术咏唱' },
-    mob_tengu:  { id: 'mob_tengu',  kind: 'fight', name: '绯羽鸦天狗',   img: 'assets/tycoon/foe_tengu.png',  hpMul: 0.90, atkMul: 1.24, defMul: 0.85, intents: [1, 0, 1, 2], tag: '双扇高速 · 高攻连击' },
-    elite_blade:{ id: 'elite_blade',kind: 'elite', name: '赤瞳剑姬',     img: 'assets/tycoon/foe_elite.png',  hpMul: 1.52, atkMul: 1.22, defMul: 1.28, intents: [0, 1, 2, 0], tag: '中继精英 · 斩击大师' },
-    elite_oni:  { id: 'elite_oni',  kind: 'elite', name: '雷鼓酒吞鬼将', img: 'assets/tycoon/foe_oni.png',    hpMul: 1.72, atkMul: 1.30, defMul: 1.52, intents: [0, 0, 2, 1], tag: '守关精英 · 雷霆重锤' },
-    boss_fox:   { id: 'boss_fox',   kind: 'boss',  name: '绯月狐仙',     img: 'assets/tycoon/foe_boss.png',   hpMul: 1.72, atkMul: 1.30, defMul: 1.38, intents: [2, 0, 1, 2], tag: '双阶段首领 · 绯月真身' }
+    mob_fox:    { id: 'mob_fox',    kind: 'fight', name: '提灯影妖',     img: 'assets/tycoon/foe_mob.png',    hpMul: 1.00, atkMul: 1.00, defMul: 0.90, armor: 2, intents: [1, 1, 0, 2], tag: '敏捷潜行 · 偏迷雾设伏' },
+    mob_tanuki: { id: 'mob_tanuki', kind: 'fight', name: '铜锣狸侍',     img: 'assets/tycoon/foe_tanuki.png', hpMul: 1.22, atkMul: 0.96, defMul: 1.50, armor: 3, intents: [0, 0, 1, 0], tag: '重甲铁壁 · 偏蓄力猛击' },
+    mob_kappa:  { id: 'mob_kappa',  kind: 'fight', name: '幽水河童术师', img: 'assets/tycoon/foe_kappa.png',  hpMul: 0.96, atkMul: 1.12, defMul: 0.95, armor: 2, intents: [2, 2, 0, 1], tag: '妖术法球 · 偏妖术咏唱' },
+    mob_tengu:  { id: 'mob_tengu',  kind: 'fight', name: '绯羽鸦天狗',   img: 'assets/tycoon/foe_tengu.png',  hpMul: 0.90, atkMul: 1.24, defMul: 0.85, armor: 2, intents: [1, 0, 1, 2], tag: '双扇高速 · 高攻连击' },
+    elite_blade:{ id: 'elite_blade',kind: 'elite', name: '赤瞳剑姬',     img: 'assets/tycoon/foe_elite.png',  hpMul: 1.52, atkMul: 1.22, defMul: 1.28, armor: 3, intents: [0, 1, 2, 0], tag: '中继精英 · 斩击大师' },
+    elite_oni:  { id: 'elite_oni',  kind: 'elite', name: '雷鼓酒吞鬼将', img: 'assets/tycoon/foe_oni.png',    hpMul: 1.72, atkMul: 1.30, defMul: 1.52, armor: 4, intents: [0, 0, 2, 1], tag: '守关精英 · 雷霆重锤' },
+    boss_fox:   { id: 'boss_fox',   kind: 'boss',  name: '绯月狐仙',     img: 'assets/tycoon/foe_boss.png',   hpMul: 1.72, atkMul: 1.30, defMul: 1.38, armor: 4, intents: [2, 0, 1, 2], tag: '双阶段首领 · 绯月真身' }
   };
   var NORMAL_MON_IDS = ['mob_fox', 'mob_tanuki', 'mob_kappa', 'mob_tengu'];
 
@@ -326,9 +326,11 @@
   }
 
   var INTENTS = [
-    { id: 'smash',  icon: '💢', name: '蓄力猛击', counter: 'guard', atkMul: 1.55, hint: '敌方蓄力重击（1.55×伤）！用「🛡️ 护阵反击」可减伤85%并弹反高额反伤！' },
-    { id: 'ambush', icon: '🌫️', name: '迷雾设伏', counter: 'rush',  atkMul: 1.15, hint: '敌方隐入迷雾（闪避非突袭）！用「⚡ 破阵突袭」可破雾必暴击并破甲！' },
-    { id: 'hex',    icon: '🔮', name: '妖术咏唱', counter: 'feint', atkMul: 1.28, hint: '敌方正在咏唱穿甲妖术！用「🍀 灵巧打断」可直接眩晕敌人使其本回合无法攻击！' }
+    { id: 'smash',  icon: '💢', name: '蓄力猛击', counter: 'guard', atkMul: 1.55, hint: '敌方蓄力重击（1.55×伤）！用「🛡️ 护阵反击」可减伤85%并弹反高额反伤！', hardHint: '敌方架起高额猛击姿态（未防御将被破甲 55%）。' },
+    { id: 'ambush', icon: '🌫️', name: '迷雾设伏', counter: 'rush',  atkMul: 1.15, hint: '敌方隐入迷雾（闪避非突袭）！用「⚡ 破阵突袭」可破雾必暴击并破甲！', hardHint: '敌方遁入迷雾，非突袭类招式伤害大幅削减。' },
+    { id: 'hex',    icon: '🔮', name: '妖术咏唱', counter: 'feint', atkMul: 1.28, hint: '敌方正在咏唱穿甲妖术！用「🍀 灵巧打断」可直接眩晕敌人使其本回合无法攻击！', hardHint: '敌方咏唱穿甲妖术（命中将吸取 1 格必杀能量并消减连击）。' },
+    { id: 'charge', icon: '🔥', name: '妖力聚变', counter: 'rush',  atkMul: 0.0,  hint: '敌方正在蓄能聚变！', hardHint: '本回合不攻击并展开聚变护盾——击碎护盾可强行眩晕并触发 2 回合【破防虚弱】，否则下回合释放☠️灭世灾厄！' },
+    { id: 'nuke',   icon: '☠️', name: '灭世灾厄', counter: 'guard', atkMul: 2.85, hint: '敌方释放灭世灾厄！', hardHint: '聚变完成！将释放 2.85× 贯穿灾厄（穿透普通防御 70%），需以超频护阵硬抗或必杀压制！' }
   ];
 
   var KIND = {
@@ -506,11 +508,18 @@
           def: Math.max(1, Math.round(num(n.def, fs.def))),
           renown: Math.max(0, Math.round(num(n.renown, floor * CFG.renownPerFloorMul * diffCfgOf(diff).renownMul))),
           ev: Math.max(0, Math.floor(num(n.ev, 0))),
-          intent: clampInt(num(n.intent, (floor + i) % 3), 0, 2),
+          intent: clampInt(num(n.intent, (floor + i) % 3), 0, INTENTS.length - 1),
           turn: Math.max(1, Math.floor(num(n.turn, 1))),
           bossPhase: k === 'boss' ? clampInt(num(n.bossPhase, 1), 1, 2) : 1,
           bossTurn: Math.max(0, Math.floor(num(n.bossTurn, 0))),
           lastStun: !!n.lastStun,
+          armorMax: Math.max(0, Math.floor(num(n.armorMax, diff === 'hard' ? (mon.armor || 2) : 0))),
+          armor: Math.max(0, Math.floor(num(n.armor, diff === 'hard' ? (mon.armor || 2) : 0))),
+          exposed: Math.max(0, Math.floor(num(n.exposed, 0))),
+          chargeShield: Math.max(0, Math.round(num(n.chargeShield, 0))),
+          sp: clampInt(num(n.sp, 2), 0, 4),
+          lastMove: String(n.lastMove || ''),
+          thorns: Math.max(0, Math.floor(num(n.thorns, 0))),
           lastLog: String(n.lastLog || '')
         });
       }
@@ -764,12 +773,15 @@
   function mkCombatNode(id, kind, floor, monId, renown, rnd, envId, diff) {
     var mon = MONSTERS[monId] || MONSTERS.mob_fox;
     var fs = calcFoeStats(floor, mon, envId, diff);
+    var arm = diff === 'hard' ? (mon.armor || 2) : 0;
     return {
       id: id, kind: kind, done: false, monId: mon.id,
       hp: fs.hpMax, hpMax: fs.hpMax, atk: fs.atk, def: fs.def,
       renown: Math.max(2, Math.round(renown * diffCfgOf(diff).renownMul)),
       ev: 0, intent: pickMonsterIntent(mon, rnd), turn: 1,
-      bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: ''
+      bossPhase: 1, bossTurn: 0, lastStun: false,
+      armorMax: arm, armor: arm, exposed: 0, chargeShield: 0,
+      sp: 2, lastMove: '', thorns: 0, lastLog: ''
     };
   }
   function genNodesFor(seed, floor, envId, diff) {
@@ -934,6 +946,7 @@
       return true;
     }
     run.cur = idx; run.phase = 'enc';
+    overclockOn = false;
     savePlay(); render();
     return true;
   }
@@ -976,7 +989,6 @@
       var mon = monOfNode(node);
       var intent = INTENTS[clampInt(num(node.intent, 0), 0, INTENTS.length - 1)] || INTENTS[0];
       var bonds = run.bonds || {};
-      var isCounter = (k !== 'ult') && (intent.counter === k);
       var turnNum = node.turn || 1;
       var envDmgMul = env.id === 'thunder_rain' ? 1.15 : 1.0;
       var openPierce = bonds.camp_open ? 0.80 : 1.0;
@@ -986,7 +998,18 @@
         (bonds.camp_frontier ? 0.10 : 0) +
         (k === 'feint' ? 0.15 : 0));
 
-      var pDmg = 0, isCrit = false, enemyStunned = false, shieldAdd = 0, healAmt = 0;
+      // 困难模式专属战术资源：💠 灵力超频(SP 0..4) + ⚠️ 连招疲态 + 🛡️ 坚韧妖甲/💥 破防虚弱 + 🔥 聚变护盾
+      var useOc = isHard && k !== 'ult' && !!(opts && opts.overclock) && (node.sp || 0) >= 1;
+      if (isHard) {
+        if (useOc) node.sp = Math.max(0, (node.sp || 0) - 1);
+        else if (k !== 'ult') node.sp = Math.min(4, (node.sp || 0) + 1);
+      }
+      var fatigued = isHard && k !== 'ult' && !useOc && (node.lastMove === k);
+      var fatMul = fatigued ? 0.45 : 1.0;
+      var isCounter = (k !== 'ult') && (intent.counter === k) && !fatigued;
+      var armorDmgMul = isHard ? ((node.exposed || 0) > 0 ? 1.75 : ((node.armor || 0) > 0 ? 0.52 : 1.0)) : 1.0;
+
+      var pDmg = 0, isCrit = false, enemyStunned = false, shieldAdd = 0, healAmt = 0, armorBreak = 0;
       var ultTags = [], moveLabel = '', counterNote = '';
       var guardMitigate = 0;
 
@@ -1001,7 +1024,8 @@
           if (!uFxMap[sp.fx]) { uFxMap[sp.fx] = 1; ultTags.push(sp.tag); }
         }
         var ultBondMul = 1 + (bonds.cinema_symphony ? 0.20 : 0) + (bonds.double_ur ? 0.15 : 0);
-        pDmg = Math.max(24, Math.round((run.power * 2.75 + run.luck * 0.75) * ultBondMul * (1 + run.combo * 0.06) * envDmgMul));
+        pDmg = Math.max(24, Math.round((run.power * (isHard ? 2.95 : 2.75) + run.luck * (isHard ? 0.85 : 0.75)) * ultBondMul * (1 + run.combo * 0.06) * envDmgMul * armorDmgMul));
+        armorBreak = isHard ? 2 : 0;
         isCrit = true;
         if (uFxMap.energy) run.ult = Math.min(3, run.ult + 1);
         if (uFxMap.heal) {
@@ -1019,50 +1043,70 @@
           counterNote = '压制破甲' + (ultTags.length ? (' · ' + ultTags.join(' ')) : '');
         }
       } else if (k === 'rush') {
-        moveLabel = '⚡ 破阵突袭';
-        var effDefR = (isCounter ? (node.def * 0.45) : (node.def * (isHard ? 0.78 : 0.72))) * openPierce;
-        var multR = (isCounter ? ((isHard ? 1.58 : 1.55) + (env.id === 'crimson_fog' ? 0.20 : 0) + (bonds.tri_fam ? 0.12 : 0)) : (isHard ? 1.18 : 1.24)) + (bonds.wild_stars ? 0.18 : 0);
+        moveLabel = useOc ? '⚡ 破阵突袭·超频' : '⚡ 破阵突袭';
+        var effDefR = (isCounter || useOc ? (node.def * 0.40) : (node.def * (isHard ? 0.80 : 0.72))) * openPierce;
+        var multR = ((isCounter ? ((isHard ? 1.62 : 1.55) + (env.id === 'crimson_fog' ? 0.20 : 0) + (bonds.tri_fam ? 0.12 : 0)) : (isHard ? 1.18 : 1.24)) + (bonds.wild_stars ? 0.18 : 0)) * (useOc ? 1.50 : 1.0) * fatMul;
         var rawR = run.power * multR * (1 + run.combo * (0.05 + (bonds.same_fam ? 0.04 : 0))) - effDefR;
-        isCrit = isCounter || (runRand(run) < critRate);
-        if (isCrit && !isCounter) rawR *= 1.32;
-        pDmg = Math.max(6, Math.round(rawR * envDmgMul));
+        isCrit = useOc || isCounter || (runRand(run) < critRate);
+        if (isCrit) rawR *= (useOc ? 1.30 : (!isCounter ? 1.32 : (isHard ? 1.18 : 1.0)));
+        var vsCharge = (isHard && (node.chargeShield || 0) > 0) ? (useOc ? 1.85 : 0.90) : armorDmgMul;
+        pDmg = Math.max(6, Math.round(rawR * envDmgMul * vsCharge));
+        armorBreak = isHard ? (useOc ? 2 : (isCounter ? 1 : 0)) : 0;
         run.combo = Math.min(CFG.comboCap, run.combo + 1);
-        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' && !isHard ? 3 : 2) : 1));
-        if (isCounter) counterNote = '破雾暴击！';
+        run.ult = Math.min(3, (run.ult || 0) + (fatigued ? 0 : (isHard ? (useOc ? 2 : 1) : (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1))));
+        if (fatigued) counterNote = '⚠️ 连招疲态(威力骤减)';
+        else if (useOc) counterNote = '⚡超频破甲(-2妖甲)!';
+        else if (isCounter) counterNote = '破雾暴击！';
       } else if (k === 'guard') {
-        moveLabel = '🛡️ 护阵反击';
-        var shMul = 1 + (bonds.camp_orient ? 0.18 : 0) + (bonds.idol_trio ? 0.15 : 0);
-        var shBase = Math.round((run.def * 1.45 + run.hpMax * (isHard ? 0.14 : 0.15)) * shMul);
-        shieldAdd = isCounter ? Math.round(shBase * 1.35) : shBase;
+        moveLabel = useOc ? '🛡️ 护阵反击·超频' : '🛡️ 护阵反击';
+        var shMul = (1 + (bonds.camp_orient ? 0.18 : 0) + (bonds.idol_trio ? 0.15 : 0)) * (useOc ? 2.0 : 1.0) * fatMul;
+        var shBase = Math.round((run.def * (isHard ? 1.55 : 1.45) + run.hpMax * 0.15) * shMul);
+        shieldAdd = (isCounter || useOc) ? Math.round(shBase * 1.35) : shBase;
         run.shield = Math.max(run.shield || 0, shieldAdd);
-        guardMitigate = isCounter ? (isHard ? 0.82 : 0.85) : (isHard ? 0.42 : 0.45);
-        var multG = (isCounter ? ((isHard ? 1.42 : 1.35) + (bonds.tri_fam ? 0.12 : 0) + (bonds.compute_core ? 0.18 : 0)) : (isHard ? 0.75 : 0.78));
-        var rawG = (run.power * multG + run.def * 0.7) - node.def * 0.85 * openPierce;
+        guardMitigate = useOc ? 0.90 : (isHard && intent.id === 'nuke' ? 0.30 : (isCounter ? (isHard ? 0.78 : 0.85) : (isHard ? 0.35 : 0.45)));
+        if (useOc) {
+          var ocHeal = Math.max(4, Math.round(run.hpMax * 0.12));
+          run.hp = Math.min(run.hpMax, run.hp + ocHeal);
+          healAmt += ocHeal;
+          node.thorns = 2;
+        }
+        var multG = (isCounter ? ((isHard ? 1.40 : 1.35) + (bonds.tri_fam ? 0.12 : 0) + (bonds.compute_core ? 0.18 : 0)) : (isHard ? 0.72 : 0.78)) * (useOc ? 1.30 : 1.0) * fatMul;
+        var rawG = (run.power * multG + run.def * 0.75) - node.def * 0.82 * openPierce;
         isCrit = runRand(run) < critRate;
         if (isCrit) rawG *= 1.28;
-        pDmg = Math.max(5, Math.round(rawG * envDmgMul));
-        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' && !isHard ? 3 : 2) : 1));
-        if (isCounter) counterNote = '完美弹反！';
+        pDmg = Math.max(5, Math.round(rawG * envDmgMul * armorDmgMul));
+        armorBreak = isHard ? ((useOc || isCounter) ? 1 : 0) : 0;
+        run.ult = Math.min(3, (run.ult || 0) + (fatigued ? 0 : (isHard ? (useOc ? 2 : 1) : (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1))));
+        if (fatigued) counterNote = '⚠️ 连招疲态(防御削弱)';
+        else if (useOc) counterNote = '🛡️超频壁垒(减伤90%+回血+反伤)!';
+        else if (isCounter) counterNote = '完美弹反！';
       } else if (k === 'feint') {
-        moveLabel = '🍀 灵巧打断';
+        moveLabel = useOc ? '🍀 灵巧打断·超频' : '🍀 灵巧打断';
         var envF = (env.id === 'sakura_wind' ? 1.15 : 1.0) + (bonds.camp_art ? 0.20 : 0);
-        var multF = isCounter ? ((isHard ? 1.38 : 1.34) + (bonds.tri_fam ? 0.12 : 0)) : (isHard ? 0.88 : 0.92);
-        var rawF = (run.power * 0.82 + run.luck * 0.65) * multF * envF - node.def * (isHard ? 0.72 : 0.7) * openPierce;
+        var multF = (isCounter ? ((isHard ? 1.40 : 1.34) + (bonds.tri_fam ? 0.12 : 0)) : (isHard ? 0.88 : 0.92)) * (useOc ? 1.40 : 1.0) * fatMul;
+        var rawF = (run.power * 0.85 + run.luck * 0.68) * multF * envF - node.def * 0.70 * openPierce;
         isCrit = runRand(run) < critRate;
         if (isCrit) rawF *= 1.32;
-        if (intent.id === 'ambush') rawF *= (isHard ? 0.45 : 0.62);
-        pDmg = Math.max(5, Math.round(rawF * envDmgMul));
-        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' && !isHard ? 3 : 2) : 1));
-        if (isCounter) {
-          if (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2 && node.lastStun) {
-            guardMitigate = 0.65;
-            counterNote = '干扰咏唱 · 首领霸体（减伤65%）';
+        if (intent.id === 'ambush') rawF *= (isHard ? 0.42 : 0.62);
+        pDmg = Math.max(5, Math.round(rawF * envDmgMul * armorDmgMul));
+        armorBreak = isHard ? (useOc ? 2 : (isCounter ? 1 : 0)) : 0;
+        run.ult = Math.min(3, (run.ult || 0) + (fatigued ? 0 : (isHard ? (useOc ? 2 : 1) : (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1))));
+        if (fatigued) {
+          counterNote = '⚠️ 连招疲态(打断失效)';
+        } else if (useOc) {
+          enemyStunned = true;
+          counterNote = '🍀超频强控 · 穿透眩晕(-2妖甲)!';
+        } else if (isCounter) {
+          if (isHard && (node.armor || 0) > 0 && (node.kind === 'elite' || node.kind === 'boss')) {
+            guardMitigate = 0.50;
+            counterNote = '敌方妖甲护体 · 干扰减伤50%（超频/破甲后可眩晕）';
           } else {
             enemyStunned = true;
             counterNote = '打断咏唱 · 敌方眩晕！';
           }
         }
       }
+      if (isHard && k !== 'ult') node.lastMove = k;
 
       if (isCounter && bonds.dual_mind) {
         var dmHeal = Math.max(2, Math.round(run.hpMax * 0.07));
@@ -1070,34 +1114,64 @@
         healAmt += dmHeal;
       }
 
-      if (k === 'guard' && intent.id === 'ambush') pDmg = Math.max(4, Math.round(pDmg * (isHard ? 0.50 : 0.7)));
+      if (k === 'guard' && intent.id === 'ambush') pDmg = Math.max(4, Math.round(pDmg * (isHard ? 0.45 : 0.7)));
 
-      node.hp = Math.max(0, node.hp - pDmg);
+      // 优先消耗敌方聚变护盾（击碎直接反晕+破防虚弱2回合！）
+      var chargeBroken = false, armorBrokenNow = false;
+      if (isHard && (node.chargeShield || 0) > 0) {
+        var hitC = Math.min(node.chargeShield, pDmg);
+        node.chargeShield = Math.max(0, node.chargeShield - hitC);
+        var ovDmg = pDmg - hitC;
+        node.hp = Math.max(0, node.hp - ovDmg);
+        if (node.chargeShield <= 0) {
+          chargeBroken = true;
+          enemyStunned = true;
+          node.armor = 0;
+          node.exposed = 2;
+          counterNote = '💥 击碎聚变护盾！打断灭世大招并陷入2回合【破防虚弱】！';
+        }
+      } else {
+        node.hp = Math.max(0, node.hp - pDmg);
+      }
+      if (isHard && !chargeBroken && (node.armor || 0) > 0 && armorBreak > 0) {
+        node.armor = Math.max(0, node.armor - armorBreak);
+        if (node.armor === 0) {
+          node.exposed = 2;
+          armorBrokenNow = true;
+          counterNote = (counterNote ? (counterNote + ' · ') : '') + '💥 妖甲击破！2回合易伤+75%！';
+        }
+      }
       var foeHpAfter = node.hp;
       var phase2Triggered = false;
       var enemyDefeated = false;
       var enemyDmg = 0, blockedDmg = 0;
 
-      // 首领双阶段觉醒检测（第 12 层绯月狐仙；困难模式唤醒【深渊绯月真身】并附带逐回合狂暴！）
+      // 首领双阶段觉醒检测（困难模式二阶段立刻开启🔥妖力聚变护盾+4层妖甲！）
       if (node.hp <= 0 && node.kind === 'boss' && (node.bossPhase || 1) === 1) {
         node.bossPhase = 2;
         node.bossTurn = 0;
         node.lastStun = false;
-        node.hpMax = Math.round(node.hpMax * (isHard ? 1.22 : 1.12));
+        node.hpMax = Math.round(node.hpMax * (isHard ? 1.20 : 1.12));
         node.hp = node.hpMax;
-        node.atk = Math.round(node.atk * (isHard ? 1.20 : 1.16));
-        node.intent = (node.intent + 1) % INTENTS.length;
+        node.atk = Math.round(node.atk * (isHard ? 1.18 : 1.16));
+        if (isHard) {
+          node.armorMax = 4; node.armor = 4; node.exposed = 0;
+          node.intent = 3; // 立刻进入「🔥 妖力聚变」展开聚变护盾！
+          node.chargeShield = Math.round(node.hpMax * 0.19);
+        } else {
+          node.intent = (node.intent + 1) % 3;
+        }
         node.turn = turnNum + 1;
         phase2Triggered = true;
         foeHpAfter = node.hp;
         var p2Env = rollNextEnv(run.envId, function () { return runRand(run); });
         run.envId = p2Env.id; run.envLeft = 2;
         var p2EnvObj = envById(p2Env.id);
-        node.lastLog = '第' + turnNum + '回合：' + moveLabel + '造成 ' + pDmg + ' 伤！👑 绯月狐仙觉醒【' + (isHard ? '深渊绯月真身·狂暴递增' : '绯月真身') + '】，天象突变为 ' + p2EnvObj.icon + p2EnvObj.name + '！';
+        node.lastLog = '第' + turnNum + '回合：' + moveLabel + '造成 ' + pDmg + ' 伤！👑 绯月狐仙觉醒【' + (isHard ? '深渊真身·聚变护盾展开' : '绯月真身') + '】，天象突变为 ' + p2EnvObj.icon + p2EnvObj.name + '！';
         run.shield = 0;
         savePlay();
         if (!deferRender) {
-          note(isHard ? '🔥 击破一阶段！深渊绯月狐仙觉醒狂暴真身！' : '👑 击破一阶段！绯月狐仙觉醒【绯月真身】！', 3);
+          note(isHard ? '🔥 深渊真身觉醒！聚变护盾已展开，速破护盾或开超频护阵！' : '👑 击破一阶段！绯月狐仙觉醒【绯月真身】！', 3);
           triggerEnvBanner(p2EnvObj, '👑 首领引动天象骤变');
           sfx('burst', 2);
           render();
@@ -1152,35 +1226,46 @@
         };
       }
 
-      // 敌方存活：进入敌方反击回合！（困难模式：未格挡重击破甲 + 未打断妖术吸必杀 + 首领二阶段逐回合狂暴）
+      // 敌方存活：进入敌方反击回合！（困难模式：聚变回合不攻、灭世灾厄破防、反伤壁垒反击、破防虚弱倒计时）
       var foeActionTxt = '';
       node.lastStun = !!enemyStunned;
       if (enemyStunned) {
-        foeActionTxt = k === 'ult' ? '合体必杀压制，敌方本回合无法出手！' : '敌方咏唱被打断陷入眩晕，本回合跳过攻击！';
+        foeActionTxt = chargeBroken ? '聚变护盾粉碎！敌方陷入眩晕与2回合破防虚弱！' : (k === 'ult' ? '合体必杀压制，敌方本回合无法出手！' : '敌方行动被打断陷入眩晕，本回合跳过攻击！');
+      } else if (intent.id === 'charge') {
+        foeActionTxt = mon.name + '仍在聚能蓄势（剩余聚变护盾 ' + (node.chargeShield || 0) + '），下回合将释放☠️灭世灾厄！';
       } else {
         if (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2) node.bossTurn = (node.bossTurn || 0) + 1;
-        var enrageMul = (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2) ? (1 + (node.bossTurn || 0) * 0.08) : 1.0;
-        var defPierce = intent.id === 'hex' ? (isHard ? 0.45 : 0.5)
-          : (intent.id === 'ambush' ? (isHard ? 0.65 : 0.7)
-            : (isHard && intent.id === 'smash' && !isCounter ? 0.55 : (isHard ? 0.90 : 1.0)));
+        var enrageMul = (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2) ? (1 + (node.bossTurn || 0) * 0.09) : 1.0;
+        var defPierce = intent.id === 'nuke' ? 0.25
+          : (intent.id === 'hex' ? (isHard ? 0.42 : 0.5)
+            : (intent.id === 'ambush' ? (isHard ? 0.65 : 0.7)
+              : (isHard && intent.id === 'smash' && !isCounter ? 0.45 : (isHard ? 0.88 : 1.0))));
         var foeCritMul = (env.id === 'starlight_mist' && runRand(run) < (isHard ? 0.18 : 0.15)) ? (isHard ? 1.28 : 1.25) : 1.0;
         var rawFoe = node.atk * intent.atkMul * envDmgMul * foeCritMul * enrageMul - run.def * defPierce;
-        var preMit = Math.max(isHard ? 6 : 4, Math.round(rawFoe));
+        var preMit = Math.max(isHard ? 7 : 4, Math.round(rawFoe));
         var afterGuard = guardMitigate > 0 ? Math.max(isHard ? 2 : 1, Math.round(preMit * (1 - guardMitigate))) : preMit;
         var shUse = Math.min(run.shield || 0, afterGuard);
         blockedDmg = (preMit - afterGuard) + shUse;
         enemyDmg = Math.max(0, afterGuard - shUse);
         run.shield = Math.max(0, (run.shield || 0) - shUse);
         run.hp = Math.max(0, run.hp - enemyDmg);
+        var thornNote = '';
+        if (isHard && (node.thorns || 0) > 0) {
+          var thDmg = Math.round(run.def * 1.7 + run.power * 0.45);
+          node.hp = Math.max(1, node.hp - thDmg);
+          foeHpAfter = node.hp;
+          node.thorns -= 1;
+          thornNote = '（壁垒反伤 ' + thDmg + '!）';
+        }
         var drainNote = '';
         if (intent.id === 'hex' && enemyDmg > 0) {
           run.combo = Math.max(0, run.combo - 1);
           if (isHard && (run.ult || 0) > 0) { run.ult = Math.max(0, run.ult - 1); drainNote = '（吸取1格必杀!）'; }
         }
-        foeActionTxt = mon.name + '发动' + intent.icon + intent.name + (blockedDmg > 0 ? ('，格挡 ' + blockedDmg + '，') : '，') + '造成 ' + enemyDmg + ' 伤害！' + drainNote;
+        foeActionTxt = mon.name + '发动' + intent.icon + intent.name + (blockedDmg > 0 ? ('，格挡 ' + blockedDmg + '，') : '，') + '造成 ' + enemyDmg + ' 伤害！' + drainNote + thornNote;
       }
 
-      // 回合末被动：秘境星灵回血 + 星屑流光夜自动充能
+      // 回合末被动：秘境星灵回血 + 星屑流光夜自动充能 + 破防虚弱倒计时
       if (run.hp > 0 && bonds.camp_realm) {
         var rmHeal = Math.max(2, Math.round(run.hpMax * 0.04));
         run.hp = Math.min(run.hpMax, run.hp + rmHeal);
@@ -1188,6 +1273,10 @@
       }
       if (run.hp > 0 && env.id === 'starlight_mist') {
         run.ult = Math.min(3, (run.ult || 0) + 1);
+      }
+      if (isHard && !chargeBroken && !armorBrokenNow && (node.exposed || 0) > 0) {
+        node.exposed -= 1;
+        if (node.exposed === 0) node.armor = node.armorMax || 2;
       }
 
       // 动态战中变天：精英/首领战第 3 回合起有 30% 概率突发天气异变！
@@ -1200,7 +1289,15 @@
       }
 
       node.turn = turnNum + 1;
-      node.intent = pickMonsterIntent(mon, function () { return runRand(run); });
+      if (isHard && intent.id === 'charge' && (node.chargeShield || 0) > 0) {
+        node.chargeShield = 0;
+        node.intent = 4; // 聚变完成 → 下回合释放 ☠️ 灭世灾厄！
+      } else if (isHard && (node.kind === 'elite' || node.kind === 'boss') && turnNum % 3 === 0 && (node.exposed || 0) === 0) {
+        node.intent = 3; // 精英/首领每 3 回合进入 🔥 妖力聚变！
+        node.chargeShield = Math.round(node.hpMax * (node.kind === 'boss' ? 0.19 : 0.18));
+      } else {
+        node.intent = pickMonsterIntent(mon, function () { return runRand(run); });
+      }
       node.lastLog = '第' + turnNum + '回合：' + moveLabel + (counterNote ? ('【' + counterNote + '】') : '') + '造成 ' + pDmg + ' 伤；' + foeActionTxt;
 
       var playerDefeated = run.hp <= 0;
@@ -1583,6 +1680,7 @@
   var opened = false, seg = 'dive', titleMode = false, pickerSlot = null, lastResult = null;
   var bondCodexMode = false;
   var pickerCamp = 'all', pickerFam = 'all';
+  var overclockOn = false;
   var clashLock = false;
   var vfxTimers = [];
 
@@ -2043,26 +2141,77 @@
         var usp = ultSpecOf(upc);
         if (!uSeen[usp.fx]) { uSeen[usp.fx] = 1; ultTags.push(usp.tag); }
       }
-      var estUltDmg = Math.round(run.power * 2.75 + run.luck * 0.75);
-      var ultSub = '真伤约 ' + estUltDmg + ' + 压制打断' + (ultTags.length ? (' · ' + ultTags.join(' · ')) : '');
-      var estRush = Math.max(6, Math.round(run.power * (intent.counter === 'rush' ? 1.55 : 1.24) - node.def * (intent.counter === 'rush' ? 0.45 : 0.72)));
-      var estGuardSh = Math.round((run.def * 1.45 + run.hpMax * 0.15) * (intent.counter === 'guard' ? 1.35 : 1.0));
-      var estFeint = Math.max(5, Math.round((run.power * 0.82 + run.luck * 0.65) * (intent.counter === 'feint' ? 1.34 : 0.92) - node.def * 0.7));
+      var isHardV = run.diff === 'hard';
+      var spVal = clampInt(num(node.sp, 2), 0, 4);
+      var ocActive = isHardV && overclockOn && spVal >= 1;
+      if (isHardV && spVal < 1) overclockOn = false;
 
-      html += '<div class="ty-card p2-foe' + (node.kind === 'boss' ? ' boss-aura' : '') + (run.diff === 'hard' ? ' is-hard' : '') + '" id="p2FoeCard">' +
+      var estUltDmg = Math.round((run.power * (isHardV ? 2.95 : 2.75) + run.luck * (isHardV ? 0.85 : 0.75)) * (isHardV ? ((node.exposed || 0) > 0 ? 1.75 : ((node.armor || 0) > 0 ? 0.52 : 1.0)) : 1.0));
+      var ultSub = '预计约 ' + estUltDmg + ' 伤' + (isHardV ? ' · 削2妖甲' : '') + ' + 压制打断' + (ultTags.length ? (' · ' + ultTags.join(' · ')) : '');
+
+      var armorStripHtml = '';
+      if (isHardV) {
+        var armStr = '';
+        if ((node.exposed || 0) > 0) {
+          armStr = '<span class="p2-tac-pill exposed">💥 破防虚弱 (+75%易伤 · 剩' + node.exposed + '回合)</span>';
+        } else if ((node.armor || 0) > 0) {
+          var pipsA = '';
+          for (var ai2 = 0; ai2 < (node.armorMax || 2); ai2++) pipsA += (ai2 < node.armor ? '◆' : '◇');
+          armStr = '<span class="p2-tac-pill armor">🛡️ 坚韧妖甲 ' + pipsA + ' (-48%伤)</span>';
+        }
+        var chStr = (node.chargeShield || 0) > 0 ? ('<span class="p2-tac-pill charge">🔥 聚变护盾 ' + node.chargeShield + ' (破盾反晕!)</span>') : '';
+        var thStr = (node.thorns || 0) > 0 ? ('<span class="p2-tac-pill thorns">🌵 反伤壁垒 ' + node.thorns + '回合</span>') : '';
+        armorStripHtml = '<div class="p2-tac-row">' + armStr + chStr + thStr + '</div>';
+      }
+
+      html += '<div class="ty-card p2-foe' + (node.kind === 'boss' ? ' boss-aura' : '') + (isHardV ? ' is-hard' : '') + '" id="p2FoeCard">' +
         '<div class="p2-foe-hd"><div class="p2-foe-tx"><b>' + esc(mon.name) + ' · 第 ' + (node.turn || 1) + ' 回合' +
-          (node.kind === 'boss' ? (' <span class="p2-boss-hp">👑 阶段 ' + (node.bossPhase || 1) + '/2' + (run.diff === 'hard' && node.bossPhase === 2 && node.bossTurn > 0 ? (' · 🔥狂暴+' + (node.bossTurn * 8) + '%') : '') + '</span>') : '') +
-        '</b><span class="ty-muted">' + esc(intent.hint) + (run.diff === 'hard' ? '【困难反噬：未按克制将吃破甲/闪避/吸必杀！】' : '') + '</span></div></div>' +
+          (node.kind === 'boss' ? (' <span class="p2-boss-hp">👑 阶段 ' + (node.bossPhase || 1) + '/2' + (isHardV && node.bossPhase === 2 && node.bossTurn > 0 ? (' · 🔥狂暴+' + (node.bossTurn * 9) + '%') : '') + '</span>') : '') +
+        '</b><span class="ty-muted">' + esc(isHardV ? (intent.hardHint || intent.name) : intent.hint) + '</span></div></div>' +
+        armorStripHtml +
         (node.lastLog ? '<div class="p2-turn-log"><b>📜 战报：</b>' + esc(node.lastLog) + '</div>' : '') +
         '<div class="p2-ult-bar"><span>🌸 看板娘合体必杀能量 (' + ultVal + '/3)</span><span class="p2-ult-pips">' + ultPips + '</span></div>' +
       '</div>';
+
+      // 困难模式专属：💠 战术灵力 SP 面板 & 一键超频切换（不再高亮喂饭答案，真正靠 SP/破甲/防疲态决策！）
+      if (isHardV) {
+        var spPips = '';
+        for (var spi = 0; spi < 4; spi++) spPips += '<i class="' + (spi < spVal ? 'on' : '') + '"></i>';
+        html += '<div class="p2-sp-bar' + (ocActive ? ' oc-on' : '') + '">' +
+          '<div class="p2-sp-left"><b>💠 战术灵力 (' + spVal + '/4)</b><span class="p2-sp-pips">' + spPips + '</span></div>' +
+          '<button type="button" class="p2-oc-btn' + (ocActive ? ' on' : '') + '" data-p2="oc"' + (spVal < 1 ? ' disabled' : '') + '>' +
+            (ocActive ? '⚡ 超频已开启 (-1💠 · 取消)' : (spVal >= 1 ? '⚡ 开启灵力超频 (-1💠)' : '💠 灵力不足 (平招+1)')) +
+          '</button>' +
+        '</div>';
+      }
+
       html += '<div class="p2-acts" id="p2ActBtns">';
       if (ultVal >= 3) {
         html += actButton('ult', 'p2-btn-ult', '🌸 释放看板娘合体必杀！', ultSub);
       }
-      html += actButton('rush', intent.counter === 'rush' ? 'pink' : 'tonal', '⚡ 破阵突袭' + (intent.counter === 'rush' ? ' ★克制破雾' : ''), '预计伤 ~' + estRush + ' · 克制🌫️迷雾必暴击 · 连击+1');
-      html += actButton('guard', intent.counter === 'guard' ? 'gold' : 'tonal', '🛡️ 护阵反击' + (intent.counter === 'guard' ? ' ★完美弹反' : ''), '护盾 +' + estGuardSh + ' · 克制💢猛击减伤85%并反伤');
-      html += actButton('feint', intent.counter === 'feint' ? 'cyan' : 'tonal', '🍀 灵巧打断' + (intent.counter === 'feint' ? ' ★眩晕打断' : ''), '预计伤 ~' + estFeint + ' · 克制🔮妖术直接眩晕跳过敌攻');
+      if (isHardV) {
+        // 困难模式：全部统一战术按钮样式，彻底取消“亮灯喂饭提示”！改显示疲态提示与平招/超频效果
+        var fatR = !ocActive && node.lastMove === 'rush';
+        var fatG = !ocActive && node.lastMove === 'guard';
+        var fatF = !ocActive && node.lastMove === 'feint';
+        var bCls = ocActive ? 'p2-act-oc' : 'tonal';
+        html += actButton('rush', bCls + (fatR ? ' p2-fatigued' : ''),
+          (ocActive ? '⚡ 破阵突袭 · 超频' : '⚡ 破阵突袭') + (fatR ? ' ⚠️疲态' : ''),
+          ocActive ? '伤×1.50 · 削2妖甲 · 破聚变盾×1.85 · 必杀+2 (-1💠)' : (fatR ? '连用疲态(-55%威·0充能) · 换招或开超频 · +1💠' : '突袭破雾 · 连击+1 · 必杀+1 · 灵力+1💠'));
+        html += actButton('guard', bCls + (fatG ? ' p2-fatigued' : ''),
+          (ocActive ? '🛡️ 护阵反击 · 超频' : '🛡️ 护阵反击') + (fatG ? ' ⚠️疲态' : ''),
+          ocActive ? '双倍护盾 · 减伤90%(抗灾厄) · 回血12%+反伤壁垒 (-1💠)' : (fatG ? '连用疲态(护盾/减伤骤降) · 换招或开超频 · +1💠' : '举盾反击 · 抵御重击 · 必杀+1 · 灵力+1💠'));
+        html += actButton('feint', bCls + (fatF ? ' p2-fatigued' : ''),
+          (ocActive ? '🍀 灵巧打断 · 超频' : '🍀 灵巧打断') + (fatF ? ' ⚠️疲态' : ''),
+          ocActive ? '穿透妖甲必定眩晕 · 削2妖甲 · 必杀+2 (-1💠)' : (fatF ? '连用疲态(打断失效) · 换招或开超频 · +1💠' : '灵巧干扰 · 破妖甲/断咏唱 · 必杀+1 · 灵力+1💠'));
+      } else {
+        var estRush = Math.max(6, Math.round(run.power * (intent.counter === 'rush' ? 1.55 : 1.24) - node.def * (intent.counter === 'rush' ? 0.45 : 0.72)));
+        var estGuardSh = Math.round((run.def * 1.45 + run.hpMax * 0.15) * (intent.counter === 'guard' ? 1.35 : 1.0));
+        var estFeint = Math.max(5, Math.round((run.power * 0.82 + run.luck * 0.65) * (intent.counter === 'feint' ? 1.34 : 0.92) - node.def * 0.7));
+        html += actButton('rush', intent.counter === 'rush' ? 'pink' : 'tonal', '⚡ 破阵突袭' + (intent.counter === 'rush' ? ' ★克制破雾' : ''), '预计伤 ~' + estRush + ' · 克制🌫️迷雾必暴击 · 连击+1');
+        html += actButton('guard', intent.counter === 'guard' ? 'gold' : 'tonal', '🛡️ 护阵反击' + (intent.counter === 'guard' ? ' ★完美弹反' : ''), '护盾 +' + estGuardSh + ' · 克制💢猛击减伤85%并反伤');
+        html += actButton('feint', intent.counter === 'feint' ? 'cyan' : 'tonal', '🍀 灵巧打断' + (intent.counter === 'feint' ? ' ★眩晕打断' : ''), '预计伤 ~' + estFeint + ' · 克制🔮妖术直接眩晕跳过敌攻');
+      }
       if (node.kind !== 'boss' && (node.turn || 1) === 1) html += actButton('skip', 'tonal', '🚶 绕路避战', '未交手可绕行 · 跳过本层强化');
       html += '</div></div>';
       return html;
@@ -2516,13 +2665,21 @@
       render();
       return;
     }
+    if (k === 'oc') {
+      overclockOn = !overclockOn;
+      sfx('cell', overclockOn ? 2 : 0);
+      render();
+      return;
+    }
     if (k === 'node') { pickNode(Number(el.getAttribute('data-i'))); return; }
     if (k === 'act') {
       var actType = el.getAttribute('data-act');
       if ((actType === 'rush' || actType === 'guard' || actType === 'feint' || actType === 'ult') && !clashLock) {
         var dNow = ensurePlay();
         var rNow = dNow && dNow.run;
-        var turnRes = act(actType, { deferRender: true });
+        var ocUse = overclockOn;
+        overclockOn = false;
+        var turnRes = act(actType, { deferRender: true, overclock: ocUse });
         if (!turnRes || turnRes.reason === 'no-ult') return;
         playTurnVfx(turnRes, rNow, function () { render(); });
         return;
