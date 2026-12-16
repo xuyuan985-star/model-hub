@@ -176,7 +176,7 @@
     { id: 'harajuku', name: '原宿潮玩大道', sub: '洛丽塔甜点与街头时尚', unlockCost: 364948, reqPrev: 5, accent: '#a855f7', particle: 'sakura' },
     { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
     { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' },
-    { id: 'citadel', name: '星钻秘境', sub: '终局唯一星钻圣塔 · 累进注资共建 · 周边晶脉配饰加成', unlockCost: 0, reqPrev: 0, isCitadel: true, accent: '#38bdf8', particle: 'citadel' }
+    { id: 'citadel', name: '星钻秘境', sub: '星核星钻圣塔 · 周边晶脉共鸣', unlockCost: 0, reqPrev: 0, isCitadel: true, accent: '#38bdf8', particle: 'citadel' }
   ];
 
   // 四大商业街专属「传世伟大建筑」（比普通店铺更宏伟华丽，仅加成所在街区的 7 家商铺，进入加算池杜绝膨胀）
@@ -220,8 +220,8 @@
       id: 'citadel_spire',
       icon: '💎',
       name: '星核星钻圣塔',
-      sub: '终局唯一星钻圣殿 · 仅产出星钻货币',
-      desc: '矗立于浮空星钻秘境正中的唯一圣殿。需分 5 个工程阶段累进投入金币建造；落成后持续精炼纯净💎星钻，并可通过购买周边 6 处晶脉配饰地形全方位提升产钻速率、储钻上限与双倍晶暴概率！',
+      sub: '浮空星矿圣殿 · 精炼星钻',
+      desc: '矗立于浮空星钻秘境中央的圣殿，分 5 阶段注资建成后持续精炼 💎 星钻。',
       img: 'assets/tycoon/citadel_tower.png',
       totalCost: 500000000000, // 累计投入 5000 亿金币正式落成
       stages: [
@@ -531,7 +531,7 @@
     { id: 'q25', title: '星穹双子初成', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.25', type: 'shop_lv', shopId: 's_tower', need: 25, gold: 3200000000, voucher: 5, intel: 4, relicBox: 4, fever: 100 },
     { id: 'q26', title: '百席阵容', desc: '累计指派 60 位抽卡角色入驻商铺打工', type: 'assigned', need: 60, gold: 3000000, goldSec: 660, voucher: 5, intel: 4, relicBox: 4, fever: 100 },
     { id: 'q27', title: '二十八店大满贯前夜', desc: '累计开业满 24 家二次元商铺', type: 'shops', need: 24, gold: 9000000, voucher: 5, intel: 4, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q28', title: '双子塔云巅扩建', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.50（六街前置）', type: 'shop_lv', shopId: 's_tower', need: 50, gold: 85000000000, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
+    { id: 'q28', title: '双子塔云巅扩建', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.50', type: 'shop_lv', shopId: 's_tower', need: 50, gold: 85000000000, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
     { id: 'q29', title: '远征传奇', desc: '累计完成 40 次次元远征探索', type: 'exp_done', need: 40, gold: 8000000, goldSec: 780, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
     { id: 'q30', title: '半街精锐达标', desc: '全商业街至少 14 家商铺均达到 Lv.75', type: 'count_lv', targetLv: 75, need: 14, gold: 150000000000, goldSec: 1800, voucher: 7, intel: 5, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
     { id: 'q31', title: '秘书满级羁绊', desc: '将首席秘书娘好感度提升至 Lv.10（满级）', type: 'sec_lv', need: 10, gold: 15000000, goldSec: 900, voucher: 7, intel: 5, relicBox: 5, fever: 100 },

@@ -2160,7 +2160,7 @@
       '<div style="font-size:26px;">💎⇄🪙</div>' +
       '<div style="flex:1;min-width:0;">' +
         '<b style="font-size:13.5px;color:#0369a1;">星钻兑换金币交易所</b>' +
-        '<div class="ty-muted" style="font-size:11px;">按当前全街秒产动态折算，最高可换 4.2 小时巨额金流（今日剩余额度 ' + getDiaGoldQuota().left + '💎）</div>' +
+        '<div class="ty-muted" style="font-size:11px;">今日剩余额度 ' + getDiaGoldQuota().left + ' 💎</div>' +
       '</div>' +
       '<button class="ty-btn sm cyan" data-ty="open-dia-gold">去换金 ›</button>' +
     '</div>';
@@ -2191,8 +2191,7 @@
       var shown = Math.min(ROSTER_PREVIEW, cards.length);
       h += '<div class="ty-relic-grid">' + cards.slice(0, shown).map(rosterCardHtml).join('') + '</div>';
       h += '<button class="ty-btn pink" style="width:100%;min-height:44px;" data-ty="roster-open">' +
-        '📖 查看全部 ' + cards.length + ' 人名册' + (cards.length > shown ? ('（已收起 ' + (cards.length - shown) + ' 人）') : '') + ' ›</button>' +
-        '<div class="ty-muted" style="text-align:center;">名册展开为独立次级页面，返回时回到本页原位置</div>';
+        '📖 查看全部 ' + cards.length + ' 人名册' + (cards.length > shown ? ('（其余 ' + (cards.length - shown) + ' 人）') : '') + ' ›</button>';
     }
     return h;
   }
@@ -2286,7 +2285,7 @@
       h += '<div class="ty-card" style="' + (rdy ? 'border-color:#34d399;background:linear-gradient(180deg,#fff,#ecfdf5);' : cl ? 'opacity:0.6;' : '') + '">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;"><b>' + (cl ? '✅ ' : '📌 ') + esc(q.title) + '</b><span class="ty-tag">' + Math.min(pg, q.need) + '/' + q.need + '</span></div>' +
         '<div class="ty-muted">' + esc(q.desc) + '</div>' +
-        '<div class="ty-amber" style="font-size:11.5px;">奖励：+' + fmt(qg) + '金' + (q.goldSec ? ' (随产速动态)' : '') +
+        '<div class="ty-amber" style="font-size:11.5px;">奖励：+' + fmt(qg) + '金' +
           (q.voucher ? ' · 🎟️礼券×' + q.voucher : '') +
           (q.intel ? ' · 🕵️尽调卡×' + q.intel : '') +
           (q.relicBox ? ' · 🏺奇物盲盒×' + q.relicBox : '') +
@@ -2574,7 +2573,7 @@
     var ul = !!S.unlockedDist.citadel;
     var req = citadelUnlockStatus();
     var st = getCitadelStats();
-    var h = '<div class="ty-sec-title"><span>💎 星钻秘境 · 终局星矿圣殿</span>' +
+    var h = '<div class="ty-sec-title"><span>💎 星钻秘境</span>' +
       '<button class="ty-btn sm cyan" data-ty="open-dia-gold">🪙 星钻换金 ›</button></div>';
 
     if (!ul) {
@@ -2583,7 +2582,7 @@
           '<img src="' + esc(b.img) + '" style="width:74px;height:74px;object-fit:contain;filter:drop-shadow(0 0 14px rgba(56,189,248,0.55));" alt="">' +
           '<div style="flex:1;min-width:0;">' +
             '<b style="font-size:15.5px;color:#7dd3fc;">🔒 第六街区 · 星钻秘境尚未开启</b>' +
-            '<div style="font-size:11.5px;color:#cbd5e1;margin-top:3px;line-height:1.45;">半独立终局秘境：仅建造唯一核心建筑「星核星钻圣塔」（累进投资金币落成、纯产出💎星钻），并可在周边置办 6 处加成配饰地形！</div>' +
+            '<div style="font-size:11.5px;color:#cbd5e1;margin-top:3px;line-height:1.45;">建造中央「星核星钻圣塔」精炼 💎 星钻，并可置办周边 6 处晶脉配饰提升产率。</div>' +
           '</div>' +
         '</div>' +
         '<div class="ty-subbox" style="background:rgba(15,23,42,0.72);border-color:rgba(125,211,252,0.35);color:#e2e8f0;font-size:12px;line-height:1.75;">' +
@@ -2597,7 +2596,7 @@
         '</div>' +
         (!req.hardCleared ? '<button class="ty-btn sm pink" style="width:100%;" data-ty="goto-hard-night">🌃 前往五街挑战「🔥 困难夜巡」›</button>' : '') +
         '<button class="ty-btn ' + (req.ready ? 'cyan' : 'tonal') + '" style="width:100%;min-height:44px;" data-ty="unlock-citadel"' + (req.ready ? '' : ' disabled') + '>' +
-          (req.ready ? '💎 全部终局条件已达标 · 开启星钻秘境！' : '🔒 完成上述三项终局条件后免费开启秘境') +
+          (req.ready ? '💎 开启星钻秘境' : '🔒 达成上述条件后开启') +
         '</button>' +
       '</div>';
       return h;
@@ -2630,7 +2629,7 @@
           '<button class="ty-btn sm pink" data-ty="citadel-invest" data-mode="50"' + (S.gold >= inv50 && inv50 > 0 ? '' : ' disabled') + '>投入50%<br><small>' + fmt(inv50) + '金</small></button>' +
           '<button class="ty-btn sm cyan" data-ty="citadel-invest" data-mode="stage"' + (S.gold >= invStage && invStage > 0 ? '' : ' disabled') + '>补齐本阶<br><small>' + fmt(invStage) + '金</small></button>' +
         '</div>' +
-        '<div style="font-size:11px;color:#94a3b8;text-align:center;">完工后仅产出 💎 星钻（基础 ' + b.baseDiaPerHour + ' 💎/时，配齐 6 处周边满级配饰最高约 21.5 💎/时）</div>' +
+        '<div style="font-size:11px;color:#94a3b8;text-align:center;">落成后产出 💎 星钻 · 基础 ' + b.baseDiaPerHour + ' 💎/小时</div>' +
       '</div>';
     } else {
       var nextMin = st.diaPerHour > 0 ? Math.max(1, Math.ceil(((1 - st.vaultFrac) / st.diaPerHour) * 60)) : 10;
@@ -2698,7 +2697,7 @@
         '<img src="' + esc(o.img) + '" style="width:128px;height:112px;object-fit:contain;filter:drop-shadow(0 6px 14px ' + o.accent + '66);" alt="">' +
         '<div style="font-size:13px;font-weight:800;margin-top:4px;color:' + o.accent + ';">当前等阶：Lv.' + lv + ' / 3 · ' + esc(ornEffectLabel(o, lv)) + '</div>' +
       '</div>' +
-      '<p style="margin:0;font-size:12.5px;line-height:1.55;">' + esc(o.desc) + '。建造后会在星钻秘境画布上亮起专属晶脉光束，持续为中央「星核星钻圣塔」供能！</p>' +
+      '<p style="margin:0;font-size:12.5px;line-height:1.55;">' + esc(o.desc) + '。</p>' +
       '<div class="ty-subbox mint" style="font-size:12px;line-height:1.6;">' +
         o.vals.map(function (_, idx) {
           var mark = lv >= idx + 1 ? '✅ ' : (lv === idx ? '👉 ' : '○ ');
@@ -2719,7 +2718,7 @@
       '<div class="ty-sec-title"><span>💎 星钻兑换金币交易所</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
       '<div class="ty-subbox amber" style="font-size:12px;line-height:1.6;">' +
         '<div>持有星钻：<b style="color:#0284c7;font-size:14px;">' + fmt(S.diamonds) + ' 💎</b>　当前全街基准产速：<b>+' + fmt(baseG) + '/秒</b></div>' +
-        '<div>今日换金限额：剩余 <b style="color:#d97706;">' + q.left + ' / ' + q.cap + ' 💎</b>（按每日自然日重置，兼顾发育平衡）</div>' +
+        '<div>今日剩余额度：<b style="color:#d97706;">' + q.left + ' / ' + q.cap + ' 💎</b>（每日重置）</div>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' + cfg.tiers.map(function (t) {
         var payout = calcDiaGoldPayout(t);
@@ -2754,7 +2753,7 @@
       '<img src="assets/tycoon/shop_shrine.png" alt="">' +
       '<div style="flex:1;min-width:0;">' +
         '<b style="font-size:15px;">🏮 星海灯会水街 · 互动风情街区</b>' +
-        '<div style="font-size:11px;color:#fde68a;margin-top:3px;">使用「灯火券」（每6分钟自动回1张，上限4）体验 10 分钟长效祈愿、推理炼金永久图鉴（全齐永久 +12%）与珍宝竞拍！</div>' +
+        '<div style="font-size:11px;color:#fde68a;margin-top:3px;">消耗「灯火券」（每6分钟回1张，上限4）参与祈愿、炼金与珍宝竞拍</div>' +
         '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">' +
           '<span class="ty-tag" style="background:#fef08a;color:#78350f;border-color:#f59e0b;">' + esc(ltRestockStr(now)) + '</span>' +
           (lLeft > 0 ? '<span class="ty-tag" style="background:#fdf2f8;color:#9d174d;border-color:#f472b6;">✨ 10分护佑 +' + Math.round((S.lanternBuffVal || 0.15) * 100) + '% (' + Math.ceil(lLeft / 60) + 'm)</span>' : '') +
@@ -2796,7 +2795,7 @@
     var h = '<div class="ty-sec-title"><span>⛩️ 星樱祈愿社 · 10分钟长效灵签</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-lm-hero"><img src="assets/tycoon/shop_shrine.png" alt="">' +
         '<div><b>' + esc(ltRestockStr(now)) + '</b><div style="font-size:11px;color:#fde68a;margin-top:2px;">' +
-        (cdLeft > 0 ? ('社务整理冷却中（剩 ' + cdLeft + ' 秒）') : '消耗 1 张灯火券点亮天灯，抽长效 10 分钟护佑或升级 9 折券（冷却 5 分钟，绝不频繁打卡）！') +
+        (cdLeft > 0 ? ('社务整理中（剩 ' + cdLeft + ' 秒）') : '消耗 1 张灯火券点亮天灯，抽取灵签护佑') +
       '</div></div></div>' +
       '<div class="ty-shrine-cards">' + shrineState.cards.map(function (c, idx) {
         if (shrineState.picked === idx) {
@@ -2822,7 +2821,7 @@
     var h = '<div class="ty-sec-title"><span>🧪 星光炼金茶吧 (' + found + '/' + recs.length + ')</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-lm-hero"><img src="assets/tycoon/shop_alchemy.png" alt="">' +
         '<div><b>' + esc(ltRestockStr(now)) + ' · 永久全街 +' + foundPctA + '%</b>' +
-        '<div style="font-size:11px;color:#bae6fd;margin-top:2px;">每次消耗 1 灯火券 + ' + fmt(brewCost) + ' 金币推理炼制！投错会提示「命中几味未解锁原料」，靠手札逻辑破译 10 款隐藏配方！</div></div></div>' +
+        '<div style="font-size:11px;color:#bae6fd;margin-top:2px;">每次消耗 1 灯火券 + ' + fmt(brewCost) + ' 金币，投料破译 10 款隐藏配方</div></div></div>' +
       '<div class="ty-alch-pot">' + [0, 1, 2].map(function (si) {
         var id = alchDraft[si];
         var obj = id ? ings.filter(function (x) { return x.id === id; })[0] : null;
@@ -2868,7 +2867,7 @@
     var h = '<div class="ty-sec-title"><span>🏛️ 秘宝拍卖阁 · 竞拍与夜巡</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-lm-hero" style="background:linear-gradient(135deg,#1e1b4b,#701a4e);border-color:#f472b6;">' +
         '<img src="assets/tycoon/night_alley_bg.jpg" style="width:62px;height:62px;border-radius:14px;object-fit:cover;border:1.5px solid #fde047;" alt="">' +
-        '<div style="flex:1;min-width:0;"><b>🌃 星樱幽巷 · 夜巡奇谭（12层独立肉鸽）</b><div style="font-size:11px;color:#fbcfe8;margin-top:2px;">读懂妖灵意图阵型克制、搭配组合羁绊与角色专属合体必杀、赢永久「全街+12.5%商道威望」与奇物盒！</div></div>' +
+        '<div style="flex:1;min-width:0;"><b>🌃 星樱幽巷 · 夜巡奇谭</b><div style="font-size:11px;color:#fbcfe8;margin-top:2px;">12 层幽巷探险，赢取徽章、奇物盲盒与商道威望</div></div>' +
         '<button class="ty-btn sm gold" data-ty="lm-enter-play">出发 ›</button>' +
       '</div>' +
       '<div class="ty-card" style="border-color:#a855f7;text-align:center;">' +
@@ -3330,11 +3329,11 @@
       playChord(3);
       if (stage && stage.triggerShopFx) stage.triggerShopFx('citadel_spire', 'milestone');
       save(); renderHeader(); renderBody();
-      showBanner('💎 终局第六街区【星钻秘境】盛大启封！', '现可累进注资建造「星核星钻圣塔」与周边 6 处加成配饰！', 'prismatic');
+      showBanner('💎 【星钻秘境】正式开启！', '现可注资建造「星核星钻圣塔」与周边 6 处晶脉配饰', 'prismatic');
       showRewardBurst({
         badge: '💎',
-        title: '成功开启第六街区【星钻秘境】！',
-        sub: '唯一星钻产出圣殿开放累进注资建设，周边 6 处晶脉配饰地形同步开放！',
+        title: '开启【星钻秘境】！',
+        sub: '星核星钻圣塔与周边 6 处晶脉配饰已开放建设',
         tier: 3,
         items: [
           { kind: 'dia', icon: '💎', val: '星核圣塔', label: '5阶段累进建造' },
@@ -3365,11 +3364,11 @@
       save(); renderHeader(); renderBody();
       if (afterI.done) {
         playChord(3);
-        showBanner('💎 星核星钻圣塔终极落成！！', '终局唯一星钻圣殿正式启动 · ' + afterI.diaPerHour.toFixed(1) + ' 💎/小时！', 'prismatic');
+        showBanner('💎 星核星钻圣塔落成！', '已开始精炼星钻 · ' + afterI.diaPerHour.toFixed(1) + ' 💎/小时', 'prismatic');
         showRewardBurst({
           badge: '💎',
           title: '🏆 星核星钻圣塔竣工落成！',
-          sub: '累计投入 ' + fmt(afterI.totalCost) + ' 金币！圣塔现已开始持续精炼纯净💎星钻！',
+          sub: '累计投入 ' + fmt(afterI.totalCost) + ' 金币，圣塔开始精炼 💎 星钻',
           tier: 3,
           items: [
             { kind: 'dia', icon: '⚡', val: afterI.diaPerHour.toFixed(1) + ' 💎/时', label: '纯星钻精炼速率' },

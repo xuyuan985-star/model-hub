@@ -109,12 +109,12 @@
     { k: 'power', icon: '⚔️', name: '攻击强化', desc: '开局攻击 +' + CFG.perkGain.power + ' / 级' },
     { k: 'def', icon: '🛡️', name: '防御强化', desc: '开局防御 +' + CFG.perkGain.def + ' / 级' },
     { k: 'luck', icon: '🍀', name: '灵巧强化', desc: '开局灵巧 +' + CFG.perkGain.luck + ' / 级' },
-    { k: 'gold', icon: '🪙', name: '结算强化', desc: '每次第4层以上结算额外 +' + CFG.perkGain.gold + ' 秒稳态收益 / 级' }
+    { k: 'gold', icon: '🪙', name: '结算强化', desc: '第 4 层及以上结算金币额外提升 / 级' }
   ];
 
-  // 徽章常驻补给兑换表（满级强化后徽章永不浪费；严格遵循全局经济规范：星钻仍仅由彩票屋/创投所产出，此处可兑换礼券与情报卡助力赚星钻！）
+  // 徽章常驻补给兑换表
   var BADGE_EXCHANGE = [
-    { id: 'gold',          icon: '🪙', name: '商铺稳态补给金', cost: 8,  goldSec: 60, desc: '按已购商铺标尺秒产 ×60s 发放金币' },
+    { id: 'gold',          icon: '🪙', name: '商铺补给金', cost: 8,  goldSec: 60, desc: '兑换一笔商铺金币补给' },
     { id: 'voucher',       icon: '🎟️', name: '刮刮乐礼券 ×1',  cost: 12, desc: '去彩票屋刮卡赢取 💎 星钻与金币' },
     { id: 'intel',         icon: '🕵️', name: '创投情报卡 ×1',  cost: 14, desc: '去创投所尽调止盈赚取 💎 星钻' },
     { id: 'box',           icon: '🏺', name: '镇店奇物盲盒 ×1', cost: 26, desc: '开箱升星镇店奇物，永久增幅商业街' },
@@ -326,11 +326,11 @@
   }
 
   var INTENTS = [
-    { id: 'smash',  icon: '💢', name: '蓄力猛击', counter: 'guard', atkMul: 1.55, hint: '敌方蓄力重击（1.55×伤）！用「🛡️ 护阵反击」可减伤85%并弹反高额反伤！', hardHint: '敌方架起高额猛击姿态（未防御将被破甲 55%）。' },
-    { id: 'ambush', icon: '🌫️', name: '迷雾设伏', counter: 'rush',  atkMul: 1.15, hint: '敌方隐入迷雾（闪避非突袭）！用「⚡ 破阵突袭」可破雾必暴击并破甲！', hardHint: '敌方遁入迷雾，非突袭类招式伤害大幅削减。' },
-    { id: 'hex',    icon: '🔮', name: '妖术咏唱', counter: 'feint', atkMul: 1.28, hint: '敌方正在咏唱穿甲妖术！用「🍀 灵巧打断」可直接眩晕敌人使其本回合无法攻击！', hardHint: '敌方咏唱穿甲妖术（命中将吸取 1 格必杀能量并消减连击）。' },
-    { id: 'charge', icon: '🔥', name: '妖力聚变', counter: 'rush',  atkMul: 0.0,  hint: '敌方正在蓄能聚变！', hardHint: '本回合不攻击并展开聚变护盾——击碎护盾可强行眩晕并触发 2 回合【破防虚弱】，否则下回合释放☠️灭世灾厄！' },
-    { id: 'nuke',   icon: '☠️', name: '灭世灾厄', counter: 'guard', atkMul: 2.85, hint: '敌方释放灭世灾厄！', hardHint: '聚变完成！将释放 2.85× 贯穿灾厄（穿透普通防御 70%），需以超频护阵硬抗或必杀压制！' }
+    { id: 'smash',  icon: '💢', name: '蓄力猛击', counter: 'guard', atkMul: 1.55, hint: '敌方蓄力重击！用「🛡️ 护阵反击」可减伤并弹反', hardHint: '重击蓄力 · 未防御将遭破甲重创' },
+    { id: 'ambush', icon: '🌫️', name: '迷雾设伏', counter: 'rush',  atkMul: 1.15, hint: '敌方隐入迷雾！用「⚡ 破阵突袭」可破雾暴击', hardHint: '隐入迷雾 · 非突袭伤害大幅削减' },
+    { id: 'hex',    icon: '🔮', name: '妖术咏唱', counter: 'feint', atkMul: 1.28, hint: '敌方咏唱妖术！用「🍀 灵巧打断」可眩晕打断', hardHint: '穿甲咏唱 · 命中吸取 1 格必杀' },
+    { id: 'charge', icon: '🔥', name: '妖力聚变', counter: 'rush',  atkMul: 0.0,  hint: '敌方正在蓄能聚变！', hardHint: '展开聚变护盾 · 击碎可眩晕破防，否则下回合释放☠️灭世灾厄' },
+    { id: 'nuke',   icon: '☠️', name: '灭世灾厄', counter: 'guard', atkMul: 2.85, hint: '敌方释放灭世灾厄！', hardHint: '贯穿灾厄 · 需超频护阵或必杀压制' }
   ];
 
   var KIND = {
@@ -1382,11 +1382,11 @@
       run.envId = roll.id;
       run.envLeft = roll.dur;
       shifted = envById(roll.id);
-      run.log.push('⚠️ 动态变天：' + shifted.icon + shifted.name + '（预计持续 ' + roll.dur + ' 层）！');
+      run.log.push('天象变换：' + shifted.icon + shifted.name + '（持续 ' + roll.dur + ' 层）');
     }
     run.nodes = genNodesFor(run.seed, run.floor, run.envId, run.diff);
     if (shifted) {
-      w.setTimeout(function () { triggerEnvBanner(shifted, '⚠️ 动态天气变换'); }, 180);
+      w.setTimeout(function () { triggerEnvBanner(shifted, '天象变换'); }, 180);
     }
   }
 
@@ -1559,7 +1559,7 @@
     if (id === 'gold') {
       var yard = yardstick();
       var gAdd = yard > 0 ? Math.round(yard * item.goldSec) : 0;
-      if (!(gAdd > 0)) { note('请先在商业街开一家商铺再兑换稳态补给金', 0); return false; }
+      if (!(gAdd > 0)) { note('请先在商业街开一家商铺再兑换金币补给', 0); return false; }
       d.badge = badge - item.cost;
       s.gold = num(s.gold, 0) + gAdd;
       savePlay();
@@ -2111,8 +2111,8 @@
     html += '</div>';
     if (run.floor >= CFG.floors) {
       html += run.diff === 'hard'
-        ? '<div class="ty-subbox" style="background:rgba(127,29,29,0.55);border-color:#fb7185;color:#fecdd3;">🔥 第 12 层【深渊绯月真身】：二阶段每回合狂暴 +8% 且抗连续眩晕！请善用护盾、打断与合体必杀！击败必得 150s 金币 + 奇物盲盒×2 + 礼券×3 + 情报卡×2 + 徽章 +26🎖，并解锁第六街区前置条件③！</div>'
-        : '<div class="ty-subbox amber">👑 第 12 层双阶段首领【绯月狐仙】：击破一阶段觉醒「绯月真身」并引动天象骤变！击败必得 95s 金币 + 奇物盲盒×1 + 礼券×2 + 情报卡×1 + 灯火券×1 + 返还提灯×1，并解锁🔥困难模式！</div>';
+        ? '<div class="ty-subbox" style="background:rgba(127,29,29,0.55);border-color:#fb7185;color:#fecdd3;">🔥 第 12 层首领【深渊绯月真身】· 击败得奇物盲盒×2、礼券×3、情报卡×2 与徽章 +26🎖</div>'
+        : '<div class="ty-subbox amber">👑 第 12 层首领【绯月狐仙】· 击败得奇物盲盒×1、礼券×2、返还提灯×1，并解锁🔥困难模式</div>';
     }
     html += '</div>';
     return html;
@@ -2265,7 +2265,7 @@
       '</button>';
     }
     html += '</div>';
-    html += '<div class="ty-muted">选完自动回复 ' + Math.round(CFG.healOnFloorMul * 100) + '% 生命进入下一层；动态天象每 1~2 层随机轮换！</div>';
+    html += '<div class="ty-muted">选完回复 ' + Math.round(CFG.healOnFloorMul * 100) + '% 生命进入下一层</div>';
     html += '</div>';
     return html;
   }
@@ -2280,14 +2280,13 @@
     var html = '<div class="p2-result">';
     html += '<div class="p2-res-hero">' + (r.mode !== 'defeat' && !r.earlyQuit ? '<div class="p2-res-rays"></div>' : '') + '<span class="p2-res-ic">' + ic + '</span><b>' + title + '</b><span class="ty-muted">' + sub + '</span></div>';
     if (r.firstHardClear) {
-      html += '<div class="ty-subbox" style="background:rgba(8,47,73,0.75);border-color:#38bdf8;color:#e0f2fe;">💎 <b>首通困难第 12 层！</b>已额外颁发首通大赏（徽章 +30🎖 · 奇物盲盒 +2），并永久点亮<b>第六街区【星钻秘境】终局解锁条件③</b>！</div>';
+      html += '<div class="ty-subbox" style="background:rgba(8,47,73,0.75);border-color:#38bdf8;color:#e0f2fe;">💎 <b>首通困难第 12 层！</b>额外获徽章 +30🎖、奇物盲盒 +2，已达成【星钻秘境】解锁条件③</div>';
     }
     if (r.earlyQuit) {
-      html += '<div class="ty-subbox amber">⚠️ 第 4 层前提前退出不发放徽章点与礼券，且仅折算 20% 金币！深入第 4~12 层收益成倍提升！</div>';
+      html += '<div class="ty-subbox amber">⚠️ 第 4 层前撤退仅保留 20% 金币，不计徽章与礼券。</div>';
     }
     html += '<div class="ty-card">';
     html += '<div class="p2-res-row"><span>🪙 金币</span><b>+' + fmt(r.gold) + '</b></div>';
-    if (r.yardstick > 0) html += '<div class="p2-res-row p2-res-sub"><span>标尺秒产 × 名声换算</span><b>' + fmt(r.yardstick) + '/s · 每点名声 ' + CFG.goldSecPerRenown + ' 秒</b></div>';
     html += '<div class="p2-res-row"><span>🎟️ 礼券</span><b>+' + r.vouchers + '</b></div>';
     if (r.relicBoxes > 0) html += '<div class="p2-res-row"><span>🏺 奇物盲盒</span><b>+' + r.relicBoxes + '</b></div>';
     if (r.intelCards > 0) html += '<div class="p2-res-row"><span>🕵️ 情报卡</span><b>+' + r.intelCards + '</b></div>';
@@ -2309,7 +2308,7 @@
     var activeCnt = (st.bonds && st.bonds.active) ? st.bonds.active.length : 0;
     var html = '<div class="p2-picker">' +
       '<div class="p2-picker-head"><span class="ty-sec-title">📖 夜巡全羁绊图鉴 (' + activeCnt + '/' + list.length + ' 已激活)</span><button type="button" class="ty-btn sm tonal" data-p2="back">返回编队</button></div>' +
-      '<div class="ty-muted">覆盖全部 31 家族与 5 大阵营（星穹先驱 / 东方星河 / 开源极客 / 幻想艺坊 / 秘境星灵），选人页可直接按阵营与「✨可凑羁绊」一键筛选！</div>' +
+      '<div class="ty-muted">搭配同阵营或特定角色即可激活羁绊效果</div>' +
       '<div class="p2-bond-grid">';
     for (var i = 0; i < list.length; i++) {
       var bd = list[i];
@@ -2337,7 +2336,7 @@
     var html = '<div class="p2-title">';
     html += '<div class="ty-card p2-hero">' +
       '<div class="p2-hero-t"><span>🌃</span><b>星樱幽巷 · 夜巡奇谭</b></div>' +
-      '<div class="ty-muted">12 层双难度多回合攻防肉鸽（普通 / 🔥困难深渊绯月）：读懂意图格挡弹反/打断眩晕，攒满 3 格触发出战角色专属三联 Cut-In！</div>' +
+      '<div class="ty-muted">深入幽巷 12 层，击败绯月狐仙赢取徽章与奇物盲盒</div>' +
       '<div class="p2-lantern-row"><span>' + esc(lanternTimerStr(d)) + '</span><b>上限5盏 · 每15分+1 · 通关返1</b></div>' +
       '<div class="p2-hero-stats"><span>🌙 普通 <b>' + clears + '</b>通(最深' + best + '层)</span><span>🔥 困难 <b>' + hardClears + '</b>通(最深' + hardBest + '层)</span><span>🎖 徽章 <b>' + badge + '</b></span></div>' +
     '</div>';
@@ -2345,11 +2344,11 @@
       html += '<div class="p2-diff-grid">' +
         '<button type="button" class="p2-diff-card' + (curDiff === 'normal' ? ' on' : '') + '" data-p2="diff" data-v="normal">' +
           '<b>🌙 普通模式</b>' +
-          '<span>标准攻防 · 通关 +14🎖 +1盲盒<br>适合开荒刷徽章与熟悉羁绊</span>' +
+          '<span>通关 +14🎖 · 奇物盲盒×1</span>' +
         '</button>' +
         '<button type="button" class="p2-diff-card hard' + (curDiff === 'hard' ? ' on' : '') + (hardUl ? '' : ' locked') + '" data-p2="diff" data-v="hard">' +
           '<b>' + (hardUl ? '🔥 困难 · 深渊绯月' : '🔒 困难 · 深渊绯月') + '</b>' +
-          '<span>' + (hardUl ? '敌强+破招反噬+首领狂暴 · 通关 +26🎖 +2盲盒<br>💎 首次通关解锁第六街区终局前置！' : '需先通关「普通模式」第 12 层解锁<br>通关奖励翻倍 + 解锁第六街区必备！') + '</span>' +
+          '<span>' + (hardUl ? '高难战术 · 通关 +26🎖 · 盲盒×2' : '通关普通第 12 层解锁') + '</span>' +
         '</button>' +
       '</div>';
     }
@@ -2405,11 +2404,6 @@
         '<button type="button" class="ty-btn tonal" data-p2="reroll">🎲 随机编队</button>' +
       '</div>';
     }
-    html += '<div class="ty-card p2-rules"><div class="ty-sec-title">📖 攻防机制与阶梯奖池</div><div class="ty-muted">' +
-      '· <b>真实多回合攻防</b>：敌我均有血量与攻防，敌方存活会反击！🛡️护阵反击克💢猛击（高盾减伤+弹反）、⚡破阵突袭克🌫️迷雾（破甲暴击）、🍀灵巧打断克🔮妖术（眩晕跳过敌攻）<br>' +
-      '· <b>5 大动态随机天象</b>：樱吹雪 / 幽巷妖雾 / 紫电夜雨 / 绯月降临 / 星屑流光夜每 1~2 层随机轮换，精英与首领战还会突发变天！<br>' +
-      '· <b>5 提灯平衡节奏</b>：提灯上限 5 盏（每15分回1盏），<b>第 4 层前撤退无徽章与礼券</b>；破第5层精英得礼券、第9层得情报卡、第12层击败双阶段绯月狐仙得奇物盲盒 + 95s金币 + 返还1提灯！' +
-      '</div></div>';
     html += '</div>';
     return html;
   }
@@ -2528,7 +2522,7 @@
     var s = S0();
     var yard = yardstick();
     var html = '<div class="p2-perks"><div class="ty-sec-title">🎖 徽章台 · 永久强化 <span class="ty-tag">徽章点 ' + badge + '</span></div>';
-    html += '<div class="ty-muted">深入第 4 层及以上结算获徽章点（通关第 12 层单局 +14 🎖），先升永久强化，溢出徽章可直接在下方长期兑换主街资源！</div>';
+    html += '<div class="ty-muted">消耗夜巡徽章永久强化战力，或兑换主街补给</div>';
     for (var i = 0; i < PERKS.length; i++) {
       var p = PERKS[i];
       var lv = clampInt(num(d && d.perks ? d.perks[p.k] : 0, 0), 0, maxLv);
@@ -2543,8 +2537,7 @@
       '</div>';
     }
     // 徽章常驻补给兑换区（永久保值：按标尺换金币 / 礼券 / 情报卡 / 盲盒 / 灯火券 / 提灯）
-    html += '<div class="ty-sec-title" style="margin-top:6px;">🏪 徽章常驻补给兑换 <span class="ty-tag">长期保值</span></div>';
-    html += '<div class="ty-subbox sky" style="font-size:11px;line-height:1.5;">💡 按全局经济规范，💎星钻仅由【彩票屋】与【创投所】产出；此处可用徽章比例兑换 <b>稳态金币 / 刮卡礼券 / 创投情报卡 / 奇物盲盒</b>，助你稳定变现星钻与金币！</div>';
+    html += '<div class="ty-sec-title" style="margin-top:6px;">🏪 徽章补给兑换</div>';
     html += '<div class="p2-exch-grid">';
     for (var ei = 0; ei < BADGE_EXCHANGE.length; ei++) {
       var ex = BADGE_EXCHANGE[ei];
