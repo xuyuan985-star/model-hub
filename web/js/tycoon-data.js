@@ -252,24 +252,24 @@
   ];
 
   var SHOPS = [
-    // 第一街区：樱花通学街（7家：专属木造和风町屋 / 大正洋果子屋 / 红灯笼屋台 / 京都抹茶亭）
-    { id: 's_soy', district: 'sakura', arch: 'sakura_1', prop: '🥛', cat: 'food', catLabel: '美食料理', name: '朝露豆乳早点屋', sub: '樱花虾烧麦 · 现磨热豆乳', buyCost: 120, upgBase: 175, upgGrow: 1.1444, slots: 2, roof: '#ff6b8b', wall: '#fff5f7', sign: '#be123c', showcasePx: 'doubao-R-02',
+    // 第一街区：樱花通学街（7家一店一形定制立绘：豆乳早点/24H便利/大章鱼屋台/猫耳洋果子/大碗拉面/草莓可丽饼车/京都抹茶亭）
+    { id: 's_soy', district: 'sakura', arch: 's_soy', prop: '🥛', cat: 'food', catLabel: '美食料理', name: '朝露豆乳早点屋', sub: '樱花虾烧麦 · 现磨热豆乳', buyCost: 120, upgBase: 175, upgGrow: 1.1444, slots: 2, roof: '#ff6b8b', wall: '#fff5f7', sign: '#be123c', showcasePx: 'doubao-R-02',
       products: [{ id: 'p1', name: '冰镇樱花豆乳', lv: 5, cost: 2398, mult: 0.3 }, { id: 'p2', name: '金丝流沙蟹黄包', lv: 15, cost: 32121, mult: 0.52 }] },
-    { id: 's_mart', district: 'sakura', arch: 'sakura_4', prop: '24H', cat: 'maid', catLabel: '女仆茶饮', name: '星辉24H次元便利', sub: '痛包联动饭团 · 深夜关东煮', buyCost: 202, upgBase: 227, upgGrow: 1.1444, slots: 2, roof: '#14b8a6', wall: '#f0fdfa', sign: '#0f766e', showcasePx: 'deepseek-R-02',
+    { id: 's_mart', district: 'sakura', arch: 's_mart', prop: '24H', cat: 'maid', catLabel: '女仆茶饮', name: '星辉24H次元便利', sub: '痛包联动饭团 · 深夜关东煮', buyCost: 202, upgBase: 227, upgGrow: 1.1444, slots: 2, roof: '#14b8a6', wall: '#f0fdfa', sign: '#0f766e', showcasePx: 'deepseek-R-02',
       products: [{ id: 'p1', name: '限定吧唧盲袋食玩', lv: 5, cost: 3110, mult: 0.32 }, { id: 'p2', name: '爆汁芝士炸鸡串', lv: 15, cost: 41666, mult: 0.55 }] },
-    { id: 's_tako', district: 'sakura', arch: 'sakura_3', prop: '🐙', cat: 'food', catLabel: '美食料理', name: '梦境章鱼烧屋台', sub: '脆皮流心丸子 · 舞动木鱼花', buyCost: 340, upgBase: 348, upgGrow: 1.1444, slots: 2, roof: '#fb923c', wall: '#fff7ed', sign: '#c2410c', showcasePx: 'doubao-R-01',
+    { id: 's_tako', district: 'sakura', arch: 's_tako', prop: '🐙', cat: 'food', catLabel: '美食料理', name: '梦境章鱼烧屋台', sub: '脆皮流心丸子 · 舞动木鱼花', buyCost: 340, upgBase: 348, upgGrow: 1.1444, slots: 2, roof: '#fb923c', wall: '#fff7ed', sign: '#c2410c', showcasePx: 'doubao-R-01',
       products: [{ id: 'p1', name: '明太子芝士章鱼烧', lv: 5, cost: 4768, mult: 0.34 }, { id: 'p2', name: '祭典特大铁板章鱼烧', lv: 15, cost: 63875, mult: 0.58 }] },
-    { id: 's_cafe', district: 'sakura', arch: 'sakura_2', prop: '🐱', cat: 'culture', catLabel: '文创书咖', name: '猫耳手冲洋果子店', sub: '3D立体猫爪拉花 · 舒芙蕾', buyCost: 573, upgBase: 567, upgGrow: 1.1444, slots: 2, roof: '#a855f7', wall: '#faf5ff', sign: '#6b21a8', showcasePx: 'claude-R-03',
+    { id: 's_cafe', district: 'sakura', arch: 's_cafe', prop: '🐱', cat: 'culture', catLabel: '文创书咖', name: '猫耳手冲洋果子店', sub: '3D立体猫爪拉花 · 舒芙蕾', buyCost: 573, upgBase: 567, upgGrow: 1.1444, slots: 2, roof: '#a855f7', wall: '#faf5ff', sign: '#6b21a8', showcasePx: 'claude-R-03',
       products: [{ id: 'p1', name: '肉垫棉花糖冰拿铁', lv: 5, cost: 7768, mult: 0.36 }, { id: 'p2', name: '宇治抹茶千层蛋糕', lv: 15, cost: 104073, mult: 0.6 }] },
-    { id: 's_ramen', district: 'sakura', arch: 'sakura_3', prop: '🍜', cat: 'food', catLabel: '美食料理', name: '红莲炙烧豚骨拉面', sub: '十二小时浓汤 · 特盛叉烧', buyCost: 964, upgBase: 926, upgGrow: 1.1444, slots: 3, roof: '#ea580c', wall: '#fff7ed', sign: '#9a3412', showcasePx: 'doubao-SR-01',
+    { id: 's_ramen', district: 'sakura', arch: 's_ramen', prop: '🍜', cat: 'food', catLabel: '美食料理', name: '红莲炙烧豚骨拉面', sub: '十二小时浓汤 · 特盛叉烧', buyCost: 964, upgBase: 926, upgGrow: 1.1444, slots: 3, roof: '#ea580c', wall: '#fff7ed', sign: '#9a3412', showcasePx: 'doubao-SR-01',
       products: [{ id: 'p1', name: '黑蒜油流心溏心蛋', lv: 5, cost: 12686, mult: 0.38 }, { id: 'p2', name: '大胃王挑战地狱拉面', lv: 15, cost: 169967, mult: 0.64 }] },
-    { id: 's_crepe', district: 'sakura', arch: 'sakura_2', prop: '🍓', cat: 'food', catLabel: '美食料理', name: '蜜糖魔法可丽饼车', sub: '北海道鲜奶油 · 草莓雪山', buyCost: 1624, upgBase: 1499, upgGrow: 1.1444, slots: 3, roof: '#ec4899', wall: '#fdf2f8', sign: '#9d174d', showcasePx: 'gemini-R-03',
+    { id: 's_crepe', district: 'sakura', arch: 's_crepe', prop: '🍓', cat: 'food', catLabel: '美食料理', name: '蜜糖魔法可丽饼车', sub: '北海道鲜奶油 · 草莓雪山', buyCost: 1624, upgBase: 1499, upgGrow: 1.1444, slots: 3, roof: '#ec4899', wall: '#fdf2f8', sign: '#9d174d', showcasePx: 'gemini-R-03',
       products: [{ id: 'p1', name: '焦糖布丁草莓可丽饼', lv: 5, cost: 20536, mult: 0.4 }, { id: 'p2', name: '闪耀金箔蜜桃芭菲', lv: 15, cost: 275141, mult: 0.68 }] },
-    { id: 's_matcha', district: 'sakura', arch: 'sakura_4', prop: '🍵', cat: 'maid', catLabel: '女仆茶饮', name: '和风抹茶枯山水茶寮', sub: '京都石磨抹茶 · 樱花和果子', buyCost: 2734, upgBase: 2450, upgGrow: 1.1444, slots: 3, roof: '#10b981', wall: '#ecfdf5', sign: '#065f46', showcasePx: 'qwen-R-01',
+    { id: 's_matcha', district: 'sakura', arch: 's_matcha', prop: '🍵', cat: 'maid', catLabel: '女仆茶饮', name: '和风抹茶枯山水茶寮', sub: '京都石磨抹茶 · 樱花和果子', buyCost: 2734, upgBase: 2450, upgGrow: 1.1444, slots: 3, roof: '#10b981', wall: '#ecfdf5', sign: '#065f46', showcasePx: 'qwen-R-01',
       products: [{ id: 'p1', name: '雪顶白玉抹茶拿铁', lv: 5, cost: 33565, mult: 0.42 }, { id: 'p2', name: '季节限定樱花羊羹盒', lv: 15, cost: 449698, mult: 0.7 }] },
 
-    // 第二街区：秋叶霓虹街（7家：专属赛博电玩楼 / 粉紫霓虹女仆馆 / 黑胶漫展巨幕楼 / 全息声优旗舰）
-    { id: 's_gashapon', district: 'akiba', arch: 'akiba_1', prop: '🔮', cat: 'idol', catLabel: '潮玩演艺', name: '幻梦一番赏扭蛋城', sub: '五百台发光扭蛋 · 隐藏手办', buyCost: 4603, upgBase: 3989, upgGrow: 1.1444, slots: 3, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'gemini-SR-03',
+    // 第二街区：秋叶霓虹街（7家：定制巨型扭蛋城 + 5款独立赛博霓虹楼体）
+    { id: 's_gashapon', district: 'akiba', arch: 's_gashapon', prop: '🔮', cat: 'idol', catLabel: '潮玩演艺', name: '幻梦一番赏扭蛋城', sub: '五百台发光扭蛋 · 隐藏手办', buyCost: 4603, upgBase: 3989, upgGrow: 1.1444, slots: 3, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'gemini-SR-03',
       products: [{ id: 'p1', name: 'Last赏等身景品池', lv: 5, cost: 54649, mult: 0.44 }, { id: 'p2', name: '原型师亲签GK雕像', lv: 15, cost: 732181, mult: 0.72 }] },
     { id: 's_vinyl', district: 'akiba', arch: 'akiba_3', prop: '💿', cat: 'fashion', catLabel: '音像高定', name: '霓裳ACG黑胶音像馆', sub: '绝版动画OST · 全息试听舱', buyCost: 7750, upgBase: 6510, upgGrow: 1.1444, slots: 3, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'qwen-SR-03',
       products: [{ id: 'p1', name: '人气声优亲签特典盘', lv: 5, cost: 89187, mult: 0.46 }, { id: 'p2', name: '24K镀金纪念黑胶', lv: 15, cost: 1194911, mult: 0.75 }] },
@@ -277,7 +277,7 @@
       products: [{ id: 'p1', name: '镭射双闪应援吧唧', lv: 5, cost: 145521, mult: 0.48 }, { id: 'p2', name: '透明丝带限定大痛包', lv: 15, cost: 1949668, mult: 0.78 }] },
     { id: 's_maid', district: 'akiba', arch: 'akiba_2', prop: '💖', cat: 'maid', catLabel: '女仆茶饮', name: '心跳魔法女仆茶餐厅', sub: '萌萌爱心蛋包饭 · 应援Live', buyCost: 21971, upgBase: 17278, upgGrow: 1.1444, slots: 4, roof: '#f43f5e', wall: '#fff1f2', sign: '#881337', showcasePx: 'deepseek-R-01',
       products: [{ id: 'p1', name: '番茄酱现场手绘魔法', lv: 5, cost: 236709, mult: 0.5 }, { id: 'p2', name: '周末限定女仆打Call舞台', lv: 15, cost: 3171377, mult: 0.8 }] },
-    { id: 's_manga', district: 'akiba', arch: 'akiba_3', prop: '📚', cat: 'culture', catLabel: '文创书咖', name: '万象同人漫画圣殿', sub: '六层漫画书海 · 原画展廊', buyCost: 36993, upgBase: 28201, upgGrow: 1.1444, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'claude-SR-01',
+    { id: 's_manga', district: 'akiba', arch: 'cyber', prop: '📚', cat: 'culture', catLabel: '文创书咖', name: '万象同人漫画圣殿', sub: '六层漫画书海 · 原画展廊', buyCost: 36993, upgBase: 28201, upgGrow: 1.1444, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'claude-SR-01',
       products: [{ id: 'p1', name: '名家设定集豪华礼盒', lv: 5, cost: 386354, mult: 0.52 }, { id: 'p2', name: '夏Comi同人首发专柜', lv: 15, cost: 5176294, mult: 0.84 }] },
     { id: 's_voice', district: 'akiba', arch: 'akiba_4', prop: '🎙️', cat: 'idol', catLabel: '潮玩演艺', name: '次元声优录音咖啡厅', sub: '透明隔音直播间 · ASMR特调', buyCost: 62285, upgBase: 45959, upgGrow: 1.1444, slots: 4, roof: '#c084fc', wall: '#faf5ff', sign: '#581c87', showcasePx: 'gemini-SR-01',
       products: [{ id: 'p1', name: '声优晚安语音纪念卡', lv: 5, cost: 629638, mult: 0.54 }, { id: 'p2', name: '线下广播剧公开收录票', lv: 15, cost: 8435774, mult: 0.88 }] },
