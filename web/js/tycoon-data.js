@@ -175,7 +175,8 @@
     { id: 'akiba', name: '秋叶霓虹街', sub: '二次元圣地与偶像狂欢', unlockCost: 11510, reqPrev: 5, accent: '#38bdf8', particle: 'neon' },
     { id: 'harajuku', name: '原宿潮玩大道', sub: '洛丽塔甜点与街头时尚', unlockCost: 364948, reqPrev: 5, accent: '#a855f7', particle: 'sakura' },
     { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
-    { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' }
+    { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' },
+    { id: 'citadel', name: '星钻秘境', sub: '终局唯一星钻圣塔 · 累进注资共建 · 周边晶脉配饰加成', unlockCost: 0, reqPrev: 0, isCitadel: true, accent: '#38bdf8', particle: 'citadel' }
   ];
 
   // 四大商业街专属「传世伟大建筑」（比普通店铺更宏伟华丽，仅加成所在街区的 7 家商铺，进入加算池杜绝膨胀）
@@ -208,6 +209,84 @@
       img: 'assets/tycoon/wonder_skyline.png', accent: '#f59e0b', glow: 'rgba(251, 191, 36, 0.44)',
       reqShops: 3, costs: [180000000, 680000000, 2600000000, 9800000000, 38000000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
     }
+  };
+
+  // ==================== 3.5 第六街区「星钻秘境」唯一星钻圣塔 + 6处周边配饰地形 + 星钻换金 ====================
+  var CITADEL_CFG = {
+    reqTowerLv: 20,      // 解锁条件①：第四街区最后一家店铺「白金龙冕商业双子塔」升至 Lv.20
+    reqWonderLv: 5,      // 解锁条件②：四大街区全部 4 座伟大建筑均升至满级 Lv.5
+    building: {
+      id: 'citadel_spire',
+      icon: '💎',
+      name: '星核星钻圣塔',
+      sub: '终局唯一星钻圣殿 · 仅产出星钻货币',
+      desc: '矗立于浮空星钻秘境正中的唯一圣殿。需分 5 个工程阶段累进投入金币建造；落成后持续精炼纯净💎星钻，并可通过购买周边 6 处晶脉配饰地形全方位提升产钻速率、储钻上限与双倍晶暴概率！',
+      img: 'assets/tycoon/citadel_tower.png',
+      totalCost: 500000000000, // 累计投入 5000 亿金币正式落成
+      stages: [
+        { name: '星盘基座奠基', need: 20000000000,  desc: '锚定浮空秘境晶核基座' },
+        { name: '晶脉聚能柱架设', need: 80000000000,  desc: '架设四象星钻导能柱' },
+        { name: '棱镜星穹合拢', need: 200000000000, desc: '拼合折射苍穹晶体穹顶' },
+        { name: '星核能量灌注', need: 350000000000, desc: '注入高能星海源流' },
+        { name: '星核圣塔终极落成', need: 500000000000, desc: '正式激活，源源不断精炼💎星钻！' }
+      ],
+      baseDiaPerHour: 6.0,    // 基础产钻速率：6 💎/小时（每 10 分钟 1 💎）
+      baseVaultCap: 24,       // 基础储钻池上限：24 💎（4 小时满池）
+      baseOfflineEff: 0.65    // 基础离线/后台产钻效率：65%
+    },
+    ornaments: [
+      {
+        id: 'o_spring', icon: '💧', name: '苍穹晶脉涌泉',
+        img: 'assets/tycoon/orn_spring.png', slotIdx: 0, accent: '#38bdf8',
+        effect: 'rate', vals: [0.15, 0.30, 0.50],
+        costs: [80000000000, 280000000000, 900000000000],
+        desc: '晶脉涌泉滋养圣塔地基，圣塔产钻速率提升'
+      },
+      {
+        id: 'o_prism', icon: '🔮', name: '星芒折射棱镜阵',
+        img: 'assets/tycoon/orn_prism.png', slotIdx: 1, accent: '#a855f7',
+        effect: 'rate', vals: [0.15, 0.30, 0.50],
+        costs: [100000000000, 350000000000, 1100000000000],
+        desc: '三棱星晶折射星光，圣塔产钻速率提升'
+      },
+      {
+        id: 'o_vault', icon: '🏦', name: '晶穹储钻秘库',
+        img: 'assets/tycoon/orn_vault.png', slotIdx: 2, accent: '#0ea5e9',
+        effect: 'cap', vals: [12, 28, 52],
+        costs: [60000000000, 220000000000, 750000000000],
+        desc: '扩展浮空晶库容积，大幅提高圣塔储钻池上限'
+      },
+      {
+        id: 'o_halo', icon: '🌠', name: '陨星共振仪',
+        img: 'assets/tycoon/orn_halo.png', slotIdx: 3, accent: '#ec4899',
+        effect: 'crit', vals: [0.10, 0.20, 0.35],
+        costs: [120000000000, 420000000000, 1400000000000],
+        desc: '每次精炼出星钻时有概率触发「双倍晶暴」额外 +1 💎'
+      },
+      {
+        id: 'o_garden', icon: '🌺', name: '星露浮空花坛',
+        img: 'assets/tycoon/orn_garden.png', slotIdx: 4, accent: '#f472b6',
+        effect: 'offline', vals: [0.13, 0.25, 0.35],
+        costs: [70000000000, 250000000000, 850000000000],
+        desc: '星露结界稳固时空，后台/离线产钻效率最高达 100%'
+      },
+      {
+        id: 'o_obelisk', icon: '⚡', name: '天穹聚能方尖碑',
+        img: 'assets/tycoon/orn_obelisk.png', slotIdx: 5, accent: '#fbbf24',
+        effect: 'rate', vals: [0.20, 0.40, 0.65],
+        costs: [180000000000, 650000000000, 2200000000000],
+        desc: '终极聚能方尖碑林，巨幅拔高圣塔精炼星钻速率'
+      }
+    ]
+  };
+
+  var DIA_GOLD_EXCHANGE = {
+    dailyDiaCap: 600,
+    tiers: [
+      { id: 'dg_small',  icon: '💰', name: '应急流转金袋', dia: 10,  gpsSec: 720,   minGold: 12000,  badge: '12分钟产金', desc: '灵活换金周转，适合随时补齐升级差额' },
+      { id: 'dg_medium', icon: '💼', name: '商业扩建基金', dia: 50,  gpsSec: 3900,  minGold: 65000,  badge: '65分钟(+8%)', desc: '性价比进阶，加速新铺与奇观扩建' },
+      { id: 'dg_large',  icon: '👑', name: '财阀星钻注资', dia: 180, gpsSec: 15120, minGold: 260000, badge: '4.2小时(+17%)', desc: '大额财阀注资，冲刺高阶里程碑与秘境圣塔！' }
+    ]
   };
 
   // 第五街区「星光炼金茶吧」原料与隐藏配方图鉴（10种秘制特调）
@@ -518,6 +597,8 @@
     PAYBACK_BASE_SEC: PAYBACK_BASE_SEC,
     PAYBACK_GROW: PAYBACK_GROW,
     LANTERN_INGS: LANTERN_INGS,
-    LANTERN_RECIPES: LANTERN_RECIPES
+    LANTERN_RECIPES: LANTERN_RECIPES,
+    CITADEL_CFG: CITADEL_CFG,
+    DIA_GOLD_EXCHANGE: DIA_GOLD_EXCHANGE
   };
 })(window);

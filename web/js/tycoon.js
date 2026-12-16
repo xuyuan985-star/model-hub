@@ -581,8 +581,10 @@
       feverUntil: 0,
 
       currentDistrict: 'sakura',
-      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, lantern: true },
+      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, lantern: true, citadel: false },
       wonders: { sakura: 0, akiba: 0, harajuku: 0, skyline: 0 },
+      citadel: { invested: 0, vault: 0, totalHarvested: 0, ornaments: {} },
+      diaGoldEx: { day: '', used: 0 },
       lanternTickets: 3,
       nextLanternTicketAt: now + 360000,
       lanternBuffUntil: 0,
@@ -657,6 +659,9 @@
     raw.shops = Object.assign({}, f.shops, raw.shops || {});
     raw.unlockedDist = Object.assign({}, f.unlockedDist, raw.unlockedDist || {});
     raw.wonders = Object.assign({}, f.wonders, raw.wonders || {});
+    raw.citadel = Object.assign({ invested: 0, vault: 0, totalHarvested: 0, ornaments: {} }, raw.citadel || {});
+    raw.citadel.ornaments = Object.assign({}, raw.citadel.ornaments || {});
+    raw.diaGoldEx = Object.assign({ day: '', used: 0 }, raw.diaGoldEx || {});
     if (typeof raw.secPatCharges !== 'number' || !isFinite(raw.secPatCharges)) raw.secPatCharges = 5;
     if (typeof raw.nextSecPatAt !== 'number' || !isFinite(raw.nextSecPatAt)) raw.nextSecPatAt = Date.now() + 900000;
     if (typeof raw.lastSecPatAt !== 'number' || !isFinite(raw.lastSecPatAt)) raw.lastSecPatAt = 0;
@@ -986,6 +991,9 @@
       }
     }
 
+    // 第六街区「星核星钻圣塔」离线/后台产钻入池（受储钻池上限与离线效率约束，防无限通胀）
+    var offCitadel = stepCitadelVault(awaySec, true);
+
     // 检查已完成的远征与路演孵化
     var doneExps = 0, eid;
     for (eid in S.activeExps) {
@@ -996,10 +1004,11 @@
     S.lastTickAt = now;
     save();
 
-    var report = { awaySec: awaySec, offGold: offGold, offDia: offDia, refilled: refilled, doneExps: doneExps, pitchDone: pitchDone, effPct: Math.round(eff * 100), maxHours: maxHours };
-    if (showReport && awaySec >= 15 && (offGold > 0 || offDia > 0 || refilled > 0 || doneExps > 0 || pitchDone)) {
+    var report = { awaySec: awaySec, offGold: offGold, offDia: offDia, offCitadelDia: offCitadel.gainedWhole, refilled: refilled, doneExps: doneExps, pitchDone: pitchDone, effPct: Math.round(eff * 100), maxHours: maxHours };
+    if (showReport && awaySec >= 15 && (offGold > 0 || offDia > 0 || offCitadel.gainedWhole > 0 || refilled > 0 || doneExps > 0 || pitchDone)) {
       var extras = [];
       if (offDia > 0) extras.push('💎 盈利持股股东分红 +' + offDia + ' 星钻');
+      if (offCitadel.gainedWhole > 0) extras.push('💎 星核星钻圣塔已精炼 +' + offCitadel.gainedWhole + ' 星钻（可前往星钻秘境收获）');
       if (refilled > 0) extras.push('🎫 刮刮乐自动补货 +' + refilled + ' 张');
       if (doneExps > 0) extras.push('🛵 ' + doneExps + ' 支远征小队已满载归来！');
       if (pitchDone) extras.push('🚀 创投路演项目已孵化完毕可结算！');
@@ -1030,6 +1039,7 @@
 
     var gps = getTotalGps(now), baseGps = getBaseGps();
     if (gps > 0 && dt > 0) S.gold += gps * dt;
+    if (dt > 0) stepCitadelVault(dt, false);
 
     // 首席秘书 Lv.3+ 特权：每 14 秒自动接待一次街区顾客！
     if (S.secLv >= 3 && baseGps > 0 && now - (S.lastAutoTipAt || 0) >= 14000) {
@@ -1188,7 +1198,7 @@
           '<div class="ty-hud-res">' +
             '<div class="ty-hud-res-top">' +
               '<div class="ty-pill gold"><span class="ty-pill-ic">🪙</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyGold">0</b><span class="ty-pill-sub" id="tyGps">+0/s</span></div></div>' +
-              '<div class="ty-pill dia"><span class="ty-pill-ic">💎</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyDia">0</b></div></div>' +
+              '<div class="ty-pill dia" data-ty="open-dia-gold" style="cursor:pointer;" title="点击进入星钻换金所"><span class="ty-pill-ic">💎</span><div class="ty-pill-col"><b class="ty-pill-val" id="tyDia">0</b><span class="ty-pill-sub" style="color:#0284c7;">换金›</span></div></div>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -1266,6 +1276,23 @@
       title = lLeft > 0 ? ('🏮 祈愿护佑 +' + Math.round((S.lanternBuffVal || 0.15) * 100) + '%（剩' + Math.ceil(lLeft / 60) + '分）') : ('🏮 灯火券 ' + lt + '/4 · 炼金永久 +' + alchPctG + '%');
       detail = '图鉴 ' + foundCnt + '/10 ›';
       progress = Math.max(lt / 4, foundCnt / 10);
+      target = 'shops';
+    } else if (dist && dist.isCitadel) {
+      var cUl = citadelUnlockStatus();
+      var cSt = getCitadelStats();
+      if (!S.unlockedDist.citadel) {
+        title = '💎 解锁终局秘境 · 星钻秘境';
+        detail = cUl.ready ? '条件已达标 · 点击开启 ›' : ('双子塔Lv.' + cUl.towerLv + '/' + cUl.reqTowerLv + ' · 满级奇观 ' + cUl.maxWonders + '/4');
+        progress = (Math.min(1, cUl.towerLv / cUl.reqTowerLv) + cUl.maxWonders / 4) / 2;
+      } else if (!cSt.done) {
+        title = '🔨 建造星核星钻圣塔 · 阶段 ' + cSt.stageIdx + '/5';
+        detail = '已投 ' + (cSt.pct * 100).toFixed(1) + '% ›';
+        progress = cSt.pct;
+      } else {
+        title = '💎 星核圣塔 · ' + cSt.diaPerHour.toFixed(1) + '💎/时';
+        detail = cSt.vaultWhole >= 1 ? ('可收获 ' + cSt.vaultWhole + '/' + cSt.vaultCap + ' 💎 ›') : ('精炼中 · 置办配饰 ›');
+        progress = Math.min(1, cSt.vault / Math.max(1, cSt.vaultCap));
+      }
       target = 'shops';
     } else if (!S.unlockedDist[dist.id]) {
       var have = districtProgress(dist);
@@ -1438,7 +1465,7 @@
       '<div class="ty-hud-speech" data-ty="touch-sec">' + esc(line) + '</div>';
 
     if (layer) layer.setAttribute('data-dist', S.currentDistrict || 'sakura');
-    var distIcons = { sakura: '🌸', akiba: '⚡', harajuku: '🎀', skyline: '👑', lantern: '🏮' };
+    var distIcons = { sakura: '🌸', akiba: '⚡', harajuku: '🎀', skyline: '👑', lantern: '🏮', citadel: '💎' };
     distBox.innerHTML = D.DISTRICTS.map(function (d) {
       var ul = d.isLantern || S.unlockedDist[d.id];
       return '<button class="ty-dist-chip' + (S.currentDistrict === d.id ? ' on' : '') + '" data-ty="sel-dist" data-id="' + d.id + '">' +
@@ -1534,6 +1561,18 @@
     if (hit.type === 'wonder' && hit.distId) {
       playSfx('claim', 1);
       openWonderModal(hit.distId);
+      return;
+    }
+
+    // 1.7) 第六街区「星钻秘境」中央星钻圣塔 & 周边 6 处加成配饰地形点击交互！
+    if (hit.type === 'citadel_tower') {
+      playSfx('claim', 1);
+      openDrawer('shops');
+      return;
+    }
+    if (hit.type === 'citadel_orn' && hit.orn) {
+      playSfx('tick', 1);
+      openCitadelOrnModal(hit.orn.id);
       return;
     }
 
@@ -1729,6 +1768,7 @@
     var bb = activeFamilyBondBonus(cards).bonus;
     var dist = D.DISTRICTS.filter(function (d) { return d.id === S.currentDistrict; })[0] || D.DISTRICTS[0];
     if (dist.isLantern) return htmlLanternHub();
+    if (dist.isCitadel) return htmlCitadelHub();
     var ul = S.unlockedDist[dist.id];
     var now = Date.now();
     var festOn = S.activeFestival && S.activeFestival.endAt > now;
@@ -2116,6 +2156,14 @@
     }
 
     h += '<div class="ty-sec-title"><span>💎 星钻兑换原生抽卡包</span><span class="ty-tag">持有 ' + S.diamonds + ' 💎</span></div>';
+    h += '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;background:linear-gradient(135deg,#ecfeff,#fefce8);border:1.5px solid #38bdf8;">' +
+      '<div style="font-size:26px;">💎⇄🪙</div>' +
+      '<div style="flex:1;min-width:0;">' +
+        '<b style="font-size:13.5px;color:#0369a1;">星钻兑换金币交易所</b>' +
+        '<div class="ty-muted" style="font-size:11px;">按当前全街秒产动态折算，最高可换 4.2 小时巨额金流（今日剩余额度 ' + getDiaGoldQuota().left + '💎）</div>' +
+      '</div>' +
+      '<button class="ty-btn sm cyan" data-ty="open-dia-gold">去换金 ›</button>' +
+    '</div>';
     h += '<div class="ty-relic-grid">' + D.PACK_SHOP.map(function (it) {
       return '<div class="ty-card" style="padding:10px;border-color:' + it.color + '88;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;">' +
@@ -2392,6 +2440,277 @@
                 (lv === 0 ? '🏗️ 兴建传世奇观' : ('✨ 扩建升阶 Lv.' + lv + ' → Lv.' + (lv + 1) + ' (+' + nextPct + '%)')) +
                 ' · ' + fmt(nextCost) + ' 金</button>');
     showModal(h, 'wonder_' + distId);
+  }
+
+  // ==================== 第六街区「星钻秘境」唯一星钻圣塔 + 周边 6 处加成配饰 + 星钻换金 ====================
+  function todayKeyLocal() {
+    var dt = new Date();
+    return dt.getFullYear() + '-' + (dt.getMonth() + 1) + '-' + dt.getDate();
+  }
+  function getDiaGoldQuota() {
+    var cfg = D.DIA_GOLD_EXCHANGE || { dailyDiaCap: 600, tiers: [] };
+    var dk = todayKeyLocal();
+    if (!S.diaGoldEx || S.diaGoldEx.day !== dk) S.diaGoldEx = { day: dk, used: 0 };
+    var left = Math.max(0, cfg.dailyDiaCap - (S.diaGoldEx.used || 0));
+    return { cap: cfg.dailyDiaCap, used: S.diaGoldEx.used || 0, left: left };
+  }
+  function calcDiaGoldPayout(tier) {
+    var baseG = Math.max(10, getBaseGps());
+    return Math.max(tier.minGold || 10000, Math.round(baseG * (tier.gpsSec || 720)));
+  }
+  function citadelUnlockStatus() {
+    var cfg = D.CITADEL_CFG || { reqTowerLv: 20, reqWonderLv: 5 };
+    var tSt = S.shops && S.shops.s_tower;
+    var towerLv = (tSt && tSt.owned) ? (tSt.level || 0) : 0;
+    var wIds = ['sakura', 'akiba', 'harajuku', 'skyline'];
+    var maxWonders = 0, wDetail = [];
+    for (var i = 0; i < wIds.length; i++) {
+      var id = wIds[i];
+      var lv = (S.wonders && S.wonders[id]) || 0;
+      if (lv >= cfg.reqWonderLv) maxWonders++;
+      wDetail.push({ id: id, name: (D.WONDERS && D.WONDERS[id] ? D.WONDERS[id].name : id), lv: lv, max: cfg.reqWonderLv });
+    }
+    return {
+      towerLv: towerLv,
+      reqTowerLv: cfg.reqTowerLv,
+      maxWonders: maxWonders,
+      reqWonderLv: cfg.reqWonderLv,
+      wDetail: wDetail,
+      ready: towerLv >= cfg.reqTowerLv && maxWonders >= 4
+    };
+  }
+  function getCitadelStats() {
+    var cfg = D.CITADEL_CFG;
+    var b = cfg.building;
+    var cs = S.citadel || { invested: 0, vault: 0, totalHarvested: 0, ornaments: {} };
+    var invested = Math.max(0, Math.min(b.totalCost, cs.invested || 0));
+    var pct = invested / b.totalCost;
+    var done = !!S.unlockedDist.citadel && invested >= b.totalCost;
+    var stageIdx = 0;
+    for (var si = 0; si < b.stages.length; si++) {
+      if (invested >= b.stages[si].need) stageIdx = si + 1;
+    }
+    var nextStage = b.stages[Math.min(stageIdx, b.stages.length - 1)];
+    var rateBonus = 0, capBonus = 0, critChance = 0, offBonus = 0, ornLvSum = 0;
+    for (var oi = 0; oi < cfg.ornaments.length; oi++) {
+      var o = cfg.ornaments[oi];
+      var lv = (cs.ornaments && cs.ornaments[o.id]) || 0;
+      ornLvSum += lv;
+      if (lv > 0) {
+        var val = o.vals[Math.min(lv, o.vals.length) - 1] || 0;
+        if (o.effect === 'rate') rateBonus += val;
+        else if (o.effect === 'cap') capBonus += val;
+        else if (o.effect === 'crit') critChance += val;
+        else if (o.effect === 'offline') offBonus += val;
+      }
+    }
+    var diaPerHour = b.baseDiaPerHour * (1 + rateBonus);
+    var vaultCap = b.baseVaultCap + capBonus;
+    var offlineEff = Math.min(1, b.baseOfflineEff + offBonus);
+    var vault = Math.max(0, Math.min(vaultCap, cs.vault || 0));
+    return {
+      invested: invested, totalCost: b.totalCost, remain: Math.max(0, b.totalCost - invested),
+      pct: pct, done: done, stageIdx: stageIdx, nextStage: nextStage,
+      rateBonus: rateBonus, diaPerHour: diaPerHour, vaultCap: vaultCap,
+      critChance: critChance, offlineEff: offlineEff,
+      vault: vault, vaultWhole: Math.floor(vault), vaultFrac: vault - Math.floor(vault),
+      ornLvSum: ornLvSum, totalHarvested: cs.totalHarvested || 0
+    };
+  }
+  function stepCitadelVault(dtSec, isOffline) {
+    if (!S.unlockedDist || !S.unlockedDist.citadel || dtSec <= 0) return { gainedWhole: 0, critCount: 0 };
+    var st = getCitadelStats();
+    if (!st.done || S.citadel.vault >= st.vaultCap) return { gainedWhole: 0, critCount: 0 };
+    var prevWhole = Math.floor(S.citadel.vault || 0);
+    var eff = isOffline ? st.offlineEff : 1;
+    var add = (st.diaPerHour / 3600) * dtSec * eff;
+    var nextV = Math.min(st.vaultCap, (S.citadel.vault || 0) + add);
+    var newWhole = Math.floor(nextV);
+    var procCnt = Math.max(0, newWhole - prevWhole);
+    var critBonus = 0;
+    if (procCnt > 0 && st.critChance > 0) {
+      for (var ci = 0; ci < procCnt; ci++) {
+        if (Math.random() < st.critChance) critBonus++;
+      }
+      if (critBonus > 0) nextV = Math.min(st.vaultCap, nextV + critBonus);
+    }
+    S.citadel.vault = nextV;
+    return { gainedWhole: Math.max(0, Math.floor(nextV) - prevWhole), critCount: critBonus };
+  }
+  function ornEffectLabel(o, lv) {
+    if (lv <= 0) return '未置办';
+    var v = o.vals[Math.min(lv, o.vals.length) - 1] || 0;
+    if (o.effect === 'rate') return '产钻速率 +' + Math.round(v * 100) + '%';
+    if (o.effect === 'cap') return '储钻池上限 +' + v + ' 💎';
+    if (o.effect === 'crit') return '双倍晶暴概率 +' + Math.round(v * 100) + '%';
+    if (o.effect === 'offline') return '离线产钻效率 +' + Math.round(v * 100) + '%';
+    return '';
+  }
+  function htmlCitadelHub() {
+    var cfg = D.CITADEL_CFG, b = cfg.building;
+    var ul = !!S.unlockedDist.citadel;
+    var req = citadelUnlockStatus();
+    var st = getCitadelStats();
+    var h = '<div class="ty-sec-title"><span>💎 星钻秘境 · 终局星矿圣殿</span>' +
+      '<button class="ty-btn sm cyan" data-ty="open-dia-gold">🪙 星钻换金 ›</button></div>';
+
+    if (!ul) {
+      h += '<div class="ty-card" style="background:linear-gradient(145deg,#0f172a,#1e1b4b);color:#e2e8f0;border:2px solid #38bdf8;gap:10px;">' +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<img src="' + esc(b.img) + '" style="width:74px;height:74px;object-fit:contain;filter:drop-shadow(0 0 14px rgba(56,189,248,0.55));" alt="">' +
+          '<div style="flex:1;min-width:0;">' +
+            '<b style="font-size:15.5px;color:#7dd3fc;">🔒 第六街区 · 星钻秘境尚未开启</b>' +
+            '<div style="font-size:11.5px;color:#cbd5e1;margin-top:3px;line-height:1.45;">半独立终局秘境：仅建造唯一核心建筑「星核星钻圣塔」（累进投资金币落成、纯产出💎星钻），并可在周边置办 6 处加成配饰地形！</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ty-subbox" style="background:rgba(15,23,42,0.72);border-color:rgba(125,211,252,0.35);color:#e2e8f0;font-size:12px;line-height:1.7;">' +
+          '<div>' + (req.towerLv >= req.reqTowerLv ? '✅' : '⏳') + ' 条件①：第四街区末店【白金龙冕商业双子塔】升至 <b>Lv.' + req.reqTowerLv + '</b>（当前 <b style="color:' + (req.towerLv >= req.reqTowerLv ? '#4ade80' : '#fbbf24') + ';">Lv.' + req.towerLv + '/' + req.reqTowerLv + '</b>）</div>' +
+          '<div>' + (req.maxWonders >= 4 ? '✅' : '⏳') + ' 条件②：四大商业街全部 4 座伟大建筑均升至满级 <b>Lv.5</b>（当前 <b style="color:' + (req.maxWonders >= 4 ? '#4ade80' : '#fbbf24') + ';">' + req.maxWonders + '/4</b>）</div>' +
+          '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">' + req.wDetail.map(function (wd) {
+            return '<span class="ty-tag" style="background:' + (wd.lv >= wd.max ? 'rgba(34,197,94,0.22);color:#86efac;border-color:#22c55e;' : 'rgba(148,163,184,0.16);color:#cbd5e1;border-color:#475569;') + '">' +
+              esc(wd.name.slice(0, 4)) + ' Lv.' + wd.lv + '/5</span>';
+          }).join('') + '</div>' +
+        '</div>' +
+        '<button class="ty-btn ' + (req.ready ? 'cyan' : 'tonal') + '" style="width:100%;min-height:44px;" data-ty="unlock-citadel"' + (req.ready ? '' : ' disabled') + '>' +
+          (req.ready ? '💎 全部条件已达标 · 开启星钻秘境！' : '🔒 完成上述终局条件后免费开启秘境') +
+        '</button>' +
+      '</div>';
+      return h;
+    }
+
+    // 已解锁：核心唯一建筑卡片（5 阶段累进投资建造 → 落成后纯产星钻）
+    if (!st.done) {
+      var stageGap = Math.max(0, st.nextStage.need - st.invested);
+      var inv10 = Math.min(st.remain, Math.max(1000000, Math.floor(S.gold * 0.10)));
+      var inv50 = Math.min(st.remain, Math.max(1000000, Math.floor(S.gold * 0.50)));
+      var invStage = Math.min(st.remain, stageGap > 0 ? stageGap : st.remain);
+      h += '<div class="ty-card" style="background:linear-gradient(145deg,#0f172a,#1e1b4b);color:#f8fafc;border:2px solid #fbbf24;gap:10px;">' +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<img src="' + esc(b.img) + '" style="width:82px;height:82px;object-fit:contain;filter:drop-shadow(0 0 14px rgba(251,191,36,0.45));" alt="">' +
+          '<div style="flex:1;min-width:0;">' +
+            '<b style="font-size:15.5px;color:#fde047;">🔨 ' + esc(b.name) + ' · 累进建造中</b>' +
+            '<div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">第 ' + Math.min(5, st.stageIdx + 1) + '/5 阶段：' + esc(st.nextStage.name) + ' — ' + esc(st.nextStage.desc) + '</div>' +
+            '<div style="font-size:12px;color:#7dd3fc;margin-top:4px;font-weight:800;">已累计投入 ' + fmt(st.invested) + ' / ' + fmt(st.totalCost) + ' 金（' + (st.pct * 100).toFixed(1) + '%）</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ty-ms-track" style="height:10px;background:rgba(255,255,255,0.14);"><div class="ty-ms-fill" style="transform:scaleX(' + Math.max(0.02, st.pct).toFixed(4) + ');background:linear-gradient(90deg,#fbbf24,#38bdf8);"></div></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;">' + b.stages.map(function (sg, idx) {
+          var sDone = st.invested >= sg.need;
+          var sCur = idx === st.stageIdx;
+          return '<div style="text-align:center;padding:4px 2px;border-radius:8px;font-size:10px;background:' + (sDone ? 'rgba(56,189,248,0.24);color:#7dd3fc;border:1px solid #38bdf8;' : sCur ? 'rgba(251,191,36,0.2);color:#fde047;border:1px solid #fbbf24;' : 'rgba(148,163,184,0.12);color:#94a3b8;border:1px solid #334155;') + '">' +
+            '<b>' + (sDone ? '✔' : (idx + 1)) + '</b><br>' + fmt(sg.need) + '</div>';
+        }).join('') + '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">' +
+          '<button class="ty-btn sm gold" data-ty="citadel-invest" data-mode="10"' + (S.gold >= inv10 && inv10 > 0 ? '' : ' disabled') + '>投入10%<br><small>' + fmt(inv10) + '金</small></button>' +
+          '<button class="ty-btn sm pink" data-ty="citadel-invest" data-mode="50"' + (S.gold >= inv50 && inv50 > 0 ? '' : ' disabled') + '>投入50%<br><small>' + fmt(inv50) + '金</small></button>' +
+          '<button class="ty-btn sm cyan" data-ty="citadel-invest" data-mode="stage"' + (S.gold >= invStage && invStage > 0 ? '' : ' disabled') + '>补齐本阶<br><small>' + fmt(invStage) + '金</small></button>' +
+        '</div>' +
+        '<div style="font-size:11px;color:#94a3b8;text-align:center;">完工后仅产出 💎 星钻（基础 ' + b.baseDiaPerHour + ' 💎/时，配齐 6 处周边满级配饰最高约 21.5 💎/时）</div>' +
+      '</div>';
+    } else {
+      var nextMin = st.diaPerHour > 0 ? Math.max(1, Math.ceil(((1 - st.vaultFrac) / st.diaPerHour) * 60)) : 10;
+      h += '<div class="ty-card" style="background:linear-gradient(145deg,#082f49,#1e1b4b);color:#f8fafc;border:2px solid #38bdf8;gap:10px;">' +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<img src="' + esc(b.img) + '" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 0 18px rgba(56,189,248,0.7));" alt="">' +
+          '<div style="flex:1;min-width:0;">' +
+            '<b style="font-size:16px;color:#7dd3fc;">💎 ' + esc(b.name) + ' · 运行中</b>' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">' +
+              '<span class="ty-tag" style="background:rgba(56,189,248,0.22);color:#bae6fd;border-color:#38bdf8;">⚡ ' + st.diaPerHour.toFixed(1) + ' 💎/小时</span>' +
+              '<span class="ty-tag" style="background:rgba(244,114,182,0.22);color:#fbcfe8;border-color:#f472b6;">🌠 双倍暴击 ' + Math.round(st.critChance * 100) + '%</span>' +
+              '<span class="ty-tag" style="background:rgba(251,191,36,0.20);color:#fde68a;border-color:#fbbf24;">🌙 离线 ' + Math.round(st.offlineEff * 100) + '%</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ty-subbox" style="background:rgba(15,23,42,0.72);border-color:rgba(56,189,248,0.45);color:#e0f2fe;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:5px;">' +
+            '<span>💎 圣塔储钻池（累计已采 ' + st.totalHarvested + ' 💎）</span>' +
+            '<b style="color:#7dd3fc;font-size:14px;">' + st.vaultWhole + ' / ' + st.vaultCap + ' 💎</b>' +
+          '</div>' +
+          '<div class="ty-ms-track" style="height:8px;background:rgba(255,255,255,0.14);"><div class="ty-ms-fill" style="transform:scaleX(' + Math.max(0.02, Math.min(1, st.vault / st.vaultCap)).toFixed(4) + ');background:linear-gradient(90deg,#38bdf8,#a855f7);"></div></div>' +
+          '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">' + (st.vaultWhole >= st.vaultCap ? '✨ 储钻池已满，请及时收获以继续精炼！' : ('下一颗星钻精炼进度 ' + Math.floor(st.vaultFrac * 100) + '% · 约 ' + nextMin + ' 分钟后凝结')) + '</div>' +
+        '</div>' +
+        '<button class="ty-btn cyan" style="width:100%;min-height:44px;font-size:14.5px;" data-ty="citadel-harvest"' + (st.vaultWhole >= 1 ? '' : ' disabled') + '>' +
+          (st.vaultWhole >= 1 ? ('💎 一键收获星钻 (+' + st.vaultWhole + ' 💎)') : '⏳ 星钻凝结中（满 1 💎 可收获）') +
+        '</button>' +
+      '</div>';
+    }
+
+    // 周边 6 处加成配饰地形列表
+    h += '<div class="ty-sec-title"><span>🏔️ 秘境周边加成配饰地形（6 处）</span><span class="ty-tag">总阶数 ' + st.ornLvSum + '/18</span></div>';
+    h += '<div class="ty-relic-grid">' + cfg.ornaments.map(function (o) {
+      var lv = (S.citadel && S.citadel.ornaments && S.citadel.ornaments[o.id]) || 0;
+      var maxed = lv >= o.costs.length;
+      var cost = maxed ? 0 : o.costs[lv];
+      var canBuy = !maxed && S.gold >= cost;
+      return '<div class="ty-card" style="padding:10px;border-color:' + o.accent + '88;gap:6px;">' +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+          '<img src="' + esc(o.img) + '" style="width:46px;height:46px;object-fit:contain;border-radius:10px;background:rgba(15,23,42,0.08);" alt="">' +
+          '<div style="flex:1;min-width:0;">' +
+            '<b style="font-size:12.5px;">' + o.icon + ' ' + esc(o.name) + '</b>' +
+            '<div class="ty-muted" style="font-size:10.5px;">Lv.' + lv + '/3 · ' + esc(ornEffectLabel(o, lv)) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ty-muted" style="font-size:10.5px;line-height:1.4;">' + esc(o.desc) + (maxed ? '（已达最高阶）' : (' → 下阶：<b>' + esc(ornEffectLabel(o, lv + 1)) + '</b>')) + '</div>' +
+        (maxed
+          ? '<button class="ty-btn sm tonal" disabled>👑 已满级 Lv.3</button>'
+          : '<button class="ty-btn sm ' + (canBuy ? 'gold' : 'tonal') + '" data-ty="buy-orn" data-id="' + o.id + '"' + (canBuy ? '' : ' disabled') + '>' + (lv === 0 ? '置办' : '升级 Lv.' + (lv + 1)) + ' · ' + fmt(cost) + '金</button>') +
+      '</div>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function openCitadelOrnModal(ornId) {
+    var cfg = D.CITADEL_CFG;
+    var o = cfg && cfg.ornaments ? cfg.ornaments.filter(function (x) { return x.id === ornId; })[0] : null;
+    if (!o) return;
+    if (!S.unlockedDist.citadel) { openDrawer('shops'); return; }
+    var lv = (S.citadel && S.citadel.ornaments && S.citadel.ornaments[o.id]) || 0;
+    var maxed = lv >= o.costs.length;
+    var cost = maxed ? 0 : o.costs[lv];
+    var canBuy = !maxed && S.gold >= cost;
+    showModal(
+      '<div class="ty-sec-title"><span>' + o.icon + ' ' + esc(o.name) + '</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+      '<div style="text-align:center;padding:8px 0;">' +
+        '<img src="' + esc(o.img) + '" style="width:128px;height:112px;object-fit:contain;filter:drop-shadow(0 6px 14px ' + o.accent + '66);" alt="">' +
+        '<div style="font-size:13px;font-weight:800;margin-top:4px;color:' + o.accent + ';">当前等阶：Lv.' + lv + ' / 3 · ' + esc(ornEffectLabel(o, lv)) + '</div>' +
+      '</div>' +
+      '<p style="margin:0;font-size:12.5px;line-height:1.55;">' + esc(o.desc) + '。建造后会在星钻秘境画布上亮起专属晶脉光束，持续为中央「星核星钻圣塔」供能！</p>' +
+      '<div class="ty-subbox mint" style="font-size:12px;line-height:1.6;">' +
+        o.vals.map(function (_, idx) {
+          var mark = lv >= idx + 1 ? '✅ ' : (lv === idx ? '👉 ' : '○ ');
+          return '<div>' + mark + 'Lv.' + (idx + 1) + '：<b>' + esc(ornEffectLabel(o, idx + 1)) + '</b>（耗 ' + fmt(o.costs[idx]) + ' 金）</div>';
+        }).join('') +
+      '</div>' +
+      (maxed
+        ? '<button class="ty-btn gold" disabled>👑 该配饰地形已满阶 Lv.3</button>'
+        : '<button class="ty-btn ' + (canBuy ? 'cyan' : 'tonal') + '" data-ty="buy-orn" data-id="' + o.id + '" data-modal="1"' + (canBuy ? '' : ' disabled') + '>' + (lv === 0 ? '✨ 置办配饰' : '⬆️ 升至 Lv.' + (lv + 1)) + ' · ' + fmt(cost) + ' 金</button>'),
+      'citadel-orn:' + ornId
+    );
+  }
+  function openDiaGoldModal() {
+    var cfg = D.DIA_GOLD_EXCHANGE || { dailyDiaCap: 600, tiers: [] };
+    var q = getDiaGoldQuota();
+    var baseG = Math.max(10, getBaseGps());
+    showModal(
+      '<div class="ty-sec-title"><span>💎 星钻兑换金币交易所</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>' +
+      '<div class="ty-subbox amber" style="font-size:12px;line-height:1.6;">' +
+        '<div>持有星钻：<b style="color:#0284c7;font-size:14px;">' + fmt(S.diamonds) + ' 💎</b>　当前全街基准产速：<b>+' + fmt(baseG) + '/秒</b></div>' +
+        '<div>今日换金限额：剩余 <b style="color:#d97706;">' + q.left + ' / ' + q.cap + ' 💎</b>（按每日自然日重置，兼顾发育平衡）</div>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' + cfg.tiers.map(function (t) {
+        var payout = calcDiaGoldPayout(t);
+        var ok = S.diamonds >= t.dia && q.left >= t.dia;
+        return '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;padding:10px 12px;border-color:' + (ok ? '#38bdf8' : '#e2e8f0') + ';">' +
+          '<div style="font-size:28px;">' + t.icon + '</div>' +
+          '<div style="flex:1;min-width:0;">' +
+            '<div style="display:flex;align-items:center;gap:6px;"><b style="font-size:13.5px;">' + esc(t.name) + '</b><span class="ty-tag" style="color:#0284c7;">' + esc(t.badge) + '</span></div>' +
+            '<div style="font-size:14px;font-weight:900;color:#d97706;margin:2px 0;">🪙 +' + fmt(payout) + ' 金币</div>' +
+            '<div class="ty-muted" style="font-size:10.5px;">' + esc(t.desc) + '</div>' +
+          '</div>' +
+          '<button class="ty-btn sm ' + (ok ? 'cyan' : 'tonal') + '" data-ty="ex-dia-gold" data-id="' + t.id + '"' + (ok ? '' : ' disabled') + '>💎 ' + t.dia + ' 兑换</button>' +
+        '</div>';
+      }).join('') + '</div>',
+      'dia-gold'
+    );
   }
 
   // ==================== 第五街区「星海灯会水街」三大手绘地标交互系统（灯火券节奏 + 推理炼金永久被动 + 10分钟长效护佑） ====================
@@ -2937,6 +3256,154 @@
 
     if (act === 'open-wonder') {
       openWonderModal(b.getAttribute('data-id') || S.currentDistrict);
+      return;
+    }
+    if (act === 'open-dia-gold') {
+      playSfx('tick', 1);
+      openDiaGoldModal();
+      return;
+    }
+    if (act === 'ex-dia-gold') {
+      var tid = b.getAttribute('data-id');
+      var cfgEx = D.DIA_GOLD_EXCHANGE || { dailyDiaCap: 600, tiers: [] };
+      var tObj = cfgEx.tiers.filter(function (x) { return x.id === tid; })[0];
+      var qEx = getDiaGoldQuota();
+      if (!tObj) return;
+      if (S.diamonds < tObj.dia) { toast('星钻不足！'); return; }
+      if (qEx.left < tObj.dia) { toast('今日换金星钻额度已用尽（每日上限 ' + qEx.cap + '💎），明日刷新！'); return; }
+      var gPay = calcDiaGoldPayout(tObj);
+      S.diamonds -= tObj.dia;
+      S.diaGoldEx.used = (S.diaGoldEx.used || 0) + tObj.dia;
+      S.gold += gPay;
+      var exPos = btnCenter(b);
+      playChord(2);
+      flyResource('gold', exPos.x, exPos.y, 10);
+      spawnFloatText(exPos.x, exPos.y - 18, '+' + fmt(gPay) + '🪙', 'gold');
+      save(); renderHeader(); openDiaGoldModal();
+      showRewardBurst({
+        badge: tObj.icon,
+        title: '💎 星钻换金到账！',
+        sub: '消耗 ' + tObj.dia + ' 💎，按全街产速兑得 ' + tObj.badge + ' 等额金流！',
+        tier: tObj.dia >= 180 ? 3 : 2,
+        items: [{ kind: 'gold', icon: '🪙', val: '+' + fmt(gPay), num: gPay, fmt: 'gold', label: tObj.name }]
+      });
+      return;
+    }
+    if (act === 'unlock-citadel') {
+      var reqC = citadelUnlockStatus();
+      if (S.unlockedDist.citadel) return;
+      if (!reqC.ready) { toast('需先将双子塔升至 Lv.' + reqC.reqTowerLv + ' 且 4 座伟大建筑全部满级！'); return; }
+      S.unlockedDist.citadel = true;
+      S.currentDistrict = 'citadel';
+      playChord(3);
+      if (stage && stage.triggerShopFx) stage.triggerShopFx('citadel_spire', 'milestone');
+      save(); renderHeader(); renderBody();
+      showBanner('💎 终局第六街区【星钻秘境】盛大启封！', '现可累进注资建造「星核星钻圣塔」与周边 6 处加成配饰！', 'prismatic');
+      showRewardBurst({
+        badge: '💎',
+        title: '成功开启第六街区【星钻秘境】！',
+        sub: '唯一星钻产出圣殿开放累进注资建设，周边 6 处晶脉配饰地形同步开放！',
+        tier: 3,
+        items: [
+          { kind: 'dia', icon: '💎', val: '星核圣塔', label: '5阶段累进建造' },
+          { kind: 'item', icon: '🏔️', val: '6 处配饰', label: '周边加成地形' }
+        ]
+      });
+      return;
+    }
+    if (act === 'citadel-invest') {
+      if (!S.unlockedDist.citadel) return;
+      var stI = getCitadelStats();
+      if (stI.done) return;
+      var modeI = b.getAttribute('data-mode');
+      var stageGapI = Math.max(0, stI.nextStage.need - stI.invested);
+      var amt = 0;
+      if (modeI === '10') amt = Math.min(stI.remain, Math.max(1000000, Math.floor(S.gold * 0.10)));
+      else if (modeI === '50') amt = Math.min(stI.remain, Math.max(1000000, Math.floor(S.gold * 0.50)));
+      else amt = Math.min(stI.remain, stageGapI > 0 ? stageGapI : stI.remain);
+      if (amt <= 0 || S.gold < amt) { toast('金币不足，先去多赚些金币再注资吧！'); return; }
+      var prevStage = stI.stageIdx;
+      S.gold -= amt;
+      S.citadel.invested = Math.min(stI.totalCost, (S.citadel.invested || 0) + amt);
+      var afterI = getCitadelStats();
+      var invPos = btnCenter(b);
+      spawnFloatText(invPos.x, invPos.y - 16, '-' + fmt(amt) + '🪙', 'cost');
+      var stageUp = afterI.stageIdx > prevStage;
+      if (stage && stage.triggerShopFx) stage.triggerShopFx('citadel_spire', (afterI.done || stageUp) ? 'milestone' : 'upgrade');
+      save(); renderHeader(); renderBody();
+      if (afterI.done) {
+        playChord(3);
+        showBanner('💎 星核星钻圣塔终极落成！！', '终局唯一星钻圣殿正式启动 · ' + afterI.diaPerHour.toFixed(1) + ' 💎/小时！', 'prismatic');
+        showRewardBurst({
+          badge: '💎',
+          title: '🏆 星核星钻圣塔竣工落成！',
+          sub: '累计投入 ' + fmt(afterI.totalCost) + ' 金币！圣塔现已开始持续精炼纯净💎星钻！',
+          tier: 3,
+          items: [
+            { kind: 'dia', icon: '⚡', val: afterI.diaPerHour.toFixed(1) + ' 💎/时', label: '纯星钻精炼速率' },
+            { kind: 'item', icon: '🏦', val: afterI.vaultCap + ' 💎', label: '储钻池上限' }
+          ]
+        });
+      } else if (stageUp) {
+        playChord(2);
+        showBanner('🔨 工程突破：阶段 ' + afterI.stageIdx + '/5 达成！', '总建造进度 ' + (afterI.pct * 100).toFixed(1) + '%', 'gold');
+        toast('✨ 完成第 ' + afterI.stageIdx + ' 阶段注资！圣塔正在肉眼可见地升起！', 1);
+      } else {
+        playSfx('claim', 1);
+        toast('🔨 成功注资 ' + fmt(amt) + ' 金（总进度 ' + (afterI.pct * 100).toFixed(1) + '%）', 1);
+      }
+      return;
+    }
+    if (act === 'citadel-harvest') {
+      if (!S.unlockedDist.citadel) return;
+      var stH = getCitadelStats();
+      if (!stH.done || stH.vaultWhole < 1) { toast('储钻池尚未凝结满 1 💎，请稍候片刻！'); return; }
+      var take = stH.vaultWhole;
+      S.citadel.vault = Math.max(0, (S.citadel.vault || 0) - take);
+      S.citadel.totalHarvested = (S.citadel.totalHarvested || 0) + take;
+      S.diamonds += take;
+      var hPos2 = btnCenter(b);
+      playChord(3);
+      flyResource('dia', hPos2.x, hPos2.y, Math.min(12, take + 2));
+      if (stage && stage.triggerShopFx) stage.triggerShopFx('citadel_spire', 'open');
+      save(); renderHeader(); renderBody();
+      showRewardBurst({
+        badge: '💎',
+        title: '星核星钻圣塔丰收！',
+        sub: '秘境星核精炼产出纯净星钻（累计已收获 ' + S.citadel.totalHarvested + ' 💎）',
+        tier: take >= 10 ? 3 : 2,
+        items: [{ kind: 'dia', icon: '💎', val: '+' + take + ' 💎', num: take, fmt: 'dia', label: '纯净星钻' }]
+      });
+      return;
+    }
+    if (act === 'buy-orn') {
+      if (!S.unlockedDist.citadel) { toast('请先开启第六街区星钻秘境！'); return; }
+      var oid = b.getAttribute('data-id');
+      var oDefB = D.CITADEL_CFG.ornaments.filter(function (x) { return x.id === oid; })[0];
+      if (!oDefB) return;
+      S.citadel.ornaments = S.citadel.ornaments || {};
+      var curOLv = S.citadel.ornaments[oid] || 0;
+      if (curOLv >= oDefB.costs.length) return;
+      var oCost = oDefB.costs[curOLv];
+      if (S.gold < oCost) { toast('金币不足！'); return; }
+      S.gold -= oCost;
+      S.citadel.ornaments[oid] = curOLv + 1;
+      if (stage && stage.triggerShopFx) stage.triggerShopFx('orn_' + oid, 'upgrade');
+      playChord(2);
+      save(); renderHeader();
+      if (b.getAttribute('data-modal') === '1') openCitadelOrnModal(oid);
+      else renderBody();
+      showBanner(oDefB.icon + ' 秘境配饰' + (curOLv === 0 ? '落成！' : ('升至 Lv.' + (curOLv + 1) + '！')), oDefB.name + ' · ' + ornEffectLabel(oDefB, curOLv + 1), 'cyan');
+      showRewardBurst({
+        badge: oDefB.icon,
+        title: (curOLv === 0 ? '✨ 置办配饰地形：' : '⬆️ 强化配饰地形：') + oDefB.name,
+        sub: '晶脉能量光束已接通中央「星核星钻圣塔」！',
+        tier: 2,
+        items: [
+          { kind: 'dia', icon: '✨', val: 'Lv.' + (curOLv + 1) + '/3', label: '配饰等阶' },
+          { kind: 'fever', icon: '⚡', val: ornEffectLabel(oDefB, curOLv + 1), label: '圣塔专属增益' }
+        ]
+      });
       return;
     }
     if (act === 'build-wonder') {

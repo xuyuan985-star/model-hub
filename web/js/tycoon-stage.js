@@ -236,6 +236,45 @@
             return;
           }
         }
+        if (id === 'citadel_spire') {
+          var ctr = CITADEL_TOWER_SLOT;
+          var ccx = ctr.x + ctr.w / 2, ccy = ctr.y + ctr.h * 0.52;
+          shockwaves.push({ x: ccx, y: ctr.y + ctr.h, r0: 28, r1: isBig ? 210 : 138, col: '#38bdf8', start: nowSec, dur: isBig ? 0.95 : 0.56, lw: isBig ? 6 : 3.5 });
+          if (isBig) shockwaves.push({ x: ccx, y: ctr.y + ctr.h, r0: 18, r1: 168, col: '#fde047', start: nowSec + 0.14, dur: 0.82, lw: 4 });
+          var cpCnt = isBig ? 28 : 12;
+          for (var cpi = 0; cpi < cpCnt; cpi++) {
+            var cang = (Math.PI * 2 * cpi) / cpCnt + Math.random() * 0.3;
+            var csp = (isBig ? 60 : 38) + Math.random() * (isBig ? 85 : 44);
+            bursts.push({
+              x: ccx + (Math.random() - 0.5) * 34, y: ccy + (Math.random() - 0.5) * 28,
+              vx: Math.cos(cang) * csp, vy: Math.sin(cang) * csp - (isBig ? 52 : 26),
+              col: cpi % 3 === 0 ? '#38bdf8' : cpi % 3 === 1 ? '#e0f2fe' : '#fde047',
+              star: true, sz: isBig ? 5.5 : 4, life: isBig ? 1.05 : 0.72, maxLife: isBig ? 1.05 : 0.72
+            });
+          }
+          return;
+        }
+        if (typeof id === 'string' && id.indexOf('orn_') === 0 && w.TycoonData && w.TycoonData.CITADEL_CFG) {
+          var ornId = id.slice(4);
+          var orns = w.TycoonData.CITADEL_CFG.ornaments || [];
+          for (var oi2 = 0; oi2 < orns.length; oi2++) {
+            if (orns[oi2].id === ornId && CITADEL_ORN_SLOTS[orns[oi2].slotIdx]) {
+              var os = CITADEL_ORN_SLOTS[orns[oi2].slotIdx];
+              var ocx = os.x + os.w / 2, ocy = os.y + os.h * 0.56;
+              shockwaves.push({ x: ocx, y: os.y + os.h, r0: 20, r1: 112, col: orns[oi2].accent || '#38bdf8', start: nowSec, dur: 0.65, lw: 4 });
+              for (var opi = 0; opi < 16; opi++) {
+                var oang = (Math.PI * 2 * opi) / 16 + Math.random() * 0.3;
+                var osp = 40 + Math.random() * 55;
+                bursts.push({
+                  x: ocx, y: ocy, vx: Math.cos(oang) * osp, vy: Math.sin(oang) * osp - 34,
+                  col: opi % 2 === 0 ? (orns[oi2].accent || '#38bdf8') : '#ffffff',
+                  star: true, sz: 4.2, life: 0.8, maxLife: 0.8
+                });
+              }
+              return;
+            }
+          }
+        }
         var dShops = w.TycoonData.SHOPS.filter(function (s) { return s.district === S.currentDistrict; });
         var curSlots = getSlots(S.currentDistrict);
         for (var i = 0; i < dShops.length && i < curSlots.length; i++) {
@@ -329,6 +368,16 @@
       { id: 'shrine', arch: 'shrine', name: '⛩️ 星樱祈愿社', tag: '天灯灵签', x: 296, y: 168, w: 174, h: 120, roof: '#f43f5e', glow: 'rgba(251, 191, 36, 0.30)' },
       { id: 'alchemy', arch: 'alchemy', name: '🧪 星光炼金茶吧', tag: '推理炼金', x: 40, y: 384, w: 170, h: 118, roof: '#38bdf8', glow: 'rgba(56, 189, 248, 0.28)' },
       { id: 'pavilion', arch: 'pavilion', name: '🏛️ 秘宝拍卖阁', tag: '竞拍 & 夜巡', x: 492, y: 404, w: 174, h: 120, roof: '#a855f7', glow: 'rgba(251, 191, 36, 0.28)' }
+    ];
+    // 第六街区「星钻秘境」唯一中央星钻圣塔 + 周边 6 处加成配饰地形（像素级严丝合缝居中对应 7 块白玉晶台！）
+    var CITADEL_TOWER_SLOT = { x: 256, y: 230, w: 214, h: 174 };
+    var CITADEL_ORN_SLOTS = [
+      { idx: 0, tier: 0, x: 109, y: 125, w: 128, h: 92 }, // 左上晶台 · 苍穹晶脉涌泉
+      { idx: 1, tier: 0, x: 490, y: 125, w: 128, h: 92 }, // 右上晶台 · 星芒折射棱镜阵
+      { idx: 2, tier: 1, x: 18,  y: 282, w: 128, h: 92 }, // 左中晶台 · 晶穹储钻秘库
+      { idx: 3, tier: 1, x: 576, y: 282, w: 128, h: 92 }, // 右中晶台 · 陨星共振仪
+      { idx: 4, tier: 1, x: 98,  y: 449, w: 128, h: 92 }, // 左下晶台 · 星露浮空花坛
+      { idx: 5, tier: 1, x: 497, y: 449, w: 128, h: 92 }  // 右下晶台 · 天穹聚能方尖碑
     ];
 
     // 双层热闹行人（上层 5 人 + 下层 7 人）
@@ -424,6 +473,26 @@
             triggerShopFx('lm_' + lm.id, 'tap');
             spawnBurst(lm.x + lm.w / 2, lm.y + lm.h * 0.55, lm.roof);
             return { type: 'landmark', landmark: lm, x: lm.x + lm.w / 2, y: lm.y + lm.h / 2, clientX: clientX, clientY: clientY };
+          }
+        }
+        return null;
+      }
+      // 2.2 第六街区「星钻秘境」：命中中央星钻圣塔 或 周边 6 处加成配饰地形
+      if (distId === 'citadel') {
+        var cD = w.TycoonData && w.TycoonData.CITADEL_CFG;
+        var tSlot = CITADEL_TOWER_SLOT;
+        if (cx >= tSlot.x - 12 && cx <= tSlot.x + tSlot.w + 12 && cy >= tSlot.y - 36 && cy <= tSlot.y + tSlot.h + 18) {
+          triggerShopFx('citadel_spire', 'tap');
+          return { type: 'citadel_tower', x: tSlot.x + tSlot.w / 2, y: tSlot.y + tSlot.h / 2, clientX: clientX, clientY: clientY };
+        }
+        if (cD && cD.ornaments) {
+          for (i = 0; i < cD.ornaments.length; i++) {
+            var ornH = cD.ornaments[i];
+            var oSl = CITADEL_ORN_SLOTS[ornH.slotIdx];
+            if (oSl && cx >= oSl.x - 8 && cx <= oSl.x + oSl.w + 8 && cy >= oSl.y - 16 && cy <= oSl.y + oSl.h + 14) {
+              triggerShopFx('orn_' + ornH.id, 'tap');
+              return { type: 'citadel_orn', orn: ornH, x: oSl.x + oSl.w / 2, y: oSl.y + oSl.h / 2, clientX: clientX, clientY: clientY };
+            }
           }
         }
         return null;
@@ -732,7 +801,7 @@
       var fever = S.feverUntil > Date.now();
       var fest = S.activeFestival && S.activeFestival.endAt > Date.now();
       var spdMult = (fever || fest) ? 1.7 : 1;
-      var isNight = S.currentDistrict === 'akiba' || S.currentDistrict === 'lantern';
+      var isNight = S.currentDistrict === 'akiba' || S.currentDistrict === 'lantern' || S.currentDistrict === 'citadel';
 
       var i;
       var activeWishes = 0;
@@ -780,6 +849,15 @@
         } else if (S.currentDistrict === 'skyline') {
           // 星穹云巅阶梯：上层行人严格沿黄金白玉横桥穿行，下层沿前景云端长廊漫步
           wk.y = wk.tier === 0 ? (282 + (wk.idx % 3) * 6) : (612 + (wk.idx % 3) * 7);
+        } else if (S.currentDistrict === 'citadel') {
+          // 星钻秘境：上层沿中轴晶桥与中央八角坛漫步（绝不飘进云海），下层沿前景白玉观星露台漫步
+          if (wk.tier === 0) {
+            if (wk.x < 175) { wk.x = 175; wk.dir = 1; }
+            else if (wk.x > 555) { wk.x = 555; wk.dir = -1; }
+            wk.y = 354 + (wk.idx % 2) * 8;
+          } else {
+            wk.y = 668 + (wk.idx % 3) * 7;
+          }
         } else {
           // 樱花古街：行人严格沿上下两条水平步行大道自然漫步，绝不穿墙踩店！
           wk.y = wk.tier === 0 ? (312 + (wk.idx % 3) * 7) : (602 + (wk.idx % 3) * 8);
@@ -843,6 +921,11 @@
             if (pt.x < 10) pt.x = W - 12; else if (pt.x > W - 10) pt.x = 12;
             if (pt.y < 140) pt.y = H - 25; else if (pt.y > H - 15) pt.y = 160;
           }
+        } else if (curD === 'citadel') {
+          // 星钻秘境：晶莹星钻棱片自星海缓升旋转 + 极光星尘轻舞
+          pt.y -= (14 + pt.spd * 16) * spdMult * dt;
+          pt.x += Math.sin(nowSec * 1.4 + pt.phase) * 12 * dt;
+          if (pt.y < -20) { pt.y = H + 14 + Math.random() * 30; pt.x = Math.random() * W; }
         } else {
           // 樱花学园通：春风回旋摇曳飘落（风摆 + 3D 翻滚）
           var breeze = Math.sin(nowSec * 1.5 + pt.phase) * pt.amp;
@@ -894,7 +977,8 @@
         akiba: 'assets/tycoon/town_akiba_map.jpg',
         harajuku: 'assets/tycoon/town_harajuku_map.jpg',
         skyline: 'assets/tycoon/town_skyline_map.jpg',
-        lantern: 'assets/tycoon/town_lantern_map.jpg'
+        lantern: 'assets/tycoon/town_lantern_map.jpg',
+        citadel: 'assets/tycoon/town_citadel_map.jpg'
       };
       var mapRec = getImg(mapFiles[S.currentDistrict] || mapFiles.sakura);
       if (mapRec && mapRec.ok) {
@@ -1286,6 +1370,270 @@
           ctx.fillText(lm.name, lcx, lm.y + lm.h + 9.5);
         }
         drawWalkers(1, nowSec);
+      } else if (S.currentDistrict === 'citadel') {
+        // 第六街区「星钻秘境」：唯一中央星核星钻圣塔（5阶段累进建造进化） + 6处周边加成配饰地形 + 晶脉能量连线
+        var cCfg = D.CITADEL_CFG;
+        var cState = S.citadel || { invested: 0, vault: 0, ornaments: {} };
+        var cUnlocked = !!S.unlockedDist.citadel;
+        var cTotal = (cCfg && cCfg.building && cCfg.building.totalCost) || 500000000000;
+        var cPct = Math.max(0, Math.min(1, (cState.invested || 0) / cTotal));
+        var cDone = cUnlocked && cPct >= 1;
+        var tSl = CITADEL_TOWER_SLOT;
+        var tcx = tSl.x + tSl.w / 2, tBaseY = tSl.y + tSl.h + 4, tCoreY = tSl.y + tSl.h * 0.46;
+        var ornsList = (cCfg && cCfg.ornaments) || [];
+
+        // 1. 激活配饰 → 中央圣塔的星钻能量导流光束（直观呈现周边地形给中央圣塔持续供能！）
+        for (i = 0; i < ornsList.length; i++) {
+          var oItem = ornsList[i];
+          var oLv = (cState.ornaments && cState.ornaments[oItem.id]) || 0;
+          var oSl = CITADEL_ORN_SLOTS[oItem.slotIdx];
+          if (oLv > 0 && oSl) {
+            var ox = oSl.x + oSl.w / 2, oy = oSl.y + oSl.h * 0.62;
+            ctx.save();
+            var beamG = ctx.createLinearGradient(ox, oy, tcx, tCoreY);
+            beamG.addColorStop(0, oItem.accent || '#38bdf8');
+            beamG.addColorStop(1, cDone ? '#e0f2fe' : '#fde047');
+            ctx.strokeStyle = beamG;
+            ctx.globalAlpha = 0.42 + oLv * 0.14;
+            ctx.lineWidth = 1.6 + oLv * 0.7;
+            ctx.setLineDash([8, 6]);
+            ctx.lineDashOffset = -nowSec * (26 + oLv * 10);
+            ctx.beginPath();
+            ctx.moveTo(ox, oy);
+            ctx.quadraticCurveTo((ox + tcx) / 2, (oy + tCoreY) / 2 - 26, tcx, tCoreY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            var orbT = (nowSec * (0.45 + oLv * 0.12) + i * 0.19) % 1;
+            var invT = 1 - orbT;
+            var midX = (ox + tcx) / 2, midY = (oy + tCoreY) / 2 - 26;
+            var bx2 = invT * invT * ox + 2 * invT * orbT * midX + orbT * orbT * tcx;
+            var by2 = invT * invT * oy + 2 * invT * orbT * midY + orbT * orbT * tCoreY;
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = oItem.accent || '#38bdf8';
+            ctx.shadowBlur = 10;
+            ctx.beginPath(); ctx.arc(bx2, by2, 3.2 + oLv * 0.4, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        function drawCitadelOrn(oDef, slot) {
+          var lv = (cState.ornaments && cState.ornaments[oDef.id]) || 0;
+          var cxO = slot.x + slot.w / 2, byO = slot.y + slot.h;
+          ctx.save();
+          if (lv > 0) {
+            var og = ctx.createRadialGradient(cxO, byO + 2, 8, cxO, byO + 2, slot.w * 0.58);
+            og.addColorStop(0, oDef.accent + '66');
+            og.addColorStop(1, 'rgba(56,189,248,0)');
+            ctx.fillStyle = og;
+            ctx.beginPath(); ctx.ellipse(cxO, byO + 2, slot.w * 0.58, 16, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = oDef.accent;
+            ctx.globalAlpha = 0.55 + Math.sin(nowSec * 3 + slot.idx) * 0.2;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.ellipse(cxO, byO + 2, slot.w * 0.44, 12, 0, 0, Math.PI * 2); ctx.stroke();
+          } else {
+            ctx.strokeStyle = cUnlocked ? 'rgba(125, 211, 252, 0.52)' : 'rgba(148, 163, 184, 0.30)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([6, 5]);
+            ctx.lineDashOffset = -nowSec * 12;
+            ctx.beginPath(); ctx.ellipse(cxO, byO, slot.w * 0.42, 12, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+
+          var oSp = getImg(oDef.img);
+          var odW = slot.w + 8, odH = Math.round(odW * (280 / 320));
+          var odX = cxO - odW / 2, odY = byO - odH + 6;
+          var ofx = shopFx['orn_' + oDef.id], osx = 1, osy = 1, olift = 0;
+          if (ofx) {
+            var op = Math.max(0, (nowSec - ofx.start) / 0.48);
+            if (op >= 1) delete shopFx['orn_' + oDef.id];
+            else {
+              var owv = Math.sin(op * Math.PI * 2.5) * Math.pow(1 - op, 1.4) * 0.14;
+              osx = 1 - owv * 0.55; osy = 1 + owv; olift = Math.max(0, owv) * 16;
+            }
+          }
+          if (oSp && oSp.ok) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            if (lv <= 0) ctx.globalAlpha = cUnlocked ? 0.34 : 0.18;
+            if (ofx) { ctx.translate(cxO, byO - olift); ctx.scale(osx, osy); ctx.translate(-cxO, -byO); }
+            ctx.drawImage(oSp.img, odX, odY, odW, odH);
+            ctx.restore();
+          } else if (lv > 0) {
+            ctx.save();
+            ctx.fillStyle = oDef.accent;
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(cxO, byO - 64); ctx.lineTo(cxO + 24, byO - 22); ctx.lineTo(cxO, byO - 4); ctx.lineTo(cxO - 24, byO - 22);
+            ctx.closePath(); ctx.fill();
+            ctx.restore();
+          }
+          if (lv > 0) {
+            roundBox(ctx, cxO + slot.w * 0.18, odY + 6, 44, 18, 9, 'rgba(12, 20, 52, 0.92)', oDef.accent, 1.5);
+            ctx.fillStyle = '#fde047';
+            ctx.font = '800 10px ' + FONT_UI;
+            ctx.textAlign = 'center';
+            ctx.fillText('Lv.' + lv + '/3', cxO + slot.w * 0.18 + 22, odY + 18.5);
+          } else {
+            roundBox(ctx, cxO - 38, byO - 42, 76, 20, 10, 'rgba(14, 22, 54, 0.86)', cUnlocked ? '#7dd3fc' : '#64748b', 1.4);
+            ctx.fillStyle = cUnlocked ? '#bae6fd' : '#94a3b8';
+            ctx.font = '800 10px ' + FONT_UI;
+            ctx.textAlign = 'center';
+            ctx.fillText(cUnlocked ? '+ 置办配饰' : '🔒 未解锁', cxO, byO - 28.5);
+          }
+          var oName = oDef.icon + ' ' + oDef.name;
+          var onW = Math.min(slot.w + 18, Math.max(106, oName.length * 12 + 18));
+          roundBox(ctx, cxO - onW / 2, byO - 6, onW, 20, 10, 'rgba(12, 19, 48, 0.90)', lv > 0 ? oDef.accent : 'rgba(148,163,184,0.55)', 1.6);
+          ctx.fillStyle = lv > 0 ? '#f8fafc' : '#cbd5e1';
+          ctx.font = '700 11.5px ' + FONT_UI;
+          ctx.textAlign = 'center';
+          ctx.fillText(oName, cxO, byO + 7.5, onW - 8);
+        }
+
+        for (i = 0; i < 2 && i < ornsList.length; i++) drawCitadelOrn(ornsList[i], CITADEL_ORN_SLOTS[ornsList[i].slotIdx]);
+        drawWalkers(0, nowSec);
+
+        // 3. 中央唯一核心建筑「💎 星核星钻圣塔」
+        ctx.save();
+        var tAuraR = tSl.w * (cDone ? 0.72 : 0.56);
+        var tGrd = ctx.createRadialGradient(tcx, tBaseY, 14, tcx, tBaseY, tAuraR);
+        tGrd.addColorStop(0, cDone ? 'rgba(56, 189, 248, 0.52)' : 'rgba(253, 224, 71, 0.28)');
+        tGrd.addColorStop(0.6, cDone ? 'rgba(168, 85, 247, 0.22)' : 'rgba(56, 189, 248, 0.14)');
+        tGrd.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = tGrd;
+        ctx.beginPath(); ctx.ellipse(tcx, tBaseY, tAuraR, tAuraR * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = cDone ? 'rgba(125, 211, 252, 0.88)' : 'rgba(253, 224, 71, 0.72)';
+        ctx.lineWidth = cDone ? 2.6 : 1.8;
+        ctx.setLineDash([12, 6]);
+        ctx.lineDashOffset = -nowSec * (cDone ? 28 : 14);
+        ctx.beginPath(); ctx.ellipse(tcx, tBaseY, tSl.w * 0.52, 20, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = cDone ? 'rgba(253, 224, 71, 0.78)' : 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 8]);
+        ctx.lineDashOffset = nowSec * 18;
+        ctx.beginPath(); ctx.ellipse(tcx, tBaseY, tSl.w * 0.38, 14, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        var cSp = getImg((cCfg && cCfg.building && cCfg.building.img) || 'assets/tycoon/citadel_tower.png');
+        var tdW = tSl.w + 30, tdH = Math.round(tdW * 0.96);
+        var tdX = tcx - tdW / 2, tdY = tBaseY - tdH + 12;
+        var cfx = shopFx.citadel_spire, csx = 1, csy = 1, clift = 0;
+        if (cfx) {
+          var cp = Math.max(0, (nowSec - cfx.start) / (cfx.big ? 0.78 : 0.45));
+          if (cp >= 1) delete shopFx.citadel_spire;
+          else {
+            var cwv = Math.sin(cp * Math.PI * 2.5) * Math.pow(1 - cp, 1.35) * (cfx.big ? 0.18 : 0.11);
+            csx = 1 - cwv * 0.55; csy = 1 + cwv; clift = Math.max(0, cwv) * 22;
+          }
+        }
+        if (cSp && cSp.ok) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          if (cfx) { ctx.translate(tcx, tBaseY - clift); ctx.scale(csx, csy); ctx.translate(-tcx, -tBaseY); }
+          if (!cDone) {
+            ctx.globalAlpha = cUnlocked ? 0.24 : 0.18;
+            ctx.drawImage(cSp.img, tdX, tdY, tdW, tdH);
+          }
+          if (cUnlocked && (cDone || cPct > 0.01)) {
+            var revealRatio = cDone ? 1 : (0.18 + cPct * 0.82);
+            var clipH = Math.round(tdH * revealRatio);
+            var clipY = tdY + tdH - clipH;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(tdX - 10, clipY, tdW + 20, clipH + 10);
+            ctx.clip();
+            ctx.globalAlpha = 1;
+            ctx.drawImage(cSp.img, tdX, tdY, tdW, tdH);
+            ctx.restore();
+            if (!cDone) {
+              ctx.save();
+              ctx.strokeStyle = '#fde047';
+              ctx.shadowColor = '#f59e0b';
+              ctx.shadowBlur = 12;
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.moveTo(tdX + 26, clipY);
+              ctx.lineTo(tdX + tdW - 26, clipY);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.fillStyle = cDone ? 'rgba(56,189,248,0.88)' : 'rgba(56,189,248,0.35)';
+          ctx.beginPath();
+          ctx.moveTo(tcx, tdY + 24); ctx.lineTo(tcx + 56, tBaseY - 12); ctx.lineTo(tcx, tBaseY + 6); ctx.lineTo(tcx - 56, tBaseY - 12);
+          ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+
+        if (cDone) {
+          for (var csi = 0; csi < 8; csi++) {
+            var sph = (nowSec * 0.52 + csi / 8) % 1;
+            var sang = nowSec * 1.5 + csi * (Math.PI / 4);
+            var spx = tcx + Math.cos(sang) * (tSl.w * 0.44);
+            var spy = tBaseY - 24 - sph * (tdH * 0.82);
+            ctx.save();
+            ctx.translate(spx, spy);
+            ctx.globalAlpha = Math.sin(sph * Math.PI) * 0.95;
+            ctx.fillStyle = csi % 2 === 0 ? '#7dd3fc' : '#fef08a';
+            ctx.beginPath();
+            ctx.moveTo(0, -5); ctx.lineTo(3.5, 0); ctx.lineTo(0, 5); ctx.lineTo(-3.5, 0);
+            ctx.closePath(); ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        var cBob = Math.sin(nowSec * 3.6) * 2.5;
+        var cBadgeY = Math.max(82, tdY + 8) + cBob;
+        if (!cUnlocked) {
+          roundBox(ctx, tcx - 88, cBadgeY, 176, 24, 12, 'rgba(15, 23, 42, 0.92)', '#94a3b8', 1.6);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '800 10.5px ' + FONT_UI;
+          ctx.textAlign = 'center';
+          ctx.fillText('🔒 终局秘境 · 查看解锁条件', tcx, cBadgeY + 15.5);
+        } else if (!cDone) {
+          var pctStr = (cPct * 100).toFixed(1) + '%';
+          roundBox(ctx, tcx - 82, cBadgeY, 164, 28, 14, 'rgba(30, 20, 62, 0.94)', '#fde047', 1.8);
+          ctx.fillStyle = 'rgba(255,255,255,0.16)';
+          ctx.fillRect(tcx - 66, cBadgeY + 18, 132, 4.5);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(tcx - 66, cBadgeY + 18, Math.round(132 * cPct), 4.5);
+          ctx.fillStyle = '#fef08a';
+          ctx.font = '900 10.5px ' + FONT_UI;
+          ctx.textAlign = 'center';
+          ctx.fillText('🔨 累进建造中 · ' + pctStr, tcx, cBadgeY + 13);
+        } else {
+          var vWhole = Math.floor(cState.vault || 0);
+          var vCap = cCfg.building.baseVaultCap;
+          for (i = 0; i < ornsList.length; i++) {
+            if (ornsList[i].effect === 'cap') {
+              var clv = (cState.ornaments && cState.ornaments[ornsList[i].id]) || 0;
+              if (clv > 0) vCap += ornsList[i].vals[Math.min(clv, 3) - 1] || 0;
+            }
+          }
+          var vReady = vWhole >= 1;
+          var vTxt = vReady ? ('💎 可收获 ' + vWhole + ' / ' + vCap + ' 星钻!') : ('💎 精炼中 ' + Math.floor(((cState.vault || 0) % 1) * 100) + '% · 上限' + vCap);
+          var vw = Math.max(146, vTxt.length * 10 + 18);
+          roundBox(ctx, tcx - vw / 2, cBadgeY, vw, 24, 12, vReady ? 'rgba(8, 47, 73, 0.96)' : 'rgba(15, 23, 56, 0.92)', vReady ? '#38bdf8' : '#7dd3fc', 2);
+          ctx.fillStyle = vReady ? '#7dd3fc' : '#e0f2fe';
+          ctx.font = '900 11px ' + FONT_UI;
+          ctx.textAlign = 'center';
+          ctx.fillText(vTxt, tcx, cBadgeY + 15.5);
+        }
+        roundBox(ctx, tcx - 82, tBaseY - 8, 164, 24, 12, 'rgba(10, 20, 54, 0.95)', cDone ? '#38bdf8' : '#fbbf24', 2.2);
+        ctx.fillStyle = cDone ? '#e0f2fe' : '#fef08a';
+        ctx.font = '900 12.5px ' + FONT_UI;
+        ctx.textAlign = 'center';
+        ctx.fillText('💎 星核星钻圣塔', tcx, tBaseY + 8);
+
+        for (i = 2; i < ornsList.length; i++) drawCitadelOrn(ornsList[i], CITADEL_ORN_SLOTS[ornsList[i].slotIdx]);
+        drawWalkers(1, nowSec);
       } else {
         var distUnlocked = !!S.unlockedDist[S.currentDistrict];
         var curSlots = getSlots(S.currentDistrict);
@@ -1480,6 +1828,24 @@
             ctx.lineTo(-rS * 1.45, 0); ctx.lineTo(-rS * 0.34, -rS * 0.34);
             ctx.closePath(); ctx.fill();
           }
+        } else if (S.currentDistrict === 'citadel') {
+          // 星钻秘境专属：自星海缓升旋转的多面体星钻棱晶 + 极光星尘
+          ctx.translate(p.x, p.y);
+          var ctw = 0.45 + 0.55 * Math.sin(nowSec * 3.4 + p.phase);
+          ctx.globalAlpha = ctw;
+          if (i % 2 === 0) {
+            ctx.rotate(Math.sin(nowSec * 1.6 + p.phase) * 0.4);
+            var ds = p.sz * 1.25;
+            ctx.fillStyle = (i % 4 === 0) ? '#7dd3fc' : '#e0f2fe';
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, -ds * 1.4); ctx.lineTo(ds * 0.85, 0); ctx.lineTo(0, ds * 1.4); ctx.lineTo(-ds * 0.85, 0);
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+          } else {
+            ctx.fillStyle = (i % 3 === 0) ? '#c084fc' : '#fef08a';
+            ctx.beginPath(); ctx.arc(0, 0, p.sz * 0.65, 0, Math.PI * 2); ctx.fill();
+          }
         } else {
           // 樱花学园通：带标志缺口的 3D 翻飞樱花瓣（双色层次）
           ctx.translate(p.x, p.y);
@@ -1531,6 +1897,10 @@
         getImg('assets/tycoon/town_harajuku_map.jpg');
         getImg('assets/tycoon/town_skyline_map.jpg');
         getImg('assets/tycoon/town_lantern_map.jpg');
+        getImg('assets/tycoon/town_citadel_map.jpg');
+        getImg('assets/tycoon/citadel_tower.png');
+        var ornIds = ['spring', 'prism', 'vault', 'halo', 'garden', 'obelisk'];
+        for (var oki = 0; oki < ornIds.length; oki++) getImg('assets/tycoon/orn_' + ornIds[oki] + '.png');
         getImg('assets/tycoon/shop_shrine.png');
         getImg('assets/tycoon/shop_alchemy.png');
         getImg('assets/tycoon/shop_pavilion.png');
