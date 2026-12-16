@@ -38,6 +38,15 @@
       "bytes": 89980,
       "sha384": "sha384-e+TY0H9ZOYdOLMJKCM3iXGmTbjVVh+PJ+GTEKuGjQY0+bsSOJohq+GWUAmhGjKOi"
     },
+    "vendor/anime4k-x2-s.js": {
+      "library": "Anime4K Restore CNN S + Upscale CNN x2 S (kernel data)",
+      "version": "4.0 + 3.2",
+      "license": "MIT",
+      "upstream": "https://github.com/bloc97/Anime4K",
+      "bytes": 25567,
+      "sha384": "sha384-t7hTxkuklqxna1NOB65QOoRrHRPNZchkNPsAdk4rwEO0PWqMEzM1rQDp0Aq3Nj+3",
+      "sha256": "605bad2fee726a5a041c5a1a41bca17bf9b8edbee28902fc0f33d021828995fe"
+    },
     "vendor/jsQR.js": {
       "library": "jsQR",
       "version": "1.4.0",

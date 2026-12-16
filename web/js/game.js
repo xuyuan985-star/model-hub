@@ -2138,11 +2138,19 @@
   }
   function bookPage() {
     var c = catalog(), col = S.collected;
-    if (!c.list.length) return '<p class="gp-legend" style="padding:24px 0">模型数据还没加载完，打开一次榜单后再来</p>';
     // A synced catalog can temporarily omit an owned card. Keep the shelf and collection totals consistent.
     var total = Object.keys(col).length;
     var n = c.list.filter(function (m) { return Object.prototype.hasOwnProperty.call(col,m.key); }).length;
-    var html = '<div class="gp-book-hd"><b>' + total + '</b><span>累计收集</span></div>';
+    // The frontispiece is part of the album, never a card or an unlockable.
+    var html = w.GamePacks.album ? '<div class="gp-book-hd">' +
+      '<img data-media-image role="button" tabindex="0" draggable="false" width="2880" height="1440" ' +
+      'src="assets/covers/last-token.jpg" alt="最后的 Token，十三位角色的晚宴" aria-label="全屏查看《最后的 Token》">' +
+      '<div class="gp-book-plate"><small>扉页　№ 000</small><strong>最后的 Token</strong></div>' +
+      '<div class="gp-book-count"><span>累计收集</span><b>' + total + '</b></div>' +
+      '<svg class="gp-book-expand" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></div>' :
+      '<div class="gp-book-hd gp-book-classic"><div class="gp-book-plate"><small>星海典藏</small><strong>抽卡图鉴</strong></div>' +
+      '<div class="gp-book-count"><span>累计收集</span><b>' + total + '</b></div></div>';
+    if (!c.list.length) return html + '<p class="gp-legend" style="padding:24px 0">模型数据还没加载完，打开一次榜单后再来</p>';
     if (total > n) html += '<p class="gp-catalog-note">当前名录可展示 ' + n + ' 张，另有 ' + (total-n) + ' 张暂未匹配，仍保留在存档中。</p>';
     if (!total) return html + '<p class="gp-legend" style="padding:24px 0">还没有抽到卡，去撕一个卡包吧</p>';
     if (!n) return html + gskBookHtml();
@@ -2180,13 +2188,18 @@
 
   // ---------- 页面 ----------
   var seg = 'pack', fromLibrary = false;
-  var standalone = false; // 从「我的」直达图鉴页：无 seg 栏，返回回「我的」
+  var bookReturn = '', bookShelfLeft = 0;
   var page = null;
+  function bookHeader() {
+    var label = bookReturn === 'pack' ? '抽卡' : bookReturn === 'mine' ? '我的' : '游戏';
+    return '<header class="gp-album-nav"><button type="button" data-book-back aria-label="返回' + label + '">' +
+      w.LingdaIcon('arrow') + label + '</button><h1>抽卡图鉴</h1></header>';
+  }
   function segHtml() {
     var achN = rewardBook('pack').ready;
     var rwN = (S.timePending > 0 ? 1 : 0) + (S.lvGift > 0 ? 1 : 0) +
       rewardRows().filter(function (r) { return r.ok && !S.got[r.id]; }).length;
-    var items = [['pack', '卡包', 0], ['book', '图鉴', 0], ['ach', '成就', achN], ['reward', '补给', rwN]];
+    var items = [['pack', '卡包', 0], ['ach', '成就', achN], ['reward', '补给', rwN]];
     return '<div class="seg-wrap gp-sections"><div class="gp-play"><button data-hall>‹ 游戏</button></div><div class="seg">' + items.map(function (it) {
       var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
@@ -2270,7 +2283,7 @@
       }).join('');
     var have = Object.keys(S.collected).length;
     return '<div class="gp-shelf-row"><div class="gp-shelf">' + inner + '</div>' +
-      '<button class="gp-bookbtn" data-seg="book"><span>图鉴</span><small>' + have + ' 张</small></button></div>';
+      '<button class="gp-bookbtn" type="button" data-open-book><span>图鉴</span><small>' + have + ' 张</small></button></div>';
   }
 
   /** 卡架两侧渐隐（参考站 .tray 的 more-left / more-right）：只有真的还有内容可滚的那一侧才开。 */
@@ -2691,7 +2704,7 @@
         closeDetail();
         closeOverlay();
         stopGest(); stopReel(null); resetTear();
-        busy = false; pendingFx = null; standalone = false;
+        busy = false; pendingFx = null;
         cur = { type: 'basic', vendor: null };
         pol('reset');
         rerender();
@@ -2969,6 +2982,7 @@
         if (target === 'brawl') return w.Brawl.open();
         if (target === 'duel') return w.Duel.open();
         if (target === 'tycoon') return w.Tycoon.open();
+        if (target === 'fish') return w.FishGame.open();
         enter(target, false);
         fromLibrary = true;
         rerender();
@@ -2989,11 +3003,11 @@
     var body = seg === 'pack' ? packPage() : seg === 'book' ? bookPage() : rewardPage();
     // 后台数据到达会重绘卡包页，未到期的升等级提示仍按原计时展示。
     var activeNotice = !pendingFx && seg === 'pack' && page.querySelector('#gpLvUp');
-    var packView = seg === 'pack' && !standalone;
+    var packView = seg === 'pack';
     // 进场动画（view-in / tile-in）每个 seg 只播一次：viewGame 会被后台数据到达反复触发，
     // 每次重建都重播的话图鉴格子会一直闪。参考站用 .home-entered 同样的办法防重播。
     var seen = !!enteredSeg[seg];
-    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (standalone ? '' : segHtml()) + body + '</div>';
+    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (seg === 'book' ? bookHeader() : segHtml()) + body + '</div>';
     enteredSeg[seg] = true;
     page.onclick = onClick;
     if (keepTop > 0) page.scrollTop = keepTop;
@@ -3046,6 +3060,17 @@
     if (t.closest('[data-duel-start]')) { if (w.Duel && w.Duel.open) w.Duel.open(); return; }
     if (t.closest('[data-tycoon]')) { sfx('nav'); if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); return; }
     if (t.closest('[data-hall]')) { deps.go('game', 'library'); return; }
+    if (t.closest('[data-book-back]')) { sfx('nav'); handleBack(); return; }
+    if (t.closest('[data-open-book]')) {
+      sfx('nav');
+      bookShelfLeft = page.querySelector('.gp-shelf').scrollLeft;
+      bookReturn = 'pack';
+      setSeg('book');
+      rerender();
+      page.scrollTop = 0;
+      if (!w.PageMotion.running(page)) w.PageMotion.enter(page,1,true);
+      return;
+    }
     var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); if (sg.dataset.seg === 'ach') return w.RewardCenter.openGame('pack',rerender); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
     // 图鉴筛选：只重绘本段，保留滚动位置
     var bf = t.closest('[data-bf]');
@@ -3146,7 +3171,7 @@
   }
   try { document.addEventListener('keydown', onEscKey); } catch (e4) { /* 静默 */ }
 
-  // 成就弹窗由 RewardCenter 处理返回；独立图鉴返回「我的」。
+  // 返回先收起卡面，再从独立图鉴回到打开它的页面。
   function handleBack() {
     if (w.CardBackup && w.CardBackup.close()) return true;
     if(w.Brawl && w.Brawl.back())return true;
@@ -3160,19 +3185,29 @@
       if (resBack) afterOpen(resBack); else rerender();
       return true;
     }
-    if (standalone) { standalone = false; deps.go && deps.go('mine'); return true; }
-    if (fromLibrary && seg !== 'library') {
+    if (seg === 'book' && bookReturn === 'mine') { deps.go('mine'); return true; }
+    if (seg === 'book' && bookReturn === 'pack') {
+      bookReturn = '';
+      setSeg('pack');
+      rerender();
+      page.scrollTop = 0;
+      var shelf = page.querySelector('.gp-shelf');
+      if (shelf) { shelf.scrollLeft = bookShelfLeft; shelfEdges(); }
+      if (!w.PageMotion.running(page)) w.PageMotion.enter(page,-1,true);
+      return true;
+    }
+    if (seg === 'book' || (fromLibrary && seg !== 'library')) {
       deps.go('game','library');
       if (!w.PageMotion.running(page)) w.PageMotion.enter(page,-1,true);
       return true;
     }
     return false;
   }
-  /** 离开抽卡页时复位：standalone 不复位会一直劫持别的 tab 的返回键 */
+  /** 离开游戏时清除本次图鉴的返回目标。 */
   function leave() {
     if (w.CardBackup) w.CardBackup.close();
     if(w.Brawl)w.Brawl.close();
-    standalone = false;
+    bookReturn = '';
     inGame = false;
     clearOpenTimers();                // 退出抽卡页：没到点的开包延迟一并作废，别在别的 tab 凭空弹出 #gpOv
     // 按住蓄力 / 封条回弹也是「还没到点的开包」：rAF 在别的页面会继续跑，蓄满那一刻照样把卡包开掉、
@@ -3214,12 +3249,12 @@
 
   function enter(s, stand) {
     fromLibrary = false;
-    if (s === 'library') { seg = 'library'; standalone = false; inGame = false; return; }
+    bookReturn = s === 'book' ? (stand ? 'mine' : 'library') : '';
+    if (s === 'library') { seg = 'library'; inGame = false; return; }
     inGame = true;
     enteredSeg = {};   // 重新进抽卡页：进场动画再播一次
     if (['pack', 'book', 'reward'].indexOf(s) >= 0) seg = s;
     else if (seg === 'library') seg = 'pack';
-    standalone = !!stand;
     ensureNotifyPerm();
     ensureMedia();
   }
@@ -3351,7 +3386,7 @@
     brawlStats:function(){return JSON.parse(JSON.stringify(S.brawlStats));},
     recordBrawl: recordBrawl, registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
     catalog: catalog, pxFamily: pxFamily, guideFamily: guideFamily, pxUrl: pxUrl, pxCard: pxCard, pxSkins: pxSkins,
-    noScroll: function () { return seg === 'pack' && !standalone; },
+    noScroll: function () { return seg === 'pack'; },
     collectedMap: function () { return Object.assign({}, S.collected); },
     dupeMap: function () { return Object.assign({}, S.dupe || {}); },
     packCounts: function () { return { basic: S.packs.basic || 0, sr: S.packs.sr || 0, ssr: S.packs.ssr || 0, ur: S.packs.ur || 0, v: Object.assign({}, S.packs.v || {}) }; },

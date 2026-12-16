@@ -444,10 +444,11 @@
 }
 .gp-chip:active { transform: scale(.95); }
 .gp-chip[aria-pressed="true"] {
-  color: #fff; background: var(--rc, var(--ink)); border-color: transparent;
+  color: #0b1020; background: var(--rc, var(--ink)); border-color: transparent;
 }
+.gp-chip[data-bf="ALL"][aria-pressed="true"] { color: var(--paper); }
 .gp-chip:focus-visible { outline: 2px solid var(--jin); outline-offset: 2px; }
-.gp-chip.gp-chip-fav[aria-pressed="true"] { background: #e11d48; }
+.gp-chip.gp-chip-fav[aria-pressed="true"] { color: #fff; background: #e11d48; }
 
 /* 未拥有的高稀有卡：名字打码（参考站 veiled） */
 .gp-btile.is-veil b { color: transparent; background: var(--line); border-radius: 4px; }

@@ -917,7 +917,27 @@
   loadFlag();
   bind();
 
+  // 离线采样与原有合成声共用音量、限幅、静音和后台回收。
+  function playSample(buffer, offset, duration, volume, pan, rate) {
+    var ctx = audio();
+    if (!ctx || !buffer || voicesAt(ctx.currentTime) >= MAX_SFX_VOICES) return;
+    var source = ctx.createBufferSource(), out = voiceOut(0, pan);
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    out.gain.value = volume;
+    source.connect(out);
+    var now = ctx.currentTime, end = now + duration/rate;
+    source.start(now, offset, duration);
+    track(source,end);
+    addVoice(now,end);
+  }
+
   w.GameSound = {
+    decodeSample: function(bytes) {
+      var ctx=audio();
+      return ctx ? ctx.decodeAudioData(bytes) : null;
+    },
+    playSample: playSample,
     isEnabled: isEnabled,
     setEnabled: setEnabled,
     unlock: unlock,

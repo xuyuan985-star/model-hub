@@ -58,3 +58,12 @@ build-dbg/
 
 # Dart Remote build cache
 remote/.dart_tool/
+
+# Optional local game artwork and audio. Keep licensed material out of source-only pushes.
+/web/assets/fish/
+/web/assets/covers/last-token.jpg
+/web/assets/duel/actions.png
+/web/assets/duel/chart.svg
+/web/assets/duel/harbor.png
+/web/assets/duel/cues.js
+/tools/duel-samples/*.ogg

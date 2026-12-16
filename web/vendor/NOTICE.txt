@@ -1,5 +1,9 @@
 第三方库与许可
 
+Anime4K v4.0 Restore CNN S + v3.2 Upscale CNN x2 S — MIT — https://github.com/bloc97/Anime4K
+  vendor/anime4k-x2-s.js  25567 B，含卷积参数、原许可及来源
+  sha256 605bad2fee726a5a041c5a1a41bca17bf9b8edbee28902fc0f33d021828995fe
+
 markdown-it 14.3.3 — MIT — https://github.com/markdown-it/markdown-it
   文件 vendor/markdown-it.min.js  125847 B
   sha256 494ba53db1aac9f676317dda7062bd9545b5f0bbe3f12b0ab1ab4f813825cfb0

@@ -79,10 +79,11 @@ html[data-theme=dark] .gp::after{
     radial-gradient(64% 44% at 46% 96%,rgba(245,158,11,.40),rgba(245,158,11,0) 72%);
   opacity:.10;
 }
+/* 光斑只左右移动，避免短图鉴底部露出横线或产生额外的纵向滚动。 */
 @keyframes gpAmbDrift{
   0%,100%{transform:translate3d(0,0,0)}
-  33%{transform:translate3d(-2.4%,1.6%,0)}
-  66%{transform:translate3d(2%,-1.4%,0)}
+  33%{transform:translate3d(-2.4%,0,0)}
+  66%{transform:translate3d(2%,0,0)}
 }
 
 /* ---------- 3. 斜向光带扫描 ---------- */

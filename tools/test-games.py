@@ -13,7 +13,7 @@ def duel(page):
     assert page.locator('.dl-slot').count() == 3
     click('[data-dl=slot][data-i="0"]')
     click('[data-el=anemo]')
-    click('[data-dl=pick]')
+    click('[data-dl=pick][data-key=duel-perplexity]')
     click('[data-dl=deck]')
     click('[data-dl=preset][data-i="1"]')
     click('[data-dl=minus][data-k=sk-calendar]')
@@ -32,7 +32,7 @@ def duel(page):
     assert page.get_attribute('[data-dl=swap][data-i="3"]','aria-pressed')=='true'
     click('[data-dl=lead][data-i="0"]')
     click('[data-dl=begin]')
-    assert page.evaluate('Duel.state().sides.every(p=>p.dice.length===8 && p.hand.length===5 && p.deck.length===15)')
+    assert page.evaluate('Duel.state().sides.every(p=>p.dice.length===8 && p.hand.length===5 && p.deck.length===25)')
     page.evaluate("""() => {
         const s=Duel.state(), [me,op]=s.sides;
         me.dice=['hydro','anemo','anemo','omni','pyro','pyro','pyro','pyro'];
@@ -55,9 +55,11 @@ def duel(page):
     click('[data-t=skill]')
     assert page.evaluate("""() => {
         const op=Duel.state().sides[1];
-        return op.chars.every((c,i)=>i===op.active ? c.hp===7 : c.aura==='pyro');
+        return op.chars.every((c,i)=>i===op.active ? c.hp===7 : c.aura==='pyro' && c.hp===9);
     }""")
     assert page.evaluate("Duel.state().sides[0].echo.uses===2")
+    # Perplexity draws a card on the first elemental skill of the round.
+    assert page.evaluate('Duel.state().sides[0].hand.length===3')
     click('[data-dl=log]')
     assert '星灵' in page.inner_text('.dl-help')
     click('[data-dl=subback]')
@@ -70,7 +72,7 @@ def duel(page):
     page.evaluate("Duel.state().sides[0].dice[0]='pyro'")
     click('[data-dl=card]')
     click('[data-dl=tune][data-i="0"]')
-    assert page.evaluate("Duel.state().sides[0].dice[0]==='anemo' && Duel.state().sides[0].hand.length===0")
+    assert page.evaluate("Duel.state().sides[0].dice[0]==='anemo' && Duel.state().sides[0].hand.length===1")
     click('[data-dl=end]')
     assert page.evaluate("Duel.state().sides[0].echo.uses===1 && Duel.state().sides[1].chars[Duel.state().sides[1].active].hp===6")
     page.evaluate("Duel.close()")
@@ -149,7 +151,12 @@ def check_street_rail(page, count):
 def street(page):
     click = page.click
     click('[data-launch=tycoon]')
-    check_street_rail(page, 4)
+    assert page.is_visible('#tyFtueBar') and '120' in page.inner_text('#tyFtueBar')
+    click('[data-ty=ftue-skip]')
+    page.wait_for_selector('#tyWorldHint:visible')
+    # Night patrol is only available in Lantern, not on the opening Sakura map.
+    assert not page.locator('#p2Entry').count()
+    check_street_rail(page, 3)
     assert '120' in page.inner_text('#tyWorldHint')
     click('#tyWorldHint')
     assert '回本' in page.inner_text('.ty-forecast')
@@ -175,7 +182,8 @@ def street(page):
     page.evaluate('window.__onBack()')
     page.evaluate('Tycoon.state().streetEvent = TycoonData.STREET_EVENTS[0]')
     click('[data-ty=sel-dist][data-id=sakura]')
-    check_street_rail(page, 5)
+    assert page.is_visible('#tySideRail [data-ty=event-modal]')
+    check_street_rail(page, 4)
     pan = page.eval_on_selector('#tyWorldViewport', 'v => { v.scrollLeft = 97; return v.scrollLeft; }')
     assert pan > 0
     click('[data-ty=toggle-zoom]')

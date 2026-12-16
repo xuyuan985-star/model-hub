@@ -709,6 +709,33 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Only APK resources. Optional local artwork must never be confused with a user file. */
+        @JavascriptInterface public String gameAssets() {
+            org.json.JSONArray names = new org.json.JSONArray();
+            for (String dir : new String[]{"fish", "fish/roles", "duel", "covers"}) {
+                try {
+                    String[] entries = getAssets().list("web/assets/" + dir);
+                    if (entries != null) for (String name : entries) names.put(dir + "/" + name);
+                } catch (java.io.IOException ignored) { /* absent optional pack */ }
+            }
+            return names.toString();
+        }
+
+        @JavascriptInterface public void fishDisplay(final boolean open) {
+            landscapeGame(open);
+        }
+
+        @JavascriptInterface public void duelDisplay(final boolean open) {
+            landscapeGame(open);
+        }
+
+        private void landscapeGame(boolean open) {
+            runOnUiThread(() -> {
+                showMedia(open, false);
+                if (open) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            });
+        }
+
         @JavascriptInterface public void mediaDisplay(final boolean open, final boolean rotate) {
             runOnUiThread(() -> showMedia(open, rotate));
         }
@@ -1166,15 +1193,48 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String personaImage(String id) {
             if (id == null || !id.matches("[a-z]{2,16}")) return null;
-            try (java.io.InputStream in = getAssets().open("web/assets/px/ref-" + id + ".png");
+            return bundledImage("web/assets/px/ref-" + id + ".png", "png", 512 * 1024);
+        }
+
+        /** A file:// canvas cannot read local pixels. Only expose bundled guest sprites. */
+        @JavascriptInterface
+        public String fishPortrait(String id) {
+            if (id == null || !id.matches("[a-z]{2,16}")) return null;
+            return bundledImage("web/assets/fish/roles/" + id + ".jpg", "jpeg", 1024 * 1024);
+        }
+
+        /** Decode a single full-height pose, never pass the entire atlas over the bridge. */
+        @JavascriptInterface
+        public String fishPose(String mood, int x, int y, int width, int height) {
+            if (mood == null || !mood.matches("angry|masking|sly|joy|proud")
+                    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > 480 || height > 800) return null;
+            try (java.io.InputStream in = getAssets().open("web/assets/fish/" + mood + ".png");
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                android.graphics.BitmapRegionDecoder decoder = android.graphics.BitmapRegionDecoder.newInstance(in, false);
+                if (decoder == null) return null;
+                try {
+                    if (x > decoder.getWidth() - width || y > decoder.getHeight() - height) return null;
+                    android.graphics.Rect tile = new android.graphics.Rect(x, y, x + width, y + height);
+                    android.graphics.Bitmap bmp = decoder.decodeRegion(tile, null);
+                    if (bmp == null) return null;
+                    try {
+                        if (!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) return null;
+                        return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+                    } finally { bmp.recycle(); }
+                } finally { decoder.recycle(); }
+            } catch (java.io.IOException | IllegalArgumentException e) { return null; }
+        }
+
+        private String bundledImage(String path, String type, int limit) {
+            try (java.io.InputStream in = getAssets().open(path);
                  java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
                 int n;
                 while ((n = in.read(buf)) > 0) {
-                    if (out.size() + n > 512 * 1024) return null;
+                    if (out.size() + n > limit) return null;
                     out.write(buf, 0, n);
                 }
-                return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+                return "data:image/" + type + ";base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
             } catch (java.io.IOException e) { return null; }
         }
 

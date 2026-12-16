@@ -1,21 +1,45 @@
 /* Game library. Existing games own their saves, overlays and back stacks. */
 (function(w){
   'use strict';
+  // A source-only checkout uses the bundled pixel cards and the original game covers.
+  var files=new Set();
+  try{files=new Set(JSON.parse(w.Native.gameAssets()));}catch(e){}
+  function has(dir,names,ext){
+    return names.split(' ').every(function(name){return files.has(dir+'/'+name+ext);});
+  }
+  var ids='deepseek qwen claude gpt gemini grok kimi glm seed doubao minimax mistral llama perplexity wenxin';
+  var portraits=has('fish/roles',ids,'.jpg');
+  var art=w.GamePacks={
+    album:files.has('covers/last-token.jpg'),
+    audio:files.has('duel/cues.js'),
+    duel:portraits && has('duel','actions harbor','.png') && files.has('duel/chart.svg'),
+    fish:portraits && has('fish/roles',ids,'-sheet.jpg') &&
+      has('fish','angry apartment bed-a bed-b bed-c bed-d bed-e bedroom busy-a busy-b busy-c busy-d busy-e costume court cushion dental entry favorites foot hands joy kitchen lounge masking props proud sly sofa-b sofa-c sofa-d sofa-e speakers steps storage tongue','.png')
+  };
+  document.documentElement.classList.toggle('dl-classic',!art.duel);
   var selected=0;
   var games=[
     ['pack','抽卡','撕开卡包，收集模型角色','收藏',''],
     ['tycoon','商业街','开店、经营，建设你的街区','经营','data-tycoon'],
     ['brawl','电子斗蛐蛐','街机选人，围观单挑和组队赛','观战','data-brawl'],
-    ['duel','对决','三人组队，掷骰出牌，连锁反应','对战','data-duel-start']
+    ['duel','对决','三人组队，掷骰打连锁','对战','data-duel-start'],
+    ['fish','寻找伪鱼','白天查验住客，夜里决定为谁开门','推理','data-fish']
   ];
-  var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决'];
-  var themes=['#374a82','#873d39','#692e75','#135753'];
+  if(!art.fish)games.pop();
+  var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','寻找伪鱼'];
+  var themes=['#374a82','#873d39','#692e75','#135753','#155147'];
   function show(page, launch){
     if(page.querySelector('.lib-hall'))return;
     page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span><em></em></header>'+
       '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g,i){
+        var src=g[0]==='fish'?'assets/fish/roles/deepseek.jpg':'assets/covers/hall/'+g[0]+'.webp';
+        var cards='';
+        if(g[0]==='duel'&&art.duel){
+          src='assets/duel/harbor.png';
+          cards='<i></i><i></i><i></i>';
+        }
         return '<button type="button" data-launch="'+g[0]+'" '+g[4]+' class="lib-cover lib-'+g[0]+'" aria-label="进入'+g[1]+'">'+
-          '<img alt="" src="assets/covers/hall/'+g[0]+'.webp"><b>'+subtitles[i]+'</b></button>';
+          '<span class="lib-art"><img alt="" draggable="false" src="'+src+'">'+cards+'<b>'+subtitles[i]+'</b></span></button>';
       }).join('')+'</div><div class="lib-nav"><button aria-label="上一个游戏" data-move="-1">'+w.LingdaIcon('arrow')+'</button>'+
       '<div aria-live="polite"><strong></strong><small></small></div><button aria-label="下一个游戏" data-move="1">'+w.LingdaIcon('arrow')+'</button></div>'+
       '<div class="lib-dots" aria-hidden="true">'+games.map(function(){return '<i></i>';}).join('')+'</div>'+
@@ -25,7 +49,7 @@
       }).join('')+'</section></section>';
     var box=page.firstElementChild, track=box.querySelector('.lib-track');
     var cards=Array.from(track.children), dots=box.querySelector('.lib-dots').children;
-    var start=box.querySelector('[data-start]'), pending=0;
+    var start=box.querySelector('[data-start]'), pending=0, touching=false;
     function paint(i){
       selected=i;
       cards.forEach(function(c,n){
@@ -33,15 +57,19 @@
         dots[n].classList.toggle('active',n===i);
       });
       box.style.setProperty('--glow',themes[i]);
-      box.querySelector('header em').textContent='0'+(i+1)+'  /  04';
+      box.querySelector('header em').textContent=String(i+1).padStart(2,'0')+'  /  '+String(games.length).padStart(2,'0');
       box.querySelector('.lib-nav strong').textContent=games[i][3];
       box.querySelector('.lib-nav small').textContent=games[i][2];
       start.innerHTML='进入'+games[i][1]+w.LingdaIcon('arrow');
     }
+    function position(i){
+      return cards[i].offsetLeft-(track.clientWidth-cards[i].offsetWidth)/2;
+    }
     function center(i, instant){
       i=(i+cards.length)%cards.length;
-      paint(i);
-      var left=cards[i].offsetLeft-(track.clientWidth-cards[i].offsetWidth)/2;
+      clearTimeout(pending);
+      var left=position(i);
+      if(i!==selected || !start.textContent)paint(i);
       track.scrollTo({left:left,behavior:instant||w.PageMotion.quiet()?'auto':'smooth'});
     }
     function nearest(){
@@ -49,15 +77,29 @@
       cards.forEach(function(c,n){var d=Math.abs(mid-c.offsetLeft-c.offsetWidth/2);if(d<gap){best=n;gap=d;}});
       return best;
     }
-    track.addEventListener('scroll',function(){
-      if(pending)return;
-      pending=requestAnimationFrame(function(){
-        pending=0;
-        if(!box.isConnected)return;
-        var index=nearest();
-        if(index!==selected)paint(index);
-      });
-    },{passive:true});
+    // Smooth navigation already selected its destination. Do not repaint
+    // intermediate covers or restart their transitions during a fling.
+    function settle(){
+      clearTimeout(pending);
+      if(touching||!box.isConnected)return;
+      var index=nearest();
+      // A new touch just as a smooth scroll ends can cancel native snapping.
+      // Correct only once the finger is up and scrolling has actually stopped.
+      if(Math.abs(track.scrollLeft-position(index))>1)center(index,false);
+      else if(index!==selected)paint(index);
+    }
+    function schedule(){
+      clearTimeout(pending);
+      if(!touching)pending=setTimeout(settle,120);
+    }
+    function release(e){touching=!!e.touches.length;schedule();}
+    track.addEventListener('touchstart',function(){touching=true;clearTimeout(pending);},{passive:true});
+    track.addEventListener('touchend',release,{passive:true});
+    track.addEventListener('touchcancel',release,{passive:true});
+    track.addEventListener('scroll',schedule,{passive:true});
+    track.addEventListener('scrollend',function(){
+      if(!touching && Math.abs(track.scrollLeft-position(nearest()))<=1)settle();
+    });
     track.onkeydown=function(e){
       if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
       e.preventDefault();

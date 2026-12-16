@@ -1,0 +1,49 @@
+/* Hall geometry, amber light from the doors and cold light from the stairwell. */
+.fy-passage,.fw-camera,.fw-glass{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#fishGame[data-view=rooms]>.fy-body{transform:translateZ(0)}
+.fy-passage{will-change:opacity;z-index:250;pointer-events:auto;background:#100f0b;touch-action:none}
+.fw-world{position:absolute;top:50%;left:50%;width:0;height:0;transform-style:preserve-3d;will-change:transform}
+.fw-world>div{position:absolute;transform-origin:0 0;box-sizing:border-box}
+.fw-world>.fw-open{transform-style:preserve-3d}
+.fw-wall,.fw-lintel,.fw-door,.fw-end{contain:paint;will-change:transform}
+.fw-door.fw-open{contain:none}
+.fw-floor{background:linear-gradient(90deg,#100806c9,transparent 25% 75%,#100806c9),
+  repeating-linear-gradient(90deg,#1e1009 0 1px,transparent 2px 23px),
+  repeating-linear-gradient(92deg,#30190733,transparent 2px 6px),linear-gradient(#89563b,#482716)}
+.fw-floor i{display:block;margin:0 auto;width:123px;height:100%;box-shadow:0 0 6px 2px #140b07,inset 0 0 0 4px #583324,inset 0 0 0 6px #936a3c,inset 0 0 0 10px #49201b,inset 0 0 0 11px #b18550;
+  background:linear-gradient(90deg,#25130c66,#2a110953),repeating-linear-gradient(45deg,transparent 0 24px,#9d5a38 25px 27px,transparent 28px 52px),
+  repeating-linear-gradient(-45deg,transparent 0 24px,#a35f3e 25px 27px,transparent 28px 52px),#722d21}
+.fw-ceiling{background:repeating-linear-gradient(0deg,#140c06 0 4px,#4b3020 5px 12px,#1d120d 13px 16px,transparent 17px 145px),linear-gradient(90deg,#241510,#775940,#241510)}
+.fw-wall,.fw-lintel,.fw-end{background:
+  repeating-linear-gradient(90deg,transparent 0 8px,#511d0b26 9px 10px,transparent 11px 17px),
+  linear-gradient(#211811,#664226 4%,#352215 5%,#6c4b31 6%,#a67845 30%,#685437 65%,#382417 66%,#704326 67%,#1d0e09 68%,#4b301e 71%,#2e1b12 96%,#0c0706 97%,#29160b) #59371f}
+.fw-wall:before{content:"";position:absolute;inset:13% 0 35%;opacity:.38;background:radial-gradient(ellipse at center,#653320 7%,transparent 9%),radial-gradient(ellipse 4px 9px at 50% 26%,#78391c 60%,transparent 70%),radial-gradient(ellipse 4px 8px at 50% 74%,#723119 60%,transparent 70%);background-size:26px 38px}
+.fw-wall i{position:absolute;bottom:7%;height:21%;left:0;right:0;
+  background:repeating-linear-gradient(90deg,#180d09 0 2px,#684730 3px 6px,#241209 7px 10px,transparent 12px 44px);border-block:3px ridge #543420}
+.fw-lintel{background-size:auto 298px}
+.fw-end div{position:absolute;inset:38px 62px 59px;border:12px ridge #503725;
+  background:linear-gradient(90deg,transparent 48%,#181612 49% 51%,transparent 52%),linear-gradient(transparent 39%,#28211b 40% 42%,transparent 43%),
+  linear-gradient(#0f3129a8,#05171966),url(../assets/fish/court.png) center/cover;box-shadow:0 0 50px #539c9844}
+.fw-frame{border:9px ridge #5e3921;box-shadow:0 0 7px 3px #170c06,inset 0 0 4px #080605}
+.fw-jamb,.fw-step{background:linear-gradient(0deg,#3b1c0a,#a06939 2%,#633b1f 5% 94%,#3e2013)}
+.fw-door section{background-color:#442610;position:absolute;inset:0;transform-origin:0 50%;text-align:center;color:#f4cd89;
+  background:linear-gradient(#26110755,transparent 23% 60%,#1107057f),repeating-linear-gradient(91deg,#14080024 0 1px,transparent 2px 6px),linear-gradient(90deg,#3a2114,#743f20 44%,#462212) #4c2c18;
+  box-shadow:inset 0 0 0 5px #2c1b11,inset 0 0 0 8px #885431,inset 0 0 0 11px #241309,inset 0 0 25px #130b06}
+.fw-door section:after,.fw-door section:before{content:"";position:absolute;inset:66px 17px 94px;box-shadow:0 1px 2px #aa7e48,inset 1px 3px 6px #231109;border:3px ridge #603c27}
+.fw-door section:after{inset:153px 17px 17px}
+.fw-door b{display:block;font:600 13px/1.8 Georgia,serif;letter-spacing:.2em;margin:14px auto 0}
+.fw-door span{display:inline-block;font:700 13px/1.65 serif;letter-spacing:.15em;padding:0 9px;background:#24170e;border:1px solid #ba884e}
+.fw-door i{position:absolute;top:53%;right:9px;width:9px;height:19px;background:#875e28;border:2px ridge #815122}
+.fw-door i:after{content:"";position:absolute;top:2px;right:-2px;width:19px;height:4px;background:#dcb56e;box-shadow:0 2px 3px #150904}
+.fw-sconce{background:radial-gradient(ellipse,#ffbc5dcc,transparent 68%)}
+.fw-sconce i,.fw-lamp i{position:absolute;inset:30% 34%;border:3px solid #432913;border-radius:5px;background:linear-gradient(90deg,#f3b353,#fff7d1,#e39235);box-shadow:0 0 16px 6px #ffac428b,0 0 55px 24px #fe983944}
+.fw-lamp i{inset:32% 16% 25%;border-radius:50% 50% 45% 45%;border-top:9px solid #201811}
+.fw-beyond{background:#281b10;box-shadow:0 -90px 0 #302014,0 90px 0 #472814}
+.fw-beyond:before,.fw-beyond:after{content:"";position:absolute;left:0;right:0;height:90px}
+.fw-beyond:before{bottom:100%;background:linear-gradient(#140f0b,#301d12 90%,#684425)}
+.fw-beyond:after{top:100%;background:repeating-linear-gradient(0deg,#211109 0 1px,transparent 2px 14px),linear-gradient(#693e22,#281308)}
+.fw-lamp:before{content:"";position:absolute;left:48%;top:-43%;width:3px;height:80%;background:#221511}
+.fw-glass{background:repeating-linear-gradient(transparent 0 2px,#09080318 2px 3px),radial-gradient(ellipse,#30210a08 22%,#0e08057a 80%,#040705e0)}
+.fy-passage small,#fishGame .fy-passage button{position:absolute;bottom:5%;color:#ffe4b9;text-shadow:0 1px 4px black;background:#120c08a8;border:1px solid #d5b07555;border-radius:4px;font-size:13px}
+.fy-passage small{left:4%;padding:7px 12px;letter-spacing:.08em}
+#fishGame .fy-passage button{right:4%;padding:4px 16px;min-height:42px}

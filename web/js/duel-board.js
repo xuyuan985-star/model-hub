@@ -2,6 +2,7 @@
 (function(w){
   'use strict';
   var view,observer,rollFrame,flat=false,previewTimer;
+  var portrait=w.matchMedia('(orientation:portrait)');
   var quiet=w.matchMedia('(prefers-reduced-motion: reduce)');
   var PI=Math.PI;
   function backs(n){
@@ -13,24 +14,32 @@
     return '<span class="dl-backs" aria-hidden="true">'+cards+'</span>';
   }
   function art(key){
-    var info=w.DuelData.CARDS[key],fx=info.fx;
-    var n=info.kind==='support'?5:info.kind==='equip'?3:
-      fx==='heal'||fx==='drawHeal'?4:fx==='draw'||fx==='cycle'?2:
-      /^(rerollAll|snipe|freeSwitch|strike|discount|atkBonus)$/.test(fx)?1:0;
-    return '<i aria-hidden="true" class="dl-art" style="--col:'+(n%3*50)+'%;--row:'+(n<3?0:100)+'%"></i>';
+    // 每张牌在插画表中占一格，纸张的上下留白随行略有不同。
+    var n=typeof key==='number'?key:w.DuelData.CARD_KEYS.indexOf(key);
+    var y=[2,23.2,44.1,63.2,81.7,100][Math.floor(n/6)];
+    return '<i aria-hidden="true" class="dl-art" style="--col:'+(n%6*20)+'%;--row:'+y+'%"></i>';
   }
 
-  // 反推桌面尺寸使近端与远端均留在可见区。每一排牌在同一透视空间内独立立起。
+  // 原生已转屏时使用视窗坐标。竖窗内整层顺时针旋转时把物理触点反推回牌桌。
+  function point(x,y){
+    return portrait.matches?{x:y,y:w.innerWidth-x}:{x:x,y:y};
+  }
+  function rect(node){
+    var r=node.getBoundingClientRect();
+    if(!portrait.matches)return r;
+    return {left:r.top,top:w.innerWidth-r.right,right:r.bottom,bottom:w.innerWidth-r.left,
+      width:r.height,height:r.width};
+  }
   function fit(){
     if(!view||!view.isConnected)return;
-    var h=view.clientHeight-28,wid=view.clientWidth;
+    var h=view.clientHeight,wid=view.clientWidth;
     if(h<1||!wid)return;
-    var tilt=flat?0:32,angle=tilt*PI/180,depth=flat?0:.135;
+    var tilt=flat?0:16,angle=tilt*PI/180,depth=flat?0:.056;
     var height=h*(1-depth*depth)/Math.cos(angle);
     var focal=depth?height*Math.sin(angle)/(2*depth):4000;
-    var center=9+h*(1-depth)/2;
-    var cardHeight=Math.min(height*.318,wid*.38);
-    var width=Math.min(wid*(flat ? .266 : .241),cardHeight*.84);
+    var center=h*(1-depth)/2;
+    var cardHeight=Math.min(height*.396,wid*.425);
+    var width=Math.min(wid*.252,cardHeight*.765);
     var style=view.style;
     style.perspective=focal+'px';
     style.perspectiveOrigin='50% '+center+'px';
@@ -39,8 +48,8 @@
     style.setProperty('--pitch',tilt+'deg');
     style.setProperty('--card-w',width+'px');
     style.setProperty('--card-h',cardHeight+'px');
-    style.setProperty('--mid',(center+(flat?0:4))+'px');
-    style.setProperty('--lift',Math.min(11,cardHeight*.064)+'px');
+    style.setProperty('--mid',center+'px');
+    style.setProperty('--lift',Math.min(12,cardHeight*.053)+'px');
   }
   function camera(root){
     var button=root.querySelector('[data-dl=view]');
@@ -59,52 +68,39 @@
     camera(root);
   }
 
-  // 将四圈八边形顶点连接成封闭的宝石骰。坐标的第三维朝向镜头。
-  var mesh=[],polys=[],rings=[[.72,.61],[1,.21],[1,-.21],[.72,-.61]];
-  rings.forEach(function(r,j){
-    for(var i=0;i<8;i++){
-      var theta=(i-.5)*PI/4;
-      mesh.push([Math.cos(theta)*r[0],Math.sin(theta)*r[0],r[1]]);
-      if(j===3)continue;
-      var a=j*8+i,b=j*8+(i+1)%8;
-      polys.push([a,a+8,b+8,b]);
-    }
-  });
-  polys.push([0,1,2,3,4,5,6,7],[31,30,29,28,27,26,25,24]);
+  // 正八面体。镜头正对三角面，三个顶点的对径点构成背面。
+  var mesh=[],faces=[];
+  for(var i=0;i<3;i++){
+    var a=i*2*PI/3;
+    mesh.push([Math.sin(a),-Math.cos(a),Math.SQRT1_2]);
+  }
+  mesh=mesh.concat(mesh.map(function(v){return v.map(function(x){return -x;});}));
+  for(i=0;i<8;i++)faces.push([i&1?3:0,i&2?4:1,i&4?5:2]);
   function renderDie(btn,u,index){
     var cv=btn.querySelector('canvas'),g=cv.getContext('2d');
     if(!g)return;
-    var k=btn.dataset.element,ink=w.DuelStage.colors[k],selected=btn.classList.contains('mark');
-    var spin=(1-u)*(1-u),x=-.14+spin*PI*(index%2?3:4),y=.09+spin*PI*(index%3-1.25)*2;
+    var key=btn.dataset.element,ink=w.DuelStage.colors[key];
+    var spin=(1-u)*(1-u),x=spin*PI*(index%2?3:4),y=spin*PI*(index%3-1.25)*2;
     var sx=Math.sin(x),cx=Math.cos(x),sy=Math.sin(y),cy=Math.cos(y);
-    var points=mesh.map(function(v){
+    var pts=mesh.map(function(v){
       var a=v[1]*cx-v[2]*sx,b=v[1]*sx+v[2]*cx;
-      var z=b*cy-v[0]*sy,s=46/(1-z*.12);
+      var z=b*cy-v[0]*sy,s=47/(1-z*.13);
       return [(v[0]*cy+b*sy)*s,a*s,z];
     });
     g.clearRect(0,0,112,112);g.save();g.translate(56,56);g.lineJoin='round';
-    polys.forEach(function(face,i){
-      var a=points[face[0]],b=points[face[1]],c=points[face[2]];
-      if((b[0]-a[0])*(c[1]-a[1])<=(c[0]-a[0])*(b[1]-a[1]))return;
-      g.beginPath();
-      face.forEach(function(n){g.lineTo(points[n][0],points[n][1]);});g.closePath();
+    faces.forEach(function(face,i){
+      var a=pts[face[0]],b=pts[face[1]],c=pts[face[2]];
+      var turn=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);
+      if(turn*([0,3,5,6].indexOf(i)>=0?1:-1)<0)return;
+      g.beginPath();face.forEach(function(n){g.lineTo(pts[n][0],pts[n][1]);});g.closePath();
       g.fillStyle=ink;g.fill();
-      if(i===24||i===25){
-        var grad=g.createLinearGradient(0,-34,0,33);
-        grad.addColorStop(0,selected?'#ffffff88':'#101c3f66');
-        grad.addColorStop(1,selected?'#ffffff33':'#0c1537ed');
-        g.fillStyle=grad;
-      }else{
-        var brightness=Math.cos(i*PI/4+2.15-u*PI*4)*.41-(i>7 ? .22 : 0);
-        g.fillStyle=brightness>0?'rgba(255,255,255,'+brightness+')':'rgba(6,11,44,'+(-brightness)+')';
-      }
-      g.fill();g.strokeStyle=i===24?'#fff5d9a0':'#12214255';g.lineWidth=1.6;g.stroke();
+      g.fillStyle=['#ffffff28','#0f274d9c','#15305b54','#172d49ac','#1d38692e','#12254887','#1b2f46b0','#13283a70'][i];
+      g.fill();g.strokeStyle='#162e4a';g.lineWidth=3;g.stroke();
     });
-    if(u>.69){
-      g.globalAlpha=Math.min(1,(u-.69)/.2);g.textBaseline='middle';g.textAlign='center';
-      g.font='900 43px sans-serif';g.fillStyle=selected?'#172335':'#fff9e5';
-      if(!selected){g.strokeStyle='#101932bb';g.lineWidth=5;g.strokeText(w.DuelData.EL[k].glyph,2,7);}
-      g.fillText(w.DuelData.EL[k].glyph,2,7);
+    if(u>.68){
+      g.globalAlpha=Math.min(1,(u-.68)/.21);g.translate(-21,-20);g.scale(1.75,1.75);
+      g.lineCap='round';g.lineWidth=2.25;g.strokeStyle='#172c48';
+      g.stroke(new Path2D(w.DuelStage.paths[key]));
     }
     g.restore();cv.classList.add('painted');
   }
@@ -121,27 +117,35 @@
     });
   }
   function roll(root,indices){
-    if(quiet.matches||!view)return;
-    var box=view.getBoundingClientRect();
-    var dice=Array.from(root.querySelectorAll('.dl-console .dl-die')).filter(function(btn,i){
+    if(!view)return;
+    var buttons=Array.from(root.querySelectorAll('.dl-console .dl-die')).filter(function(btn,i){
       return !indices||indices.indexOf(i)!==-1;
-    }).map(function(btn){
-      var pos=btn.getBoundingClientRect();
+    });
+    w.cancelAnimationFrame(rollFrame);
+    if(!buttons.length)return;
+    if(quiet.matches){w.DuelSound.throwDice(buttons.length);return;}
+    var box=rect(view);
+    var dice=buttons.map(function(btn){
+      var pos=rect(btn);
       return {btn:btn,startY:box.top+box.height*.53-pos.top-pos.height/2,
         startX:(box.left+box.width*.5-pos.left-pos.width/2)*.19};
     });
-    if(!dice.length)return;
-    var start=performance.now();
+    var start=performance.now(),sounded=false,duration=690,landing=.63;
     function tick(now){
       var live=false;
       dice.forEach(function(die,i){
         var btn=die.btn;
         if(die.landed||!btn.isConnected)return;
-        var u=Math.min(1,Math.max(0,(now-start-i*23)/690));
+        // Let the recording's lead-in and the audio output buffer precede contact.
+        if(!sounded&&now-start>=duration*landing-55){
+          sounded=true;
+          w.DuelSound.throwDice(dice.length);
+        }
+        var u=Math.min(1,Math.max(0,(now-start-i*23)/duration));
         renderDie(btn,u,i);
         // 从星盘向托盘滚落，碰撞后的两次回弹逐次衰减。
-        var t=Math.min(1,u/.63),s=1-t*t;
-        var bounce=u<.63?Math.sin(t*PI)*32:u<.86?13*(1-Math.pow((u-.745)/.115,2)):3.6*(1-Math.pow((u-.93)/.07,2));
+        var t=Math.min(1,u/landing),s=1-t*t;
+        var bounce=u<landing?Math.sin(t*PI)*32:u<.86?13*(1-Math.pow((u-.745)/.115,2)):3.6*(1-Math.pow((u-.93)/.07,2));
         btn.style.transform='translate3d('+(die.startX*s)+'px,'+(die.startY*s-bounce)+'px,0) scale('+(1+.23*s)+')';
         btn.style.opacity=Math.min(1,u*7);
         if(u<1)live=true;
@@ -149,50 +153,71 @@
       });
       if(live)rollFrame=w.requestAnimationFrame(tick);
     }
-    w.cancelAnimationFrame(rollFrame);
     tick(start);
   }
 
-  // 横向仍交给手牌滚动，抬牌超过阈值只进入预览，不自动消耗卡牌。
-  function bindHand(hand){
-    var drag=null;
+  // 轻拉看牌，跨过操作区后才可松手使用。拖动时保留原槽位，避免影响命中测试。
+  function bindHand(hand,play){
+    var drag=null,root=hand.closest('.duel'),table=root.querySelector('.dl-table');
     function reset(){
       if(!drag)return;
+      if(drag.ghost)drag.ghost.remove();
+      if(drag.target)drag.target.classList.remove('dl-aim');
+      table.classList.remove('dl-dropping');
       drag.card.classList.remove('lifting');
-      drag.card.style.removeProperty('--raise');
-      hand.classList.remove('pulling');
       drag=null;
     }
     hand.addEventListener('pointerdown',function(e){
       var card=e.target.closest('.dl-card');
       if(!e.isPrimary||e.button!==0||!card||card.disabled)return;
-      drag={card:card,x:e.clientX,y:e.clientY,id:e.pointerId,dist:0};
+      var start=point(e.clientX,e.clientY);
+      drag={card:card,x:start.x,y:start.y,id:e.pointerId,dist:0};
       card.setPointerCapture(e.pointerId);
     });
     hand.addEventListener('pointermove',function(e){
       if(!drag||drag.id!==e.pointerId)return;
-      var up=drag.y-e.clientY,dx=Math.abs(e.clientX-drag.x);
-      if(!drag.dist&&dx>8&&dx>up){reset();return;}
-      if(!drag.dist&&up<6)return;
+      var current=point(e.clientX,e.clientY);
+      var up=drag.y-current.y,dx=Math.abs(current.x-drag.x);
+      if(!drag.ghost&&dx>8&&dx>up){reset();return;}
+      if(!drag.ghost){
+        if(up<8)return;
+        var ghost=drag.ghost=drag.card.cloneNode(true);
+        ghost.removeAttribute('data-dl');
+        ghost.setAttribute('aria-hidden','true');
+        ghost.classList.add('dl-ghost');
+        drag.card.classList.add('lifting');
+        root.appendChild(ghost);
+      }
       drag.dist=up;
-      hand.classList.add('pulling');
-      drag.card.classList.add('lifting');
-      drag.card.style.setProperty('--raise',-Math.min(42,Math.max(0,up)*.52)+'px');
+      var at=document.elementFromPoint(e.clientX,e.clientY);
+      var hit=at&&at.closest('.dl-opp .dl-ch:not(.dead)');
+      var inside=up>=root.clientHeight*.22&&at&&table.contains(at)&&!at.closest('.dl-rail');
+      var aimed=w.DuelData.CARDS[drag.card.dataset.k].fx==='snipe';
+      if(drag.target)drag.target.classList.remove('dl-aim');
+      drag.target=aimed&&hit;
+      drag.ready=inside&&drag.card.dataset.ready==='true'&&(!aimed||hit);
+      if(drag.ready&&drag.target)drag.target.classList.add('dl-aim');
+      table.classList.toggle('dl-dropping',!!drag.ready);
+      drag.ghost.style.left=current.x+'px';
+      drag.ghost.style.top=current.y+'px';
+      drag.ghost.dataset.note=drag.ready?'松开打出':drag.card.dataset.ready!=='true'?'可用骰不足':inside&&aimed?'指向敌方角色':'拉到牌桌打出';
     });
     hand.addEventListener('touchmove',function(e){
-      if(drag&&drag.dist>6&&e.cancelable)e.preventDefault();
+      if(drag&&drag.ghost&&e.cancelable)e.preventDefault();
     },{passive:false});
     hand.addEventListener('pointerup',function(e){
       if(!drag||drag.id!==e.pointerId)return;
-      var card=drag.card,inspect=drag.dist>=34,wasDrag=!!drag.dist;
+      var d=drag;
       reset();
-      // 先让原节点收完 touchend，再换整棵牌桌，避免 WebView 吞掉下一次点按。
-      if(inspect)w.requestAnimationFrame(function(){if(card.isConnected)card.click();});
-      else if(wasDrag){
-        var stop=function(ev){ev.stopPropagation();};
-        card.addEventListener('click',stop,{once:true});
-        setTimeout(function(){card.removeEventListener('click',stop);},300);
-      }
+      if(!d.ghost)return;
+      var stop=function(ev){if(ev.detail)ev.stopPropagation();};
+      d.card.addEventListener('click',stop);
+      setTimeout(function(){d.card.removeEventListener('click',stop);},350);
+      w.requestAnimationFrame(function(){
+        if(!d.card.isConnected)return;
+        if(d.ready)play(d.card.dataset.k,d.target?+d.target.dataset.i:undefined);
+        else if(d.dist>=34)d.card.click();
+      });
     });
     hand.addEventListener('pointercancel',reset);
     hand.addEventListener('lostpointercapture',reset);
@@ -238,9 +263,9 @@
       if(skip&&e.detail){e.stopPropagation();skip=false;}
     });
   }
-  function mount(root){
+  function mount(root,play){
     root.classList.toggle('dl-playing',!!root.querySelector('.dl-table'));
-    if(root.classList.contains('dl-playing'))root.scrollTop=0;
+    root.scrollTop=0;
     view=root.querySelector('.dl-scene');
     if(!view)return;
     camera(root);
@@ -255,9 +280,9 @@
       Array.from(hand.children).forEach(function(child,i){
         var offset=n>5?0:i-(n-1)/2;
         child.style.setProperty('--fan',offset*3+'deg');
-        child.style.setProperty('--drop',offset*offset*1.6+'px');
+        child.style.setProperty('--drop',offset*offset*.29+'vmin');
       });
-      bindHand(hand);
+      bindHand(hand,play);
     }
   }
   function unmount(){
@@ -268,5 +293,5 @@
     w.cancelAnimationFrame(rollFrame);
   }
   try{flat=w.localStorage.getItem('duel.camera')==='overhead';}catch(e){}
-  w.DuelBoard={deal:deal,mount:mount,unmount:unmount,toggle:toggle,roll:roll,backs:backs,art:art};
+  w.DuelBoard={rect:rect,deal:deal,mount:mount,unmount:unmount,toggle:toggle,roll:roll,backs:backs,art:art};
 })(window);

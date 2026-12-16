@@ -1,15 +1,20 @@
 """离线回归。运行 python tools/test-offline.py，需要 Playwright 和 Chromium。"""
+import json
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
+GAME_FILES = [p.relative_to(WEB/'assets').as_posix() for folder in ('duel','fish','fish/roles','covers')
+              for p in (WEB/'assets'/folder).glob('*') if p.is_file()]
+HAS_FISH = 'fish/apartment.png' in GAME_FILES and 'fish/roles/deepseek.jpg' in GAME_FILES
 SHIM = """
 window.requests = [];
 window.seedReads = [];
 window.Native = new Proxy({
   info: () => '{}',
+  gameAssets: () => JSON.stringify("""+json.dumps(GAME_FILES)+"""),
   readFile: name => localStorage.getItem(name),
   writeFile: (name, text) => { localStorage.setItem(name, text); return true; },
   readAsset(name) {
@@ -182,6 +187,10 @@ def check_public_account(browser, out=None):
                     return r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
                 })""")
             shot('mine')
+            page.tap('#add span b')
+            page.wait_for_selector('#ks:visible')
+            page.tap('.sp-sheet #cl')
+            page.wait_for_selector('#ks:visible',state='hidden')
             page.evaluate("""() => {
                 window.accountWrites=[];
                 const write=Native.writeFile;
@@ -1552,6 +1561,10 @@ def check_model_guide(browser):
     question=send('和千问4 Max比呢？')['messages'][-1]['content']
     assert 'Qwen4 Max' in question and 'MiniMax-M4' in question
     q=send('DS V4.1 Flash 1214 怎么样？')['messages'][-1]['content']
+    assert 'deepseek-v4.1-flash-1214' in q and '每百万 tokens' in q
+    # 1214 is in the bundled December snapshot. Use an absent build to keep
+    # checking that a near match never inherits its scores or pricing.
+    q=send('DS V4.1 Flash 9999 怎么样？')['messages'][-1]['content']
     assert '未收录' in q and '智能指数' not in q and '每百万 tokens' not in q
     q=send('MiniMax M4 Low 如何？')['messages'][-1]['content']
     assert 'MiniMax-M4 (Low)' in q and 'MiniMax-M4 (Max)' not in q
@@ -2617,15 +2630,71 @@ def check_pack_touch(browser):
     print('Pouch vertical, short, reversing, continuous L/R tears, collect and return, reduced motion OK')
 
 
+def check_library_swipes(browser):
+    pg=browser.new_page(viewport={'width':390,'height':879},is_mobile=True,has_touch=True)
+    pg.route('**/*',local_only)
+    pg.add_init_script(SHIM)
+    pg.goto('https://app.test/web/index.html',wait_until='networkidle')
+    pg.click('[data-tab=game]')
+    pg.wait_for_selector('.lib-cover[aria-current=true]')
+    # Simulate a WebView which drops unsupported :has() selectors.
+    pg.evaluate("""()=>{
+        for(const sheet of document.styleSheets)if(sheet.href?.endsWith('library.css')){
+            for(let i=sheet.cssRules.length-1;i>=0;i--)
+                if(sheet.cssRules[i].selectorText?.includes(':has('))sheet.deleteRule(i);
+        }
+        window.historyOfCovers=[];
+        const start=document.querySelector('[data-start]');
+        new MutationObserver(()=>historyOfCovers.push(start.textContent))
+          .observe(start,{childList:true});
+    }""")
+    def aligned(name):
+        pg.wait_for_function("""name=>{
+            let b=document.querySelector('.lib-cover[aria-current=true]'),t=b.parentNode;
+            return b.dataset.launch===name &&
+              Math.abs(t.scrollLeft+t.clientWidth/2-b.offsetLeft-b.offsetWidth/2)<2;
+        }""",arg=name,timeout=3500)
+    for width,height in [(320,568),(360,800),(432,960),(820,1180),(390,879)]:
+        pg.set_viewport_size({'width':width,'height':height})
+        assert pg.evaluate("""()=>{
+            const hall=document.querySelector('.lib-hall'),page=hall.parentNode;
+            return getComputedStyle(hall.querySelector('.lib-cover')).scrollSnapStop==='always' &&
+              getComputedStyle(page).paddingBottom==='0px' &&
+              getComputedStyle(page).backgroundColor==='rgb(16, 21, 38)' &&
+              hall.getBoundingClientRect().bottom>=document.getElementById('tabs').getBoundingClientRect().top-1 &&
+              page.scrollWidth<=page.clientWidth;
+        }"""),(width,height)
+    pg.click('[data-move="1"]')
+    aligned('tycoon')
+    assert pg.evaluate('historyOfCovers.join()')=='进入商业街'
+    touch=pg.context.new_cdp_session(pg)
+    for direction,game,title in [(1,'brawl','进入电子斗蛐蛐'),(-1,'tycoon','进入商业街')]:
+        pg.evaluate('historyOfCovers.length=0')
+        for i in range(17):
+            touch.send('Input.dispatchTouchEvent',{'type':'touchMove' if i else 'touchStart',
+                'touchPoints':[{'x':195+direction*(144-i*18),'y':210+5*i}]})
+            pg.wait_for_timeout(22)
+        touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+        aligned(game)
+        assert pg.evaluate('historyOfCovers.join()')==title
+        assert not pg.locator('#pullBar').count()
+    pg.set_viewport_size({'width':360,'height':704})
+    aligned('tycoon')
+    pg.click('[data-tab=mine]')
+    assert not pg.locator('#page.game-library').count()
+    pg.close()
+    print('Game hall on legacy WebView, 5 sizes, arrows, both touch directions, resize and exit OK')
+
+
 def check_library(browser):
     pg=new_scene(browser)
     pg.set_viewport_size({'width':320,'height':650})
     pg.click('[data-tab=game]')
     assert pg.inner_text('[data-tab=game]')=='游戏'
     pg.wait_for_function("Array.from(document.querySelectorAll('.lib-cover img')).every(img=>img.naturalWidth)")
-    assert pg.locator('.lib-cover').count()==4
+    assert pg.locator('.lib-cover').count()==(5 if HAS_FISH else 4)
     assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth && getComputedStyle(document.querySelector('.lib-cover')).animationName==='none'")
-    for name in ['商业街','电子斗蛐蛐','对决','抽卡']:
+    for name in ['商业街','电子斗蛐蛐','对决']+(['寻找伪鱼'] if HAS_FISH else [])+['抽卡']:
         pg.click('[data-move="1"]')
         pg.wait_for_timeout(100)
         assert pg.inner_text('[data-start]')=='进入'+name
@@ -2634,11 +2703,48 @@ def check_library(browser):
         if k=='ach':
             pg.wait_for_selector('.rc-dialog .rc-entry')
             assert pg.locator('[data-app-game]').count()==4
+        elif k=='book':
+            pg.wait_for_selector('.gp-album-nav [data-book-back][aria-label="返回游戏"]')
+            assert not pg.locator('.gp-sections').count()
         else:
             pg.wait_for_selector('[data-seg='+k+'].on')
-        if k=='pack': pg.click('[data-hall]')
+        if k=='pack':
+            assert pg.locator('.gp-sections [data-seg]').count()==3
+            assert not pg.locator('[data-seg=book]').count()
+            entry=pg.locator('.gp-shelf-row [data-open-book]')
+            rect=entry.bounding_box()
+            assert rect['x']>160 and rect['y']>325
+            for use_system in (True,False):
+                entry.click()
+                pg.wait_for_selector('.gp-album-nav [data-book-back][aria-label="返回抽卡"]')
+                assert not pg.locator('.gp-sections,#gpPack,#page.noscroll').count()
+                assert pg.locator('#tabs [data-tab=game].on').count()
+                if use_system: assert pg.evaluate('window.__onBack()')
+                else: pg.click('[data-book-back]')
+                pg.wait_for_selector('#page.noscroll #gpPack')
+                assert pg.locator('[data-seg=pack].on').count()
+        if k=='book' and 'covers/last-token.jpg' not in GAME_FILES:
+            assert pg.is_visible('.gp-book-classic') and pg.inner_text('.gp-book-hd b')=='0'
+        elif k=='book':
+            pg.wait_for_function("document.querySelector('.gp-book-hd img')?.naturalWidth===2880")
+            assert pg.inner_text('.gp-book-hd b')=='0'
+            assert pg.evaluate("""()=>{
+                const r=document.querySelector('.gp-book-hd img').getBoundingClientRect()
+                return Math.abs(r.width-2*r.height)<1 &&
+                    document.querySelector('.gp').getBoundingClientRect().bottom>=
+                    document.querySelector('#tabs').getBoundingClientRect().top-1
+            }""")
+            pg.click('.gp-book-hd img')
+            pg.wait_for_selector('.ld-photo.ld-loaded')
+            pg.click('.ld-plus')
+            assert pg.inner_text('.ld-fit')!='100%'
+            assert pg.evaluate('window.__onBack()')
+            assert not pg.locator('.ld-photo').count()
+            assert pg.inner_text('.gp-book-hd b')=='0'
+        if k=='pack': assert pg.evaluate('window.__onBack()')
         else: pg.evaluate('window.__onBack()')
         pg.wait_for_selector('.lib-hall')
+        assert not pg.locator('#page.game-cards').count()
     for k in ['tycoon','duel']:
         pg.click('[data-launch='+k+']')
         pg.wait_for_timeout(180)
@@ -2657,6 +2763,18 @@ def check_library(browser):
     pg.click('[data-launch=book]')
     assert pg.inner_text('.gp-book-hd b')=='2' and '另有 1 张' in pg.inner_text('.gp-catalog-note')
     assert pg.evaluate("Game.collectedMap()['unsynced-test-card']==='Example'")
+    for theme in ('dark','light'):
+        pg.evaluate("theme=>document.documentElement.dataset.theme=theme",theme)
+        assert pg.evaluate("""()=>{
+            const el=document.querySelector('.gp-chip[data-bf=ALL][aria-pressed=true]')
+            const style=getComputedStyle(el)
+            const luma=s=>s.match(/[0-9]+/g).slice(0,3).map(Number).reduce((a,c,i)=>
+                a+[.2126,.7152,.0722][i]*(c<=10?c/3294.6:((c/255+.055)/1.055)**2.4),0)
+            const a=luma(style.color),b=luma(style.backgroundColor)
+            return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5
+        }""")
+    pg.click('[data-book-back]')
+    pg.wait_for_selector('.lib-hall')
     pg.close()
     print('Game library, covers, legacy inventory, navigation and back OK')
 
@@ -2711,6 +2829,7 @@ if __name__ == '__main__':
             check_shop(chromium)
             check_preferences(chromium)
             check_tool_states(chromium)
+            check_library_swipes(chromium)
             check_library(chromium)
             check_pack_touch(chromium)
             check_brawl(chromium)

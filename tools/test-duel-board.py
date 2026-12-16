@@ -14,8 +14,23 @@ def exercise(page, width, height, reduced):
     click('[data-launch=ach]')
     assert page.inner_text('#rcTitle') == '成就'
     click('[data-rc-close]')
+    page.evaluate("window.orient=[];Native.duelDisplay=on=>orient.push(on);void 0")
     click('[data-launch=duel]')
+    assert page.evaluate('orient')==[True]
+    assert page.evaluate("document.querySelector('.duel').clientWidth") == max(width,height)
+    click('[data-dl=rewards]')
+    assert page.evaluate("document.querySelector('dialog.rc-dialog[open]').clientWidth")==max(width,height)
+    click('[data-rc-close]')
+    if page.evaluate('GamePacks.duel'):
+        assert page.locator('.dl-team img[src*="/fish/roles/"]').count() == 3
+    else:
+        assert page.locator('.dl-team .dl-face.dl-legacy').count() == 3
+    click('[data-dl=rivals]')
+    assert page.locator('[data-dl=rival]').count()==3
+    click('[data-dl=rival][data-i="1"]')
     click('[data-dl=start]')
+    assert page.evaluate("Duel.state().sides[1].mode==='rush'")
+    assert page.evaluate("Duel.state().sides[0].deck.length===25")
     click('[data-dl=begin]')
     if not reduced:
         page.wait_for_timeout(950)
@@ -71,7 +86,8 @@ def exercise(page, width, height, reduced):
     x,y=center('.dl-hand .dl-card')
     touch('Start',x,y)
     for i in range(6):
-        touch('Move',x,y-(i+1)*11)
+        delta=(i+1)*11
+        touch('Move',x+delta if width<height else x,y if width<height else y-delta)
     touch('End')
     page.wait_for_selector('.dl-sheet')
     assert before==page.evaluate('JSON.stringify(Duel.state().sides)')
@@ -88,13 +104,61 @@ def exercise(page, width, height, reduced):
     if not reduced:
         page.wait_for_timeout(1000)
     assert not page.locator('.dl-shard,.dl-hit,.dl-used,.dl-bolt').count()
-    print('Camera, 10-card hand, 10 dice, hold to inspect, drag, cancel, target and attack OK',width,height,reduced)
+    click('.dl-guide [data-dl=inspect]')
+    assert '本轮已触发' in page.inner_text('.dl-inspect')
+    click('[data-dl=subback]')
+    # A full drag uses the card exactly once. Cancelled drags leave the match unchanged.
+    def drag(cancel):
+        x,y=center('.dl-hand .dl-card')
+        tx,ty=center('.dl-opp .dl-ch[data-i="1"]')
+        touch('Start',x,y)
+        touch('Move',x+18 if width<height else x,y if width<height else y-18)
+        for i in range(1,8):
+            touch('Move',x+(tx-x)*i/7,y+(ty-y)*i/7)
+        page.wait_for_selector('.dl-dropping')
+        touch('Cancel' if cancel else 'End')
+        page.wait_for_timeout(120)
+    page.evaluate("Duel.state().sides[0].hand[0]='sk-imagegen'")
+    click('[data-dl=log]')
+    click('[data-dl=subback]')
+    before=page.evaluate('JSON.stringify(Duel.state().sides)')
+    drag(True)
+    assert page.evaluate('JSON.stringify(Duel.state().sides)')==before
+    drag(False)
+    assert page.evaluate("Duel.state().sides[1].chars[1].hp===9 && Duel.state().sides[0].dice.length===2")
+    assert not page.locator('.dl-sheet,.dl-ghost,.dl-dropping').count()
+    # Changing dimensions must retain the current turn and reflow the same logical board.
+    before=page.evaluate('JSON.stringify(Duel.state().sides)')
+    page.set_viewport_size({'width':height,'height':width})
+    page.wait_for_timeout(160)
+    click('.dl-guide [data-dl=inspect]')
+    click('[data-dl=subback]')
+    assert page.evaluate('JSON.stringify(Duel.state().sides)')==before
+    # Four supports can bring the tray to 12. Keep all dice above the reroll button.
+    page.evaluate("""() => {
+      const me=Duel.state().sides[0];
+      me.dice=Array(12).fill('omni');
+      me.rerollAll=1;
+    }""")
+    click('.dl-record')
+    click('[data-dl=subback]')
+    assert page.evaluate("""() => {
+      const dice=[...document.querySelectorAll('.dl-console .dl-die')].map(DuelBoard.rect);
+      const button=DuelBoard.rect(document.querySelector('[data-dl=all]'));
+      return dice.length===12 && dice.every(d=>d.bottom < button.top);
+    }""")
+    click('[data-dl=back]')
+    assert page.evaluate('orient')==[True]
+    click('[data-dl=back]')
+    page.wait_for_selector('.duel',state='hidden')
+    assert page.evaluate('orient')==[True,False]
+    print('Landscape and restore, camera, 10-card hand, 12 dice, hold to inspect, drag, cancel, target and attack OK',width,height,reduced)
 
 
 if __name__=='__main__':
     with offline['sync_playwright']() as pl:
         browser=pl.chromium.launch(headless=True)
-        for opts in [(320,650,True),(390,844,False),(430,932,True)]:
+        for opts in [(650,320,True),(844,390,False),(932,430,True),(390,844,True),(1024,768,True)]:
             page=browser.new_page(is_mobile=True,has_touch=True)
             errors=[]
             page.on('pageerror',lambda exc:errors.append(str(exc)))

@@ -184,6 +184,7 @@
     if (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) w.Viewer.close({ all: true, silent: true });
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) w.Duel.close();
     if (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) w.Tycoon.close();
+    if (w.FishGame && w.FishGame.isOpen()) w.FishGame.close();
     // 手机 agent / 端侧模型同样是盖满整屏的图层：切页时一并收掉，否则 body.pa-open / body.llm-open 的
     // overflow:hidden 会一直锁住底页滚动。两者的 close() 都只是收起图层，不中断进行中的任务
     // （手机层有任务岛、端侧模型不取消下载），所以这里直接关是安全的（rev-phone D-17）。
@@ -446,7 +447,9 @@
     function canPull() { return !page.classList.contains('noscroll') && page.scrollTop <= 0; }
     page.addEventListener('touchstart', function (e) {
       lastY = e.touches[0].clientY;
-      if (busy || !canPull()) { active = false; return; }
+      // A diagonal swipe on the game covers belongs to the carousel, even
+      // when the page is at the top and the finger drifts down.
+      if (busy || !canPull() || e.target.closest('.lib-track')) { active = false; return; }
       START = lastY; dist = 0; active = true;
     }, { passive: true });
     page.addEventListener('touchmove', function (e) {
@@ -582,6 +585,7 @@
       (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) ||
       (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) ||
       (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) ||
+      (w.FishGame && w.FishGame.isOpen()) ||
       (w.PhoneAgent && w.PhoneAgent.isOpen && w.PhoneAgent.isOpen()) ||
       (w.Llm && w.Llm.isOpen && w.Llm.isOpen()) ||
       (w.Chat && w.Chat.isOpen && w.Chat.isOpen()));
@@ -612,6 +616,10 @@
   function syncScrollLock() {
     var lockScroll = st.tab === 'game' && w.Game && typeof w.Game.noScroll === 'function' && w.Game.noScroll();
     page.classList.toggle('noscroll', !!lockScroll);
+    // Also cover WebViews without CSS :has(). Reset on every view change,
+    // including library → pack, where the active bottom tab stays the same.
+    page.classList.toggle('game-library', st.tab === 'game' && !!page.querySelector('.lib-hall'));
+    page.classList.toggle('game-cards', st.tab === 'game' && !!page.querySelector('.gp'));
   }
   function render() {
     dataDirty = false;
@@ -633,6 +641,7 @@
   C.on('workVisible', function (visible) {
     if (visible) {
       if (w.Brawl) w.Brawl.close();
+      if (w.FishGame && w.FishGame.isOpen()) w.FishGame.close();
       if (selectedTab !== 'chat') beforeWork = selectedTab;
       motion.stop(page);
       motion.enter($('.ch'), selectTab('chat'));

@@ -1,0 +1,380 @@
+/* Supplied photographs and portraits are kept intact. The lens, tint and CRT
+   raster are presentation layers. Keep filters local to the visible portrait. */
+.lib-fish .lib-art{background:radial-gradient(ellipse at 50% 36%,#defbd9 6%,#79c7ad 41%,#195a50 67%,#001916 83%)}
+.lib-fish .lib-art img{mix-blend-mode:multiply;object-position:center 5%;filter:saturate(.55) contrast(1.12);transform:scale(1.28);transform-origin:center 8%}
+.lib-fish .lib-art::after,.fy-lens:after,.fy-scene:after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(transparent 0 2px,rgba(0,18,17,.15) 2px 3px),radial-gradient(ellipse,transparent 46%,#00171080)}
+.lib-fish .lib-art b{z-index:1;background:linear-gradient(transparent,#00150f 89%);color:#e0ffdb;letter-spacing:.1em;text-shadow:-2px 1px #a63c2d,2px 0 #008a85}
+.lib-fish .lib-art:before{content:"●　REC";position:absolute;z-index:1;top:6%;left:7%;color:#fff5d3;font:700 12px monospace;letter-spacing:.1em;text-shadow:1px 1px #9e250e}
+#fishGame{--mint:#a9e5c6;--dim:#a1b9b0;--line-fy:#98cfba44;--cream:#f5eed3;
+  color:#e5eee0;font:14px/1.55 var(--sans);position:fixed;inset:0;isolation:isolate;box-sizing:border-box;
+  width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;margin:0 auto;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);overflow:hidden;
+  background:#07120f;overscroll-behavior:none;color-scheme:dark}
+#fishGame::backdrop{background:#060d0c}
+#fishGame[open]{display:flex;flex-direction:column}
+#fishGame:before{content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(#081611b3,#061511e6 56%,#06120ffa),url(../assets/fish/apartment.png) center/cover}
+#fishGame.fy-dark:before{background:linear-gradient(#08110ed6,transparent 34%,#03100ef5 78%,#030b09),url(../assets/fish/entry.png) center/cover}
+#fishGame button{min-height:46px;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;line-height:1.35;
+  background:linear-gradient(#19322cef,#10231ef5);color:#d7e8de;border:1px solid var(--line-fy);border-radius:5px;
+  font-weight:600;cursor:pointer;touch-action:manipulation;letter-spacing:.02em}
+#fishGame button:disabled{opacity:.48;cursor:default}
+#fishGame button:active:not(:disabled){background:#38574d}
+#fishGame button:focus-visible,#fishGame [tabindex]:focus-visible{outline:2px solid #ffd590;outline-offset:-2px}
+#fishGame svg{width:19px;height:19px;flex:none;pointer-events:none}
+#fishGame header,.fy-body{width:100%;max-width:1200px;margin:auto}
+#fishGame header{height:50px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 10px;
+  border-bottom:1px solid var(--line-fy);background:#03110c96}
+#fishGame header b{font:600 16px var(--serif);color:var(--cream);letter-spacing:.08em}
+#fishGame header i{font:12px monospace;color:var(--dim)}
+#fishGame header button{border:none;background:none;padding:0 5px;min-width:60px;gap:2px;font-size:13px;color:var(--mint)}
+#fishGame button.fy-off{color:var(--dim)}
+.fy-back svg{transform:rotate(180deg)}
+.fy-body{position:relative;min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  padding:0 18px 16px;scrollbar-width:none}
+.fy-body::-webkit-scrollbar{display:none}
+#fishGame h1,#fishGame h2,#fishGame h3,#fishGame p{margin:0}
+#fishGame h2{font:700 24px/1.3 var(--serif);color:var(--cream);letter-spacing:.04em}
+#fishGame h3{font:600 16px/1.5 var(--serif);color:var(--cream);margin:16px 0 8px}
+#fishGame .fy-tip,#fishGame .fy-story{margin:9px 0 14px;color:#c3d5c9;font-size:14px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+#fishGame .fy-story{border-left:2px solid var(--mint);padding:6px 12px;color:var(--cream)}
+.fy-home{min-height:100%;display:grid;grid-template-columns:44% 1fr;align-content:center;justify-items:center;text-align:center;gap:18px;padding:18px 0}
+.fy-key{position:relative;display:flex;align-items:center;justify-content:center;max-width:100%;grid-row:1/3}
+.fy-lens{display:block;isolation:isolate;position:relative;overflow:hidden;
+  width:64px;height:64px;flex:none;border-radius:50%;
+  background:radial-gradient(ellipse at 50% 30%,#fffada,#a0ceb0 62%,#317b67);
+  box-shadow:0 0 0 1px #88bda9,0 0 0 4px #060f0c,0 0 0 5px #75938166}
+.fy-lens img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 5%;
+  mix-blend-mode:multiply;filter:saturate(.68);pointer-events:none}
+.fy-hero{width:min(36vmax,60vmin,410px);height:min(36vmax,60vmin,410px);
+  box-shadow:0 0 0 2px #020706,0 0 0 3px #99cfb48c,0 0 0 10px #0b1815,0 0 0 11px #60796d99,0 12px 55px #000b;
+  background:radial-gradient(ellipse at 50% 33%,#e4ffda 4%,#9ee2bc 38%,#478c74 66%,#021f1c)}
+.fy-hero img{transform-origin:50% 16%;transform:scale(1.4)}
+.fy-hero:before{content:"";inset:0;position:absolute;z-index:1;border-radius:inherit;
+  box-shadow:inset 0 0 30px 6px #001b14c9;pointer-events:none}
+.fy-title{position:relative}
+.fy-label{font:600 11px/1.6 var(--sans);color:var(--mint);letter-spacing:.2em}
+.fy-label i{width:7px;height:7px;display:inline-block;background:#ff684b;box-shadow:0 0 10px #fb584c;border-radius:50%;margin:0 5px 1px 0}
+#fishGame .fy-title h1{font:900 clamp(36px,9vmin,64px)/1.3 var(--serif);letter-spacing:.09em;
+  padding-left:.09em;color:#eeffe5;text-shadow:-2px 1px #994032,2px 0 #0c826e,0 4px 20px #000}
+.fy-title p{font-size:13px;color:#bed4c5;letter-spacing:.12em}
+.fy-menu{width:min(340px,100%);display:grid;gap:9px}
+.fy-row{display:flex;gap:9px}
+.fy-row>button{flex:1;min-width:0}
+#fishGame button.fy-primary{width:100%;min-height:48px;background:#bce9cc;color:#0a241e;border:1px solid #d7ffe1;
+  font-size:16px;font-weight:700;letter-spacing:.08em;box-shadow:inset 0 0 0 3px #bce9cc,inset 0 0 0 4px #32846670}
+#fishGame button.fy-primary:active{background:#85ba9e}
+#fishGame button.fy-danger{color:#ffc3a6;border-color:#aa6a4f;background:#391f19}
+.fy-stats{display:flex;gap:6px;justify-content:space-between;font-size:12px;color:var(--dim);padding:14px 0}
+.fy-stats b{color:var(--cream);margin-left:2px;white-space:nowrap}
+.fy-scene{position:relative;overflow:hidden;border:1px solid var(--line-fy);border-radius:4px;height:clamp(90px,36vmin,326px)}
+.fy-scene{background-image:url(../assets/fish/apartment.png)}
+.fy-window{background-size:330% auto;background-position:0 40%}
+.fy-fridge{background-size:325% auto;background-position:80% 50%}
+.fy-scene>div{position:absolute;bottom:0;left:0;right:0;z-index:1;padding:40px 14px 12px;
+  background:linear-gradient(transparent,#03140eed);text-shadow:1px 1px 4px #000}
+.fy-scene p,.fy-person p{font-size:13px;color:#d0e8d8}
+#fishGame button.fy-alert{position:relative;border-color:#cca766;color:#ffd99a}
+.fy-alert:after{content:"";width:6px;height:6px;background:#e9b065;border-radius:50%;position:absolute;right:9px;top:9px}
+.fy-roster{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+
+.fy-person,.fy-file{display:flex;gap:14px;align-items:center;margin:8px 0 14px}
+.fy-person{padding:5px 5px 12px}
+.fy-file{gap:6px;flex-direction:column;text-align:center;background:#04120fc9;border-block:1px solid var(--line-fy);padding:12px}
+#fishGame .fy-file p{margin:0;font-size:13px}
+#fishGame .fy-file button{margin-top:4px;font-size:13px;padding:5px 10px}
+.fy-query{width:100%;margin:12px 0}
+.fy-checks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#fishGame .fy-checks button{justify-content:space-between;flex-wrap:wrap}
+.fy-checks small{font-weight:400}
+.fy-list{padding:0;margin:12px 0 18px;list-style:none;font-size:14px}
+.fy-list li{display:flex;justify-content:space-between;border-bottom:1px solid var(--line-fy);padding:12px 0}
+.fy-list span{color:var(--mint)}
+.fy-panel{padding-top:22px}
+.fy-receiver{background:#121e19;border:1px solid #6e8276;border-radius:6px;padding:20px;margin:17px 0}
+.fy-scale{height:38px;background:repeating-linear-gradient(90deg,#d7b67a 0 1px,transparent 1px 10px) bottom/100% 38% no-repeat,
+  repeating-linear-gradient(90deg,#d7b67a 0 1px,transparent 1px 50px);border-bottom:1px solid #d7b67a}
+.fy-receiver strong{display:block;color:#ffd8a4;font:700 27px/1.8 monospace;text-align:center}
+.fy-receiver input{width:100%;height:46px;accent-color:#edc381}
+.fy-receiver output{display:block;padding:16px 12px;color:#c5eed2;background:#000a;min-height:96px;overflow-wrap:anywhere}
+.fy-supplies{display:grid;gap:9px;margin:14px 0}
+#fishGame .fy-supplies button{text-align:left;justify-content:space-between;min-height:64px}
+.fy-supplies small{display:block;color:var(--dim);font-weight:400;margin-top:3px}
+.fy-supplies em{font-style:normal;font-size:13px;color:var(--mint);white-space:nowrap}
+.fy-sheet{width:100%;display:block;border-radius:4px}
+.fy-msg{position:absolute;bottom:96px;left:50%;transform:translateX(-50%);z-index:9;pointer-events:none;
+  background:#f5eed3;color:#101d17;box-shadow:0 3px 18px #0009;max-width:92%;width:max-content;border-radius:4px;padding:9px 16px}
+.fy-confirm{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:#010c09cf;padding:18px}
+.fy-confirm>div{background:#0d241c;border:1px solid #699c82;width:min(350px,100%);border-radius:6px;padding:18px}
+#fishGame .fy-confirm h3{margin:0 0 20px;font-family:var(--sans)}
+#fishGame.fy-viewing .fy-confirm{display:block;background:transparent;padding:0}
+#fishGame.fy-viewing .fy-confirm>div{position:absolute;left:52%;width:38%;top:57%;padding:1.8vmin;
+  background:#010b09ef;border-color:#176455;border-radius:1px}
+#fishGame.fy-viewing .fy-confirm h3{font-size:clamp(13px,3.7vmin,22px);font-weight:400;margin-bottom:1.5vmin;text-align:center}
+#fishGame[data-view=tv] .fy-body,#fishGame[data-view=phone] .fy-body,#fishGame[data-view=fridge] .fy-body{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:3vmax;align-content:start}
+.fy-stats{grid-column:1/-1}
+#fishGame .fy-body section>h3{margin:0 0 6px}
+#fishGame .fy-body>.fy-scene:first-child{position:sticky;top:12px;height:65vmin;margin-top:12px}
+.fy-panel{max-width:700px;margin:auto}
+#fishGame[data-view=sheet] .fy-panel{display:grid;grid-template-columns:1fr 1.65fr;gap:6px 16px;align-content:center;
+  min-height:100%;padding-top:8px;max-width:none}
+.fy-sheet{grid-column:2;grid-row:1/5;height:68vmin;object-fit:contain;align-self:center}
+#fishGame[data-view=sheet] .fy-tip{margin:3px 0}
+#fishGame[data-view=sheet] .fy-panel>button{align-self:center}
+/* Landscape WebView, with a rotated fallback for a portrait-only host. */
+@media (orientation:portrait){
+ #fishGame{width:100vh;height:100vw;inset:50% auto auto 50%;margin:0;transform:translate(-50%,-50%) rotate(90deg)}
+}
+@media (max-height:510px),(max-width:510px){
+ #fishGame header{height:42px}
+ #fishGame button,#fishGame button.fy-primary{min-height:40px;padding:6px 8px;font-size:14px}
+ #fishGame header button{padding:0 5px;font-size:13px}
+ .fy-body{padding:0 3vmax 6px}
+ .fy-home{gap:8px 3vmax;padding:8px 0}
+ .fy-menu{gap:5px}
+ #fishGame .fy-title h1{font-size:9vmin}
+ .fy-title p{font-size:12px;letter-spacing:.03em}
+ .fy-stats{padding:6px 0}
+ .fy-roster{gap:4px}
+ .fy-roster small{font-size:10px}
+
+ .fy-person,.fy-file{margin:3px 0 5px}
+ .fy-panel{padding-top:10px}
+ .fy-receiver{padding:10px;margin:6px 0;display:grid;grid-template-columns:1fr 1fr;column-gap:14px}
+ .fy-receiver output{grid-row:1/4;grid-column:2}
+}
+/* Night view. Anchor the face to the left third, with the yard behind it. */
+#fishGame.fy-viewing{padding:0;background:#000}
+#fishGame.fy-viewing:before{display:none}
+#fishGame.fy-viewing .fy-body{padding:0;max-width:none;overflow:hidden}
+.fy-scope,.fy-image,.fy-image:after,.fy-scope:before{position:absolute;inset:0}
+.fy-scope{background:#000 url(../assets/fish/court.png) center/100% 100% no-repeat;color:#00c5ca}
+.fy-scope:before{content:"";pointer-events:none;background:repeating-linear-gradient(transparent 0 2px,#0001 2px 3px)}
+.fy-image{pointer-events:none;overflow:hidden}
+.fy-image canvas{position:absolute;top:-1%;left:29.5%;transform:translateX(-50%);height:121%;width:auto;max-width:none}
+.fy-lens-fallback{position:absolute;top:3.5%;left:29.5%;transform:translateX(-50%);height:112%;width:auto;
+  mix-blend-mode:luminosity;filter:brightness(.65) contrast(1.4)}
+.fy-image:after{content:"";background:radial-gradient(ellipse 65% 85% at 49% 49%,transparent 50%,#0004 72%,#000 99%)}
+.fy-dialogue,.fy-decide{position:absolute;left:52%;width:38%;text-align:center}
+.fy-dialogue{top:17%;height:39%;padding:3vmin 2vmax;display:flex;flex-direction:column;justify-content:center;
+  font:400 clamp(16px,4.2vmin,38px)/1.45 var(--sans);text-shadow:0 0 2px #00c7d2,0 0 14px #00d9ae88;
+  background:#000;clip-path:polygon(0 0,100% 6%,98% 99%,0 100%);overflow-wrap:anywhere}
+.fy-dialogue b{font-size:clamp(14px,4vmin,30px);font-weight:500}
+#fishGame .fy-dialogue p{margin:1.2vmin 0;line-height:1.5;font-size:clamp(12px,3.5vmin,22px);border:0;
+  padding:0;color:#51c9c2;overflow:auto;text-shadow:0 0 7px #008978}
+#fishGame .fy-dialogue .fy-story{font-size:clamp(15px,4.2vmin,32px);color:#00c5ca}
+.fy-dialogue em,.fy-decide span{color:#99d0b7;font-size:clamp(12px,3.3vmin,20px);font-style:normal}
+.fy-decide{top:58%;display:grid;gap:1.2vmin}
+#fishGame .fy-next{position:absolute;top:49%;left:52%;width:38%;height:14%;border:none;
+  color:#009d95;background:none;font-size:3.6vmin;font-weight:400}
+#fishGame .fy-decide button{min-height:clamp(38px,11vmin,62px);font-size:clamp(13px,3.7vmin,22px);border:1px solid #11706880;
+  color:#77d5c4;background:#000d;padding:4px;font-weight:400;border-radius:1px;text-shadow:0 0 7px #00796b}
+#fishGame .fy-decide button:active{background:#073731;color:#b2ffff}
+#fishGame .fy-exit{position:absolute;right:0;bottom:0;min-width:9%;min-height:42px;background:none;color:#999;
+  font-size:clamp(12px,3vmin,18px);font-weight:400;padding:5px 1vmax;border:none}
+.fy-exit kbd{background:#ffffff29;padding:2px 5px}
+@media(prefers-reduced-motion:no-preference){
+ .fy-key .fy-lens:after{animation:fy-scan 7s linear infinite}
+ .fy-label i{animation:fy-pulse 2s ease-in-out infinite}
+ @keyframes fy-pulse{50%{opacity:.45}}
+ @keyframes fy-scan{to{background-position:0 15px,center}}
+}
+/* Fixed camera. Keep the hotspots in the same coordinate system as the art. */
+#fishGame[data-view=day] .fy-body,#fishGame[data-view=night] .fy-body{padding:0;max-width:none;overflow:hidden}
+.fy-room,.fy-entrance{position:absolute;inset:0;width:100%;height:100%;isolation:isolate}
+.fy-room{background:linear-gradient(#0b0908c9,transparent 20%,transparent 76%,#0e0b09e8),url(../assets/fish/apartment.png) center/100% 100%}
+.fy-room .fy-stats{position:absolute;left:4%;right:4%;top:0;color:#f5e2bc;text-shadow:0 2px 4px #000}
+#fishGame .fy-room .fy-spot{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);min-height:44px;min-width:58px;
+  border:0;border-radius:0;background:radial-gradient(ellipse,#0e0706eb 25%,#0e070600 73%);color:#fff4d6;white-space:nowrap;
+  font-size:clamp(13px,3.6vmin,21px);font-weight:500;text-shadow:0 2px 4px #000,0 0 7px #000;padding:6px 12px}
+#fishGame .fy-room .fy-spot:before{content:"";position:absolute;left:50%;top:0;width:6px;height:6px;transform:translateX(-50%) rotate(45deg);
+  background:#fff6ec;box-shadow:0 0 0 2px #311d15c4,0 0 11px 3px #db9728}
+#fishGame .fy-room .fy-news{color:#b5ffff;font-weight:bold}
+#fishGame .fy-room .fy-news:before{background:#b5ffff;box-shadow:0 0 10px 3px #20e5ff}
+.fy-at-window{--x:9%;--y:35%}.fy-at-phone{--x:10%;--y:76%}.fy-at-tv{--x:31%;--y:57%}
+.fy-at-hall{--x:54%;--y:44%}.fy-at-fridge{--x:70%;--y:57%}.fy-at-radio{--x:90%;--y:44%}
+.fy-at-bed{--x:88%;--y:78%}.fy-at-log{--x:31%;--y:84%}
+#fishGame .fy-room .fy-hint,#fishGame .fy-room .fy-story{position:absolute;left:2%;right:2%;bottom:1%;text-align:center;color:#ffecc8;
+  font-size:clamp(12px,3.3vmin,17px);text-shadow:0 1px 3px #000;margin:0;max-height:15%;overflow-y:auto}
+#fishGame .fy-room .fy-story{background:#0b0805ea;padding:3px 12px}
+#fishGame[data-view=rooms]:before{background:linear-gradient(#24180fb0,#110c08af),url(../assets/fish/apartment.png) 53% 44%/360% auto}
+/* The floor stays visible below the chair legs. Keep foreground props
+   behind the occupants when all seats are taken. */
+#fishGame[data-view=room] .fy-body,#fishGame[data-view=person] .fy-body{padding:0;max-width:none;overflow:hidden}
+.fy-interiors,.fy-interior{position:absolute;inset:0;isolation:isolate}
+.fy-interior{background-size:100% 202%;background-repeat:no-repeat;pointer-events:none;
+  box-shadow:inset 0 -7vmin 9vmin #1a0905a8,inset 0 0 6vmin #18080280}
+.fy-bedroom{background-image:url(../assets/fish/bedroom.png);background-size:100% 100%}
+#fishGame[data-view=rooms] .fy-body{display:flex;flex-direction:column;padding-bottom:3vmin}
+.fy-roster{flex:1;grid-template-rows:repeat(2,minmax(0,1fr))}
+#fishGame .fy-roster button{isolation:isolate;position:relative;overflow:hidden;padding:0;text-align:left;align-items:flex-end;
+  border-color:#e7b37961;color:#ffeac6;background:#160c07}
+#fishGame .fy-roster button:active .fy-interior{filter:brightness(1.35)}
+.fy-roster button>span{position:relative;width:100%;padding:4vmin 2.6vmin 1.5vmin;
+  background:linear-gradient(transparent,#140803c4 38%,#100906fa);text-shadow:0 1px 2px #000}
+.fy-roster b{font-size:clamp(14px,4.5vmin,21px)}
+.fy-roster i{float:right;font:13px/1.6 monospace}
+.fy-roster small{display:block;font-size:clamp(11px,3.2vmin,16px);color:#f7e6cc;font-weight:400}
+.fy-cut{display:block;position:relative;overflow:hidden;height:100%;width:auto;flex:none;pointer-events:none}
+.fy-cut img{position:absolute;max-width:none;max-height:none;pointer-events:none}
+.fy-prop,#fishGame .fy-sitter{position:absolute;display:block;width:max-content;padding:0;border:0;background:none;overflow:visible}
+.fy-prop{pointer-events:none;transform:translateX(-50%);z-index:95;filter:sepia(.17) brightness(.81)}
+.fy-interiors[data-room="0"] .fy-prop{transform:translateX(-50%) scaleX(1.28)}
+.fy-interiors[data-room="2"] .fy-prop{filter:sepia(.22) brightness(.97)}
+.fy-prop:before,.fy-sitter:before,.fy-standing:before{content:"";position:absolute;bottom:-3%;height:16%;left:-11%;right:-11%;
+  background:radial-gradient(ellipse,#0f0603f5 10%,#1a0904bb 40%,transparent 72%);pointer-events:none}
+#fishGame .fy-sitter{transform:translate(-50%,calc(-1 * var(--pivot)));z-index:var(--depth)}
+#fishGame .fy-upright{aspect-ratio:.51}
+.fy-sitter .fy-standing{position:relative;inset:auto;width:100%;height:100%;display:flex}
+.fy-sitter .fy-standing:before{display:none}
+.fy-sitter .fy-standing canvas{filter:none}
+.fy-sitter .fy-standing,.fy-sitter .fy-cut{filter:brightness(var(--light)) sepia(.28) saturate(.97) contrast(1.08) drop-shadow(.9vmin .5vmin .6vmin #1a080871)}
+.fy-sitter.fy-upright:before,.fy-sitter.fy-busy:before{height:8%;top:calc(var(--pivot) - 4%);left:1%;right:-4%}
+.fy-sitter.fy-upright:after,.fy-sitter.fy-busy:after,.fy-sitter.fy-wheel:after{content:"";z-index:-1;position:absolute;left:25%;right:-40%;top:calc(var(--pivot) - 5%);height:10%;
+  background:radial-gradient(ellipse,#19080590,transparent 70%);transform:rotate(9deg);pointer-events:none}
+#fishGame .fy-resting{width:min(46%,72vmin);transform:translateY(-100%);min-height:0}
+.fy-resting .fy-cut{height:auto;width:100%}
+.fy-sitter.fy-resting:before{left:-2%;right:-2%;height:21%;bottom:-6%}
+.fy-sitter.fy-wheel:before{height:10%;bottom:-2%}
+.fy-sitter.fy-seated:before{height:9%;bottom:-3%;left:3%;right:-2%}
+.fy-sitter.fy-seated:after{content:"";position:absolute;left:-5%;right:-5%;top:calc(var(--pivot) - 5%);height:12%;z-index:-1;
+  background:radial-gradient(ellipse,#190905f0 12%,#210a04a3 44%,transparent 73%)}
+#fishGame .fy-sitter:active:not(:disabled){background:transparent}
+.fy-sitter:active .fy-cut,.fy-sitter:active .fy-standing{filter:brightness(1.1)}
+.fy-sitter b,.fy-vacant{position:absolute;left:50%;transform:translateX(-50%);top:101%;white-space:nowrap;
+  color:#ffe9bb;background:#160c07db;font:600 clamp(11px,3.35vmin,18px)/1.4 var(--serif);
+  border:1px solid #dba96e88;border-radius:3px;letter-spacing:.02em;padding:.35vmin 1.8vmin}
+.fy-upright b{top:calc(var(--pivot) + 1%)}
+.fy-resting b{left:66%;top:105%}
+.fy-interiors[data-room="0"] .fy-seated b{top:auto;bottom:103%}
+.fy-vacant{top:auto;bottom:5%;z-index:100}
+#fishGame.fy-placing .fy-dialogue{top:4%;height:30%}
+#fishGame.fy-placing .fy-confirm>div{top:35%;left:51%;width:42%;padding:1.3vmin;max-height:64%;overflow-y:auto}
+#fishGame.fy-placing .fy-confirm h3{margin-bottom:1vmin}
+.fy-pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1vmin;margin-bottom:1.6vmin}
+#fishGame.fy-placing .fy-confirm button{min-height:clamp(37px,12vmin,64px);font-size:clamp(12px,3.5vmin,18px);padding:2px;gap:3px}
+.fy-pick small{font:normal .85em monospace;opacity:.85}
+#fishGame .fy-pick button[aria-pressed=true],#fishGame .fy-invite button[aria-pressed=true]{color:#fff5d6;border-color:#ffd492;background:#60462e}
+#fishGame header .fy-arrange,#fishGame header .fy-accept{display:inline-flex;vertical-align:middle;border:1px solid #cd955b80;
+  border-radius:4px;padding:0 10px;min-height:34px;font:500 13px var(--sans);color:#ffeab7;background:#55331daa}
+#fishGame header .fy-arrange{margin-left:16px}
+#fishGame .fy-sitter:disabled{opacity:1;pointer-events:none}
+.fy-invite{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:45vmin;overflow-y:auto;margin-bottom:12px}
+#fishGame .fy-invite button{flex-direction:column;gap:0;padding:3px;font-size:14px;min-height:48px}
+.fy-invite small{font-size:11px;font-weight:400;opacity:.8}
+.fy-entrance{display:flex;align-items:center;flex-direction:column;justify-content:space-between;cursor:pointer;
+  padding:4vmin 0;background:#060e09 url(../assets/fish/entry.png) center/100% 100%}
+#fishGame button.fy-peep{position:absolute;left:50%;top:31.6%;transform:translate(-50%,-5vmin);display:grid;justify-items:center;
+  border:0;background:none;color:#edfff1;font-size:clamp(15px,4vmin,24px);text-shadow:0 1px 5px #001510;padding:0}
+.fy-peep span{width:10vmin;height:10vmin;border-radius:50%;border:1px solid #d9ead7;box-shadow:0 0 0 6px #a5ffd92b,0 0 26px #cfffd84f}
+.fy-entrance p{color:#d6efdd;font-size:12px;letter-spacing:.1em}
+#fishGame[data-view=day] header,#fishGame[data-view=rooms] header,#fishGame[data-view=room] header,#fishGame[data-view=person] header{background:#1b110af7}
+#fishGame[data-view=day] header button,#fishGame[data-view=rooms] header button,#fishGame[data-view=room] header button{color:#eddbb7}
+#fishGame[data-view=dawn]:before{background:linear-gradient(90deg,#29140655,#1c1009e0 45%,#0b0706ef),url(../assets/fish/apartment.png) center/cover}
+.fy-dawn{width:min(87%,490px);margin:auto;padding:6vmin 18px;text-align:center;color:#ffe8c0}
+#fishGame .fy-dawn h2{font-size:clamp(25px,8vmin,44px)}
+#fishGame .fy-dawn .fy-tip{margin:4px 0}
+#fishGame[data-view=end]:before{background:linear-gradient(90deg,#060c10bb,#030505fa),url(../assets/fish/entry.png) center/cover}
+#fishGame[data-view=end] h2{color:#ffd7a7;font-size:clamp(28px,7vmin,48px)}
+#fishGame[data-view=tv]{background:#040717}
+#fishGame[data-view=tv]:before{background:radial-gradient(ellipse at 25% 45%,#104579,#060812 69%)}
+.fy-monitor{position:sticky;top:4vmin;align-self:start;isolation:isolate;display:flex;flex-direction:column;align-items:center;
+  width:100%;height:72vmin;background:radial-gradient(ellipse,#5e48c1,#111f83 68%,#0c1240);border:1.8vmin solid #18191b;
+  box-shadow:0 0 0 2px #393744,0 0 26px #172d79;border-radius:7%/10%;overflow:hidden;justify-content:space-evenly}
+.fy-monitor:after,.fy-specimen:after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(transparent 0 2px,#08061e36 2px 3px),radial-gradient(ellipse,transparent 50%,#0008)}
+.fy-antenna{font:600 clamp(12px,3.6vmin,19px) monospace;letter-spacing:.12em;color:#fff}
+.fy-monitor strong{color:#fff6a8;font-size:clamp(16px,5vmin,26px);text-shadow:2px 1px #8d1e50}
+.fy-detail{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr;gap:4vmax;align-items:center;min-height:100%;padding-top:6px}
+#fishGame[data-view=detail]:before{background:radial-gradient(ellipse at 25% 30%,#3b302b,#090908 65%)}
+.fy-detail .fy-query{margin:4px 0}
+#fishGame .fy-detail .fy-tip{margin:5px 0}
+.fy-specimen{height:min(73vmin,48vmax);aspect-ratio:1;justify-self:center;position:relative;overflow:hidden;background:#221712;
+  box-shadow:0 0 0 1px #c8985c55,0 10px 35px #0009}
+.fy-monitor .fy-specimen{height:min(43vmin,37vmax);box-shadow:0 0 0 1px #969bc1}
+.fy-specimen:after{background:radial-gradient(ellipse,transparent 55%,#05070670 98%)}
+.fy-plate,.fy-crop,.fy-reference{position:absolute;inset:0;overflow:hidden}
+.fy-plate{inset:-1.7%;background-size:500% 300%;background-repeat:no-repeat}
+.fy-plate.fy-wide{background-size:300% 500%}
+.fy-kind-0,.fy-kind-2,.fy-kind-5,.fy-kind-6,.fy-kind-9{width:100%;aspect-ratio:5/3;height:auto}
+.fy-monitor .fy-kind-0,.fy-monitor .fy-kind-2,.fy-monitor .fy-kind-5,.fy-monitor .fy-kind-6,.fy-monitor .fy-kind-9{width:min(95%,69vmin);height:auto}
+.fy-crop{background:radial-gradient(ellipse at 26% 52%,#ffefd3,#bc9772)}
+.fy-crop img{position:absolute;left:50%;top:50%;max-width:none;height:auto;mix-blend-mode:multiply}
+.fy-tint{position:absolute;inset:0;overflow:hidden;mix-blend-mode:multiply;
+  -webkit-mask-image:radial-gradient(ellipse var(--radius) var(--radius) at 50% var(--cy),#000 62%,transparent 100%);
+  mask-image:radial-gradient(ellipse var(--radius) var(--radius) at 50% var(--cy),#000 62%,transparent 100%)}
+.fy-crop .fy-tint img{mix-blend-mode:normal;filter:sepia(.32) hue-rotate(145deg) saturate(2.7)}
+.fy-reference{z-index:1}
+.fy-reference:after{content:"图鉴";position:absolute;left:6px;top:6px;font-size:12px;letter-spacing:.14em;padding:3px 8px;background:#241508de;color:#ffebc3}
+.fy-flip{transform:scaleX(-1)}
+.fy-odd-shoes{clip-path:inset(35% 0 0 50%);filter:hue-rotate(110deg) saturate(1.15)}
+.fy-kind-4{background:url(../assets/fish/steps.png) center/cover}
+.fy-kind-4 .fy-plate{inset:2%;box-shadow:0 0 0 1px #e7aa6655}
+.fy-glint{position:absolute;left:47.7%;top:18.7%;height:9%;width:1.3%;border-left:1px solid #ffebe995;
+  border-radius:50%;box-shadow:-1px 0 1px #ffffff30;transform:rotate(7deg)}
+.fy-breath{position:absolute;left:54%;top:33%;width:15%;height:21%;border-radius:50%;
+  background:radial-gradient(ellipse,#fff8ec38,transparent 70%)}
+@media(prefers-reduced-motion:no-preference){
+ .fy-breath{animation:fy-exhale 3.7s ease-out infinite}
+ @keyframes fy-exhale{0%,85%,100%{opacity:0}5%{transform:scale(.4)}35%{opacity:.7}85%,100%{transform:translate(70%,-35%) scale(1.6)}}
+}
+.fy-glyph{position:absolute;left:50.7%;top:38%;width:2.8%;aspect-ratio:1;border:1.5px solid #16458d;transform:translate(-50%,-50%) rotate(45deg)}
+.fy-mesh{position:absolute;left:19.5%;top:86%;width:5%;height:7%;background:
+  repeating-linear-gradient(0deg,transparent 0 3px,#533157 3px 4px),repeating-linear-gradient(90deg,transparent 0 3px,#533157 3px 4px);
+  border-radius:4px;transform:rotate(13deg)}
+.fy-wave{position:absolute;bottom:4%;width:86%;left:7%;height:13%;border-radius:4px;background:#031513b8}
+.fy-wave:after{content:"";position:absolute;inset:15% 5%;background:#85f1d9;
+  clip-path:polygon(0 47%,12% 47%,16% 25%,20% 66%,25% 42%,30% 47%,100% 47%,100% 55%,30% 55%,25% 51%,20% 81%,16% 39%,12% 55%,0 55%)}
+.fy-double:after{background:#ffc877;clip-path:polygon(0 45%,10% 45%,10% 8%,20% 8%,20% 88%,30% 88%,30% 45%,60% 45%,60% 8%,70% 8%,70% 88%,80% 88%,80% 45%,100% 45%,100% 55%,84% 55%,84% 99%,66% 99%,66% 18%,64% 18%,64% 55%,34% 55%,34% 99%,16% 99%,16% 18%,14% 18%,14% 55%,0 55%)}
+#fishGame .fy-tests h3{margin:0 0 4px;font-size:14px;letter-spacing:.1em;color:#f6c387}
+#fishGame .fy-tests .fy-checks{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#fishGame .fy-tests button{font-size:clamp(12px,3.4vmin,16px);justify-content:center;min-height:40px;gap:1px;padding:4px;line-height:1.25}
+#fishGame .fy-tests .fy-read{font-size:12px;flex-direction:column;background:#0a1714}
+.fy-read small{font-size:10px;color:#95bdb1}
+.fy-group+.fy-group{margin-top:5px}
+.fy-standing{position:absolute;left:0;width:40%;top:0;bottom:1%;display:flex;justify-content:center;align-items:center;pointer-events:none}
+.fy-standing:before{bottom:1%;height:9%;left:20%;right:20%}
+.fy-standing canvas{position:relative;height:100%;max-width:none;width:auto;filter:drop-shadow(.8vmin .4vmin 1vmin #10050899)}
+.fy-standing .fy-cut{height:78%}
+.fy-body>.fy-standing .fy-cut{animation:fy-wait-for-portrait .6s step-end both}
+@keyframes fy-wait-for-portrait{from{visibility:hidden}to{visibility:visible}}
+#fishGame .fy-guest{margin-left:40%;height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+  position:relative;padding:0 3vmax 4vmin;
+  background:linear-gradient(90deg,transparent,#071511ef 5%,#061310f7)}
+.fy-guest .fy-person{gap:10px;justify-content:space-between;padding:0 0 1vmin}
+#fishGame .fy-person h2{font-size:clamp(16px,4vmin,26px)}
+.fy-guest .fy-person p{font-size:12px}
+#fishGame .fy-guest .fy-row button{font-size:13px;padding:4px}
+#fishGame .fy-detail .fy-story{margin:5px 0}
+#fishGame .fy-detail .fy-tip,#fishGame .fy-detail .fy-story{font-size:clamp(12px,3.6vmin,18px);line-height:1.45}
+#fishGame .fy-tests .fy-tip{margin:4px 0;color:#a3bbad;font-size:12px}
+@media(max-width:360px),(max-height:360px){
+ #fishGame .fy-guest .fy-stats{padding:3px 0}
+ #fishGame .fy-guest .fy-person{padding-bottom:0}
+ #fishGame .fy-guest .fy-file{padding:4px}
+ #fishGame .fy-guest .fy-file p{font-size:12px;line-height:1.45}
+ #fishGame .fy-tests button{min-height:38px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .fy-peep span{animation:fy-pulse 1.6s ease-in-out infinite}
+ .fy-arrive canvas{animation:fy-open .25s ease-out}
+ @keyframes fy-open{from{opacity:.15}to{opacity:1}}
+}
+/* The journal stays clear of the bed, phone and roster at 568 × 320. */
+#fishGame .fy-room .fy-journal{position:absolute;bottom:1%;left:40%;width:37%;min-height:38px;padding:5px 6px;
+  font-size:clamp(11px,3.1vmin,16px);color:#f7e8bd;background:#1a0f09d9;border:1px solid #b9905a7a;text-align:left}
+.fy-journal b{flex:none;color:#ffca73}
+#fishGame .fy-panel details{padding:12px 0;border-top:1px solid var(--line-fy)}
+.fy-encounter{border-top:1px solid #efc57f59;padding:10px 0}
+#fishGame .fy-encounter button{display:inline-flex;margin:3px 6px 4px 0}
+.fy-encounter h3{color:#f3d69a}
+.fy-rain{position:absolute;bottom:2%;left:4%;right:4%;max-height:44%;overflow:auto;text-align:center;text-shadow:0 2px 4px black}
+#fishGame .fy-rain p{margin:4px auto;color:#d3ded6;max-width:49em;line-height:1.5;font-size:clamp(12px,3.6vmin,18px);letter-spacing:.02em}
+.fy-rain small{opacity:.72}
+#fishGame .fy-rain button{margin:auto;min-height:38px;padding:5px 12px;color:#ffda98;border:1px solid #ffe69880;background:#271f15de}
+#fishGame .fy-paper p{font-family:KaiTi,STKaiti,serif;letter-spacing:.04em}
+#fishGame .fy-dialogue.fy-paper>.fy-story,#fishGame .fy-guest .fy-paper p{color:#282318;background:#e4d8ba;padding:5px 10px;transform:rotate(-1deg);text-shadow:none}
+#fishGame .fy-dawn .fy-story{font-size:clamp(12px,3.4vmin,16px);text-align:left}
+#fySignal{white-space:pre-wrap}

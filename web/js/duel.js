@@ -47,10 +47,10 @@
   }
   function pool() {
     var G = w.Game;
-    if (!G || !G.catalog) return [];
+    if (!G || !G.catalog) return D.CAST.slice();
     var c = G.catalog() || {};
     var all = c.all || (c.list || []).concat(c.mediaList || [], c.unratedList || [], c.legacyList || []);
-    return all.filter(function (m) { return m && m.key && m.name && m.creator; });
+    return D.CAST.concat(all.filter(function (m) { return m && m.key && m.name && m.creator; }));
   }
 
   function buildChar(m) {
@@ -58,7 +58,7 @@
       key: m.key, name: m.name, creator: m.creator, rarity: m.rarity || 'R',
       el: D.elOf(m), hp: B.HP, maxHp: B.HP, energy: 0, shield: 0, aura: null,
       equip: null, dead: false, frozen: 0, burn: 0,
-      skills: D.skillsOf(m)
+      talent: m.talent || '', skills: D.skillsOf(m)
     };
   }
   /* 队伍元素互不相同（骰面才有意义），凑不齐时允许重复 */
@@ -93,7 +93,20 @@
       return D.CARD_KEYS.indexOf(k)!==-1 && copies[k]<=2;
     });
   }
+  // 补齐旧的 20 张牌组。对局中的牌堆由快照直接恢复，不参与扩充。
+  function expandDeck(cards){
+    if(!Array.isArray(cards)||cards.length!==20)return cards;
+    var out=cards.slice();
+    var match=D.PRESETS.find(function(p){
+      return p.keys.slice(0,10).every(function(k){return out.filter(function(v){return k===v;}).length===2;});
+    });
+    (match?match.keys:D.CARD_KEYS).forEach(function(k){
+      if(out.length<B.DECK&&out.indexOf(k)<0)out.push(k,k);
+    });
+    return out;
+  }
   function makeDeck(deck,rng) {
+    deck=expandDeck(deck);
     return validDeck(deck)?shuffle(deck.slice(),rng):mkDeck(rng,B.DECK);
   }
   function mkSide(idx, team, deck, mode, name) {
@@ -124,7 +137,7 @@
     };
     S.sides = [
       mkSide(0, pickTeam(P, rng, opts.team0), makeDeck(opts.deck0,rng), opts.mode0 == null ? null : opts.mode0, opts.name0 || '我方'),
-      mkSide(1, pickTeam(P, rng, opts.team1), makeDeck(opts.deck1,rng), opts.mode1 == null ? 'greedy' : opts.mode1, opts.name1 || '对手')
+      mkSide(1, pickTeam(P, rng, opts.team1), makeDeck(opts.deck1,rng), opts.mode1 == null ? 'relay' : opts.mode1, opts.name1 || '对手')
     ];
     draw(S, S.sides[0], B.START_HAND);
     draw(S, S.sides[1], B.START_HAND);
@@ -220,7 +233,7 @@
   }
   function autoReroll(S, p) {
     var idx = rerollChoices(p);
-    if (idx.length) reroll(S, p, idx);
+    while(idx.length && p.rerolls>0){reroll(S,p,idx);idx=rerollChoices(p);}
   }
 
   /* ============================ 行动消耗 ============================ */
@@ -280,11 +293,11 @@
   function damageAfterArmor(ch, dmg) {
     return ch.equip && ch.equip.fx === 'armor' && dmg > 1 ? dmg - 1 : dmg;
   }
-  function dealDmg(S, side, ci, dmg) {
+  function dealDmg(S, side, ci, dmg, piercing) {
     var ch = side.chars[ci];
     if (!ch || ch.dead || dmg <= 0) return 0;
-    dmg = damageAfterArmor(ch, dmg);
-    var ab = Math.min(ch.shield, dmg);
+    if(!piercing)dmg = damageAfterArmor(ch, dmg);
+    var ab = piercing?0:Math.min(ch.shield, dmg);
     ch.shield -= ab; dmg -= ab;
     var real = Math.min(ch.hp, dmg);
     ch.hp -= real;
@@ -343,6 +356,7 @@
       var k = p.deck.pop();
       if (p.hand.length >= B.HAND_MAX) { p.discard.push(k); continue; }
       p.hand.push(k);
+      if(S.phase==='action')pushFx(S,{kind:'draw',fromSide:p.idx,index:p.hand.length-1});
     }
   }
   function supFx(S, p, when) {
@@ -380,10 +394,46 @@
     if (a.t === 'atk' && hasSup(p, 'atkUp')) dmg++;
     if (a.t === 'skill' && hasSup(p, 'skillPing')) dmg++;
     if (a.t === 'burst' && me.equip && me.equip.fx === 'burstUp') dmg += 2;
+    var shatter=tg.frozen&&(el==='pyro'||el===D.PHYS);
+    var quicken=p.quicken&&(el==='electro'||el==='dendro');
+    var seed=p.seed&&(el==='pyro'||el==='electro');
+    if(shatter)dmg+=2;
+    if(seed)dmg+=2;
+    if(quicken)dmg++;
     var rx = D.reactionOf(tg.aura, el);
     if (rx) dmg += rx.dmg + (hasSup(p, 'reactUp') ? 1 : 0);
     var net = Math.max(0, damageAfterArmor(tg, dmg) - tg.shield);
-    return { sk: sk, aura: tg.aura, el: el, dmg: dmg, rx: rx, net: net, loss: Math.min(tg.hp, net) };
+    return { shatter:shatter,seed:seed,quicken:quicken,sk: sk, aura: tg.aura, el: el, dmg: dmg, rx: rx, net: net, loss: Math.min(tg.hp, net) };
+  }
+  function secondaryHit(S,side,i,n,label,el,piercing){
+    var loss=dealDmg(S,side,i,n,piercing);
+    pushFx(S,{kind:'attack',toSide:side.idx,toIdx:i,el:el,dmg:loss,reaction:label});
+  }
+  function triggerTalent(S,p,me){
+    if(!me.talent||me.usedRound===S.round)return;
+    me.usedRound=S.round;
+    var o=S.sides[1-p.idx];
+    switch(me.talent){
+      case 'draw':draw(S,p,1);break;
+      case 'heal':heal(S,p,1);break;
+      case 'guard':me.shield++;break;
+      case 'charge':me.energy=Math.min(B.ENERGY_MAX,me.energy+1);break;
+      case 'rotate':p.mods.freeSwitch++;break;
+      case 'tax':o.tax++;break;
+      case 'convert':
+        var j=p.dice.findIndex(function(_,i){return canTune(p,i);});
+        if(j<0)return;
+        p.dice[j]=D.OMNI;break;
+      case 'splash':
+        var index=-1;
+        o.chars.forEach(function(ch,i){
+          if(i!==o.active&&!ch.dead&&(index<0||ch.hp<o.chars[index].hp))index=i;
+        });
+        if(index<0)return;
+        secondaryHit(S,o,index,1,'追击',me.el,true);break;
+      default:return;
+    }
+    log(S,me.name+' · '+D.TALENTS[me.talent]);
   }
   function attack(S, p, a) {
     var o = S.sides[1 - p.idx], me = p.chars[p.active], tg = o.chars[o.active];
@@ -394,10 +444,13 @@
     }
     if (a.t === 'burst') me.energy = 0;
     p.mods.atkBonus = 0;
+    if(f.shatter)tg.frozen=0;
+    if(f.seed)p.seed=0;
+    if(f.quicken)p.quicken--;
     if (rx) tg.aura = null;
     else if (D.AURA_ELS.indexOf(el) >= 0) tg.aura = el;
-    log(S, p.name + '「' + me.name + '」' + sk.name + (rx ? ' → ' + rx.name : '') + '，' + f.loss + ' 点' + (el === D.PHYS ? '物理' : EL[el].name) + '伤害');
-    pushFx(S, { kind: 'attack', fromSide: p.idx, fromIdx: p.active, toSide: o.idx, toIdx: o.active, el: el, dmg: f.loss, burst: a.t === 'burst', reaction: rx ? rx.name : '' });
+    log(S, p.name + '「' + me.name + '」' + sk.name + (rx ? ' → ' + rx.name : f.shatter?' → 破冰':'') + '，' + f.loss + ' 点' + (el === D.PHYS ? '物理' : EL[el].name) + '伤害');
+    pushFx(S, { kind: 'attack', fromSide: p.idx, fromIdx: p.active, toSide: o.idx, toIdx: o.active, el: el, dmg: f.loss, burst: a.t === 'burst', skill:sk.name, actor:me.name, reaction: rx ? rx.name : f.shatter?'破冰':f.seed?'草原核':f.quicken?'激化':'' });
     if(rx && D.ECHO[el]){
       p.echo={el:el,uses:2};
       log(S,p.name+'唤醒'+glyph(el)+'星灵，持续 2 次结算');
@@ -409,22 +462,39 @@
     /* 反应附带效果 */
     if (rx) {
       if (rx.fx === 'knock' && !tg.dead && hasBench(o)) { S.pending[o.idx] = { death: false }; log(S, '　超载击退：' + o.name + ' 必须切换角色'); }
-      else if (rx.fx === 'shock' && !tg.dead) { o.tax += 1; log(S, '　感电：' + o.name + ' 下次行动骰耗 +1'); }
-      else if (rx.fx === 'freeze' && !tg.dead) { tg.frozen = 1; log(S, '　冻结：' + tg.name + ' 下次行动不能使用技能'); }
+      else if (rx.fx === 'pierce') {
+        o.chars.forEach(function(c,i){
+          if(i!==o.active&&!c.dead)secondaryHit(S,o,i,1,'穿透',el,true);
+        });
+      }
+      else if (rx.fx === 'quicken')p.quicken=2;
+      else if (rx.fx === 'freeze' && !tg.dead) { tg.frozen = 1; log(S, '　冻结：' + tg.name + ' 本轮无法使用技能'); }
       else if (rx.fx === 'burn' && !tg.dead) { tg.burn = rx.arg; log(S, '　燃烧：' + tg.name + ' 接下来 ' + rx.arg + ' 回合每回合开始受 1 点伤害'); }
-      else if (rx.fx === 'seed') {
-        var i, cand = [];
-        for (i = 0; i < o.chars.length; i++) if (i !== o.active && !o.chars[i].dead) cand.push(i);
-        if (cand.length) { var ti = pick(cand, S.rng); log(S, '　绽放：草原核命中 ' + o.chars[ti].name); dealDmg(S, o, ti, 1); }
-      } else if (rx.fx === 'spread') {
+      else if (rx.fx === 'seed') p.seed=1;
+      else if (rx.fx === 'spread') {
         var j, old = f.aura;
         for (j = 0; j < o.chars.length; j++) {
-          if (j !== o.active && !o.chars[j].dead && D.AURA_ELS.indexOf(old) >= 0) o.chars[j].aura = old;
+          if(j===o.active||o.chars[j].dead)continue;
+          var bench=o.chars[j],chain=D.reactionOf(bench.aura,old);
+          bench.aura=chain?null:old;
+          if(chain){
+            if(p.idx===0)S.reactions=(S.reactions||0)+1;
+            if(chain.fx==='seed')p.seed=1;
+            if(chain.fx==='quicken')p.quicken=2;
+            if(chain.fx==='freeze')bench.frozen=1;
+            if(chain.fx==='burn')bench.burn=chain.arg;
+            if(chain.fx==='pierce')o.chars.forEach(function(c,i){
+              if(i!==j&&!c.dead)secondaryHit(S,o,i,1,'穿透',old,true);
+            });
+          }
+          secondaryHit(S,o,j,1+(chain?chain.dmg:0),chain?chain.name:'扩散',old);
         }
         log(S, '　扩散：' + (old ? EL[old].name : '') + '元素洒向对手其余角色');
       } else if (rx.fx === 'crystal') { me.shield += 1; log(S, '　结晶：' + me.name + ' 获得 1 点护盾'); }
     }
     if (S.over) return;
+    if(a.t==='skill')triggerTalent(S,p,me);
+    if(S.over)return;
     /* 元素爆发附带效果 */
     if (a.t === 'burst') {
       var bf = D.BURST_FX[me.el];
@@ -432,7 +502,7 @@
         if (bf.fx === 'splash') {
           var k, c2 = [];
           for (k = 0; k < o.chars.length; k++) if (k !== o.active && !o.chars[k].dead) c2.push(k);
-          if (c2.length) { var si = pick(c2, S.rng); log(S, '　' + bf.text); dealDmg(S, o, si, bf.arg); }
+          if (c2.length) { var si = pick(c2, S.rng); log(S, '　' + bf.text); secondaryHit(S,o,si,bf.arg,'余烬',me.el); }
         } else if (bf.fx === 'heal') { log(S, '　' + bf.text); heal(S, p, bf.arg); }
         else if (bf.fx === 'freeze' && !tg.dead) { tg.frozen = 1; log(S, '　' + bf.text); }
         else if (bf.fx === 'tax') { o.tax += bf.arg; log(S, '　' + bf.text); }
@@ -463,7 +533,7 @@
         var ti = (a.to == null) ? bestTarget(o) : a.to;
         if (ti >= 0 && o.chars[ti] && !o.chars[ti].dead) {
           cardFx.toSide=o.idx;cardFx.toIdx=ti;
-          log(S, '　命中 ' + o.chars[ti].name);dealDmg(S, o, ti, c.n);
+          log(S, '　命中 ' + o.chars[ti].name);secondaryHit(S,o,ti,c.n,'定点','phys');
         }
         break;
       }
@@ -473,7 +543,7 @@
         else oppDiscard(S, o, 1);
         break;
       case 'discount': p.mods.discount += c.n; break;
-      case 'strike': dealDmg(S, o, o.active, c.n); break;
+      case 'strike': cardFx.toSide=o.idx;cardFx.toIdx=o.active;secondaryHit(S,o,o.active,c.n,'冲击','phys'); break;
       case 'drawTax': draw(S, p, c.n); o.tax += 1; log(S, '　' + o.name + ' 下次行动骰耗 +1'); break;
       case 'freeSwitch': p.mods.freeSwitch += c.n; break;
       case 'drawPerSup': draw(S, p, c.n + p.supports.length); break;
@@ -504,31 +574,35 @@
     p.discard.push(p.hand.splice(i,1)[0]);
     var el=p.chars[p.active].el;
     p.dice[a.die]=el;
+    pushFx(S,{kind:'tune',die:a.die,fromSide:p.idx});
     log(S,p.name+'弃掉「'+nameOf(a.key)+'」，调为'+glyph(el)+'骰');
     return true;
   }
   function exec(S, p, a) {
-    var me = p.chars[p.active];
     if (!a || a.type === 'end') {
       if(S.nextFirst==null)S.nextFirst=p.idx;
       p.ended=true;
+      pushFx(S,{kind:'end',fromSide:p.idx,first:S.nextFirst===p.idx});
       log(S,p.name+'结束回合'+(S.nextFirst===p.idx?'，获得下回合先手':''));
       return;
     }
     if(a.type==='tune'){tune(S,p,a);return;}
-    if (me.frozen > 0) me.frozen = 0;
     var c = costOf(S, p, a);
     if (!canPay(p, c)) { p.ended = true; log(S, p.name + ' 骰子不足，结束回合'); return; }
     pay(p, c);
     p.spent += c.total;
     p.mods.discount = 0;
     p.tax = 0;
-    if (a.type === 'card') playCard(S, p, a);
+    if (a.type === 'card') {
+      playCard(S,p,a);
+      if(p.isAI&&p.rerollAll>0&&p.dice.length){p.rerollAll--;rollDice(S,p,p.dice.length);}
+    }
     else if (a.type === 'switch') {
       if (p.mods.freeSwitch > 0) p.mods.freeSwitch--;
       else if (hasSup(p, 'switchFree')) p.switchedFree = true;
+      p.voluntarySwitch=true;
       doSwitch(S, p, a.to, false);
-    } else attack(S, p, a);
+    } else {p.voluntarySwitch=false;attack(S,p,a);}
   }
 
   function legal(S, p) {
@@ -580,6 +654,7 @@
     S.turn=S.first; S.nextFirst=null; S.aiRolled=false;
     for (var i = 0; i < 2; i++) {
       var p = S.sides[i], j;
+      p.voluntarySwitch=false;
       p.spent = 0; p.ended = false; p.tax = 0; p.switchedFree = false;
       p.mods = { atkBonus: 0, discount: 0, freeSwitch: 0 };
       p.rerolls = B.REROLLS; p.rerollAll = 0;
@@ -598,7 +673,7 @@
         if (ch.burn > 0 && !ch.dead) {
           ch.burn--;
           log(S, ch.name + ' 燃烧受到 1 点伤害');
-          dealDmg(S, p, j, 1);
+          secondaryHit(S,p,j,1,'燃烧','pyro');
           if (S.over) return;
         }
       }
@@ -757,12 +832,69 @@
       if (bf) v += fxValue(bf.fx) * 6;
     } else v += 1.5;
     if (rx) {
-      if (rx.fx === 'knock' || rx.fx === 'freeze' || rx.fx === 'shock') v += 6;
+      if (rx.fx === 'knock' || rx.fx === 'freeze' || rx.fx === 'pierce') v += 6;
       else if (rx.fx === 'burn') v += 5;
       else if (rx.fx === 'seed') v += 4;
       else v += 3;
     }
     return v - cost * 1.2;
+  }
+  // 按下一手能打出的招式给铺垫计分。只复制公开状态及自己的手牌，
+  // 不翻牌库、不读对方手牌、不推进实战的随机数。
+  function nextStrike(S,p,a){
+    // 只往前推一手，假设对手还未换人。复用实际结算以正确移除附着、盾和一次性效果。
+    var ahead={round:S.round,log:[],fx:[],pending:[null,null],rng:function(){return .5;}};
+    ahead.sides=S.sides.map(function(side){
+      return Object.assign({},side,{
+        chars:side.chars.map(function(c){return Object.assign({},c);}),
+        supports:side.supports.slice(),mods:Object.assign({},side.mods),discard:[],
+        hand:side===p?p.hand.slice():new Array(side.hand.length),deck:new Array(B.HAND_MAX),
+        dice:side===p?p.dice.slice():new Array(side.dice.length),locks:side.locks.slice(),isAI:false
+      });
+    });
+    var q=ahead.sides[p.idx],enemy=ahead.sides[1-p.idx];
+    exec(ahead,q,a);
+    var me=q.chars[q.active],target=enemy.chars[enemy.active],best=0;
+    if(ahead.over||me.frozen||ahead.pending[enemy.idx])return 0;
+    var colors=q.dice.filter(function(d){return d===me.el||d===D.OMNI;}).length;
+    me.skills.forEach(function(sk){
+      if(sk.t==='burst'&&me.energy<B.ENERGY_MAX)return;
+      var move={type:'act',t:sk.t},need=costOf(ahead,q,move);
+      var tune=Math.max(0,need.el-colors);
+      if(q.dice.length<need.total||tune>q.hand.length)return;
+      var f=forecast(ahead,q,move);
+      var value=f.loss*9+(f.rx?9:0)-tune*3+(f.loss>=target.hp?18:0);
+      best=Math.max(value,best);
+    });
+    if(a.type==='switch'&&!enemy.ended&&enemy.dice.length>=3)best-=me.hp+me.shield<=3?19:5;
+    return Math.max(0,best);
+  }
+  function planScore(S,p,a){
+    var score=scoreAction(S,p,a);
+    var me=p.chars[p.active],o=S.sides[1-p.idx],tg=o.chars[o.active];
+    if(a.type==='end')return o.ended?0:2.5;
+    if(a.type==='act'){
+      var f=forecast(S,p,a);
+      if(f.loss>=tg.hp)return score+60;
+      if(p.mode==='rush')score+=5;
+      if(p.mode==='relay'&&f.rx)score+=7;
+      if(me.talent&&me.usedRound!==S.round&&a.t==='skill')score+=4;
+    }
+    if(a.type==='card'){
+      var card=D.CARDS[a.key];
+      if(card.kind==='support'&&hasSup(p,card.fx)&&card.fx!=='omniPerRound')score-=12;
+      if(card.kind==='equip'&&me.equip&&me.equip.key===a.key)score-=18;
+      if(card.fx==='rerollAll'&&!rerollChoices(p).length)return -1;
+      if(card.fx==='strike'&&tg.hp+tg.shield<=damageAfterArmor(tg,card.n))return 120;
+      if(card.fx==='snipe'&&o.chars.some(function(c){return !c.dead&&c.hp+c.shield<=card.n;}))return 120;
+      if(p.mode==='guard'&&((/heal/i.test(card.fx)&&me.hp<9)||card.fx==='armor'))score+=9;
+      if(p.mode==='rush'&&/^(atkBonus|strike|snipe)$/.test(card.fx))score+=4;
+    }
+    if(a.type==='switch'){
+      if(p.mode==='relay'&&D.reactionOf(tg.aura,p.chars[a.to].el))score+=5;
+      if(p.voluntarySwitch&&!me.frozen)return -5;
+    }
+    return score+nextStrike(S,p,a)*(a.type==='act' ? .62 : a.type==='switch' ? .72 : .83);
   }
   function aiAction(S, p) {
     var acts = legal(S, p);
@@ -773,13 +905,13 @@
     }
     var best = acts[0], bs = -1e9;
     for (var i = 0; i < acts.length; i++) {
-      var sc = scoreAction(S, p, acts[i]) + S.rng() * 2;
+      var sc = planScore(S, p, acts[i]) + S.rng() * .35;
       if (sc > bs) { bs = sc; best = acts[i]; }
     }
     // 只在调色后确实够打出战技或爆发时才弃牌，留住更有价值的支援。
     var ch=p.chars[p.active],skill=ch.skills[ch.energy>=B.ENERGY_MAX?2:1];
     var cost=costOf(S,p,{type:'act',t:skill.t});
-    if(!ch.frozen && p.hand.length && cost.total<=p.dice.length && !canPay(p,cost) &&
+    if(bs<100 && best.type!=='switch' && !ch.frozen && p.hand.length && cost.total<=p.dice.length && !canPay(p,cost) &&
         !(best.type==='act'&&forecast(S,p,best).net>=S.sides[1-p.idx].chars[S.sides[1-p.idx].active].hp)){
       var spare=[];
       p.dice.forEach(function(_,j){if(canTune(p,j))spare.push(j);});
@@ -796,7 +928,7 @@
   /* ============================ 自对打模拟 ============================ */
   function sim(n, opts) {
     opts = opts || {};
-    var P = opts.pool || pool(), mode = opts.mode || 'greedy';
+    var P = opts.pool || pool(), mode = opts.mode || 'relay';
     var m0 = opts.mode0 || mode, m1 = opts.mode1 || mode;
     var seed = opts.seed == null ? 20240607 : opts.seed;
     var games = 0, firstWins = 0, rounds = 0, draws = 0, capped = 0, i;
@@ -837,6 +969,7 @@
   var FILE = 'duel.json';
   var layer = null, opened = false, sub = null, S = null;
   var marks = {}, sel = [null, null, null];
+  var rival=0;
   var statLoaded = false, deck=preset(0), aiTimer=0;
   var stat = { win: 0, lose: 0, draw: 0, reactions: 0, bursts: 0, flawless: 0 };
   var cache = null;
@@ -877,7 +1010,9 @@
       if (o && typeof o.win === 'number') {
         Object.keys(stat).forEach(function (key) { stat[key] = Number(o[key]) || 0; });
       }
-      if(o&&validDeck(o.deck))deck=o.deck.slice();
+      var selected=o&&expandDeck(o.deck);
+      if(validDeck(selected))deck=selected;
+      if(o&&D.RIVALS[o.rival])rival=+o.rival;
       if (o && o.sel && o.sel.length === 3) sel = o.sel.slice();
       if (!unsaved) saved = (o && o.game && typeof o.game === 'object') ? o.game : null;
     } catch (e) { /* 存档坏了就当没有 */ }
@@ -888,7 +1023,7 @@
     try {
       var N = w.Native;
       if (!N || !N.writeFile) return;
-      N.writeFile(FILE, JSON.stringify(Object.assign({}, stat, { sel: sel, deck:deck, game: saved })));
+      N.writeFile(FILE, JSON.stringify(Object.assign({}, stat, { sel: sel, deck:deck, rival:rival, game: saved })));
       unsaved = false;
     } catch (e) { /* 写不进去不影响对局 */ }
   }
@@ -906,6 +1041,7 @@
   }
   /** P2-17：关层 / 回菜单前把整局写回存档。内存里没有对局时别碰存档里的快照（换个阵容不等于放弃上一局）。 */
   function saveGame() {
+    if(S&&S.practice)return;
     if (!S) { persist(); return; }
     persist(S.over ? null : snapNow());
   }
@@ -962,7 +1098,7 @@
   function ensure() {
     if (layer) return layer;
     layer = doc.createElement('section');
-    layer.className = 'duel';
+    layer.className = 'duel dl-wide';
     layer.hidden = true;
     layer.setAttribute('role', 'dialog');
     layer.setAttribute('aria-modal', 'true');
@@ -975,6 +1111,21 @@
   function glyph(k) { return (EL[k] && EL[k].glyph) || '?'; }
   function cssOf(k) { return w.DuelStage.colors[k] || '#b3c5de'; }
 
+  function icon(k){return w.DuelStage.icon(k);}
+  function emblem(el){
+    return '<b class="dl-el" style="--el:'+cssOf(el)+'" aria-label="'+EL[el].name+'">'+icon(el)+'</b>';
+  }
+  function face(m,lazy){
+    var a=w.GamePacks.duel&&w.DuelStage.profile(m),src=w.DuelStage.portrait(m);
+    var style=a?'--x:'+a.x+'%;--y:'+a.y+'%;':'';
+    return '<span class="dl-face'+(a?'':' dl-legacy')+'" style="'+style+'">'+
+      (src?'<img alt="" draggable="false" '+(lazy?'loading="lazy" ':'')+'src="'+esc(src)+'">':icon(m.el||D.elOf(m)))+'</span>';
+  }
+  function headshots(list){
+    return '<span class="dl-faces">'+list.map(function(m){
+      return '<i style="--el:'+cssOf(m.el||D.elOf(m))+'">'+face(m)+'</i>';
+    }).join('')+'</span>';
+  }
   function myTurn(){
     return S&&!S.over&&S.phase==='action'&&!pendingOf(S,0)&&!S.sides[0].ended&&S.turn===0;
   }
@@ -982,7 +1133,7 @@
     var ch=p.chars[i],act=i===p.active,lead=S.phase==='opening'&&mine;
     var change=lead||(mine&&!sub&&!act&&!ch.dead&&(pendingOf(S,0)||
       (myTurn()&&canPay(p,costOf(S,p,{type:'switch'})))));
-    var el=cssOf(ch.el),img=w.DuelStage.portrait(ch),badges='',energy='';
+    var el=cssOf(ch.el),badges='',energy='';
     if(ch.aura)badges+='<i style="background:'+cssOf(ch.aura)+'">'+glyph(ch.aura)+'</i>';
     if(ch.shield)badges+='<i>盾'+ch.shield+'</i>';
     if(ch.frozen)badges+='<i>冻</i>';
@@ -990,23 +1141,22 @@
     if(ch.equip)badges+='<i>装</i>';
     for(var j=0;j<B.ENERGY_MAX;j++)energy+='<i class="'+(j<ch.energy?'f':'')+'"></i>';
     var target=!mine&&sub&&sub.kind==='target';
-    var tag=mine||target?'button':'div';
-    return '<'+tag+' class="dl-ch'+(act?' on':'')+(ch.dead?' dead':'')+'" style="--el:'+el+'" data-side="'+p.idx+'" data-i="'+i+'" '+
+    return '<button class="dl-ch'+(act?' on':'')+(ch.dead?' dead':'')+'" style="--el:'+el+'" data-side="'+p.idx+'" data-i="'+i+'" '+
       (mine?'data-dl="'+(lead?'lead':'switch')+'" '+(change?'':'disabled'):
-        target?'data-dl="target" '+(ch.dead?'disabled':''):'')+' aria-label="'+
+        target?'data-dl="target" '+(ch.dead?'disabled':''):'data-dl="inspect"')+' aria-label="'+
       esc(ch.name+' · '+glyph(ch.el)+' · 生命 '+ch.hp+' · 能量 '+ch.energy+(act?' · 出战':''))+'">'+
-      '<span aria-hidden="true" class="dl-stock"></span><span class="dl-face">'+(img?'<img alt="" src="'+esc(img)+'">':'')+'</span>'+
-      '<b class="dl-hpn">'+ch.hp+'</b><b class="dl-el">'+glyph(ch.el)+'</b>'+
+      face(ch)+
+      '<b class="dl-hpn">'+ch.hp+'</b>'+emblem(ch.el)+
       '<span class="dl-en">'+energy+'</span><span class="dl-badges">'+badges+'</span>'+
       '<span class="dl-ch-nm">'+(ch.dead?'已倒下':esc(ch.name))+'</span>'+
-      '<span class="dl-hp"><i style="width:'+100*ch.hp/ch.maxHp+'%"></i></span></'+tag+'>';
+      '<span class="dl-hp"><i style="width:'+100*ch.hp/ch.maxHp+'%"></i></span></button>';
   }
   function row(p){
     return '<div class="dl-row">'+p.chars.map(function(_,i){return charHtml(p,i,!p.idx);}).join('')+'</div>';
   }
   function diceHtml(p,tuning){
     var roll=S.phase==='reroll',active=roll?p.rerolls:myTurn();
-    return '<div class="dl-dice'+(p.dice.length>8?' extra':'')+'">'+p.dice.map(function(k,i){
+    return '<div class="dl-dice'+(p.dice.length>10?' extra dozen':p.dice.length>8?' extra':'')+'">'+p.dice.map(function(k,i){
       var selected=roll?!!marks[i]:p.locks.indexOf(i)!==-1;
       var enabled=!pendingOf(S,0)&&active&&(!tuning||canTune(p,i));
       var action=tuning?'tune':roll?'die':'lock';
@@ -1016,23 +1166,22 @@
     }).join('')+(p.dice.length?'':'<span>骰子已用完</span>')+'</div>';
   }
   function supHtml(p){
-    // 牌桌上仅显示状态计数，完整效果和剩余次数收在战报中。
-    var captions=[],details=[];
-    if(p.echo){
-      captions.push(glyph(p.echo.el)+'灵×'+p.echo.uses);
-      details.push(glyph(p.echo.el)+'星灵 ×'+p.echo.uses);
-    }
-    if(p.supports.length)captions.push('支援 '+p.supports.length);
-    p.supports.forEach(function(s){details.push(nameOf(s.key)+' ×'+s.hp);});
-    if(!captions.length)return p.idx?w.DuelBoard.backs(p.hand.length):'';
-    return '<button class="dl-sup" data-dl="log" aria-label="'+esc(details.join('、')+'，查看战报')+'" '+
-      (sub&&sub.kind==='target'?'disabled':'')+'>'+captions.join(' · ')+'</button>';
+    var items=p.supports.map(function(s){
+      return '<i class="dl-token" title="'+esc(nameOf(s.key))+'">'+w.DuelBoard.art(s.key)+'<b>'+s.hp+'</b></i>';
+    });
+    if(p.echo)items.push('<i class="dl-token" style="--el:'+cssOf(p.echo.el)+'">'+icon(p.echo.el)+'<b>'+p.echo.uses+'</b></i>');
+    if(p.seed)items.push('<i class="dl-token" style="--el:#e3e89c">'+icon('dendro')+'<b>+2</b></i>');
+    if(p.quicken)items.push('<i class="dl-token" style="--el:#aff7b4">'+icon('electro')+'<b>'+p.quicken+'</b></i>');
+    if(!items.length)return '';
+    return '<button class="dl-sup" data-dl="log" aria-label="查看支援与星灵">'+items.join('')+'</button>';
   }
   function logHtml(){
     var h='<div class="dl-top"><button class="dl-ib" data-dl="subback">‹ 返回</button><b class="dl-title">战局记录</b><button class="dl-ib" data-dl="help">规则</button></div><div class="dl-help">';
     S.sides.forEach(function(p){
-      h+='<h3>'+p.name+' · 牌库 '+p.deck.length+' · 弃牌 '+p.discard.length+'</h3>';
+      h+='<h3>'+esc(p.name)+' · 牌库 '+p.deck.length+' · 弃牌 '+p.discard.length+'</h3>';
       if(p.echo)h+='<p>'+glyph(p.echo.el)+'星灵 ×'+p.echo.uses+' · '+D.ECHO_TEXT[D.ECHO[p.echo.el]]+'</p>';
+      if(p.seed)h+='<p>草原核 · 下一次火或雷伤害 +2</p>';
+      if(p.quicken)h+='<p>激化 ×'+p.quicken+' · 雷或草伤害 +1</p>';
       p.chars.forEach(function(c){
         h+='<p>'+esc(c.name)+' · '+c.hp+' 生命 · '+c.energy+' 能量'+(c.equip?' · '+esc(nameOf(c.equip.key)+' '+ruleOf(c.equip.key)):'')+'</p>';
       });
@@ -1048,27 +1197,45 @@
       return '<div class="dl-acts">'+
         '<button class="dl-act" data-dl="suggest"'+(!p.rerolls||!rerollChoices(p).length?' disabled':'')+'><b>推荐选骰</b><small>保留'+glyph(ch.el)+'和万能</small></button>'+
         '<button class="dl-act" data-dl="reroll"'+(!p.rerolls||!n?' disabled':'')+'><b>重掷 '+n+' 颗</b><small>剩余 '+p.rerolls+' 次</small></button>'+
-        '<button class="dl-act dl-main" data-dl="keep"><b>确认骰子</b><small>进入行动</small></button></div>';
+        '<button class="dl-act dl-main" data-dl="keep"><b>'+(n?'跳过重掷':'确认骰子')+'</b><small>进入行动</small></button></div>';
     }
     if(!myTurn())return '<div class="dl-wait">'+(S.over?'本局已结束':'对手正在行动…')+'</div>';
     var h=ch.skills.map(function(sk,i){
       var a={type:'act',t:sk.t},c=costOf(S,p,a),f=forecast(S,p,a);
-      var blocked=ch.frozen?'冻结':i===2&&ch.energy<B.ENERGY_MAX?'能量 '+ch.energy+'/'+B.ENERGY_MAX:!canPay(p,c)?'缺骰':'';
+      var blocked=ch.frozen?'冻结':i===2&&ch.energy<B.ENERGY_MAX?'能量 '+ch.energy+'/'+B.ENERGY_MAX:!canPay(p,c)?(p.dice.length-p.locks.length<c.total?'骰子不足':'缺'+glyph(ch.el)+'骰'):'';
       var preview=blocked?'disabled':'data-spend="'+paymentIndices(p,c).join(',')+'" data-loss="'+f.loss+'"';
-      return '<button class="dl-act" data-dl="act" data-t="'+sk.t+'" style="--el:'+cssOf(f.el)+'" '+preview+'>'+
-        '<em>'+['普攻','战技','爆发'][i]+' · '+c.el+glyph(ch.el)+'+'+c.any+'</em><b>'+esc(sk.name)+'</b><small>'+
-        (blocked||((f.rx?f.rx.name:'预计')+' −'+f.loss))+'</small></button>';
+      return '<button class="dl-act" data-dl="act" data-t="'+sk.t+'" style="--el:'+cssOf(i===0?f.el:ch.el)+'" '+preview+
+        ' aria-label="'+['普通攻击','元素战技','元素爆发'][i]+' '+esc(sk.name)+' '+c.el+glyph(ch.el)+'和'+c.any+'任意骰">'+
+        '<i class="dl-sigil">'+icon(i===0?'phys':i===1?ch.el:'burst')+'</i>'+
+        '<em>'+c.el+glyph(ch.el)+'+'+c.any+'</em><b>'+esc(sk.name)+'</b><small>'+
+        (blocked||((f.rx?f.rx.name:f.shatter?'破冰':f.seed?'草原核':f.quicken?'激化':['普攻','战技','爆发'][i])+' −'+f.loss))+'</small></button>';
     }).join('');
-    return '<div class="dl-acts">'+h+'<button class="dl-act" data-dl="end"><b>结束回合</b><small>'+(S.nextFirst===1?'对手已结束':'抢先手')+'</small></button></div>';
+    return '<div class="dl-acts">'+h+'<button class="dl-act" data-dl="end"><i class="dl-sigil">'+icon('end')+'</i><b>结束回合</b><small>'+(S.nextFirst===1?'对手已结束':'抢先手')+'</small></button></div>';
   }
   function kindName(k){return {support:'支援',equip:'装备',event:'事件'}[D.CARDS[k].kind];}
+  function printedCard(k,cost){
+    return w.DuelBoard.art(k)+'<span><b>'+cost+'</b>'+kindName(k)+'</span><strong>'+esc(nameOf(k))+'</strong>';
+  }
   function handHtml(p){
     var h=p.hand.map(function(k){
       var c=D.CARDS[k],cost=costOf(S,p,{type:'card',key:k});
-      return '<button class="dl-card '+c.kind+'" data-dl="card" data-k="'+esc(k)+'" '+(!myTurn()?'disabled':'')+'>'+
-        w.DuelBoard.art(k)+'<span><b>'+cost.total+'</b>'+kindName(k)+'</span><strong>'+esc(nameOf(k))+'</strong></button>';
+      return '<button class="dl-card '+c.kind+'" data-dl="card" data-k="'+esc(k)+'" data-ready="'+canPay(p,cost)+'" '+(!myTurn()?'disabled':'')+'>'+
+        printedCard(k,cost.total)+'</button>';
     }).join('');
-    return '<div class="dl-hand">'+(h||'暂无手牌')+'</div>';
+    return '<div class="dl-hand" style="--count:'+Math.max(5,p.hand.length)+'">'+(h||'<span>暂无手牌</span>')+'</div>';
+  }
+  function inspectHtml(){
+    var p=S.sides[sub.side],ch=p.chars[sub.index],m=modelMap()[ch.key];
+    return '<div class="dl-shade"><section class="dl-sheet dl-inspect" style="--el:'+cssOf(ch.el)+'">'+
+      '<div class="dl-caption"><strong>'+esc(ch.name)+'</strong><button class="dl-ib" data-dl="subback">关闭</button></div>'+
+      '<div class="dl-profile">'+face(ch)+'<div>'+emblem(ch.el)+'<b>'+esc((m&&m.title)||ch.creator)+'</b>'+
+      '<p>生命 '+ch.hp+' / '+ch.maxHp+'　能量 '+ch.energy+' / 3</p>'+
+      (ch.talent?'<p>每轮首次战技，'+D.TALENTS[ch.talent]+'。'+(ch.usedRound===S.round?'本轮已触发。':'')+'</p>':'')+
+      (ch.equip?'<p>'+esc(nameOf(ch.equip.key))+' · '+esc(ruleOf(ch.equip.key))+'</p>':'')+'</div></div>'+
+      ch.skills.map(function(sk,i){
+        return '<div class="dl-skill-info">'+icon(i===0?'phys':i===1?ch.el:'burst')+'<b>'+esc(sk.name)+'</b><span>'+
+          ['普攻','战技','爆发'][i]+' · '+sk.dmg+' 点'+EL[sk.el].name+'伤害</span></div>';
+      }).join('')+'<p>爆发追加效果　'+D.BURST_FX[ch.el].text+'</p></section></div>';
   }
   function cardHtml(){
     var k=sub.key,p=S.sides[0],c=costOf(S,p,{type:'card',key:k}),can=canPay(p,c);
@@ -1080,26 +1247,139 @@
       '<h3>或弃掉此牌，点选一颗骰子调为'+glyph(p.chars[p.active].el)+'骰</h3>'+
       (p.dice.some(function(_,i){return canTune(p,i);})?diceHtml(p,true):'<p>没有可调色的骰子</p>')+'</section></div>';
   }
-  function resultHtml() {
-    var win = S.winner === 0, draw = S.winner < 0;
-    return '<div class="dl-result"><b>' + (draw ? '平局' : (win ? '胜利' : '落败')) + '</b>' +
-      '<span>第 ' + S.round + ' 回合结束</span>' +
-      '<span>我方反应 '+(S.reactions||0)+' 次　爆发 '+(S.bursts||0)+' 次</span>'+
-      '<span>剩余生命　我方 ' + totalHp(S.sides[0]) + '　对手 ' + totalHp(S.sides[1]) + '</span>' +
-      '<span class="dl-result-btns"><button type="button" class="dl-btn" data-dl="rewards">奖励</button><button type="button" class="dl-btn" data-dl="again">再来一局</button>' +
-      '<button type="button" class="dl-btn" data-dl="menu">返回菜单</button></span></div>';
+  function resultHtml(){
+    var win=S.winner===0,draw=S.winner<0;
+    if(S.practice)return '<div class="dl-result"><b>练习完成</b>'+headshots(S.sides[0].chars)+
+      '<span>蒸发 · 蓄能 · 爆发</span><span>正式对局和战绩已保留</span>'+
+      '<span class="dl-result-btns"><button class="dl-btn" data-dl="practice">再练一次</button>'+
+      '<button class="dl-btn dl-main" data-dl="menu">返回编队</button></span></div>';
+    return '<div class="dl-result"><b>'+(draw?'平局':win?'胜利':'落败')+'</b>'+headshots(S.sides[0].chars)+
+      '<span>第 '+S.round+' 回合　反应 '+(S.reactions||0)+' 次　爆发 '+(S.bursts||0)+' 次</span>'+
+      '<span>剩余生命　我方 '+totalHp(S.sides[0])+'　对手 '+totalHp(S.sides[1])+'</span>'+
+      '<span class="dl-result-btns"><button class="dl-btn" data-dl="rewards">奖励</button><button class="dl-btn dl-main" data-dl="again">再来一局</button>'+
+      '<button class="dl-btn" data-dl="menu">返回编队</button></span></div>';
+  }
+  // 引导只读合法行动和公开信息，提示可执行的下一步，不替玩家落子。
+  var coaching=true;
+  try{coaching=w.localStorage.getItem('duel.coach')!=='off';}catch(e){}
+  function coachButton(){
+    return '<button class="dl-ib dl-coach-switch" data-dl="coach" aria-pressed="'+coaching+'">'+
+      (coaching?'指引开':'指引关')+'</button>';
+  }
+  // 两回合残局练习复用正常支付、天赋、伤害和先手结算。单独的内存状态不写入战绩。
+  function practice(){
+    function roster(names){
+      return names.map(function(id){return D.CAST.find(function(m){return m.portrait===id;});});
+    }
+    S=newGame({team0:roster(['gpt','deepseek','gemini']),team1:roster(['claude','kimi','llama']),
+      seed:86,first:0,deck0:preset(0),deck1:preset(2),name1:'练习对手',mode1:'guard'});
+    var me=S.sides[0],op=S.sides[1];
+    S.practice=true;marks={};
+    me.hand=['mcp-memory','sk-codeinterp','sk-websearch','sk-filesystem','sk-git'];
+    me.deck=preset(0);
+    me.hand.forEach(function(k){me.deck.splice(me.deck.indexOf(k),1);});
+    op.chars.slice(1).forEach(function(c){c.dead=true;c.hp=0;});
+    op.chars[0].aura='hydro';
+    op.dice=['cryo','cryo','cryo','hydro'];
+    S.aiRolled=true;
+    me.dice=['pyro','omni','anemo','geo','pyro','hydro','dendro','electro'];
+    log(S,'连招教学 · 对手最后一名角色已附着水元素');
+    render();
+    w.DuelBoard.roll(layer);
+  }
+  function practiceMove(){
+    if(S.phase==='reroll')return ['[data-dl=keep]','确认骰子',S.round===1?'已备好两颗火骰和一颗万能骰，直接确认':'能量保留到新回合，确认骰子后强化爆发'];
+    if(!myTurn())return [null,'观察对手行动',S.sides[0].ended?'双方结束后结算星灵':'战技会交出行动权'];
+    var p=S.sides[0],me=p.chars[0];
+    if(S.round===1){
+      if(!me.equip)return ['[data-k=mcp-memory]','打出「能量记忆」','装备后出招多攒 1 能量'];
+      if(!me.energy)return ['[data-t=skill]','轻点「炽羽」','火遇水蒸发，伤害 +2'];
+      return ['[data-dl=end]','已蓄满 3 点能量','结束回合抢先手'];
+    }
+    if(!p.mods.atkBonus)return ['[data-k=sk-codeinterp]','打出「强力编译」','下一次攻击伤害 +2'];
+    return ['[data-t=burst]','释放「白焰龙息」','消耗 3 能量，造成 6 伤害'];
+  }
+  function lesson(){
+    var step=practiceMove(),roll=layer.querySelector('.dl-roll p'),box=layer.querySelector('.dl-guide span');
+    if(roll)roll.textContent=step[2];
+    if(box){
+      box.className='dl-advice';box.setAttribute('role','status');
+      box.innerHTML='<strong>'+step[1]+'</strong>'+step[2];
+    }
+    layer.querySelectorAll('.dl-console button,.dl-me .dl-ch').forEach(function(btn){
+      if(btn.dataset.dl==='inspect')return;
+      if(step[0]&&btn.matches(step[0]))btn.classList.add('dl-recommend');
+      else btn.disabled=true;
+    });
+  }
+  function practiceAI(){
+    return S.sides[1].spent?{type:'end'}:{type:'act',t:'skill'};
+  }
+  function nextHint(){
+    var p=S.sides[0],ch=p.chars[p.active],o=S.sides[1],target=o.chars[o.active];
+    if(pendingOf(S,0))return ['.dl-me [data-dl=switch]:enabled','点亮起的替补上场','本次换人不花骰子'];
+    if(!myTurn())return [null,p.ended?'我方已结束本回合':'对手正在行动',p.ended?'对手结束后进入下一轮':'留意上排出战角色'];
+    var choices=legal(S,p);
+    function has(t){return choices.some(function(a){return a.t===t;});}
+    var action=has('burst')?'burst':has('skill')?'skill':has('atk')?'atk':'';
+    if(action){
+      var f=forecast(S,p,{type:'act',t:action}),sk=f.sk;
+      var line=action==='burst'?'能量已满，释放爆发':f.rx?'触发'+f.rx.name+'，预计造成 '+f.loss+' 伤害':
+        ch.energy===2?'命中后蓄满能量':'长按预览，轻点出招';
+      if(f.loss===target.hp)line='可击倒对方出战角色';
+      return ['[data-t="'+action+'"]',sk.name+' · 消耗 '+costOf(S,p,{type:'act',t:action}).total+' 骰',line];
+    }
+    if(p.locks.length)return ['.dl-die.mark','有 '+p.locks.length+' 颗骰子已锁定','再次点选可解锁支付'];
+    var change=choices.some(function(a){return a.type==='switch';});
+    if(ch.frozen&&change)return ['.dl-me [data-dl=switch]:enabled','出战角色被冻结','点另一张角色牌换人'];
+    if(!ch.frozen&&p.hand.length&&p.dice.length>=costOf(S,p,{type:'act',t:'atk'}).total&&p.dice.some(function(_,i){return canTune(p,i);}))
+      return ['.dl-hand .dl-card','缺'+glyph(ch.el)+'骰，点手牌调色','弃一张牌可改一颗骰子'];
+    if(choices.some(function(a){return a.type==='card';}))
+      return ['.dl-card[data-ready=true]','还有手牌可用','拖到桌上，不交出行动权'];
+    if(change&&target.aura&&p.dice.length>1)return ['.dl-me [data-dl=switch]:enabled','对手附着了'+glyph(target.aura)+'元素','换人准备元素反应'];
+    return ['[data-dl=end]','点左侧结束回合',o.ended?'双方结束后结算星灵':'先结束，下回合先手'];
+  }
+  function guide(){
+    if(!S||S.over||sub)return;
+    if(S.practice){lesson();return;}
+    if(!coaching)return;
+    function mark(sel){
+      if(sel)layer.querySelectorAll(sel).forEach(function(n){n.classList.add('dl-recommend');});
+    }
+    if(S.phase==='opening'){
+      mark('[data-dl=begin]');
+      return;
+    }
+    if(S.phase==='reroll'&&layer.querySelector('.dl-roll')){
+      var n=Object.keys(marks).length;
+      mark(n?'[data-dl=reroll]':layer.querySelector('[data-dl=suggest]:enabled')?'[data-dl=suggest]':'[data-dl=keep]');
+      return;
+    }
+    var box=layer.querySelector('.dl-guide span');
+    if(!box||box.querySelector('button'))return;
+    var hint=nextHint();mark(hint[0]);
+    box.className='dl-advice';box.setAttribute('role','status');
+    box.innerHTML='<strong>'+esc(hint[1])+'</strong>'+esc(hint[2]);
   }
   function header(title,view,target){
-    return '<div class="dl-top"><button class="dl-ib" data-dl="back">‹ 返回</button><b class="dl-title">'+title+'</b>'+
+    return '<div class="dl-top"><button class="dl-ib" aria-label="返回" data-dl="back">'+icon('back')+'</button><b class="dl-title">'+title+'</b>'+
+      (S&&!sub&&!S.over?(S.practice?'<b class="dl-drill">连招教学</b>':coachButton())+'<button class="dl-ib" data-dl="sound" aria-label="游戏音效">'+icon(w.DuelStage.audioSetting()?'sound':'mute')+'</button>':'')+
       (view?'<button class="dl-ib" data-dl="view"></button>':'')+
       (target?'<button class="dl-ib" data-dl="subback">取消</button>':'<button class="dl-ib" data-dl="help">规则</button>')+'</div>';
   }
+  function rail(p){
+    var ch=p.chars[p.active];
+    return '<div class="dl-rail '+(p.idx?'dl-north':'dl-south')+'">'+
+      '<button class="dl-captain" data-dl="inspect" data-side="'+p.idx+'" data-i="'+p.active+'">'+
+        headshots([ch])+'<span><b>'+(p.ended?(p.idx?'对手已结束':'我方已结束'):esc(p.name)+(S.first===p.idx&&!p.idx?' · 先手':''))+'</b>'+
+        '<small>'+icon('deck')+p.hand.length+'　'+(p.idx?icon('dice')+p.dice.length:'牌库 '+p.deck.length)+'</small></span></button>'+
+      supHtml(p)+'</div>';
+  }
   function playHtml(){
-    var p=S.sides[0],o=S.sides[1],ch=p.chars[p.active],roll=S.phase==='reroll';
+    var p=S.sides[0],o=S.sides[1],ch=p.chars[p.active],roll=S.phase==='reroll'&&!pendingOf(S,0)&&!S.over;
     var state=S.over?'对局结束':pendingOf(S,0)?'替补接战':roll?'投骰阶段':myTurn()?'我方行动':'对手行动';
-    var tip=roll?(p.rerolls?'点选要重掷的骰子':'重掷完毕，请确认'):
-      !myTurn()?(p.ended?'我方已结束':'等待行动'):(p.locks.length?'已锁定 '+p.locks.length+' 颗 · 再点解锁':
-      '长按技能预览 · 换人 '+costOf(S,p,{type:'switch'}).total+' 骰');
+    var tip=!myTurn()?(p.ended?'我方已结束':'等待行动'):(p.locks.length?'已锁定 '+p.locks.length+' 颗 · 再点解锁':
+      '长按预览 · 换人 '+costOf(S,p,{type:'switch'}).total+' 骰');
     if(pendingOf(S,0))tip=S.pending[0].death?'出战角色倒下':'被击退';
     if(ch.frozen&&myTurn())tip='冻结中，可出牌或换人';
     var extra=myTurn()&&p.rerollAll&&p.dice.length?'<button data-dl="all">全部重掷 ×'+p.rerollAll+'</button>':'';
@@ -1110,34 +1390,36 @@
     if(p.mods.freeSwitch)bonuses.push('免费换人');
     if(bonuses.length&&myTurn()&&!p.locks.length)tip=bonuses.join(' · ');
     var target=sub&&sub.kind==='target';
-    var h=header('第 '+S.round+' 回合　·　'+(target?'选择目标':state),true,target)+
-      '<div class="dl-table'+(p.dice.length>8?' compact':'')+(target?' targeting':'')+'">'+
-        '<div class="dl-rail"><b>对手'+(o.ended?' · 已结束':S.first?' · 先手':'')+'</b>'+
-        supHtml(o)+'<span>手牌 '+o.hand.length+'　骰子 '+o.dice.length+'</span></div>'+
-        '<div class="dl-scene"><div class="dl-world"><div class="dl-mat" aria-hidden="true"><i></i></div>'+
+    var h=header('第 '+S.round+' 回合　'+(target?'选择目标':state),true,target)+w.DuelBoard.backs(o.hand.length)+
+      '<div class="dl-table'+(target?' targeting':'')+'">'+rail(o)+
+        '<div class="dl-scene"><div class="dl-world">'+
           '<div class="dl-opp">'+row(o)+'</div><div class="dl-me">'+row(p)+'</div></div>'+
-          '<div class="dl-mid">'+
-          '<button class="dl-record" data-dl="log" '+(target?'disabled':'')+'><span aria-live="polite">'+
-            esc(target?'点击对手的角色牌':S.log[S.log.length-1])+'</span><b>'+(target?'':'战报 ›')+'</b></button>'+
-          '</div></div>'+
-        '<div class="dl-rail"><b>我方'+(p.ended?' · 已结束':S.first?'':' · 先手')+'</b>'+supHtml(p)+'<span>手牌 '+p.hand.length+'　牌库 '+p.deck.length+'</span></div></div>'+
-      (target?targetHtml():'<div class="dl-console"><div class="dl-guide"><b>'+glyph(ch.el)+'系 · '+p.dice.length+' 骰</b>'+ (extra||tip)+'</div>'+
-      diceHtml(p,false)+actsHtml()+handHtml(p)+'</div>');
+          '<div class="dl-mid"><button class="dl-record" aria-label="查看战报" data-dl="log" '+(target?'disabled':'')+'><span aria-live="polite">'+
+            esc(target?'点击对手的角色牌':S.log[S.log.length-1])+'</span><b>'+icon('log')+'</b></button>'+
+          '</div></div>'+rail(p)+'</div>';
+    if(target)h+=targetHtml();
+    else if(roll)h+='<div class="dl-console dl-roll"><section><h2>投掷元素骰</h2><p>'+
+      (coaching?(Object.keys(marks).length?'已选 '+Object.keys(marks).length+' 颗，点「重掷」替换，其他保留':p.rerolls&&rerollChoices(p).length?'点「推荐选骰」选出杂色骰，也可自己点选':'点「确认骰子」进入行动，万能骰可代替任何元素'):(p.rerolls?'点选需要重掷的骰子':'重掷完成，确认后开始行动'))+'</p>'+
+      diceHtml(p,false)+'<div class="dl-roll-lead">'+headshots([ch])+esc(ch.name)+'　优先保留 '+emblem(ch.el)+emblem('omni')+
+      '</div>'+actsHtml()+'</section></div>';
+    else h+='<div class="dl-console"><div class="dl-guide"><button data-dl="inspect" data-side="0" data-i="'+p.active+'">'+
+      icon('eye')+esc(ch.name)+'</button><b>'+icon(ch.el)+p.dice.length+' 骰</b><span>'+ (extra||tip)+'</span></div>'+
+      diceHtml(p,false)+actsHtml()+handHtml(p)+'</div>';
     if(S.over)h+=resultHtml();
     return h;
   }
-
   function openingHtml(){
-    var p=S.sides[0];
-    return header('起手准备 · '+S.sides[S.first].name+'先手')+
-      '<div class="dl-opening"><h3>选择首发</h3>'+row(p)+
-      '<div class="dl-caption"><strong>起手牌</strong><span>点选要换掉的牌 · 仅限一次</span></div>'+
+    var p=S.sides[0],first=S.sides[S.first],ch=p.chars[p.active],key=p.hand[S.peek||0];
+    return header('起手准备 · '+esc(first.name)+'先手')+
+      '<div class="dl-opening"><div class="dl-caption"><strong>选择首发</strong><span>对手</span>'+headshots(S.sides[1].chars)+'</div>'+row(p)+
+      '<p class="dl-trait"><b>'+esc(ch.skills[1].name)+'</b>　'+(ch.talent?'每轮首次战技，'+D.TALENTS[ch.talent]:esc(D.BURST_FX[ch.el].text))+'</p>'+
+      '<div class="dl-caption"><strong>起手牌</strong><span>点选换牌，再点取消</span></div><div class="dl-draw">'+
       p.hand.map(function(k,i){
-        return '<button class="dl-opening-card" data-dl="swap" data-i="'+i+'" aria-pressed="'+!!marks[i]+'">'+
-          w.DuelBoard.art(k)+'<span><b>'+esc(nameOf(k))+' · '+D.CARDS[k].cost+' 骰</b><small>'+esc(ruleOf(k))+'</small></span>'+
-          '<em>'+(marks[i]?'更换':'保留')+'</em></button>';
-      }).join('')+'</div><div class="dl-bottom"><button class="dl-btn dl-main" data-dl="begin">'+
-      (Object.keys(marks).length?'替换 '+Object.keys(marks).length+' 张并投骰':'保留全部并投骰')+'</button></div>';
+        return '<button class="dl-card '+D.CARDS[k].kind+'" data-dl="swap" data-i="'+i+'" aria-pressed="'+!!marks[i]+'">'+
+          printedCard(k,D.CARDS[k].cost)+'</button>';
+      }).join('')+'</div><div class="dl-card-note"><b>'+esc(nameOf(key))+'</b>　'+esc(ruleOf(key))+'</div></div>'+
+      '<div class="dl-bottom">'+(coaching?'<span class="dl-instruct">先选出战角色</span>':'')+'<button class="dl-btn dl-main" data-dl="begin">'+icon('dice')+
+      (Object.keys(marks).length?'替换 '+Object.keys(marks).length+' 张并投骰':'保留全部并投骰')+'</button>'+(coaching?'<span class="dl-instruct">点右侧想换掉的牌</span>':'')+'</div>';
   }
   function deckName(arr){
     var sorted=arr.slice().sort().join(',');
@@ -1155,154 +1437,146 @@
       D.CARD_KEYS.map(function(k){
         var n=cards.filter(function(a){return a===k;}).length;
         if(sub.filter!=='全部'&&(sub.filter==='已选'?!n:kindName(k)!==sub.filter))return '';
-        return '<div class="dl-library"><span><b>'+esc(nameOf(k))+' · '+D.CARDS[k].cost+' 骰</b><small>'+esc(ruleOf(k))+'</small></span>'+
+        return '<div class="dl-library">'+w.DuelBoard.art(k)+'<span><b>'+esc(nameOf(k))+' · '+D.CARDS[k].cost+' 骰</b><small>'+esc(ruleOf(k))+'</small></span>'+
           '<button data-dl="minus" aria-label="移除 '+esc(nameOf(k))+'" data-k="'+k+'" '+(!n?'disabled':'')+'>−</button><strong>'+n+'</strong>'+
           '<button data-dl="plus" aria-label="添加 '+esc(nameOf(k))+'" data-k="'+k+'" '+(n>=2||len>=B.DECK?'disabled':'')+'>＋</button></div>';
       }).join('')+'</div><div class="dl-bottom"><button class="dl-btn dl-main" data-dl="saveDeck" '+(validDeck(cards)?'':'disabled')+'>'+
       (len===B.DECK?'保存 · '+name:'还需 '+(B.DECK-len)+' 张 · 同名最多两张')+'</button></div>';
   }
-  function fillTeam() {
-    var map = modelMap(), used = {}, options = shuffle(pool().slice(), Math.random);
-    sel.forEach(function (k) { if (map[k]) used[D.elOf(map[k])] = true; });
-    sel = sel.map(function (k) {
-      if (map[k]) return k;
-      var m = options.find(function (c) { return !used[D.elOf(c)]; }) || options.pop();
-      if (!m) return null;
-      used[D.elOf(m)] = true;
+  function fillTeam(random){
+    var map=modelMap(),used={},options=random?shuffle(D.CAST.slice(),Math.random):[D.CAST[3],D.CAST[0],D.CAST[4]].concat(D.CAST);
+    sel.forEach(function(k){if(map[k])used[D.elOf(map[k])]=true;});
+    sel=sel.map(function(k){
+      if(map[k])return k;
+      var m=options.find(function(c){return !used[c.element];});
+      used[m.element]=true;
       return m.key;
     });
   }
-  function menuHtml() {
+  function menuHtml(){
     fillTeam();
-    var team = teamFromSel() || [];
-    var h = '<div class="dl-top"><button class="dl-ib" data-dl="back">‹ 返回</button>' +
-      '<b class="dl-title">模型对决</b><button class="dl-ib" data-dl="rewards">奖励</button><button class="dl-ib" data-dl="help">规则</button></div>' +
-      '<div class="dl-menu"><div class="dl-night"><canvas width="900" height="380"></canvas>' +
-      team.map(function(m) { return '<img alt="" src="' + esc(w.DuelStage.portrait(m)) + '">'; }).join('') +
-      '</div><div class="dl-caption"><strong>出战阵容</strong><span>' + stat.win + ' 胜　' + stat.lose + ' 负　' + stat.draw + ' 平</span></div>' +
-      '<div class="dl-team">';
-    team.forEach(function (m, i) {
-      var el = D.elOf(m);
-      h += '<button class="dl-slot" data-dl="slot" data-i="' + i + '" style="--el:' + cssOf(el) + '">' +
-        '<b class="dl-el">' + glyph(el) + '</b><span class="dl-slot-tx"><b>' + esc(m.name) + '</b>' +
-        '<small>' + (i ? '替补' : '首发') + ' · ' + esc(D.BURST_FX[el].text) + '</small></span><i>换人 ›</i></button>';
-    });
-    h += '</div><button data-dl="deck" class="dl-deck-link">牌组 · '+deckName(deck)+'<span>'+deck.length+' 张　编辑 ›</span></button><div class="dl-menu-btns"><button class="dl-btn" data-dl="rand">随机一队</button>' +
-      '<button class="dl-btn dl-main" data-dl="start">' + (saved ? '另开新局' : '开始对战') + '</button></div>';
-    if (saved) h += '<button class="dl-btn dl-resume" data-dl="resume">'+(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合')+'</button>';
-    return h + '<p class="dl-stat">' + (saved ? '另开新局将替换尚未结束的对战' : '先发角色决定起手元素，击败对方三名角色获胜') + '</p></div>';
+    var team=teamFromSel(),enemy=D.RIVALS[rival],on=w.DuelStage.audioSetting();
+    return '<div class="dl-home"><div class="dl-top"><button class="dl-ib" data-dl="back" aria-label="返回">'+icon('back')+'</button>'+
+      '<button class="dl-ib dl-practice" data-dl="practice">'+icon('omni')+'连招教学</button>'+
+      '<button class="dl-ib" data-dl="sound" aria-label="'+(on?'关闭':'开启')+'游戏音效">'+icon(on?'sound':'mute')+'</button>'+
+      '<button class="dl-ib" data-dl="rewards">'+icon('trophy')+'奖励</button><button class="dl-ib" data-dl="help">规则</button></div>'+
+      '<div class="dl-menu"><div class="dl-banner"><h1>模型对决</h1><p>'+stat.win+' 胜　'+stat.lose+' 负　'+stat.draw+' 平</p></div>'+
+      '<div class="dl-team">'+team.map(function(m,i){
+        var el=D.elOf(m);
+        return '<button class="dl-slot" data-dl="slot" data-i="'+i+'" aria-label="更换'+esc(m.name)+'" style="--el:'+cssOf(el)+'">'+face(m)+emblem(el)+
+          '<span class="dl-slot-tx"><b>'+esc(m.name)+'</b><small>'+esc(D.skillsOf(m)[2].name)+'</small></span>'+
+          '<i>'+icon('swap')+'</i></button>';
+      }).join('')+'</div>'+
+      '<div class="dl-caption"><span>点角色牌换人</span><button data-dl="rand">'+icon('swap')+'随机编队</button></div>'+
+      '<div class="dl-match">'+
+      '<button class="dl-deck-link" data-dl="deck"><i>'+icon('deck')+'</i><span>牌组<b>'+deckName(deck)+'</b></span>'+
+        '<small>'+deck.length+' 张</small>'+icon('next')+'</button>'+
+      '<button class="dl-deck-link" data-dl="rivals"><i>'+icon('burst')+'</i><span>对手<b>'+enemy.name+'</b></span>'+
+        headshots(enemy.team.map(function(i){return D.CAST[i];}))+icon('next')+'</button></div>'+
+      '<div class="dl-menu-btns">'+(saved?'<button class="dl-btn" data-dl="start">另开新局</button>':'')+
+      '<button class="dl-btn dl-main" data-dl="'+(saved?'resume':'start')+'">'+(saved?(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合'):'开始对战')+icon('next')+'</button></div>'+
+      (saved?'<p class="dl-stat">另开新局会替换当前对局</p>':'')+'</div></div>';
   }
-
-  function pickHtml() {
-    var P = pool().slice(), f = sub.rar || 'ALL', h = '';
-    P.sort(function (a, b) {
-      var ta = (w.GAME_SKILL ? w.GAME_SKILL.TIER[a.rarity || 'R'] : 1) || 1, tb = (w.GAME_SKILL ? w.GAME_SKILL.TIER[b.rarity || 'R'] : 1) || 1;
-      if (ta !== tb) return tb - ta;
-      return String(a.name).localeCompare(String(b.name));
+  function rivalsHtml(){
+    return header('选择对手')+'<div class="dl-rivals">'+D.RIVALS.map(function(r,i){
+      return '<button class="dl-rival" data-dl="rival" aria-pressed="'+(rival===i)+'" data-i="'+i+'">'+
+        headshots(r.team.map(function(k){return D.CAST[k];}))+'<span><b>'+r.name+'</b><small>'+r.tip+'</small></span>'+icon('next')+'</button>';
+    }).join('')+'</div>';
+  }
+  function pickHtml(){
+    var f=sub.rar||'ALL',all=sub.all;
+    var P=all?pool().filter(function(m){return !m.portrait;}):D.CAST;
+    if(all)P.sort(function(a,b){
+      var tier=w.GAME_SKILL?w.GAME_SKILL.TIER:{};
+      return (tier[b.rarity]||1)-(tier[a.rarity]||1)||String(a.name).localeCompare(String(b.name));
     });
-    var list = P.filter(function (m) {
-      return (sel.indexOf(m.key)<0||sel[sub.slot]===m.key)&&(f === 'ALL' || (m.rarity || 'R') === f) && (!sub.el || D.elOf(m) === sub.el);
+    var list=P.filter(function(m){
+      return (sel.indexOf(m.key)<0||sel[sub.slot]===m.key)&&(!all||f==='ALL'||(m.rarity||'R')===f)&&(!sub.el||D.elOf(m)===sub.el);
     });
-    h += '<div class="dl-top"><button type="button" class="dl-ib" data-dl="subback">‹ 返回</button>' +
-      '<b class="dl-title">挑第 ' + (sub.slot + 1) + ' 名角色</b><button type="button" class="dl-ib" data-dl="rand1">随机</button></div>';
-    h += '<div class="dl-chips">';
-    ['ALL', 'UR', 'SSR', 'SR', 'R'].forEach(function (r) {
-      h += '<button type="button" class="dl-chip' + (f === r ? ' on' : '') + '" data-dl="chip" data-r="' + r + '">' + (r === 'ALL' ? '全部' : r) + '</button>';
+    var h='<div class="dl-top"><button class="dl-ib" data-dl="subback">‹ 返回</button>'+
+      '<b class="dl-title">选择角色</b><button class="dl-ib" data-dl="roster">'+(all?'图鉴角色':'模型库')+'</button></div>';
+    if(all)h+='<div class="dl-chips">'+['ALL','UR','SSR','SR','R'].map(function(r){
+      return '<button class="dl-chip'+(f===r?' on':'')+'" data-dl="chip" data-r="'+r+'">'+(r==='ALL'?'全部':r)+'</button>';
+    }).join('')+'</div>';
+    h+='<div class="dl-elements">'+D.ELEMENTS.map(function(k){
+      return '<button data-dl="element" data-el="'+k+'" style="--el:'+cssOf(k)+'" aria-pressed="'+(sub.el===k)+'">'+icon(k)+glyph(k)+'</button>';
+    }).join('')+'</div><div class="dl-pick">';
+    list.forEach(function(m){
+      var el=D.elOf(m);
+      h+='<button class="dl-pk" data-dl="pick" data-key="'+esc(m.key)+'" style="--el:'+cssOf(el)+'" aria-pressed="'+(sel[sub.slot]===m.key)+'">'+
+        '<span class="dl-pk-art">'+face(m,true)+emblem(el)+'</span><b>'+esc(m.name)+'</b><small>'+
+        esc(m.talent?D.TALENTS[m.talent]:(m.rarity||'R')+' · '+D.skillsOf(m)[2].name)+'</small></button>';
     });
-    h += '</div>';
-    h += '<div class="dl-elements">' + D.ELEMENTS.map(function (k) {
-      return '<button data-dl="element" data-el="' + k + '" style="--el:' + cssOf(k) +
-        '" aria-pressed="' + (sub.el === k) + '">' + glyph(k) + '</button>';
-    }).join('') + '</div><div class="dl-pick">';
-    for (var i = 0; i < list.length; i++) {
-      var m = list[i], el = D.elOf(m);
-      h += '<button type="button" class="dl-pk" data-dl="pick" data-key="' + esc(m.key) + '">' +
-        '<b class="dl-el" style="--el:' + cssOf(el) + '">' + glyph(el) + '</b>' +
-        '<img loading="lazy" alt="" width="42" height="42" src="'+esc(w.DuelStage.portrait(m))+'">'+
-        '<span class="dl-pk-tx"><b>' + esc(m.name) + '</b><small>' + esc(m.creator) + ' · ' + esc(D.skillsOf(m)[2].name) + '</small></span>' +
-        '<i class="dl-pk-r" style="--rc:' + (w.GAME_SKILL ? w.GAME_SKILL.RARITY_COLOR[m.rarity || 'R'] : '#8a94a6') + '">' + esc(m.rarity || 'R') + '</i></button>';
-    }
-    if (!list.length) h += '<p class="dl-none">没有符合条件的角色，试试其他元素或稀有度</p>';
-    h += '</div>';
-    return h;
+    if(!list.length)h+='<p class="dl-none">没有可换的角色，再点一次元素可取消筛选。</p>';
+    return h+'</div><div class="dl-hint">'+(all?'模型库沿用各模型的能力域技能':'每轮首次战技触发牌面天赋，点选加入阵容')+'</div>';
   }
   function targetHtml() {
     return '<div class="dl-target-info">'+w.DuelBoard.art(sub.key)+'<div><strong>'+esc(nameOf(sub.key))+
       '</strong><p>'+esc(ruleOf(sub.key))+'</p></div></div>';
   }
-  function helpHtml() {
-    return '<div class="dl-top"><button type="button" class="dl-ib" data-dl="subback">‹ 返回</button>' +
-      '<b class="dl-title">规则速查</b><span class="dl-ib dl-ib-ph"></span></div>' +
-      '<div class="dl-help">' +
-      '<h3>组牌与首发</h3><p>三名角色配 20 张牌，同名最多两张。选择首发，点选不想要的起手牌，一次性换掉。每轮掷 8 颗骰，可重掷一次。第二轮起每轮摸两张。</p>' +
-      '<h3>轮流行动</h3><p>攻击、切换角色都会把行动权交给对手。打牌和调骰可以连续进行。先结束的一方获得下回合先手，另一方仍可以继续行动。</p>' +
-      '<h3>付费与调骰</h3><p>普攻需要 1 颗同色和 2 颗任意骰，战技需要 2 同色和 2 任意，爆发需要 3 同色、2 任意和 3 点能量。普攻与战技各积攒 1 能量。万能骰可代替任意颜色。长按可用技能预览目标生命和将消耗的骰子，松开取消，轻点施放。点骰可锁定至下次付费，点替补换人通常花 1 骰。</p><p>点手牌或向上拖动查看效果。可以打出，或弃掉它把一颗杂色骰改成出战者的元素。</p>' +
-      '<h3>星灵</h3><p>引发反应会唤醒攻击元素的星灵，替换已有星灵。连续两轮结束时，火、风、雷造成 1 点伤害，水、草回复 1 生命，岩、冰增加 1 护盾。先结束回合的一方先结算。</p>' +
-      '<h3>元素反应</h3><p>火 + 水 蒸发 +2、火 + 冰 融化 +2、火 + 雷 超载 +1（击退）、水 + 雷 感电 +1（下次行动骰耗 +1）、水 + 冰 冻结 +1（下次不能用技能）、火 + 草 燃烧 +1、水 + 草 绽放 +1、风 扩散 +1、岩 结晶 +1（护盾）。物理不反应。</p>' +
-      '<h3>卡牌</h3><p>事件牌立即生效。每名角色可持有一件装备，支援区可放两张，放满会替换最早的一张。支援耐久每回合开始减一。手牌上限 10 张。</p>' +
-      '<h3>胜负</h3><p>3 名角色各 10 点生命，全部倒下判负。</p>' +
-      '</div>';
+  function helpHtml(){
+    return '<div class="dl-top"><button class="dl-ib" data-dl="subback">‹ 返回</button><b class="dl-title">对决手册</b></div>'+
+      '<div class="dl-help"><h3>击倒对手的三名角色</h3><p>三名角色配 30 张行动牌，同名最多两张。点角色选首发，点选要更换的起手牌，确认后一次替换。之后每轮摸两张，手牌上限 10 张。</p>'+
+      '<h3>投骰与出招</h3><p>每轮掷 8 颗骰，可挑选重掷。万能骰能代替任意元素。技能上方的“2火+2”代表两颗火骰和两颗任意骰。点骰锁定，下一次付费时会保留它。长按技能预览扣血和花费，松开取消，轻点出招。</p>'+
+      '<p>普攻和战技各积攒 1 能量，攒满 3 点可用爆发。每名图鉴角色每轮第一次使用战技会触发天赋。点自己角色名或对方角色牌查看详情。</p>'+
+      '<h3>行动权</h3><p>攻击、换人后对手行动。换人通常花 1 骰，倒下或击退后免费。打牌和调骰可以连续进行。先结束的一方下轮先手，另一方可继续行动。</p>'+
+      '<h3>手牌与支援</h3><p>点手牌或轻轻上拉可查看效果。拖到场上松开直接打出，定点绘制需对准目标。也可以从详情里弃牌，把一颗杂色骰调为出战元素。能同时放 4 张支援，每轮开始耐久减一。每人一件装备，新装备顶替旧装备。</p>'+
+      '<h3>元素反应</h3><p>战技和爆发命中会附着元素，风、岩除外。用另一种元素命中已附着的角色可触发反应。</p>'+
+      [['pyro','hydro','蒸发 +2'],['pyro','cryo','融化 +2'],['pyro','electro','超载 +2，击退'],['cryo','electro','超导 +1，穿透所有替补 1 点'],['hydro','electro','感电 +1，穿透所有替补 1 点'],['cryo','hydro','冻结 +1，本轮无法出招，火或物理攻击破冰 +2'],['pyro','dendro','燃烧 +1，之后两轮开始时各受 1 点伤害'],['hydro','dendro','绽放 +1，下次火或雷伤害 +2'],['dendro','electro','激化 +1，之后两次草或雷伤害 +1']].map(function(r){
+        return '<div class="dl-pair">'+emblem(r[0])+emblem(r[1])+'<span>'+r[2]+'</span></div>';
+      }).join('')+'<p>对火、水、冰、雷使用风可扩散 +1，各替补再受 1 点对应元素伤害，可连锁。使用岩可结晶 +1，自己获得 1 护盾。</p>'+
+      '<h3>星灵</h3><p>反应唤醒攻击元素的星灵，替换已有星灵。先结束的一方先结算。连续两轮结束时，火、风、雷造成 1 伤害，水、草回复 1 生命，岩、冰加 1 护盾。</p>'+
+      '<h3>立绘署名</h3><p>角色来自《AI大模型娘化形象图鉴》与 genderswapai.com。DeepSeek 原角色为上善无形，二创及其余动漫角色立绘为 ZipZipPipe，图鉴标注 CC BY-NC-SA 4.0。豆包全身形象为 GenderSwapAI 据官方头像补全的非官方设定。</p></div>';
   }
 
-  /* t45：投骰 → 出牌 → 结算 三段衔接。render() 每次都整体重写 innerHTML，没有「旧内容淡出」的对象，
-   * 所以只在阶段真的变了的那一次渲染，给被换掉的那几个区块挂 160ms 进场（淡入 + 8px 上浮）。
-   * 同阶段内的点击（选骰 / 重掷 / 出牌 / 切人）prev === cur，一律不叠动效。 */
   function phaseOf() {
     if (sub) return 'sub';
     if (!S) return 'menu';
     if (S.over) return 'over';
     return S.phase;
   }
-  function markPhase(prev, cur) {
-    if (!prev || prev === cur || !layer) return;
-    var sel = cur === 'over' ? '.dl-result'
-      : (cur === 'action' ? '.dl-acts, .dl-hand'
-        : (cur === 'reroll' ? '.dl-acts, .dl-hand' : ''));
-    if (!sel) return;                       // 菜单 / 选角 / 规则 / 选目标：整屏换内容，不在本轮衔接范围内
-    try {
-      var ns = layer.querySelectorAll(sel);
-      for (var i = 0; i < ns.length; i++) ns[i].classList.add('dl-ph-in');
-    } catch (e) { /* 动效挂不上不影响对局 */ }
-  }
-
   function render() {
     if (!layer) return;
     var prevPhase = lastPhase;
+    var previous=S&&!sub&&S.fx.length?layer.querySelector('.dl-table'):null;
     var h;
     clearTimeout(aiTimer);
-    if(sub&&sub.kind==='card')h='<div inert class="dl-under">'+playHtml()+'</div>'+cardHtml();
+    if(sub&&(sub.kind==='card'||sub.kind==='inspect'))h='<div inert class="dl-under">'+playHtml()+'</div>'+(sub.kind==='card'?cardHtml():inspectHtml());
     else if(sub&&sub.kind==='target')h=playHtml();
-    else if(sub)h=({pick:pickHtml,deck:deckHtml,log:logHtml,help:helpHtml})[sub.kind]();
+    else if(sub)h=({pick:pickHtml,deck:deckHtml,log:logHtml,help:helpHtml,rivals:rivalsHtml})[sub.kind]();
     else if(!S)h=menuHtml();
     else h=S.phase==='opening'?openingHtml():playHtml();
     var hand=layer.querySelector('.dl-hand'),scroll=hand?hand.scrollLeft:0;
     var scroller=layer.querySelector('.dl-deck,.dl-opening'),offset=scroller?scroller.scrollTop:0;
+    w.DuelStage.stop();
+    layer.classList.remove('dl-resolving','dl-dealing');
     w.DuelBoard.unmount();
     layer.innerHTML=h;
-    w.DuelBoard.mount(layer);
+    w.DuelBoard.mount(layer,function(key,to){
+      if(!sub&&myTurn())playerAct({type:'card',key:key,to:to});
+    });
     scroller=layer.querySelector('.dl-deck,.dl-opening');
     if(scroller)scroller.scrollTop=offset;
-    var sky = layer.querySelector('.dl-night canvas');
-    if (sky) {
-      sky.width = sky.clientWidth * 2; sky.height = sky.clientHeight * 2;
-      w.DuelStage.night(sky.getContext('2d'), sky.width, sky.height);
-    }
     hand = layer.querySelector('.dl-hand');
     if (hand) hand.scrollLeft = scroll;
     lastPhase = phaseOf();
-    markPhase(prevPhase, lastPhase);
-    if(lastPhase==='reroll' && (prevPhase==='opening'||prevPhase==='action')){
-      if(prevPhase==='opening')w.DuelBoard.deal(layer);
-      w.DuelStage.roll(layer);
+    w.DuelStage.arrival(layer,lastPhase,prevPhase,S);
+    if(sub&&S&&S.practice&&sub.kind==='card'){
+      layer.querySelectorAll('[data-dl=tune]').forEach(function(btn){btn.disabled=true;});
+      layer.querySelector('.dl-sheet h3').textContent='教学中请点「打出」，使用手牌后仍可出招。';
+      layer.querySelector('.dl-sheet .dl-dice').remove();
     }
     if(!S||sub)return;
-    w.DuelStage.animate(layer,S.fx.splice(0));
+    guide();
+    if(lastPhase==='reroll'&&prevPhase==='opening')w.DuelBoard.deal(layer);
+    var effects=S.fx.splice(0);
+    var duration=w.DuelStage.animate(layer,effects,S,prevPhase,lastPhase,previous);
     if(!S.over&&S.phase==='action'&&S.turn===1&&!pendingOf(S,0)){
       // 一次展示一步，关闭页面或查看战报即暂停。读档时从同一个随机数位置继续。
       aiTimer=w.setTimeout(function(){
         if(!opened||sub||!S||S.turn!==1)return;
-        afterStep(step(S,null,aiAction(S,S.sides[1])));
-      },w.matchMedia('(prefers-reduced-motion: reduce)').matches?85:720);
+        afterStep(step(S,null,S.practice?practiceAI():aiAction(S,S.sides[1])));
+      },w.matchMedia('(prefers-reduced-motion: reduce)').matches?85:Math.max(910,duration+80));
     }
   }
 
@@ -1313,13 +1587,15 @@
   }
   function startGame() {
     var t = teamFromSel();
-    S=newGame({team0:t,deck0:deck,mode1:'greedy',opening:true});
+    var enemy=D.RIVALS[rival];
+    S=newGame({team0:t,team1:enemy.team.map(function(i){return D.CAST[i];}),first:0,
+      deck0:deck,deck1:preset(enemy.deck),mode1:enemy.style,name1:enemy.name,opening:true});
     marks={};
     saveGame();
     render();
   }
   function settle(){
-    if (S && S.over && !S.tallied) {
+    if (S && S.over && !S.practice && !S.tallied) {
       S.tallied = true;
       if (S.winner === 0) stat.win++; else if (S.winner === 1) stat.lose++; else stat.draw++;
       stat.reactions += S.reactions || 0;
@@ -1332,6 +1608,7 @@
   function afterStep(r) {
     settle();
     if (S && S.phase === 'reroll' && !S.over && !S.aiRolled) { autoReroll(S,S.sides[1]);S.aiRolled=true; }
+    if(S.practice&&S.phase==='reroll'&&S.round===2)S.sides[0].dice=['pyro','omni','anemo','geo','pyro','hydro','pyro','electro'];
     if (!S.over) saveGame();
     render();
     return r;
@@ -1346,6 +1623,15 @@
     var t = e.target && e.target.closest ? e.target.closest('[data-dl]') : null;
     if (!t || t.disabled) return;
     var k = t.getAttribute('data-dl');
+    if(k==='skip'){w.DuelSound.close();render();return;}
+    if(k==='coach'){
+      coaching=!coaching;
+      try{w.localStorage.setItem('duel.coach',coaching?'on':'off');}catch(err){}
+      w.DuelStage.sound('tap');render();return;
+    }
+    if(k==='sound'){w.DuelStage.audioSetting(true);w.DuelStage.sound(k);render();return;}
+    if(!/^(act|play|end|switch|tune)$/.test(k))w.DuelStage.sound(k);
+    if(k==='practice'){practice();return;}
     if (k === 'view') { w.DuelBoard.toggle(layer); return; }
     if (k === 'rewards') { w.RewardCenter.openGame('duel'); return; }
     if (S && S.over && k !== 'again' && k !== 'menu' && k !== 'back') return;
@@ -1353,6 +1639,10 @@
     if (k === 'subback') { sub = null; render(); return; }
     if (sub && sub.kind==='target' && k!=='target') return;
     if (k === 'help') { sub = { kind: 'help' }; render(); return; }
+    if(k==='rivals'){sub={kind:'rivals'};render();return;}
+    if(k==='rival'){rival=+t.dataset.i;saveStat();sub=null;render();return;}
+    if(k==='roster'){sub.all=!sub.all;sub.el='';render();return;}
+    if(k==='inspect'){sub={kind:'inspect',side:+t.dataset.side,index:+t.dataset.i};render();return;}
     if(k==='deck'){sub={kind:'deck',deck:deck.slice(),filter:'全部'};render();return;}
     if(k==='log'){sub={kind:'log'};render();return;}
     if(sub&&sub.kind==='deck'){
@@ -1374,13 +1664,8 @@
       var key = t.getAttribute('data-key'), slot = sub ? sub.slot : 0;
       sel[slot] = key; saveStat(); sub = null; render(); return;
     }
-    if (k === 'rand1') {
-      var P = pool().filter(function(m){return sel.indexOf(m.key)<0;});
-      if (P.length && sub) { sel[sub.slot] = pick(P, Math.random).key; saveStat(); }
-      sub = null; render(); return;
-    }
     if (k === 'rand') {
-      sel = [null, null, null]; fillTeam();
+      sel = [null, null, null]; fillTeam(true);
       saveStat(); render(); return;
     }
     if (k === 'resume') { resumeGame(); render(); return; }
@@ -1392,9 +1677,10 @@
     if(S.phase==='opening'){
       if(k==='lead')p.active=idx0;
       if(k==='swap'){
+        S.peek=idx0;
         if(marks[idx0])delete marks[idx0];else marks[idx0]=1;
       }
-      if(k==='begin'){begin(S,p.active,marks);marks={};afterStep();return;}
+      if(k==='begin'){delete S.peek;begin(S,p.active,marks);marks={};afterStep();return;}
       saveGame();render();return;
     }
     if(k==='lock'&&myTurn()){
@@ -1405,7 +1691,7 @@
     if (k === 'suggest') {
       marks = {};
       rerollChoices(S.sides[0]).forEach(function (i) { marks[i] = 1; });
-      render(); return;
+      saveGame();render(); return;
     }
     if (k === 'all') {
       var side = S.sides[0];
@@ -1419,7 +1705,7 @@
       if (S.phase !== 'reroll'||pendingOf(S,0)) return;
       var di = +t.getAttribute('data-i');
       if (marks[di]) delete marks[di]; else marks[di] = 1;
-      render(); return;
+      saveGame();render(); return;
     }
     if (k === 'reroll') {
       if (S.phase !== 'reroll'||pendingOf(S,0)) return;
@@ -1479,6 +1765,10 @@
     close();
     return true;
   }
+  function displayGame(on){
+    // WebView 在同一个 Activity 内转屏。系统拒绝转屏时，CSS 和拖动坐标使用同一横向坐标系。
+    try{if(w.Native&&w.Native.duelDisplay)w.Native.duelDisplay(on);}catch(e){}
+  }
   function open() {
     ensure();
     if (opened) return;
@@ -1487,6 +1777,8 @@
     lastPhase = '';           // t45：首屏不叠内容动效，层自己正在进场
     layer.hidden = false;
     doc.body.classList.add('duel-open');
+    displayGame(true);
+    w.DuelSound.prepare();
     loadStat();
     resumeGame();
     render();
@@ -1510,9 +1802,12 @@
     saveGame();               // P2-17：关层前先把整局（回合 / 双方状态 / 战绩）写回存档
     S = null; marks = {};
     clearTimeout(aiTimer);
+    w.DuelStage.stop();
+    w.DuelSound.close();
     w.DuelBoard.unmount();
     layer.classList.add('out');
     doc.body.classList.remove('duel-open');
+    displayGame(false);
     clearTimers();            // P1-6：open() 那个 20ms 的 remove('out') 必须跟着 close() 一起死
     later(function () { if (layer && !opened) { layer.hidden = true; layer.classList.remove('out'); } }, 200);
   }
@@ -1549,6 +1844,6 @@
       if (!S || !pendingOf(S, 0)) return;
       if (ci!==S.sides[0].active && doSwitch(S, S.sides[0], ci, true)) { S.pending[0] = null; afterStep(replacements(S)); }
     },
-    pool: pool, BUDGET: B, EL: EL, version: '2.0.0'
+    pool: pool, BUDGET: B, EL: EL, version: '3.0.0'
   };
 })(typeof window !== 'undefined' ? window : globalThis);
