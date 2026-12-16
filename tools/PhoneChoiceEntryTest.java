@@ -66,7 +66,9 @@ public final class PhoneChoiceEntryTest {
         check(!policy.receipt(id,"open",name,app,ctx+"2",false));
         check(!policy.receipt(id,"sensitive",name,app,ctx,true));
         check(!policy.choose(id,owner+1,"task")&&policy.mode(id).equals("full"));
+        check(!policy.choose(id,owner+1,"ask")&&policy.mode(id).equals("full"));
         check(policy.choose(id,owner,"task")&&policy.mode(id).equals("task"));
+        check(!policy.choose(id,owner-1,"full")&&policy.mode(id).equals("task"));
         check(!policy.receipt(id,"open",name,app,ctx,false));
         tasks.endCall();tasks.finish();
         check(policy.mode(id).equals("ask"));

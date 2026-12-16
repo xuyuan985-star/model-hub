@@ -1620,12 +1620,12 @@ public class MainActivity extends Activity {
 
         private boolean choosingApproval;
         @JavascriptInterface
-        public boolean phoneChooseApproval(final String id, final boolean dark) {
+        public boolean phoneChooseApproval(final String id, final boolean dark, final String pendingId) {
             final PhoneCore core = phoneCore();
             if (!validChat(id) || core == null || !touchWithin(3000L)) return false;
+            final long owner = core.tasks().taskId();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || choosingApproval) return;
-                final long owner = core.tasks().taskId();
                 boolean active = core.tasks().approvalFor(id) != null;
                 String[] modes = active ? new String[]{"ask", "full", "task"} : new String[]{"ask", "full"};
                 String[] labels = active ? new String[]{"每步询问", "Full · 本会话", "只允许本轮"} :
@@ -1646,13 +1646,17 @@ public class MainActivity extends Activity {
                         core.refreshApproval();
                         toast("ask".equals(mode) ? "已恢复每步询问" :
                                 "task".equals(mode) ? "仅本轮普通操作免确认" : "本会话已开启 Full，敏感操作仍会询问");
-                        js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id) + ")");
+                        String resume = active && !"ask".equals(mode) && pendingId!=null &&
+                                pendingId.matches("[0-9a-f]{32}") ? pendingId : "";
+                        js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id)
+                                + "," + JSONObject.quote(resume) + ")");
                     }).create();
                 android.widget.TextView note = new android.widget.TextView(MainActivity.this);
                 int pad = Math.round(20 * getResources().getDisplayMetrics().density);
                 note.setPadding(pad, 0, pad, pad / 2);
                 note.setTextColor(dark ? 0xffc6c9d8 : 0xff586078);
-                note.setText("Full 仅对当前会话生效。普通步骤免确认。单独允许过的同一应用查询、打开或本机查找和点数字可以复用。切回询问将清除记录。敏感操作、坐标点击和系统按键始终单独确认。");
+                note.setText((active ? "选择 Full 或仅本轮并应用，将继续当前等待的普通步骤。" : "")
+                        + "Full 仅对当前会话生效。普通步骤免确认。单独允许过的同一应用查询、打开或本机查找和点数字可以复用。切回询问将清除记录。敏感操作、坐标点击和系统按键始终单独确认。");
                 dialog.getListView().addFooterView(note, null, false);
                 dialog.setOnDismissListener(d -> choosingApproval = false);
                 dialog.show();

@@ -317,6 +317,80 @@ def check(browser, dest, native=None):
             decide('cancel')
             assert count()==0 and native.starts==3
             print('PASS · 3 independent JVM lifetimes, native policy persisted, revoked and still revoked after restart, synthetic device actions')
+        def panel(text,manual=True):
+            pg.click('.ch-top [data-chact=workspace]')
+            pg.click('.wk-handset [data-chact=phone]')
+            if manual:pg.fill('#paGoal',text)
+            else:pg.eval_on_selector('#paGoal','(el,value)=>el.value=value',text)
+            pg.click('[data-pa="act:start"]')
+        def reused(text,submit=send):
+            before=count()
+            submit(text)
+            pg.wait_for_function('!Chat._internal.isBusy() || document.querySelector("[data-task=allow]")')
+            assert not pg.locator('[data-task=allow]').count(), 'Full asked again for '+text
+            assert count()>before and pg.evaluate('Chat.threadId()')==id1
+        # A real edit and button click in the phone panel should carry the same
+        # narrow permission as a real edit in chat. Prefills cannot claim it.
+        pg.evaluate("window.cut=0;window.chooser='full'")
+        send(training)
+        prompt()
+        pg.click('.wk-task [data-phone-approval]')
+        pg.wait_for_selector('[data-repeat-ok]')
+        decide()
+        reused(training,panel)
+        assert pg.evaluate('steps===3')
+        panel(training,False)
+        prompt()
+        assert not pg.locator('[data-repeat-ok]').count()
+        decide('cancel')
+        reused('请打开数字练习场，按提示点击数字，完成3题')
+        assert pg.evaluate('steps===3')
+        find='打开数字练习场，向下滚动三次查找「星期五」。'
+        panel(find)
+        pg.wait_for_selector('[data-repeat-ok]')
+        decide()
+        reused(find[:-1])
+        assert pg.evaluate("actions.at(-1).name==='scroll'")
+        for different in (training.replace('三题','四题'),find.replace('星期五','星期六'),find.replace('三次','两次')):
+            send(different)
+            prompt()
+            decide('cancel')
+        print('PASS · same typed task via phone panel and chat, normalized steps, different targets and prefills isolated')
+        # Explicit picker completion is scoped to the active ordinary card.
+        # A poll, another confirmation ID, or a sensitive follow-up cannot use it.
+        pg.evaluate("""()=>{
+          window.decisions=[];
+          window.chooser='ask';
+          Native.phoneChooseApproval(Chat.threadId());
+          window.chooser='full';
+          const choose=Native.phoneChooseApproval, run=Native.phoneRun;
+          Native.phoneChooseApproval=(id,dark,pending)=>{
+            if(!choose(id))return false;
+            __phoneApprovalChanged(id,'wrong');
+            if(decisions.length)throw Error('unrelated picker completion');
+            __phoneApprovalChanged(id,pending);
+            return true;
+          };
+          Native.phoneRun=(name,args)=>name==='task'?run(name,args):
+            JSON.stringify({ok:true,confirmId:'step1',confirmRound:true,confirmBody:'向下滚动'});
+          Native.phoneConfirm=(id,decision)=>{
+            decisions.push([id,decision]);
+            return JSON.stringify({ok:true,result:id==='step1'?
+              {text:'已滚动',confirmId:'step2',confirmRound:false,confirmBody:'发送'}:{text:'已取消'}});
+          };
+        }""")
+        send('浏览列表')
+        prompt()
+        pg.click('[data-task=allow]')
+        pg.click('.pa-cf [data-phone-approval]')
+        pg.wait_for_function("document.querySelector('.pa-cf-body')?.textContent==='发送'")
+        pg.evaluate("__phoneApprovalChanged(Chat.threadId(),'step2')")
+        assert pg.evaluate('decisions')==[['step1','approved']]
+        assert not pg.locator('.pa-cf [data-cf=task]').count()
+        pg.click('.pa-cf [data-cf=cancel]')
+        wait()
+        assert pg.evaluate('decisions')==[['step1','approved'],['step2','cancel']]
+        print('PASS · picker resumes only its pending ordinary step, next sensitive confirmation stays open')
         assert not errors,errors
         print('PASS · Full via chat card, same target, no automatic screen return, blocked other actions and stale response, WebView reload and cold browser, model/thread isolation, permission lost, lookup, local game, revoke and re-enable')
     except Exception:

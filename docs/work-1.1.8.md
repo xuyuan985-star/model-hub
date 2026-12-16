@@ -30,10 +30,26 @@
 
 原生任务已经选择 Full 时，对话层的本地流程和模型工具仍各自进入等待确认，导致相同任务反复弹卡。现在由同一会话审批状态控制。可从任务卡点「手机审批」，由本人在原生选择器选择「Full · 本会话」。首次授权该操作后，后续只复用同会话、同文字服务与模型、相同目标及相同允许操作的授权。
 
-- 适用范围包含按名称查询是否安装、只打开指定应用，以及匹配同一指令的本地找数或查找流程。普通打开不回传屏幕，也不连带执行后续操作。
+- 在聊天框和手机助手面板手动输入并发送的任务可复用同一项授权。示例预填、附件和模型自行追加的动作不能直接复用。适用范围包含按名称查询是否安装、只打开指定应用，以及本机点数字或滚动查找。普通打开不回传屏幕，也不连带执行后续操作。
+- 本机点数字和查找按解析出的应用、步骤上限及查找原文匹配，句末标点、礼貌前缀和等值数字写法不影响复用。旧记录仍可按原句匹配。
+- 普通步骤等待确认时，原生选择器应用 Full 或仅本轮后，当前任务重新核验该步骤的授权再继续。网页确认卡还要核对同一确认号。仅刷新状态不提交确认。支付、发送、删除、无文字按钮和系统按键仍逐次确认。
 - 原生保存每个会话最近 24 项授权摘要。换会话、换模型、目标身份改变或缺少权限时不复用。题目与屏幕原文不写入授权摘要。
 - 切回「每步询问」或撤回会清除已记住的范围，并阻止依赖该范围的后续动作。「仅本轮」随任务结束。清除会话时移除其记录。
 - 系统权限、无障碍、安装器、敏感行为及其他外部操作仍分别确认。桌面模拟没有代替设备权限验证。
+
+## 游戏大厅
+
+大厅通过页面类覆盖默认的 24 像素底部内边距，兼容不支持 `:has()` 的 WebView。离开大厅后恢复其他页面的背景与滚动方式。封面按钮保持固定尺寸，缩放仅作用于内部画面。横滑不会触发下拉刷新，每张封面都设有滚动停靠点。停稳后更新当前游戏，原生滚动未对齐时再校正位置。
+
+从游戏大厅左下角的「抽卡图鉴」或抽卡页右下角的「图鉴」进入独立图鉴。抽卡上栏只保留卡包、成就和补给。图鉴页左上角和系统返回键都会回到打开图鉴的页面。
+
+第 000 号扉页展示《最后的 Token》。扉页随包提供，沿用收集总数，未抽卡时也可查看。点画放大，再按返回键应回到原图鉴位置。图鉴内容较少时，底纹仍应铺到底栏。
+
+复测时从游戏底栏进入大厅，切换四张封面，交替使用箭头和斜向滑动。快速折返后核对标题、圆点和进入按钮是否与居中封面一致。检查底栏上方是否露出壁纸，进入图鉴再返回，确认其他页面没有沿用大厅底色。
+
+## 覆盖安装
+
+系统按清单名称启动安装服务 `UpdateInstall` 和广播接收器 `UpdateInstall$Result`。两条构建脚本都会在 R8 完成后运行 `tools/check-manifest-classes.py`，检查应用在清单登记的组件是否被改名或移除。覆盖安装后，检查安装广播和首次启动时段的崩溃日志。
 
 ## 在电脑复测
 
@@ -54,9 +70,10 @@ $SdkCp = "$Toolchain/platform-35/android.jar;$Toolchain/news-reader/*"
 $TestsCp = "$Classes;$DesktopJsonJar;$SdkCp"
 $Sources = (Get-ChildItem -Path android/src -Filter *.java -Recurse -File).FullName
 javac -encoding UTF-8 --release 8 -cp $SdkCp -d $Classes $Sources
-javac -encoding UTF-8 --release 8 -cp $TestsCp -d $Classes tools/MediaClientTest.java tools/MediaEntryTest.java tools/PhoneApprovalTest.java tools/PhoneChoiceEntryTest.java
+javac -encoding UTF-8 --release 8 -cp $TestsCp -d $Classes tools/MediaClientTest.java tools/MediaEntryTest.java tools/PhoneApprovalTest.java tools/PhoneApprovalFlowTest.java tools/PhoneChoiceEntryTest.java
 java -cp $TestsCp app.modelhub.MediaClientTest
 java -cp $TestsCp PhoneApprovalTest
+java -cp $TestsCp PhoneApprovalFlowTest
 python -B tools/test-work-services.py --jvm-classpath $TestsCp --channel msedge
 python -B tools/test-phone-full.py --jvm-classpath $TestsCp
 ```

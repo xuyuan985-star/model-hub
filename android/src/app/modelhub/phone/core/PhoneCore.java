@@ -351,12 +351,15 @@ public final class PhoneCore implements ToolHost {
             }
             return confirmReply(false, PhoneTasks.CANCELLED_MESSAGE + "。", null);
         }
-        if (!d.equals("once") && !d.equals("task")) {
-            return confirmReply(false, "decision 只能是 once / task / cancel。", null);
+        if (!d.equals("once") && !d.equals("task") && !d.equals("approved")) {
+            return confirmReply(false, "未知的确认方式。", null);
+        }
+        if (!d.equals("once") && (p.verdict == null || !p.verdict.canAllowRound() || !tasks.isConversation())) {
+            return confirmReply(false, "此步只能单独确认。", null);
         }
         if (tasks.needsReplan()) return confirmReply(false, interruptedPlan().out.error, null);
         // 只在同一轮普通操作的有效确认卡上接受「本轮允许」。不修改全局策略。
-        if ("task".equals(d) && p.verdict != null && p.verdict.canAllowRound()) {
+        if ("task".equals(d)) {
             tasks.allowRound(p.lifecycle);
             refreshApproval();
         }
@@ -1170,6 +1173,8 @@ public final class PhoneCore implements ToolHost {
             String decision = askOverlay(v.title, v.body, v.detail, canAllowRound);
             if (owner != tasks.lifecycle() || stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE);
             if (!"cancel".equals(decision) && tasks.needsReplan()) return interruptedPlan();
+            if ("approved".equals(decision))
+                return resumeOrdinary(act, kind, tool, v, owner, approvalEpoch);
             if ("full".equals(decision)) {
                 if (!canAllowRound || !tasks.allowConversation(owner)) return stopped("会话已变更，未开启 Full。");
                 refreshApproval();
@@ -1179,7 +1184,7 @@ public final class PhoneCore implements ToolHost {
                 tasks.allowRound(owner);
                 refreshApproval();
             }
-            if ("once".equals(decision) || "task".equals(decision)) {
+            if ("once".equals(decision) || (canAllowRound && "task".equals(decision))) {
                 tasks.log(tool, pkg, logReason(v.reason), "confirm:" + logReason(v.reason));
                 return execute(act, kind, tool, v.packageName, true, approvalEpoch);
             }
@@ -1193,7 +1198,10 @@ public final class PhoneCore implements ToolHost {
             p.ttlMs = CONFIRM_MS;
             p.verdict = v;
             p.cont = new Cont() {
-                public Res go(String d) { return execute(act, kind, tool, v.packageName, true, approvalEpoch); }
+                public Res go(String d) {
+                    if ("approved".equals(d)) return resumeOrdinary(act, kind, tool, v, owner, approvalEpoch);
+                    return execute(act, kind, tool, v.packageName, true, approvalEpoch);
+                }
             };
             String id = register(p);
             ToolOutput o = new ToolOutput();
@@ -1208,6 +1216,16 @@ public final class PhoneCore implements ToolHost {
             return new Res(o, "success");
         }
         return execute(act, kind, tool, pkg, false, approvalEpoch);
+    }
+
+    // A picker change can dismiss a waiting ordinary step. It never counts as an
+    // explicit one-time confirmation. Revocation must still reach the live driver.
+    private Res resumeOrdinary(Action act, PhoneSafetyGate.WriteKind kind, String tool,
+                               PhoneSafetyGate.Verdict verdict, long generation, long previousEpoch) {
+        long epoch = tasks.approvalEpoch();
+        if (!verdict.canAllowRound() || generation != tasks.lifecycle() || previousEpoch == epoch
+                || !tasks.allowOrdinaryWrites()) return failed("当前步骤没有有效的会话授权。");
+        return execute(act, kind, tool, verdict.packageName, false, epoch);
     }
 
     private Res execute(Action act, PhoneSafetyGate.WriteKind kind, String tool, String pkg, boolean confirmed, long approvalEpoch) {

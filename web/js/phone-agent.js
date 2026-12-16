@@ -44,7 +44,7 @@
     { k: 'secretFields', t: '密码和验证码', d: '允许在密码框、验证码框里输入（默认拦住）' },
     { k: 'ownApp', t: '本应用自身', d: '允许操作「灵搭」自己（默认拦住，免得自我改动）' }
   ];
-  var DECISION = { once: '允许一次', task: '本轮允许', cancel: '取消' };
+  var DECISION = { once: '允许一次', task: '本轮允许', approved: '按当前审批继续', cancel: '取消' };
   var ICON_REFRESH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>';
 
   // N08：屏幕文本是别的 App 写进屏幕的内容，属于不可信数据。SYSTEM_PROMPT 规则 1 只是软约束，
@@ -192,7 +192,8 @@
     catch (e) { return { ok: false, error: String(e && e.message || e) }; }
   }
   // 与原生确认卡共用同一个会话选择。网页只读结果，提权由原生选择器确认。
-  function thread() { return st.chat && st.chat.thread || w.Chat && w.Chat.threadId && w.Chat.threadId(); }
+  function thread() { return w.Chat && w.Chat.threadId && w.Chat.threadId(); }
+  var goalEdit = null;
   function approvalMode(id) {
     try { var mode=has('phoneApproval')&&N.phoneApproval(id);return mode==='full'||mode==='task'?mode:'ask'; }
     catch(e){return 'ask';}
@@ -204,11 +205,16 @@
     var kind,target,detail='';
     if(c.scene){
       if(!['number','find'].includes(c.scene.kind)||c.scene.back)return null;
-      kind=c.scene.kind;target=c.scene.app;detail=c.goal;
+      kind=c.scene.kind;target=c.scene.app;
+      // Bind the parsed local operation, including its limit and exact search text.
+      // Polite prefixes, punctuation and equivalent numerals do not change it.
+      detail=[c.scene.count,c.scene.needle||''];
     }else{
       if(!trusted||c.calls.length!==1)return null;
       var f=c.calls[0].function,a=jparse(f.arguments,null),goal=c.goal.trim();
-      if(!a||Array.isArray(a)||Object.keys(a).length!==1)return null;
+      if(!a||Array.isArray(a))return null;
+      if(f.name==='open'&&a.background===false)delete a.background;
+      if(Object.keys(a).length!==1)return null;
       if(f.name==='apps'&&c.lookup&&typeof a.query==='string'){
         kind='apps';target=a.query.trim();
         if(!goal.toLowerCase().includes(target.toLowerCase()))return null;
@@ -219,12 +225,19 @@
       }else return null;
     }
     if(!/^[\u3400-\u9fffA-Za-z0-9_.+ -]{2,60}$/.test(target))return null;
-    return {kind:kind,target:target,context:JSON.stringify([options.control,detail]),current:options.controlCurrent};
+    return {kind:kind,target:target,context:JSON.stringify([options.control,detail]),current:options.controlCurrent,
+      legacy:c.scene?JSON.stringify([options.control,c.goal]):''};
   }
   function permit(c,remember) {
     if(!c.scope||w.Chat.threadId()!==c.thread||!c.current()||!c.scope.current()||approvalMode(c.thread)!=='full')return '';
     try {
       var pkg=N.phoneRepeat(c.thread,c.scope.kind,c.scope.target,c.scope.context,remember);
+      if(!pkg&&!remember&&c.scope.legacy){
+        // Older builds hashed the literal request. Only use that exact receipt.
+        pkg=N.phoneRepeat(c.thread,c.scope.kind,c.scope.target,c.scope.legacy,false);
+        if(pkg)c.scope.context=c.scope.legacy;
+      }
+      c.scope.legacy='';
       return typeof pkg==='string'&& (c.scope.kind==='apps'?pkg==='apps':/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(pkg))?pkg:'';
     } catch(e){return '';}
   }
@@ -252,22 +265,31 @@
       '<span>手机审批</span><b>' + approvalLabel() + '</b>' + w.LingdaIcon('arrow') + '</button>';
   }
   function chooseApproval() {
-    if (!has('phoneChooseApproval') || !N.phoneChooseApproval(thread(),document.documentElement.dataset.theme==='dark')) toast('未更改审批，请在手机上点按重试');
+    var pending=st.confirm && st.confirm.round && st.boundThread===thread() ? st.confirm.id : '';
+    if (!has('phoneChooseApproval') || !N.phoneChooseApproval(thread(),document.documentElement.dataset.theme==='dark',pending)) toast('未更改审批，请在手机上点按重试');
   }
-  w.__phoneApprovalChanged = function(id) {
+  w.__phoneApprovalChanged = function(id,pending) {
     if (id !== thread()) return;
     var c=st.chat;
     if(!checkRepeat(c))return finish('本会话授权已撤回，后续操作已停止。','bad','user');
     if(c&&!c.begun&&c.scope)report();
     var label = approvalLabel();
     $$('[data-phone-approval] b',doc).forEach(function(b){ b.textContent = label; });
+    // Only the native picker can return the matching pending ID. Status polls
+    // and general policy notifications must never click a confirmation card.
+    if(pending && st.confirm && st.confirm.round && st.confirm.id===pending && st.boundThread===id){
+      var task=bTask();
+      if(task && task.active && !task.stopped && !task.paused && task.taskId===st.boundOwner &&
+          (task.approval==='task'||task.approval==='full'))decide('approved');
+    }
   };
   function bindConversation(id) {
     if (!has('phoneBindConversation')) return false;
     try {
       var owner = (bTask() || {}).taskId;
-      if (!id || !owner || !N.phoneBindConversation(id,owner)) return false;
+      if (!id || id!==thread() || !owner || !N.phoneBindConversation(id,owner)) return false;
       st.boundOwner = owner;
+      st.boundThread = id;
       return true;
     } catch (e) { return false; }
   }
@@ -547,7 +569,7 @@
         if(!bAvailable())throw new Error(PERMISSION_LOST);
         if(!checkRepeat(c))throw new Error('本会话授权已变更，后续操作已停止。');
         if(state&&state.stopped)throw new Error(stoppedText(state));
-        if(!state||!st.boundOwner||state.taskId!==st.boundOwner)
+        if(!state||!st.boundOwner||state.taskId!==st.boundOwner||st.boundThread!==thread())
           throw new Error('手机助手连接已中断，后续操作已停止。请检查无障碍服务和当前页面。');
         if(state.stopped||(has('phoneTaskCancelled')&&N.phoneTaskCancelled()))break;
         if(!state.paused){
@@ -820,7 +842,7 @@
       finish(stoppedText(state), 'bad', 'user');
       return true;
     }
-    if (!state || !st.boundOwner || state.taskId !== st.boundOwner) {
+    if (!state || !st.boundOwner || state.taskId !== st.boundOwner || st.boundThread !== thread()) {
       finish('本轮任务已结束，请重新发起。','bad');
       return true;
     }
@@ -1134,6 +1156,7 @@
       if (ts2) st.task = ts2;
     }
     st.boundOwner = 0;
+    st.boundThread = null;
     st.latestScreen = st.lastRead = st.lastFailure = st.goalMessage = null;
     st.steering = [];
     if (!c) st.messages = [];
@@ -1256,7 +1279,7 @@
       '<div class="pa-cf-hd"><b id="paCfT">' + esc(c.title) + '</b></div>' +
       (c.body ? '<p class="pa-cf-body">' + esc(c.body) + '</p>' : '') +
       (c.detail ? '<pre class="pa-cf-detail">' + esc(c.detail) + '</pre>' : '') +
-      (c.round ? approvalButton() + '<p class="pa-cf-tip">审批变更从下一步生效，当前操作仍需确认。</p>' : '') +
+      (c.round ? approvalButton() + '<p class="pa-cf-tip">选择 Full 或仅本轮并应用，即可继续这一步。</p>' : '') +
       '<div class="pa-cf-cd" aria-hidden="true"><i style="animation-duration:' + c.ttl + 'ms"></i></div>' +
       '<p class="pa-cf-tip">' + (c.handoff
         ? '最长 ' + (c.ttl / 60000) + ' 分钟不选，这条交还按超时作废（不会停掉本轮）。'
@@ -1801,6 +1824,7 @@
   }
   function close() {
     if (!layer || !st.opened) return false;
+    goalEdit=null;
     // P0-1：层要收了，先把确认卡结清 —— 回传 cancel 让原生那条 pending 立刻作废（绝不回调成「允许」），
     // 再把 body 上所有 .pa-cf-wrap 摘掉。层关了以后不许再有东西替用户点屏幕；
     // 之后新来的卡也只留在内存里（renderConfirm 判 st.opened），任务岛提示「等你确认」。
@@ -1864,9 +1888,10 @@
       var field=$('#paGoal',layer);
       if(!field || st.running)return;
       var samples={qq:'QQ 给「我的电脑」写草稿「稍后回复」',video:'打开哔哩哔哩，刷2条视频，每条停留5秒',game:'打开数字游戏，按屏幕提示点数字，连续完成三题。'};
+      goalEdit=null;
       field.value=samples[arg];field.focus();field.select();return;
     }
-    if (kind === 'act') { doAct(arg); return; }
+    if (kind === 'act') { doAct(arg,e); return; }
     if (kind === 'revoke-agent') { revokeAgentReturn(); return; }
     if (kind === 'relock') { setUnlock(arg, false); return; }
     if (kind === 'unban') {
@@ -1912,14 +1937,15 @@
     if (kind === 'draft-save') { acceptDraft(arg, readDraftForm()); return; }
     if (kind === 'draft-discard') { discardDraft(arg); return; }
   }
-  function doAct(a) {
+  function doAct(a,event) {
     if (a === 'close') close();
     else if (a === 'open') open();
     else if (a === 'dialog') { close(); w.Chat.open(); }
     else if (a === 'start') {
-      var goal = ($('#paGoal',layer) || {}).value || '';
+      var field = $('#paGoal',layer), goal = field && field.value || '';
       if (!goal.trim()) { toast('请先输入任务'); return; }
-      w.Chat.runGoal(goal, close);
+      var edited=goalEdit && goalEdit.field===field && goalEdit.text===goal && goalEdit.thread===thread();
+      w.Chat.runGoal(goal, close, edited ? event : null);
     }
     else if (a === 'stop') stop();
     else if (a === 'pause' && !st.lookupOnly && has('phonePause')) {
@@ -1942,7 +1968,10 @@
     var t = e.target;
     if (!t || !t.id) return;
     // P2-15：每个 input 事件都同步写盘会卡住输入，改成 300ms 防抖（close() / pagehide 时 flush）
-    if (t.id === 'paGoal') { st.goal = t.value; saveSoon(); return; }
+    if (t.id === 'paGoal') {
+      goalEdit=e.isTrusted ? {field:t,text:t.value,thread:thread()} : null;
+      st.goal = t.value; saveSoon(); return;
+    }
     if (t.id === 'paModel') { st.model = String(t.value || '').trim(); saveSoon(); return; }
     if (t.id === 'paAppQ' && st.sub && st.sub.kind === 'apps') {
       st.sub.q = t.value;

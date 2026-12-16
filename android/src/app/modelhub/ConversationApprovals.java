@@ -48,7 +48,7 @@ final class ConversationApprovals {
             if ("task".equals(choice)) {
                 if (!tasks.changeApproval(id,owner,choice)) return false;
             } else if ("ask".equals(choice) || "full".equals(choice)) {
-                tasks.changeApproval(id,tasks.taskId(),choice);
+                if (tasks.approvalFor(id)!=null && !tasks.changeApproval(id,owner,choice)) return false;
             } else return false;
             if ("full".equals(choice)) prefs.edit().putBoolean(id,true).apply();
             else clear(prefs,id);

@@ -28,7 +28,7 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
     }
 
     /**
-     * R4-P1-3：返回值只可能是 "once" / "task" / "cancel" / null，与 PhoneCore.askOverlay 的四态一一对应。
+     * 只有普通步骤可返回本轮、会话或重新核验授权的决定。
      * null = 悬浮层不可用（无权限 / 视图没挂上 / 正为截图让路 / 卡片画不出来）→ 工具层回落网页 confirmId。
      */
     @Override
@@ -51,7 +51,7 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
         }
         if (decision == null) return null;
         String d = decision.trim().toLowerCase(Locale.ROOT);
-        return "once".equals(d) || (canAllowRound && ("task".equals(d) || "full".equals(d))) || "cancel".equals(d) ? d : null;
+        return "once".equals(d) || (canAllowRound && ("task".equals(d) || "full".equals(d) || "approved".equals(d))) || "cancel".equals(d) ? d : null;
     }
 
     @Override

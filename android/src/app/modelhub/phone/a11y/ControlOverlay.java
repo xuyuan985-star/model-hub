@@ -201,19 +201,23 @@ public final class ControlOverlay {
     public void setWaived(boolean waived) {
         if (this.waived == waived) return;
         this.waived = waived;
+        Pending pending = pendingConfirm;
+        if (waived && pending != null && pending.ordinary && pending.resolve("approved")) {
+            post(() -> closeConfirm(pending));
+        }
         post(this::renderCapsule);
     }
 
     // ------------------------------------------------------------------ UserGate 面
 
-    /** 返回 "once" / "task" / "full" / "cancel"；悬浮卡画不出来或正为截图让路时返回 null（回落网页确认）。 */
+    /** "approved" 仅请求重新核验刚刚修改的普通步骤授权。无法显示悬浮卡时返回 null。 */
     public String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
         // R3-P1-3：截图隐藏期悬浮层不可用——确认卡会被拍进图里，也没法点；返回 null 让工具层回落网页 confirmId。
         if (captureHidden) return null;
         if (!available()) return null;
         if (Looper.myLooper() == Looper.getMainLooper()) return null;
 
-        final Pending pending = new Pending();
+        final Pending pending = new Pending(canAllowRound);
         Pending previous = pendingConfirm;
         pendingConfirm = pending;
         if (previous != null) previous.resolve("cancel");
@@ -833,6 +837,10 @@ public final class ControlOverlay {
             pending.resolve("cancel");
             return;
         }
+        if (canAllowRound && waived) {
+            pending.resolve("approved");
+            return;
+        }
         if (form == Form.CARD && !editing) collapseToCapsule();
         dismissConfirm();
         renderCapsule();
@@ -1305,6 +1313,8 @@ public final class ControlOverlay {
     }
 
     private static final class Pending {
+        final boolean ordinary;
+        Pending(boolean ordinary) { this.ordinary = ordinary; }
         private final CountDownLatch latch = new CountDownLatch(1);
         private volatile String value;
         private volatile boolean resolved;

@@ -1902,7 +1902,7 @@
       refreshActivity();
     };
   }
-  function submit(forceInject) {
+  function submit(forceInject, phoneEdit) {
     cancelVoiceInput();
     if (exampleThread) { toast('请先生成清单或取消本机整理'); return; }
     if (busy && (!forceInject || cfg.localId)) { toast('请先停止生成'); return; }
@@ -1995,7 +1995,9 @@
       studio.attach({model:accountChoice.model,prompt:text,requestId:ticket.id,route:route},s,studioSave(s));
       return;
     }
-    var control=!accountChoice&&typed&&!picture&&!callThread&&!cfg.localId&&features().tools?capabilityKey():'';
+    // A typed phone-panel command may reuse a phone receipt only. It cannot
+    // stand in for direct chat input for account services or media generation.
+    var control=!accountChoice&&(typed||phoneEdit)&&!picture&&!callThread&&!cfg.localId&&features().tools?capabilityKey():'';
     runTurn(s,ticket,control,accountChoice);
   }
   function livePaint() {
@@ -3433,7 +3435,7 @@
       offerText('rank',String(name).replace(/[\r\n]/g,' ').slice(0,100)+' 怎么样？结合灵搭榜单和价格，讲讲适合的场景和局限。');
     };
   };
-  Chat.runGoal = function(goal, leavePhone) {
+  Chat.runGoal = function(goal, leavePhone, phoneClick) {
     if(!goal.trim()||busy||callThread||exampleThread){
       toast('请先结束当前任务或本机整理');return false;
     }
@@ -3448,7 +3450,9 @@
       if (cfg.localId) showModels(); else showSettings();
       return false;
     }
-    submit(false);
+    var phoneEdit=phoneClick instanceof Event && phoneClick.isTrusted && phoneClick.type==='click' &&
+      phoneClick.target.closest('[data-pa="act:start"]') && cur()===s && inputEl.value.trim()===goal.trim();
+    submit(false,phoneEdit);
     return true;
   };
 
