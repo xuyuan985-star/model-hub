@@ -40,6 +40,8 @@
 -keep class app.modelhub.MainActivity { *; }
 -keep class app.modelhub.AgentWebActivity { *; }
 -keep class app.modelhub.AgentAccService { *; }
+-keep class app.modelhub.UpdateInstall { *; }
+-keep class app.modelhub.UpdateInstall$Result { *; }
 -keep class app.modelhub.ApkTransferService { *; }
 -keep class app.modelhub.ApkProvider { *; }
 

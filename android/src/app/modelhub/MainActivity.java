@@ -114,6 +114,23 @@ public class MainActivity extends Activity {
     private WebView web;
     private Store store;
     private CardSaveNative cardSave;
+    private volatile AccountClient accountClient;
+    private final java.util.concurrent.atomic.AtomicBoolean accountBusy = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private AccountClient accountService() {
+        if (cardSave != null || !"app.modelhub".equals(getPackageName())) return null;
+        try (java.io.BufferedReader file = new java.io.BufferedReader(new java.io.InputStreamReader(
+                getAssets().open("account-origin.txt"), java.nio.charset.StandardCharsets.US_ASCII))) {
+            String origin = file.readLine();
+            if (file.readLine() != null) return null;
+            return new AccountClient(origin, new AccountClient.Session() {
+                public String read() { return store.loadAccountSession(); }
+                public boolean write(String value) { return store.saveAccountSession(value); }
+            });
+        } catch (java.io.IOException | IllegalArgumentException missing) {
+            return null;
+        }
+    }
     private Http http;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private long lastBack = 0;
@@ -159,6 +176,7 @@ public class MainActivity extends Activity {
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         cardSave = CardSaveNative.attach(this, web, store);
+        accountClient = accountService();
         web.addJavascriptInterface(new app.modelhub.llm.LlmBridge(this), "NativeLlm");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -585,6 +603,7 @@ public class MainActivity extends Activity {
         if (runtime != null) runtime.close();
         // P2-14：先让后台回调停下来（webDead 挡住所有 js()），再拆 WebView
         webDead = true;
+        if (accountClient != null) accountClient.close();
         PhoneTaskService.end(this);
         clearAgentReturnAllowed();
         pool.shutdownNow();
@@ -666,6 +685,30 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
+        @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
+
+        @JavascriptInterface public boolean accountRequest(final int id, final String op, final String raw) {
+            final AccountClient client = accountClient;
+            if (client == null || webDead || id <= 0 || raw == null || raw.length() > 2048 ||
+                    op == null || !op.matches("status|register|login|logout") ||
+                    !accountBusy.compareAndSet(false,true)) return false;
+            try {
+                pool.execute(() -> {
+                    String result;
+                    try { result = client.run(op, raw); }
+                    finally { accountBusy.set(false); }
+                    if (client == accountClient) {
+                        js("window.__accountDone&&window.__accountDone(" + id + "," + JSONObject.quote(result) + ")");
+                    }
+                });
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                accountBusy.set(false);
+                return false;
+            }
+        }
+
         @JavascriptInterface public void mediaDisplay(final boolean open, final boolean rotate) {
             runOnUiThread(() -> showMedia(open, rotate));
         }
@@ -1438,7 +1481,9 @@ public class MainActivity extends Activity {
                 return false;
             }
             phoneApprovals().edit().clear().apply();
+            if (accountClient != null) accountClient.close();
             store.clearAll();
+            accountClient = accountService();
             return true;
         }
 

@@ -217,7 +217,7 @@
           }
         }
         if (d) confirmSheet('删除这个密钥？', '删除', function () { U.removeAccount(d); delete pingState[d]; render(); toast('已删除'); });
-        if (e.target.id === 'add') addKeySheet();
+        if (e.target.closest('button#add')) addKeySheet();
         if (e.target.id === 'all') {
           U.accounts.reduce(function (p, a) { return p.then(function () { return U.refreshAccount(a.id); }); }, Promise.resolve())
             .then(function () { render(); toast('已全部查询'); });
@@ -523,7 +523,7 @@
         '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
         '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
         '</small></span></button>' +
-        '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : '登录 / 注册') + '</button></section>' +
+        '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : w.RegistrationPage.label()) + '</button></section>' +
         '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
         (w.CardBackup&&w.CardBackup.openPoints?action('minePoints','rank','积分与用量'):'')+

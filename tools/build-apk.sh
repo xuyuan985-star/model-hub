@@ -52,6 +52,9 @@ echo "[1/6] 编译资源"
 
 echo "[2/6] 复制网页文件"
 mkdir -p "$B/assets/web"
+if [[ -n "${LINGDA_ACCOUNT_ORIGIN:-}" ]]; then
+  "$PY" tools/stage-account.py "$B/assets"
+fi
 cp -r web/index.html web/css web/js web/seed web/assets web/vendor "$B/assets/web/"
 
 # ---------- 随包预置端侧模型（t52）----------
@@ -128,10 +131,7 @@ if [ -d "$B/classes/com" ]; then JAR_PKGS="app com"; else JAR_PKGS="app"; fi
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
 "$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$AJAR" \
   --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar" "${READER_JARS[@]}"
-grep -Fxq 'app.modelhub.ApkTransferService -> app.modelhub.ApkTransferService:' "$B/mapping.txt" || {
-  echo "Update service name differs from AndroidManifest after R8" >&2
-  exit 1
-}
+"$PY" tools/check-manifest-classes.py "$(cygpath -w "$B/mapping.txt")"
 (cd "$B" && "$BT/aapt.exe" add base.apk classes.dex >/dev/null)
 
 echo "[5/6] 修正路径、对齐并签名"

@@ -21,14 +21,18 @@ def derive(password, salt):
     return hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, ROUNDS)
 
 
-def credentials(account, password):
-    if not (isinstance(account, str) and ACCOUNT.fullmatch(account) and
+def credentials(account, password, pattern=ACCOUNT):
+    if not (isinstance(account, str) and pattern.fullmatch(account) and
             isinstance(password, str) and 12 <= len(password) <= 128 and
             password.isprintable() and password.strip()):
         raise Problem(400, 'invalid_login_format')
 
 
 class Vault(Features):
+    application_id = APP_ID
+    account_pattern = ACCOUNT
+    terms_version = TERMS_VERSION
+
     def __init__(self, path, ttl=1800, clock=time.time):
         self.path, self.ttl, self.clock = path, ttl, clock
 
@@ -49,14 +53,14 @@ class Vault(Features):
         with self.connection(write=True) as db:
             version = db.execute('PRAGMA user_version').fetchone()[0]
             owner = db.execute('PRAGMA application_id').fetchone()[0]
-            if version and owner != APP_ID:
-                raise RuntimeError('Database is not a Lingda test card vault')
+            if version and owner != self.application_id:
+                raise RuntimeError('Database belongs to a different service')
             if version not in (0, DB_VERSION):
                 raise RuntimeError('Unsupported card database version')
             if not version:
                 if owner or db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
                     raise RuntimeError('Refusing to initialize a nonempty database')
-                db.execute('PRAGMA application_id='+str(APP_ID))
+                db.execute('PRAGMA application_id='+str(self.application_id))
                 db.execute('''CREATE TABLE accounts(
                   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, salt BLOB NOT NULL,
                   verifier BLOB NOT NULL, generation INTEGER NOT NULL DEFAULT 1)''')
@@ -73,7 +77,7 @@ class Vault(Features):
             cleanup(db, int(self.clock()))
 
     def create(self, account, password, invitation=None, *, nickname=None):
-        credentials(account, password)
+        credentials(account, password, self.account_pattern)
         code = None if invitation is None else invite_key(invitation)
         # Avoid expensive password hashing for absent invites. Consumption still happens
         # inside the same write transaction as account creation and issuing the session.
@@ -95,7 +99,7 @@ class Vault(Features):
             except sqlite3.IntegrityError:
                 raise Problem(409, 'account_exists') from None
             db.execute('INSERT INTO account_info(owner,created,nickname,terms_version) VALUES(?,?,?,?)',
-                       (owner, now, nickname, TERMS_VERSION if code is not None else None))
+                       (owner, now, nickname, self.terms_version if code is not None else None))
             if code is not None:
                 return self._session(db, owner, account)
 
@@ -106,16 +110,16 @@ class Vault(Features):
         fields = {'account', 'nickname', 'password', 'invite', 'termsVersion'}
         if type(params) is not dict or set(params) != fields:
             raise Problem(400, 'invalid_registration')
-        if params['termsVersion'] != TERMS_VERSION:
+        if params['termsVersion'] != self.terms_version:
             raise Problem(400, 'terms_required')
-        if not isinstance(params['account'], str) or not ACCOUNT.fullmatch(params['account']):
+        if not isinstance(params['account'], str) or not self.account_pattern.fullmatch(params['account']):
             raise Problem(400, 'invalid_account')
         nickname = params['nickname']
         if (not isinstance(nickname, str) or not 1 <= len(nickname) <= 24 or
                 nickname != nickname.strip() or not nickname.isprintable()):
             raise Problem(400, 'invalid_nickname')
         try:
-            credentials(params['account'], params['password'])
+            credentials(params['account'], params['password'], self.account_pattern)
         except Problem:
             raise Problem(400, 'invalid_password') from None
         invite_key(params['invite'])  # null is never a privileged CLI request.
@@ -138,7 +142,7 @@ class Vault(Features):
             db.execute('DELETE FROM sessions WHERE owner=(SELECT id FROM accounts WHERE name=?)', (account,))
 
     def login(self, account, password):
-        credentials(account, password)
+        credentials(account, password, self.account_pattern)
         with self.connection() as db:
             row = db.execute('SELECT * FROM accounts WHERE name=?', (account,)).fetchone()
         proof = derive(password, row['salt'] if row else bytes(16))

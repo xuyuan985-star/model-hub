@@ -31,7 +31,7 @@ class LocalServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = os.name != 'nt'
     request_queue_size = 8
 
-    def __init__(self, vault, port=PORT, tls=None, *, points=None, assignments=None):
+    def __init__(self, vault, port=PORT, tls=None, *, points=None, assignments=None, handler=None):
         self.vault, self.tls = vault, tls
         if points is not None and points.vault is not vault:
             raise ValueError('Use the dedicated synthetic points vault')
@@ -43,7 +43,7 @@ class LocalServer(http.server.ThreadingHTTPServer):
         self.buckets = {}
         self.lock = threading.Lock()
         self.next_clean = 0
-        super().__init__((HOST, port), API)
+        super().__init__((HOST, port), handler or API)
 
     def limit(self, kind, maximum, period=60):
         with self.lock:
@@ -219,9 +219,9 @@ def tls_context(cert, key):
 
 
 @contextlib.contextmanager
-def running(vault, port=0, tls=None, *, points=None, assignments=None):
+def running(vault, port=0, tls=None, *, points=None, assignments=None, handler=None):
     """Used by integration tests with a disposable database and an OS-assigned port."""
-    with LocalServer(vault, port, tls, points=points, assignments=assignments) as server:
+    with LocalServer(vault, port, tls, points=points, assignments=assignments, handler=handler) as server:
         thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05})
         thread.start()
         try:

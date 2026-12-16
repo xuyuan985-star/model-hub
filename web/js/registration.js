@@ -2,6 +2,8 @@
 (function (w) {
   'use strict';
   var VERSION = 'test-terms-v1';
+  var ACCOUNT_VERSION = 'account-v1', accountName = /^[a-z][a-z0-9_-]{3,23}$/;
+  var nameTip = '4–24 位，小写字母开头，可含数字、_ 和 -';
   var fields = [
     ['account','账号名','text','next'], ['nickname','账号昵称','text','next'],
     ['password','账号密码','password','next'], ['invite','邀请码','text','done']
@@ -56,7 +58,7 @@
   function hideLabBar(flag) {
     try { if (w.LabNative && w.LabNative.registrationPage) w.LabNative.registrationPage(flag); } catch (_) {}
   }
-  function open(origin,termsText,send) {
+  function open(origin,termsText,send,publicAccount) {
     var view=page('register','注册灵搭账号','<form autocomplete="off" novalidate>'+
       '<div class="rg-fields">'+fields.map(field).join('')+'</div>'+
       '<div class="rg-actions"><button type="submit" class="rg-submit" data-register aria-describedby="rg-err-submit">注册</button>'+
@@ -70,6 +72,13 @@
     var width=w.innerWidth, baseline=height, keyboard=false, imeJustClosed=false;
     var refs=form.elements;
     var unavailable=typeof send!=='function';
+    if (publicAccount && !unavailable) {
+      refs.account.maxLength=24;
+      refs.invite.maxLength=35;
+      refs.account.setAttribute('aria-describedby','rg-name-tip rg-err-account');
+      refs.account.closest('.rg-field').insertAdjacentHTML('beforeend','<small class="rg-help" id="rg-name-tip">'+nameTip+'</small>');
+      refs.password.closest('.rg-field').insertAdjacentHTML('beforeend','<small class="rg-help">密码需 12 至 128 个可见字符</small>');
+    }
     if (unavailable) {
       // A route can be shown without exposing an unprovisioned password form.
       fields.forEach(function(f){refs[f[0]].disabled=true;});
@@ -148,13 +157,15 @@
       if (closed || unavailable) return;
       lock(false);
       var e=Object.prototype.hasOwnProperty.call(failures,code)?failures[code]:['submit','注册未完成，请稍后再试'];
+      if (publicAccount && code==='invalid_account') e=['account',nameTip];
+      if (publicAccount && code==='storage') e=['submit','账号已创建，但未保存登录状态。请返回登录'];
       if (e[0]==='terms') refs.terms.checked=false;
       fail(e[0],e[1]);
     }
     function validate(){
       var a=refs.account.value.trim(), n=refs.nickname.value.trim(), p=refs.password.value, inv=refs.invite.value.trim();
       if (!a) return fail('account','请输入账号名');
-      if (!/^test-[a-z0-9][a-z0-9-]{1,23}$/.test(a)) return rejected('invalid_account');
+      if (!(publicAccount?accountName:/^test-[a-z0-9][a-z0-9-]{1,23}$/).test(a)) return rejected('invalid_account');
       if (!n) return fail('nickname','请输入账号昵称');
       if (Array.from(n).length>24 || /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e]/.test(n)) return rejected('invalid_nickname');
       if (!p) return fail('password','请输入账号密码');
@@ -162,7 +173,7 @@
       if (!inv) return fail('invite','请输入邀请码');
       if (!/^LD-[a-f0-9]{32}$/.test(inv)) return rejected('invalid_invite');
       if (!refs.terms.checked) return rejected('terms_required');
-      return {account:a,nickname:n,password:p,invite:inv,termsVersion:VERSION};
+      return {account:a,nickname:n,password:p,invite:inv,termsVersion:publicAccount?ACCOUNT_VERSION:VERSION};
     }
     form.onfocusin=function(){imeJustClosed=false;};
     form.oninput=function(e){
@@ -195,53 +206,184 @@
     focus(view.querySelector('h1'));
     return {back:back,finish:finish,rejected:rejected,active:function(){return !closed;}};
   }
-  // The signed public app can expose the account entry before a service has been
-  // provisioned. This route has no transport, no storage and no native bridge.
-  var leaveAccount=null;
+  var leaveAccount=null, sequence=0, waiting=null;
+  function configured() {
+    try { return w.Native.accountConfigured()===true; } catch (_) { return false; }
+  }
+  function saved() {
+    try { return configured() && w.Native.accountSaved()===true; } catch (_) { return false; }
+  }
+  function label() { return saved()?'我的账号':'登录 / 注册'; }
   function localTerms() {
     return '<h2>账号服务</h2><p>本版本尚未接入账号服务，无法注册或登录。此页不接收账号、密码或邀请码，也不会创建本地账号。</p>'+
       '<h2>数据与选择</h2><p>查看本页不会上传聊天、模型密钥或游戏存档，不会开启在线统计。返回后可以继续使用本机功能。</p>';
   }
+  function accountTerms() {
+    return '<h2>灵搭账号使用说明</h2><p>注册需要有效的一次性邀请码。请使用自己的账号和独立密码，妥善保管凭据，昵称不要包含私人信息。</p>'+
+      '<h2>账号数据</h2><p>账号服务在中国香港处理注册和登录请求，保存账号名、昵称、注册时间、条款版本、加盐的密码验证值和会话验证信息。密码和邀请码通过 HTTPS 传输，不保存明文。</p>'+
+      '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
+      '<h2>隐私</h2><p>账号登录不会上传聊天、模型密钥或游戏存档，也不会开启在线统计。不同账号在同一安装中共用本机内容。退出账号不会清除这些内容。</p>'+
+      '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
+  }
+  var reasons={
+    certificate:'无法验证服务器证书，请检查系统时间或稍后重试',
+    incompatible:'账号服务版本不匹配，请检查应用更新',
+    offline:'无法连接账号服务，请检查网络后重试',
+    invalid_login:'账号或密码不正确，或账号暂不可用',
+    slow_down:'操作频繁，请稍后再试',
+    storage:'无法保存登录状态，请检查设备存储后重试',
+    locked:'无法读取已有登录，请解锁设备后重试，或退出本机登录',
+    refresh:'登录状态已变化，请重新进入账号页'
+  };
+  w.__accountDone=function(id,raw){
+    if (!waiting || waiting.id!==id) return;
+    var done=waiting.done, result;
+    clearTimeout(waiting.timer); waiting=null;
+    try { result=JSON.parse(raw); } catch (_) {}
+    done(result||{error:'offline'});
+  };
+  function request(op,data,done){
+    if(waiting) return done({error:'slow_down'});
+    var id=++sequence;
+    waiting={id:id,done:done,timer:setTimeout(function(){w.__accountDone(id,'{}');},22000)};
+    try {
+      if(w.Native.accountRequest(id,op,JSON.stringify(data))===false)
+        w.__accountDone(id,'{"error":"slow_down"}');
+    } catch(_){w.__accountDone(id,'{"error":"offline"}');}
+  }
   function showAccount() {
     if (leaveAccount) return;
-    var root=document.getElementById('app'), signup=null;
+    var root=document.getElementById('app'), signup=null, enabled=configured(), busy=false, checking=false, closed=false;
     var hidden=root.getAttribute('aria-hidden'), wasInert=root.hasAttribute('inert');
     var view=page('login','登录灵搭',
       '<div class="rg-login">'+
         '<p class="rg-status" role="status">账号服务尚未接入，可继续离线使用</p>'+
-        '<div class="rg-fields">'+field(fields[0])+field(fields[2])+'</div>'+
-        '<div class="rg-actions"><button class="rg-submit" type="button" disabled>登录</button></div>'+
+        '<form autocomplete="off" novalidate><div class="rg-fields">'+field(fields[0])+field(fields[2])+'</div>'+
+        '<div class="rg-actions"><button class="rg-submit" type="submit" disabled>登录</button></div></form>'+
         '<button class="rg-invite" type="button" data-card-op="signUp">邀请码注册</button>'+
+        '<div class="rg-profile" hidden><b></b><span></span></div>'+
+        '<button type="button" class="rg-invite" data-retry hidden>重新连接</button>'+
+        '<button type="button" class="rg-submit" data-logout hidden>退出登录</button>'+
       '</div>');
-    view.querySelectorAll('input').forEach(function(input){input.disabled=true;});
+    var form=view.querySelector('form'), login=form.querySelector('button'), refs=form.elements;
+    var status=view.querySelector('.rg-status'), register=view.querySelector('[data-card-op=signUp]');
+    var profile=view.querySelector('.rg-profile'), logout=view.querySelector('[data-logout]'), retry=view.querySelector('[data-retry]');
+    function message(text,error) {
+      status.textContent=text;
+      status.toggleAttribute('data-error',!!error);
+    }
+    function lock(value) {
+      busy=value;
+      login.disabled=refs.account.disabled=refs.password.disabled=value||!enabled;
+      register.disabled=logout.disabled=retry.disabled=value;
+      view.setAttribute('aria-busy',String(value));
+    }
+    function render(result) {
+      if (closed) return;
+      lock(false);
+      var active=result.ok && !!result.account, failed=!result.ok;
+      form.hidden=register.hidden=!!active || failed;
+      profile.hidden=!active;
+      retry.hidden=!failed;
+      logout.hidden=!active && !(failed && saved());
+      logout.textContent=failed?'退出本机登录':'退出登录';
+      view.querySelector('h1').textContent=active?'我的账号':'登录灵搭';
+      view.setAttribute('aria-label',view.querySelector('h1').textContent);
+      profile.querySelector('b').textContent=active?result.nickname:'';
+      profile.querySelector('span').textContent=active?'@'+result.account:'';
+      refs.password.value='';
+      if (active) {
+        refs.account.value='';
+        message('已登录 · 聊天和游戏存档仍保存在本机');
+      } else if (failed) message(reasons[result.error]||reasons.offline,true);
+      else if (result.expired) message('登录已失效，请重新登录');
+      else if (result.localOnly) message('已退出本机，服务器会话未确认撤销',true);
+      else message(result.signedOut?'已退出登录':'使用灵搭账号登录');
+      var trigger=document.getElementById('mineAccount');
+      if (trigger) trigger.textContent=label();
+    }
+    function refresh(){
+      if (!enabled || busy || closed) return;
+      checking=true; lock(true); message('正在检查登录状态…');
+      request('status',{},function(r){checking=false;render(r);});
+    }
     function close() {
+      if (closed) return;
+      closed=true;
       if (signup && signup.active()) signup.finish();
+      refs.account.value=refs.password.value='';
       leaveAccount=null;
       view.remove();
       if (!wasInert) root.removeAttribute('inert');
       if (hidden==null) root.removeAttribute('aria-hidden'); else root.setAttribute('aria-hidden',hidden);
       document.removeEventListener('keydown',keys);
+      document.removeEventListener('visibilitychange',resume);
       w.removeEventListener('pagehide',close);
       var trigger=document.getElementById('mineAccount');
       if (trigger) focus(trigger);
     }
+    function resume(){
+      if (!document.hidden && !profile.hidden) refresh();
+    }
     function back() {
       if (signup && signup.active()) return signup.back();
-      close();
+      if (!busy || checking) close();
       return true;
     }
     function keys(e) {
       if (e.key==='Escape') { e.preventDefault(); e.stopPropagation(); back(); }
     }
     leaveAccount=back;
+    lock(false);
     view.querySelector('[data-rg-back]').onclick=back;
-    view.querySelector('[data-card-op=signUp]').onclick=function(){signup=open(view,localTerms,null);};
+    form.onsubmit=function(e){
+      e.preventDefault();
+      if (!enabled || busy || closed || form.hidden || (signup && signup.active())) return;
+      var name=refs.account.value.trim(), password=refs.password.value;
+      if (!accountName.test(name)) { message(nameTip,true); focus(refs.account); return; }
+      if (!password || Array.from(password).length>128) { message('请检查账号密码',true); focus(refs.password); return; }
+      lock(true); message('正在登录…');
+      request('login',{account:name,password:password},function(r){
+        if(closed) return;
+        if (r.ok && r.account) return render(r);
+        lock(false); refs.password.value='';
+        message(reasons[r.error]||'登录未完成，请稍后重试',true);
+        focus(refs.password);
+      });
+    };
+    register.onclick=function(){
+      if (busy || closed || register.hidden) return;
+      refs.password.value='';
+      signup=open(view,enabled?accountTerms:localTerms,enabled?function(data){
+        request('register',data,function(r){
+          if (closed || !signup.active()) return;
+          if (!r.ok || !r.account) return signup.rejected(r.error||'offline');
+          signup.finish(); render(r);
+          focus(view.querySelector('h1'));
+        });
+      }:null,enabled);
+    };
+    logout.onclick=function(){
+      if (busy || closed || !enabled || logout.hidden) return;
+      lock(true); message('正在退出…');
+      request('logout',{},function(r){
+        if(r.ok) r.signedOut=true;
+        render(r);
+        if(r.localOnly) {
+          form.hidden=register.hidden=true;
+          retry.hidden=false;
+        }
+      });
+    };
+    retry.onclick=refresh;
     document.body.appendChild(view);
     focus(view.querySelector('h1'));
     root.setAttribute('inert','');
     root.setAttribute('aria-hidden','true');
     document.addEventListener('keydown',keys);
+    document.addEventListener('visibilitychange',resume);
     w.addEventListener('pagehide',close);
+    refresh();
   }
-  w.RegistrationPage={open:open,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
+  w.RegistrationPage={open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
 })(window);

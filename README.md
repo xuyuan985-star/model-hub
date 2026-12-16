@@ -14,7 +14,7 @@
 
 - [AI 工作](docs/work-1.1.8.md) 支持分别选择文字、生图和视频服务，明确提出创作请求后可在当前会话跟踪进度。
 - [增量更新](docs/apk-delta.md) 支持断点续传、后台下载与安装前校验。匹配的增量可能使用移动数据。完整包只在用户选择后下载。
-- [私有存档与账号试验](docs/card-cloud-1.1.8.md) 与 [本机管理页](card_service/README.md) 使用独立测试配置，常规安装不自动连接。
+- [邀请制账号接入](card_service/ACCOUNT.md) 支持在构建时指定 HTTPS 地址，未配置时保持离线。原有[私有存档试验](docs/card-cloud-1.1.8.md)与[本机管理页](card_service/README.md)继续使用独立测试库。
 
 ## 页面与离线数据
 

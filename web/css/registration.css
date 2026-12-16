@@ -46,6 +46,14 @@
 .registration-page .rg-invite{display:block;min-height:48px;margin:8px auto 0;padding:0 14px;
   font:600 15px/1.45 var(--sans);color:var(--rg-blue)}
 .registration-page .rg-invite:active{opacity:.72}
+.registration-page .rg-help{display:block;color:var(--rg-caption);font-size:12px;margin:4px 4px 0}
+.registration-page .rg-profile{padding:22px 16px;border-radius:16px;background:var(--rg-fill);text-align:center;overflow-wrap:anywhere}
+.registration-page .rg-profile b{display:block;font-size:22px}
+.registration-page .rg-profile span{color:var(--rg-caption);font-size:14px}
+.registration-page .rg-login [hidden]{display:none}
+.registration-page .rg-login form{margin:0}
+.registration-page .rg-status[data-error]{color:var(--bad)}
+.registration-page [data-logout]{margin-top:22px}
 .registration-page .rg-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--rg-gap)}
 .registration-page .rg-control{position:relative;height:var(--rg-row)}
 .registration-page .rg-control input{

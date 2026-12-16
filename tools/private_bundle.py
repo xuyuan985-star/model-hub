@@ -37,7 +37,7 @@ def verify(package, contents, release, suites):
     with tempfile.TemporaryDirectory(prefix='private-package-check-') as tmp:
         target = Path(tmp)/release
         target.mkdir()
-        with tarfile.open(fileobj=io.BytesIO(package), mode='r:gz') as tar:
+        with tarfile.open(fileobj=io.BytesIO(package), mode='r:*') as tar:
             if sorted(tar.getnames()) != sorted(release+'/'+k for k in contents):
                 raise ValueError('Package contains missing or extra paths')
             for name, data in contents.items():
@@ -54,13 +54,25 @@ def verify(package, contents, release, suites):
 def package(release,paths,suites,description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--cloud-assistant', action='store_true',
+                        help='Produce a .tar.xz for manual Cloud Assistant upload (24 KiB maximum)')
     opts = parser.parse_args()
     blob, files = make_bundle(release,paths)
     if make_bundle(release,paths)[0] != blob:
         raise RuntimeError('Non-reproducible bundle')
+    suffix = '.tar.gz'
+    if opts.cloud_assistant:
+        import lzma
+        raw = gzip.decompress(blob)
+        blob = lzma.compress(raw, preset=9)
+        if len(blob) > 24 * 1024:
+            parser.error('Compressed archive exceeds the 24 KiB Cloud Assistant limit')
+        if lzma.decompress(blob) != raw:
+            raise ValueError('XZ round trip changed the tar archive')
+        suffix = '.tar.xz'
     verify(blob, files, release, suites)
     opts.out.mkdir(parents=True, exist_ok=True)
-    archive = opts.out/(release+'-'+sha(files['SHA256SUMS'])[:12]+'.tar.gz')
+    archive = opts.out/(release+'-'+sha(files['SHA256SUMS'])[:12]+suffix)
     if archive.exists() and archive.read_bytes()!=blob:
         raise FileExistsError('Use a separate output directory')
     if not archive.exists():
@@ -73,5 +85,5 @@ def package(release,paths,suites,description):
     if not sidecar.exists():
         with sidecar.open('xb') as stream:
             stream.write(receipt.encode('ascii'))
-    print('PASS deterministic gzip and tar contents')
+    print('PASS verified XZ and tar contents' if opts.cloud_assistant else 'PASS deterministic gzip and tar contents')
     print(receipt.strip())

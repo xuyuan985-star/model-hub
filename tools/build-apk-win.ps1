@@ -104,6 +104,11 @@ Write-Host "[1/6] Compiling Android res..."
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 Write-Host "[2/6] Staging web assets..."
+if ($env:LINGDA_ACCOUNT_ORIGIN) {
+  if ($TrialInput) { throw 'Account origin is only for the public app' }
+  & $PY "$ROOT\tools\stage-account.py" "$B\assets"
+  if ($LASTEXITCODE) { throw 'Account origin rejected' }
+}
 foreach ($item in @("index.html", "css", "js", "seed", "assets", "vendor")) {
   Copy-Item -Path "$ROOT\web\$item" -Destination "$B\assets\web\$item" -Recurse -Force
 }
@@ -186,9 +191,8 @@ Pop-Location
 & "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.R8 --release --min-api 24 --lib $AJAR `
   --pg-conf "$ROOT\android\proguard-rules.pro" --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar" @readerJars
 if ($LASTEXITCODE -ne 0) { throw "R8 failed" }
-if (-not (Select-String -LiteralPath "$B\mapping.txt" -SimpleMatch 'app.modelhub.ApkTransferService -> app.modelhub.ApkTransferService:' -Quiet)) {
-  throw "Update service name differs from AndroidManifest after R8"
-}
+& $PY "$ROOT\tools\check-manifest-classes.py" "$B\mapping.txt"
+if ($LASTEXITCODE -ne 0) { throw "R8 manifest check failed" }
 
 Write-Host "[5/6] Adding native libs, fixing slash paths (STORED for resources.arsc / .png / .so), and zipaligning..."
 # 端侧模型原生库：aapt add 默认把 .so 压成 DEFLATE，下一步 fix-apk-paths.py 统一改成 STORED。

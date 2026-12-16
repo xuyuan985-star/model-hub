@@ -204,8 +204,25 @@ public class Store implements CardRestore.Files {
     }
 
     public boolean setSecret(String id, String value) {
+        return encryptPreference("s_" + id, value);
+    }
+
+    // Separate namespace from all WebView service keys and HTTP template substitutions.
+    synchronized boolean saveAccountSession(String value) {
+        return encryptPreference("account_session_v1", value);
+    }
+
+    synchronized String loadAccountSession() {
+        String value = decryptPreference("account_session_v1");
+        // Keep an unreadable credential distinct from a signed-out device.
+        return value == null && hasAccountSession() ? "" : value;
+    }
+
+    boolean hasAccountSession() { return prefs.contains("account_session_v1"); }
+
+    private boolean encryptPreference(String name, String value) {
         try {
-            if (value == null || value.isEmpty()) return deleteSecret(id);
+            if (value == null || value.isEmpty()) return prefs.edit().remove(name).commit();
             // 新写入一律走 v2（设备已解锁才可用）；v2 建不出来就退回旧别名，绝不丢密钥
             String alias = KEY_ALIAS_V2;
             SecretKey k;
@@ -222,7 +239,7 @@ public class Store implements CardRestore.Files {
             String iv = Base64.encodeToString(c.getIV(), Base64.NO_WRAP);
             String body = Base64.encodeToString(ct, Base64.NO_WRAP);
             String stored = KEY_ALIAS_V2.equals(alias) ? V2_TAG + ":" + iv + ":" + body : iv + ":" + body;
-            return prefs.edit().putString("s_" + id, stored).commit();
+            return prefs.edit().putString(name, stored).commit();
         } catch (Exception e) {
             warn("Store setSecret: " + e);
             return false;
@@ -230,8 +247,12 @@ public class Store implements CardRestore.Files {
     }
 
     public String getSecret(String id) {
+        return decryptPreference("s_" + id);
+    }
+
+    private String decryptPreference(String name) {
         try {
-            String s = prefs.getString("s_" + id, null);
+            String s = prefs.getString(name, null);
             if (s == null) return null;
             String[] p = s.split(":");
             // 旧格式 <iv>:<ct> 用旧别名；新格式 v2:<iv>:<ct> 用 v2 别名。两种都能读。
