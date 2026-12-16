@@ -1719,3 +1719,59 @@ body.p2-open { overflow: hidden; }
   85% { opacity: 0.9; }
   100% { transform: translate3d(-66px, 145px, 0) rotate(28deg); opacity: 0; }
 }
+
+/* ==================== 双难度选择器 & 困难深渊绯月视觉氛围 ==================== */
+.p2-diff-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.p2-diff-card {
+  text-align: left;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(203, 189, 226, 0.28);
+  background: rgba(24, 16, 48, 0.72);
+  color: var(--p2-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.p2-diff-card b { font-size: 13px; color: #e9d5ff; }
+.p2-diff-card span { font-size: 10px; line-height: 1.4; color: var(--p2-ink2); }
+.p2-diff-card.on {
+  border-color: #f472b6;
+  background: linear-gradient(145deg, rgba(88, 28, 135, 0.72), rgba(46, 16, 101, 0.88));
+  box-shadow: 0 0 14px rgba(244, 114, 182, 0.35);
+}
+.p2-diff-card.hard b { color: #fda4af; }
+.p2-diff-card.hard.on {
+  border-color: #fb7185;
+  background: linear-gradient(145deg, rgba(136, 19, 55, 0.80), rgba(59, 7, 100, 0.90));
+  box-shadow: 0 0 16px rgba(251, 113, 133, 0.45);
+}
+.p2-diff-card.locked { opacity: 0.62; }
+.p2-diff-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(99, 102, 241, 0.32);
+  border: 1px solid rgba(165, 180, 252, 0.55);
+  color: #e0e7ff;
+  margin-right: 4px;
+}
+.p2-diff-badge.hard {
+  background: rgba(190, 18, 60, 0.55);
+  border-color: #fb7185;
+  color: #ffe4e6;
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.45);
+}
+.p2-hud.is-hard,
+.p2-foe.is-hard {
+  border-color: rgba(251, 113, 133, 0.65) !important;
+  box-shadow: 0 0 16px rgba(225, 29, 72, 0.24);
+}

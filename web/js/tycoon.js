@@ -1282,8 +1282,8 @@
       var cSt = getCitadelStats();
       if (!S.unlockedDist.citadel) {
         title = '💎 解锁终局秘境 · 星钻秘境';
-        detail = cUl.ready ? '条件已达标 · 点击开启 ›' : ('双子塔Lv.' + cUl.towerLv + '/' + cUl.reqTowerLv + ' · 满级奇观 ' + cUl.maxWonders + '/4');
-        progress = (Math.min(1, cUl.towerLv / cUl.reqTowerLv) + cUl.maxWonders / 4) / 2;
+        detail = cUl.ready ? '三项条件已达标 · 点击开启 ›' : ('双子塔' + cUl.towerLv + '/' + cUl.reqTowerLv + ' · 奇观' + cUl.maxWonders + '/4 · 困难夜巡' + (cUl.hardCleared ? '✓' : '0/1'));
+        progress = (Math.min(1, cUl.towerLv / cUl.reqTowerLv) + cUl.maxWonders / 4 + (cUl.hardCleared ? 1 : 0)) / 3;
       } else if (!cSt.done) {
         title = '🔨 建造星核星钻圣塔 · 阶段 ' + cSt.stageIdx + '/5';
         detail = '已投 ' + (cSt.pct * 100).toFixed(1) + '% ›';
@@ -2240,7 +2240,7 @@
     return h;
   }
 
-  // 6) 商会委托室
+  // 6) 商会委托室（支持 shop_lv 指定旗舰店 & count_lv 全街达标家数 & goldSec 动态平衡赏金，杜绝跳关刷钱！）
   function questProg(q) {
     if (q.type === 'shops') return D.SHOPS.filter(function (s) { return S.shops[s.id].owned; }).length;
     if (q.type === 'assigned') {
@@ -2253,10 +2253,28 @@
       D.SHOPS.forEach(function (s) { if (S.shops[s.id].level > ml) ml = S.shops[s.id].level; });
       return ml;
     }
+    if (q.type === 'shop_lv') {
+      var stS = q.shopId && S.shops[q.shopId];
+      return (stS && stS.owned) ? (stS.level || 0) : 0;
+    }
+    if (q.type === 'count_lv') {
+      var tl = q.targetLv || 1, hitC = 0;
+      D.SHOPS.forEach(function (s) { if (S.shops[s.id].owned && S.shops[s.id].level >= tl) hitC++; });
+      return hitC;
+    }
     if (q.type === 'exp_done') return S.expDoneCount || 0;
     if (q.type === 'fest_win') return S.festWinCount || 0;
     if (q.type === 'sec_lv') return S.secLv || 1;
     return 0;
+  }
+  function questGold(q) {
+    if (!q) return 0;
+    var base = q.gold || 0;
+    if (q.goldSec > 0) {
+      var dyn = Math.round(Math.max(10, getBaseGps()) * q.goldSec);
+      return Math.max(base, dyn);
+    }
+    return base;
   }
 
   function htmlQuests() {
@@ -2264,10 +2282,11 @@
     for (var i = 0; i < D.QUESTS.length; i++) {
       var q = D.QUESTS[i], cl = !!S.claimedQuests[q.id];
       var pg = questProg(q), rdy = !cl && pg >= q.need;
+      var qg = questGold(q);
       h += '<div class="ty-card" style="' + (rdy ? 'border-color:#34d399;background:linear-gradient(180deg,#fff,#ecfdf5);' : cl ? 'opacity:0.6;' : '') + '">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;"><b>' + (cl ? '✅ ' : '📌 ') + esc(q.title) + '</b><span class="ty-tag">' + Math.min(pg, q.need) + '/' + q.need + '</span></div>' +
         '<div class="ty-muted">' + esc(q.desc) + '</div>' +
-        '<div class="ty-amber" style="font-size:11.5px;">奖励：+' + fmt(q.gold) + '金' +
+        '<div class="ty-amber" style="font-size:11.5px;">奖励：+' + fmt(qg) + '金' + (q.goldSec ? ' (随产速动态)' : '') +
           (q.voucher ? ' · 🎟️礼券×' + q.voucher : '') +
           (q.intel ? ' · 🕵️尽调卡×' + q.intel : '') +
           (q.relicBox ? ' · 🏺奇物盲盒×' + q.relicBox : '') +
@@ -2459,7 +2478,7 @@
     return Math.max(tier.minGold || 10000, Math.round(baseG * (tier.gpsSec || 720)));
   }
   function citadelUnlockStatus() {
-    var cfg = D.CITADEL_CFG || { reqTowerLv: 20, reqWonderLv: 5 };
+    var cfg = D.CITADEL_CFG || { reqTowerLv: 50, reqWonderLv: 5, reqHardNightClear: true };
     var tSt = S.shops && S.shops.s_tower;
     var towerLv = (tSt && tSt.owned) ? (tSt.level || 0) : 0;
     var wIds = ['sakura', 'akiba', 'harajuku', 'skyline'];
@@ -2470,13 +2489,17 @@
       if (lv >= cfg.reqWonderLv) maxWonders++;
       wDetail.push({ id: id, name: (D.WONDERS && D.WONDERS[id] ? D.WONDERS[id].name : id), lv: lv, max: cfg.reqWonderLv });
     }
+    var hardClears = (S.play && S.play.dive && S.play.dive.hardClears) ? Math.floor(S.play.dive.hardClears) : 0;
+    var hardCleared = hardClears >= 1;
     return {
       towerLv: towerLv,
       reqTowerLv: cfg.reqTowerLv,
       maxWonders: maxWonders,
       reqWonderLv: cfg.reqWonderLv,
       wDetail: wDetail,
-      ready: towerLv >= cfg.reqTowerLv && maxWonders >= 4
+      hardCleared: hardCleared,
+      hardClears: hardClears,
+      ready: towerLv >= cfg.reqTowerLv && maxWonders >= 4 && (!cfg.reqHardNightClear || hardCleared)
     };
   }
   function getCitadelStats() {
@@ -2563,16 +2586,18 @@
             '<div style="font-size:11.5px;color:#cbd5e1;margin-top:3px;line-height:1.45;">半独立终局秘境：仅建造唯一核心建筑「星核星钻圣塔」（累进投资金币落成、纯产出💎星钻），并可在周边置办 6 处加成配饰地形！</div>' +
           '</div>' +
         '</div>' +
-        '<div class="ty-subbox" style="background:rgba(15,23,42,0.72);border-color:rgba(125,211,252,0.35);color:#e2e8f0;font-size:12px;line-height:1.7;">' +
+        '<div class="ty-subbox" style="background:rgba(15,23,42,0.72);border-color:rgba(125,211,252,0.35);color:#e2e8f0;font-size:12px;line-height:1.75;">' +
           '<div>' + (req.towerLv >= req.reqTowerLv ? '✅' : '⏳') + ' 条件①：第四街区末店【白金龙冕商业双子塔】升至 <b>Lv.' + req.reqTowerLv + '</b>（当前 <b style="color:' + (req.towerLv >= req.reqTowerLv ? '#4ade80' : '#fbbf24') + ';">Lv.' + req.towerLv + '/' + req.reqTowerLv + '</b>）</div>' +
           '<div>' + (req.maxWonders >= 4 ? '✅' : '⏳') + ' 条件②：四大商业街全部 4 座伟大建筑均升至满级 <b>Lv.5</b>（当前 <b style="color:' + (req.maxWonders >= 4 ? '#4ade80' : '#fbbf24') + ';">' + req.maxWonders + '/4</b>）</div>' +
-          '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">' + req.wDetail.map(function (wd) {
+          '<div style="display:flex;gap:5px;flex-wrap:wrap;margin:4px 0 6px;">' + req.wDetail.map(function (wd) {
             return '<span class="ty-tag" style="background:' + (wd.lv >= wd.max ? 'rgba(34,197,94,0.22);color:#86efac;border-color:#22c55e;' : 'rgba(148,163,184,0.16);color:#cbd5e1;border-color:#475569;') + '">' +
               esc(wd.name.slice(0, 4)) + ' Lv.' + wd.lv + '/5</span>';
           }).join('') + '</div>' +
+          '<div>' + (req.hardCleared ? '✅' : '⏳') + ' 条件③：通关【<b>🔥 困难难度 · 星樱幽巷夜巡</b>】第 12 层首领（当前 <b style="color:' + (req.hardCleared ? '#4ade80' : '#fb7185') + ';">' + (req.hardCleared ? ('已通关 ' + req.hardClears + ' 次') : '未通关') + '</b>）</div>' +
         '</div>' +
+        (!req.hardCleared ? '<button class="ty-btn sm pink" style="width:100%;" data-ty="goto-hard-night">🌃 前往五街挑战「🔥 困难夜巡」›</button>' : '') +
         '<button class="ty-btn ' + (req.ready ? 'cyan' : 'tonal') + '" style="width:100%;min-height:44px;" data-ty="unlock-citadel"' + (req.ready ? '' : ' disabled') + '>' +
-          (req.ready ? '💎 全部条件已达标 · 开启星钻秘境！' : '🔒 完成上述终局条件后免费开启秘境') +
+          (req.ready ? '💎 全部终局条件已达标 · 开启星钻秘境！' : '🔒 完成上述三项终局条件后免费开启秘境') +
         '</button>' +
       '</div>';
       return h;
@@ -3289,10 +3314,17 @@
       });
       return;
     }
+    if (act === 'goto-hard-night') {
+      S.currentDistrict = 'lantern';
+      closeAllPages();
+      renderHeader();
+      if (w.TycoonPlay && w.TycoonPlay.open) w.TycoonPlay.open('hard');
+      return;
+    }
     if (act === 'unlock-citadel') {
       var reqC = citadelUnlockStatus();
       if (S.unlockedDist.citadel) return;
-      if (!reqC.ready) { toast('需先将双子塔升至 Lv.' + reqC.reqTowerLv + ' 且 4 座伟大建筑全部满级！'); return; }
+      if (!reqC.ready) { toast('需先将双子塔升至 Lv.' + reqC.reqTowerLv + '、4 座伟大建筑全部满级并通关困难夜巡第 12 层！'); return; }
       S.unlockedDist.citadel = true;
       S.currentDistrict = 'citadel';
       playChord(3);
@@ -4260,15 +4292,16 @@
     if (act === 'claim-q') {
       var q = D.QUESTS.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
       if (q && !S.claimedQuests[q.id] && questProg(q) >= q.need) {
+        var qgVal = questGold(q);
         S.claimedQuests[q.id] = 1;
-        S.gold += q.gold;
+        S.gold += qgVal;
         S.vouchers += q.voucher || 0;
         S.intelCards += q.intel || 0;
         S.relicBoxes += q.relicBox || 0;
         if (q.giftId) S.gifts[q.giftId] = (S.gifts[q.giftId] || 0) + 1;
         addFever(q.fever || 25);
         var qItems = [];
-        if (q.gold) qItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(q.gold), num: q.gold, fmt: 'gold', label: '商会赏金' });
+        if (qgVal) qItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(qgVal), num: qgVal, fmt: 'gold', label: '商会赏金' });
         if (q.voucher) qItems.push({ kind: 'item', icon: '🎟️', val: '×' + q.voucher, label: '刮卡礼券' });
         if (q.intel) qItems.push({ kind: 'item', icon: '🕵️', val: '×' + q.intel, label: '尽调情报卡' });
         if (q.relicBox) qItems.push({ kind: 'item', icon: '🏺', val: '×' + q.relicBox, label: '奇物盲盒' });

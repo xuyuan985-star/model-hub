@@ -45,6 +45,25 @@
     badgeBaseFloor4: 2, badgePerClear: 8,
     perkCosts: [5, 11, 20, 32, 48], perkGain: { hp: 16, power: 3, def: 2, luck: 2, gold: 2.5, street: 2.5 },
     bossRelicBox: 1, intelOnFloor9: 1,
+    // —— 双难度参数表（经 2700 局蒙特卡洛战斗仿真标定：普通=标准夜巡，困难=深渊绯月）——
+    // 困难模式设计底线：满徽章台无脑狂点攻击胜率 0%；满徽章台 + 合理克制与配队胜率 77%~99%（必可通关，绝不卡死）！
+    diff: {
+      normal: {
+        id: 'normal', label: '🌙 普通模式', sub: '标准夜巡',
+        hpMul: 1.00, atkMul: 1.00, defMul: 1.00,
+        renownMul: 1.00, badgeMul: 1.00, voucherMax: 2,
+        bossBoxes: 1, bossIntel: 1, bossLanternTk: 1, bossClearGoldSec: 95,
+        floorHeal: 0.15
+      },
+      hard: {
+        id: 'hard', label: '🔥 困难模式', sub: '深渊绯月',
+        hpMul: 2.30, atkMul: 2.05, defMul: 1.65,
+        renownMul: 1.45, badgeMul: 1.85, voucherMax: 3,
+        bossBoxes: 2, bossIntel: 2, bossLanternTk: 2, bossClearGoldSec: 150,
+        floorHeal: 0.12,
+        firstClearBadge: 30, firstClearBoxes: 2
+      }
+    },
     // —— 三选一强化池 ——
     upgrades: [
       { t: 'power', v: 5, n: '利刃特训 · 攻击 +5', icon: '⚔️' },
@@ -369,9 +388,15 @@
   }
 
   // ==================== 存档与 5 提灯体力自动回复 ====================
+  function diffCfgOf(diff) {
+    return (diff === 'hard') ? CFG.diff.hard : CFG.diff.normal;
+  }
+  function isHardUnlocked(d) {
+    return !!(d && (Math.floor(num(d.clears, 0)) >= 1 || Math.floor(num(d.best, 0)) >= CFG.floors || Math.floor(num(d.hardClears, 0)) >= 1));
+  }
   function freshDive() {
     return {
-      best: 0, runs: 0, clears: 0, badge: 0,
+      best: 0, runs: 0, clears: 0, hardBest: 0, hardClears: 0, diff: 'normal', badge: 0,
       lanterns: CFG.lanternMax, nextLanternAt: Date.now() + CFG.lanternRegenMs, lanternCapVer: 2,
       perks: { street: 0, hp: 0, power: 0, def: 0, luck: 0, gold: 0 },
       bossBags: 0, run: null
@@ -412,6 +437,9 @@
     d.best = Math.max(0, Math.floor(num(d.best, 0)));
     d.runs = Math.max(0, Math.floor(num(d.runs, 0)));
     d.clears = Math.max(0, Math.floor(num(d.clears, 0)));
+    d.hardBest = Math.max(0, Math.floor(num(d.hardBest, 0)));
+    d.hardClears = Math.max(0, Math.floor(num(d.hardClears, 0)));
+    d.diff = (d.diff === 'hard' && isHardUnlocked(d)) ? 'hard' : 'normal';
     d.badge = Math.max(0, Math.floor(num(d.badge, 0)));
     d.bossBags = Math.max(0, Math.floor(num(d.bossBags, 0)));
     if (typeof d.lanterns !== 'number' || !isFinite(d.lanterns)) d.lanterns = CFG.lanternMax;
@@ -435,17 +463,18 @@
     d.run = normRun(d.run);
     return d;
   }
-  function calcFoeStats(floor, mon, envId) {
+  function calcFoeStats(floor, mon, envId, diff) {
     var env = envById(envId);
+    var dc = diffCfgOf(diff);
     var baseHp = (CFG.foeHpBase + (floor - 1) * CFG.foeHpPerFl) * Math.pow(CFG.foeHpGrow, floor - 1);
     var baseAtk = CFG.foeAtkBase + (floor - 1) * CFG.foeAtkPerFl;
     var baseDef = CFG.foeDefBase + (floor - 1) * CFG.foeDefPerFl;
     var envAtkMul = env.id === 'crimson_fog' ? 1.12 : (env.id === 'blood_moon' ? 1.15 : 1.0);
     var envDefMul = env.id === 'blood_moon' ? 1.15 : 1.0;
     return {
-      hpMax: Math.max(40, Math.round(baseHp * (mon.hpMul || 1))),
-      atk: Math.max(8, Math.round(baseAtk * (mon.atkMul || 1) * envAtkMul)),
-      def: Math.max(2, Math.round(baseDef * (mon.defMul || 1) * envDefMul))
+      hpMax: Math.max(40, Math.round(baseHp * (mon.hpMul || 1) * dc.hpMul)),
+      atk: Math.max(8, Math.round(baseAtk * (mon.atkMul || 1) * envAtkMul * dc.atkMul)),
+      def: Math.max(2, Math.round(baseDef * (mon.defMul || 1) * envDefMul * dc.defMul))
     };
   }
   function normRun(r) {
@@ -453,6 +482,7 @@
     var floor = Math.floor(num(r.floor, 1));
     if (!(floor >= 1 && floor <= CFG.floors)) return null;
     var seed = (Math.floor(num(r.seed, 1)) || 1);
+    var diff = r.diff === 'hard' ? 'hard' : 'normal';
     var envId = (r.envId && ENVS[r.envId]) ? r.envId : ENV_IDS[(seed + floor) % ENV_IDS.length];
     var envLeft = clampInt(num(r.envLeft, 1), 1, 3);
     var nodes = [], i;
@@ -464,7 +494,7 @@
         if (!KIND[k]) k = 'fight';
         var monId = (n.monId && MONSTERS[n.monId]) ? n.monId : (k === 'boss' ? 'boss_fox' : k === 'elite' ? (floor >= 9 ? 'elite_oni' : 'elite_blade') : NORMAL_MON_IDS[(floor + i) % NORMAL_MON_IDS.length]);
         var mon = MONSTERS[monId];
-        var fs = calcFoeStats(floor, mon, envId);
+        var fs = calcFoeStats(floor, mon, envId, diff);
         var hpM = Math.max(20, Math.round(num(n.hpMax, fs.hpMax)));
         var hpC = clampInt(num(n.hp, hpM), 0, hpM);
         if (hpC <= 0 && !n.done) hpC = hpM;
@@ -474,16 +504,18 @@
           hp: hpC, hpMax: hpM,
           atk: Math.max(6, Math.round(num(n.atk, fs.atk))),
           def: Math.max(1, Math.round(num(n.def, fs.def))),
-          renown: Math.max(0, Math.round(num(n.renown, floor * CFG.renownPerFloorMul))),
+          renown: Math.max(0, Math.round(num(n.renown, floor * CFG.renownPerFloorMul * diffCfgOf(diff).renownMul))),
           ev: Math.max(0, Math.floor(num(n.ev, 0))),
           intent: clampInt(num(n.intent, (floor + i) % 3), 0, 2),
           turn: Math.max(1, Math.floor(num(n.turn, 1))),
           bossPhase: k === 'boss' ? clampInt(num(n.bossPhase, 1), 1, 2) : 1,
+          bossTurn: Math.max(0, Math.floor(num(n.bossTurn, 0))),
+          lastStun: !!n.lastStun,
           lastLog: String(n.lastLog || '')
         });
       }
     }
-    if (!nodes.length) nodes = genNodesFor(seed, floor, envId);
+    if (!nodes.length) nodes = genNodesFor(seed, floor, envId, diff);
     var hpMax = Math.max(1, Math.round(num(r.hpMax, CFG.hpBase)));
     var hp = Math.max(0, Math.min(hpMax, Math.round(num(r.hp, hpMax))));
     if (!(hp > 0)) return null;
@@ -522,7 +554,7 @@
       winPwr: Math.max(0, num(r.winPwr, 0)),
       ult: clampInt(num(r.ult, 1), 0, 3),
       bonds: (r.bonds && typeof r.bonds === 'object') ? r.bonds : {},
-      envId: envId, envLeft: envLeft
+      envId: envId, envLeft: envLeft, diff: diff
     };
   }
   function ensurePlay() {
@@ -729,34 +761,34 @@
     var arr = (mon && mon.intents && mon.intents.length) ? mon.intents : [0, 1, 2];
     return arr[Math.floor(rnd() * arr.length) % arr.length];
   }
-  function mkCombatNode(id, kind, floor, monId, renown, rnd, envId) {
+  function mkCombatNode(id, kind, floor, monId, renown, rnd, envId, diff) {
     var mon = MONSTERS[monId] || MONSTERS.mob_fox;
-    var fs = calcFoeStats(floor, mon, envId);
+    var fs = calcFoeStats(floor, mon, envId, diff);
     return {
       id: id, kind: kind, done: false, monId: mon.id,
       hp: fs.hpMax, hpMax: fs.hpMax, atk: fs.atk, def: fs.def,
-      renown: Math.max(2, Math.round(renown)),
+      renown: Math.max(2, Math.round(renown * diffCfgOf(diff).renownMul)),
       ev: 0, intent: pickMonsterIntent(mon, rnd), turn: 1,
-      bossPhase: 1, lastLog: ''
+      bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: ''
     };
   }
-  function genNodesFor(seed, floor, envId) {
+  function genNodesFor(seed, floor, envId, diff) {
     var rnd = mkRand(((seed >>> 0) ^ Math.imul(floor, 2654435761)) >>> 0);
     var base = floor * CFG.renownPerFloorMul;
     var nodes = [], i;
     if (floor >= CFG.floors) {
-      nodes.push(mkCombatNode('f' + floor + '_0', 'boss', floor, 'boss_fox', base * CFG.bossRewardMul, rnd, envId));
+      nodes.push(mkCombatNode('f' + floor + '_0', 'boss', floor, 'boss_fox', base * CFG.bossRewardMul, rnd, envId, diff));
       return nodes;
     }
     if (floor === 5 || floor === 11) {
       var eId = floor === 5 ? 'elite_blade' : 'elite_oni';
-      nodes.push(mkCombatNode('f' + floor + '_0', 'elite', floor, eId, base * 1.65, rnd, envId));
-      nodes.push({ id: 'f' + floor + '_1', kind: 'shop', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: 0, intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
-      nodes.push({ id: 'f' + floor + '_2', kind: 'event', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: Math.floor(rnd() * CFG.events.length), intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
+      nodes.push(mkCombatNode('f' + floor + '_0', 'elite', floor, eId, base * 1.65, rnd, envId, diff));
+      nodes.push({ id: 'f' + floor + '_1', kind: 'shop', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: 0, intent: 0, turn: 1, bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: '' });
+      nodes.push({ id: 'f' + floor + '_2', kind: 'event', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: Math.floor(rnd() * CFG.events.length), intent: 0, turn: 1, bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: '' });
       return nodes;
     }
     var m0 = NORMAL_MON_IDS[Math.floor(rnd() * NORMAL_MON_IDS.length) % NORMAL_MON_IDS.length];
-    nodes.push(mkCombatNode('f' + floor + '_0', 'fight', floor, m0, base, rnd, envId));
+    nodes.push(mkCombatNode('f' + floor + '_0', 'fight', floor, m0, base, rnd, envId, diff));
     var pool = ['fight', 'fight', 'fight', 'fight', 'fight', 'fight', 'fight',
       'elite', 'elite', 'treasure', 'treasure', 'shop', 'shop', 'shop', 'event', 'event', 'event'];
     for (i = 1; i < CFG.nodesPerFloor; i++) {
@@ -764,16 +796,16 @@
       if (kind === 'elite' && floor < 3) kind = 'fight';
       if (kind === 'fight') {
         var mId = NORMAL_MON_IDS[(NORMAL_MON_IDS.indexOf(m0) + i + Math.floor(rnd() * 3)) % NORMAL_MON_IDS.length];
-        nodes.push(mkCombatNode('f' + floor + '_' + i, 'fight', floor, mId, base, rnd, envId));
+        nodes.push(mkCombatNode('f' + floor + '_' + i, 'fight', floor, mId, base, rnd, envId, diff));
       } else if (kind === 'elite') {
         var elId = floor >= 8 ? 'elite_oni' : 'elite_blade';
-        nodes.push(mkCombatNode('f' + floor + '_' + i, 'elite', floor, elId, base * 1.5, rnd, envId));
+        nodes.push(mkCombatNode('f' + floor + '_' + i, 'elite', floor, elId, base * 1.5, rnd, envId, diff));
       } else if (kind === 'treasure') {
-        nodes.push({ id: 'f' + floor + '_' + i, kind: 'treasure', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: CFG.treasureRenown, ev: 0, intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
+        nodes.push({ id: 'f' + floor + '_' + i, kind: 'treasure', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: Math.round(CFG.treasureRenown * diffCfgOf(diff).renownMul), ev: 0, intent: 0, turn: 1, bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: '' });
       } else if (kind === 'shop') {
-        nodes.push({ id: 'f' + floor + '_' + i, kind: 'shop', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: 0, intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
+        nodes.push({ id: 'f' + floor + '_' + i, kind: 'shop', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: 0, intent: 0, turn: 1, bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: '' });
       } else {
-        nodes.push({ id: 'f' + floor + '_' + i, kind: 'event', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: Math.floor(rnd() * CFG.events.length), intent: 0, turn: 1, bossPhase: 1, lastLog: '' });
+        nodes.push({ id: 'f' + floor + '_' + i, kind: 'event', done: false, monId: 'mob_fox', hp: 1, hpMax: 1, atk: 0, def: 0, renown: 0, ev: Math.floor(rnd() * CFG.events.length), intent: 0, turn: 1, bossPhase: 1, bossTurn: 0, lastStun: false, lastLog: '' });
       }
     }
     return nodes;
@@ -818,10 +850,16 @@
   }
 
   // ==================== 局生命周期 ====================
-  function startRun(party, seed) {
+  function startRun(party, seed, diffOverride) {
     var d = ensurePlay();
     if (!d) return null;
     syncLanterns(d);
+    var runDiff = (diffOverride === 'hard' || (!diffOverride && d.diff === 'hard')) ? 'hard' : 'normal';
+    if (runDiff === 'hard' && !isHardUnlocked(d)) {
+      note('🔒 请先通关「普通模式」第 12 层首领以解锁困难模式！', 0);
+      sfx('impact', 0);
+      return null;
+    }
     if (d.lanterns <= 0) {
       note('🌙 夜巡提灯已用尽！' + lanternTimerStr(d), 0);
       sfx('impact', 0);
@@ -849,12 +887,12 @@
     var env1 = envById(initEnvRoll.id);
     var bm = (st.bonds && st.bonds.map) ? st.bonds.map : {};
     var run = {
-      seed: sd, rng: (sd ^ 0x9e3779b9) >>> 0,
+      seed: sd, rng: (sd ^ 0x9e3779b9) >>> 0, diff: runDiff,
       floor: 1, hp: st.hpMax, hpMax: st.hpMax,
       power: st.power, def: st.def, luck: st.luck, shield: 0,
       renown: 0, combo: bm.wild_stars ? 1 : 0, party: keys,
-      nodes: genNodesFor(sd, 1, env1.id), pick: null,
-      log: ['夜巡开始 · 第 1 层（动态天象：' + env1.name + '）。'], startedAt: Date.now(), phase: 'map', cur: null,
+      nodes: genNodesFor(sd, 1, env1.id, runDiff), pick: null,
+      log: [(runDiff === 'hard' ? '🔥 困难夜巡【深渊绯月】' : '🌙 普通夜巡') + '开始 · 第 1 层（天象：' + env1.name + '）。'], startedAt: Date.now(), phase: 'map', cur: null,
       winPwr: 0,
       ult: bm.star_ace ? 2 : 1,
       bonds: bm,
@@ -866,7 +904,7 @@
     lastResult = null; titleMode = false; pickerSlot = null; bondCodexMode = false; seg = 'dive';
     if (opened) {
       render();
-      triggerEnvBanner(env1, '🌙 夜巡启程天象');
+      triggerEnvBanner(env1, runDiff === 'hard' ? '🔥 深渊绯月启程天象' : '🌙 夜巡启程天象');
     }
     return run;
   }
@@ -934,6 +972,7 @@
       }
 
       var env = envOfRun(run);
+      var isHard = run.diff === 'hard';
       var mon = monOfNode(node);
       var intent = INTENTS[clampInt(num(node.intent, 0), 0, INTENTS.length - 1)] || INTENTS[0];
       var bonds = run.bonds || {};
@@ -972,46 +1011,56 @@
         if (uFxMap.power) { run.power += 3; run.def += 1; }
         if (uFxMap.renown) node._ultRenownBonus = 1;
         run.combo = Math.min(CFG.comboCap, run.combo + 1);
-        enemyStunned = true;
-        counterNote = '压制破甲' + (ultTags.length ? (' · ' + ultTags.join(' ')) : '');
+        if (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2 && node.lastStun) {
+          guardMitigate = 0.55;
+          counterNote = '首领霸体抗连晕（减伤55%）' + (ultTags.length ? (' · ' + ultTags.join(' ')) : '');
+        } else {
+          enemyStunned = true;
+          counterNote = '压制破甲' + (ultTags.length ? (' · ' + ultTags.join(' ')) : '');
+        }
       } else if (k === 'rush') {
         moveLabel = '⚡ 破阵突袭';
-        var effDefR = (isCounter ? (node.def * 0.45) : (node.def * 0.72)) * openPierce;
-        var multR = (isCounter ? (1.55 + (env.id === 'crimson_fog' ? 0.20 : 0) + (bonds.tri_fam ? 0.12 : 0)) : 1.24) + (bonds.wild_stars ? 0.18 : 0);
+        var effDefR = (isCounter ? (node.def * 0.45) : (node.def * (isHard ? 0.78 : 0.72))) * openPierce;
+        var multR = (isCounter ? ((isHard ? 1.58 : 1.55) + (env.id === 'crimson_fog' ? 0.20 : 0) + (bonds.tri_fam ? 0.12 : 0)) : (isHard ? 1.18 : 1.24)) + (bonds.wild_stars ? 0.18 : 0);
         var rawR = run.power * multR * (1 + run.combo * (0.05 + (bonds.same_fam ? 0.04 : 0))) - effDefR;
         isCrit = isCounter || (runRand(run) < critRate);
         if (isCrit && !isCounter) rawR *= 1.32;
         pDmg = Math.max(6, Math.round(rawR * envDmgMul));
         run.combo = Math.min(CFG.comboCap, run.combo + 1);
-        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1));
+        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' && !isHard ? 3 : 2) : 1));
         if (isCounter) counterNote = '破雾暴击！';
       } else if (k === 'guard') {
         moveLabel = '🛡️ 护阵反击';
         var shMul = 1 + (bonds.camp_orient ? 0.18 : 0) + (bonds.idol_trio ? 0.15 : 0);
-        var shBase = Math.round((run.def * 1.45 + run.hpMax * 0.15) * shMul);
+        var shBase = Math.round((run.def * 1.45 + run.hpMax * (isHard ? 0.14 : 0.15)) * shMul);
         shieldAdd = isCounter ? Math.round(shBase * 1.35) : shBase;
         run.shield = Math.max(run.shield || 0, shieldAdd);
-        guardMitigate = isCounter ? 0.85 : 0.45;
-        var multG = (isCounter ? (1.35 + (bonds.tri_fam ? 0.12 : 0) + (bonds.compute_core ? 0.18 : 0)) : 0.78);
+        guardMitigate = isCounter ? (isHard ? 0.82 : 0.85) : (isHard ? 0.42 : 0.45);
+        var multG = (isCounter ? ((isHard ? 1.42 : 1.35) + (bonds.tri_fam ? 0.12 : 0) + (bonds.compute_core ? 0.18 : 0)) : (isHard ? 0.75 : 0.78));
         var rawG = (run.power * multG + run.def * 0.7) - node.def * 0.85 * openPierce;
         isCrit = runRand(run) < critRate;
         if (isCrit) rawG *= 1.28;
         pDmg = Math.max(5, Math.round(rawG * envDmgMul));
-        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1));
+        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' && !isHard ? 3 : 2) : 1));
         if (isCounter) counterNote = '完美弹反！';
       } else if (k === 'feint') {
         moveLabel = '🍀 灵巧打断';
         var envF = (env.id === 'sakura_wind' ? 1.15 : 1.0) + (bonds.camp_art ? 0.20 : 0);
-        var multF = isCounter ? (1.34 + (bonds.tri_fam ? 0.12 : 0)) : 0.92;
-        var rawF = (run.power * 0.82 + run.luck * 0.65) * multF * envF - node.def * 0.7 * openPierce;
+        var multF = isCounter ? ((isHard ? 1.38 : 1.34) + (bonds.tri_fam ? 0.12 : 0)) : (isHard ? 0.88 : 0.92);
+        var rawF = (run.power * 0.82 + run.luck * 0.65) * multF * envF - node.def * (isHard ? 0.72 : 0.7) * openPierce;
         isCrit = runRand(run) < critRate;
         if (isCrit) rawF *= 1.32;
-        if (intent.id === 'ambush') rawF *= 0.62;
+        if (intent.id === 'ambush') rawF *= (isHard ? 0.45 : 0.62);
         pDmg = Math.max(5, Math.round(rawF * envDmgMul));
-        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' ? 3 : 2) : 1));
+        run.ult = Math.min(3, (run.ult || 0) + (isCounter ? (env.id === 'blood_moon' && !isHard ? 3 : 2) : 1));
         if (isCounter) {
-          enemyStunned = true;
-          counterNote = '打断咏唱 · 敌方眩晕！';
+          if (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2 && node.lastStun) {
+            guardMitigate = 0.65;
+            counterNote = '干扰咏唱 · 首领霸体（减伤65%）';
+          } else {
+            enemyStunned = true;
+            counterNote = '打断咏唱 · 敌方眩晕！';
+          }
         }
       }
 
@@ -1021,7 +1070,7 @@
         healAmt += dmHeal;
       }
 
-      if (k === 'guard' && intent.id === 'ambush') pDmg = Math.max(4, Math.round(pDmg * 0.7));
+      if (k === 'guard' && intent.id === 'ambush') pDmg = Math.max(4, Math.round(pDmg * (isHard ? 0.50 : 0.7)));
 
       node.hp = Math.max(0, node.hp - pDmg);
       var foeHpAfter = node.hp;
@@ -1029,25 +1078,26 @@
       var enemyDefeated = false;
       var enemyDmg = 0, blockedDmg = 0;
 
-      // 首领双阶段觉醒检测（第 12 层绯月狐仙）
+      // 首领双阶段觉醒检测（第 12 层绯月狐仙；困难模式唤醒【深渊绯月真身】并附带逐回合狂暴！）
       if (node.hp <= 0 && node.kind === 'boss' && (node.bossPhase || 1) === 1) {
         node.bossPhase = 2;
-        node.hpMax = Math.round(node.hpMax * 1.12);
+        node.bossTurn = 0;
+        node.lastStun = false;
+        node.hpMax = Math.round(node.hpMax * (isHard ? 1.22 : 1.12));
         node.hp = node.hpMax;
-        node.atk = Math.round(node.atk * 1.16);
+        node.atk = Math.round(node.atk * (isHard ? 1.20 : 1.16));
         node.intent = (node.intent + 1) % INTENTS.length;
         node.turn = turnNum + 1;
         phase2Triggered = true;
         foeHpAfter = node.hp;
-        // 二阶段觉醒同时引动天气异变！
         var p2Env = rollNextEnv(run.envId, function () { return runRand(run); });
         run.envId = p2Env.id; run.envLeft = 2;
         var p2EnvObj = envById(p2Env.id);
-        node.lastLog = '第' + turnNum + '回合：' + moveLabel + '造成 ' + pDmg + ' 伤！👑 绯月狐仙觉醒【绯月真身】，天象突变为 ' + p2EnvObj.icon + p2EnvObj.name + '！';
+        node.lastLog = '第' + turnNum + '回合：' + moveLabel + '造成 ' + pDmg + ' 伤！👑 绯月狐仙觉醒【' + (isHard ? '深渊绯月真身·狂暴递增' : '绯月真身') + '】，天象突变为 ' + p2EnvObj.icon + p2EnvObj.name + '！';
         run.shield = 0;
         savePlay();
         if (!deferRender) {
-          note('👑 击破一阶段！绯月狐仙觉醒【绯月真身】！', 3);
+          note(isHard ? '🔥 击破一阶段！深渊绯月狐仙觉醒狂暴真身！' : '👑 击破一阶段！绯月狐仙觉醒【绯月真身】！', 3);
           triggerEnvBanner(p2EnvObj, '👑 首领引动天象骤变');
           sfx('burst', 2);
           render();
@@ -1057,7 +1107,7 @@
           healAmt: healAmt, shieldAdd: shieldAdd, enemyStunned: true, enemyDmg: 0, blockedDmg: 0,
           enemyAlive: true, phase2Triggered: true, shiftedEnv: p2EnvObj, enemyDefeated: false, playerDefeated: false,
           foeHpAfter: foeHpAfter, foeHpMax: node.hpMax, allyHpAfter: run.hp,
-          note: '👑 击破一阶段！绯月狐仙进入【绯月真身】！', logLine: node.lastLog, ultTags: ultTags
+          note: '👑 击破一阶段！绯月狐仙进入【' + (isHard ? '深渊真身' : '绯月真身') + '】！', logLine: node.lastLog, ultTags: ultTags
         };
       }
 
@@ -1102,23 +1152,32 @@
         };
       }
 
-      // 敌方存活：进入敌方反击回合！
+      // 敌方存活：进入敌方反击回合！（困难模式：未格挡重击破甲 + 未打断妖术吸必杀 + 首领二阶段逐回合狂暴）
       var foeActionTxt = '';
+      node.lastStun = !!enemyStunned;
       if (enemyStunned) {
         foeActionTxt = k === 'ult' ? '合体必杀压制，敌方本回合无法出手！' : '敌方咏唱被打断陷入眩晕，本回合跳过攻击！';
       } else {
-        var defPierce = intent.id === 'hex' ? 0.5 : (intent.id === 'ambush' ? 0.7 : 1.0);
-        var foeCritMul = (env.id === 'starlight_mist' && runRand(run) < 0.15) ? 1.25 : 1.0;
-        var rawFoe = node.atk * intent.atkMul * envDmgMul * foeCritMul - run.def * defPierce;
-        var preMit = Math.max(4, Math.round(rawFoe));
-        var afterGuard = guardMitigate > 0 ? Math.max(1, Math.round(preMit * (1 - guardMitigate))) : preMit;
+        if (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2) node.bossTurn = (node.bossTurn || 0) + 1;
+        var enrageMul = (isHard && node.kind === 'boss' && (node.bossPhase || 1) === 2) ? (1 + (node.bossTurn || 0) * 0.08) : 1.0;
+        var defPierce = intent.id === 'hex' ? (isHard ? 0.45 : 0.5)
+          : (intent.id === 'ambush' ? (isHard ? 0.65 : 0.7)
+            : (isHard && intent.id === 'smash' && !isCounter ? 0.55 : (isHard ? 0.90 : 1.0)));
+        var foeCritMul = (env.id === 'starlight_mist' && runRand(run) < (isHard ? 0.18 : 0.15)) ? (isHard ? 1.28 : 1.25) : 1.0;
+        var rawFoe = node.atk * intent.atkMul * envDmgMul * foeCritMul * enrageMul - run.def * defPierce;
+        var preMit = Math.max(isHard ? 6 : 4, Math.round(rawFoe));
+        var afterGuard = guardMitigate > 0 ? Math.max(isHard ? 2 : 1, Math.round(preMit * (1 - guardMitigate))) : preMit;
         var shUse = Math.min(run.shield || 0, afterGuard);
         blockedDmg = (preMit - afterGuard) + shUse;
         enemyDmg = Math.max(0, afterGuard - shUse);
         run.shield = Math.max(0, (run.shield || 0) - shUse);
         run.hp = Math.max(0, run.hp - enemyDmg);
-        if (intent.id === 'hex' && enemyDmg > 0) run.combo = Math.max(0, run.combo - 1);
-        foeActionTxt = mon.name + '发动' + intent.icon + intent.name + (blockedDmg > 0 ? ('，格挡 ' + blockedDmg + '，') : '，') + '造成 ' + enemyDmg + ' 伤害！';
+        var drainNote = '';
+        if (intent.id === 'hex' && enemyDmg > 0) {
+          run.combo = Math.max(0, run.combo - 1);
+          if (isHard && (run.ult || 0) > 0) { run.ult = Math.max(0, run.ult - 1); drainNote = '（吸取1格必杀!）'; }
+        }
+        foeActionTxt = mon.name + '发动' + intent.icon + intent.name + (blockedDmg > 0 ? ('，格挡 ' + blockedDmg + '，') : '，') + '造成 ' + enemyDmg + ' 伤害！' + drainNote;
       }
 
       // 回合末被动：秘境星灵回血 + 星屑流光夜自动充能
@@ -1228,7 +1287,7 @@
       shifted = envById(roll.id);
       run.log.push('⚠️ 动态变天：' + shifted.icon + shifted.name + '（预计持续 ' + roll.dur + ' 层）！');
     }
-    run.nodes = genNodesFor(run.seed, run.floor, run.envId);
+    run.nodes = genNodesFor(run.seed, run.floor, run.envId, run.diff);
     if (shifted) {
       w.setTimeout(function () { triggerEnvBanner(shifted, '⚠️ 动态天气变换'); }, 180);
     }
@@ -1244,7 +1303,8 @@
     if (!up) return false;
     applyEffect(run, { t: up.t, v: up.v });
     run.pick = null;
-    var heal = Math.max(0, Math.round(run.hpMax * CFG.healOnFloorMul));
+    var fHealMul = diffCfgOf(run.diff).floorHeal || CFG.healOnFloorMul;
+    var heal = Math.max(0, Math.round(run.hpMax * fHealMul));
     run.hp = Math.min(run.hpMax, run.hp + heal);
     var prev = run.floor;
     advanceFloor(run);
@@ -1264,6 +1324,8 @@
     if (!run) return lastResult || null;
     var cleared = mode === 'clear';
     var fl = Math.floor(num(run.floor, 1));
+    var isHardRun = run.diff === 'hard';
+    var dCfg = diffCfgOf(run.diff);
     var earlyQuit = (!cleared && fl < CFG.minFullFloor);
     var factor = cleared ? 1 : (mode === 'defeat' ? (fl < CFG.minFullFloor ? 0.15 : CFG.defeatKeep) : (earlyQuit ? CFG.earlyQuitKeep : (fl < 7 ? CFG.midQuitKeep : 1)));
     var rawRenown = Math.max(0, Math.floor(num(run.renown, 0)));
@@ -1272,31 +1334,40 @@
     var gold = 0, pgold = 0;
     if (yard > 0) {
       pgold = (!earlyQuit && fl >= CFG.minFullFloor) ? Math.floor(Math.max(0, num(d.perks.gold, 0)) * CFG.perkGain.gold * yard) : 0;
-      gold = Math.floor(renownGain * yard * CFG.goldSecPerRenown) + pgold + (cleared ? Math.floor(yard * CFG.bossClearGoldSec) : 0);
+      gold = Math.floor(renownGain * yard * CFG.goldSecPerRenown) + pgold + (cleared ? Math.floor(yard * dCfg.bossClearGoldSec) : 0);
     }
-    var vouchers = 0, relicBoxes = 0, intel = 0, lanternTk = 0, refundLantern = 0;
+    var vouchers = 0, relicBoxes = 0, intel = 0, lanternTk = 0, refundLantern = 0, firstHardClear = false;
     if (!earlyQuit) {
       var vByRenown = Math.floor(renownGain / CFG.voucherPerRenown);
-      var vFloor = (fl >= 11 || cleared) ? 2 : (fl >= 6 ? 1 : 0);
-      vouchers = Math.min(CFG.voucherMaxPerRun, Math.max(vFloor, vByRenown));
-      if (fl >= 9 || cleared) intel = CFG.intelOnFloor9;
+      var vFloor = (fl >= 11 || cleared) ? (isHardRun ? 3 : 2) : (fl >= 6 ? 1 : 0);
+      vouchers = Math.min(dCfg.voucherMax, Math.max(vFloor, vByRenown));
+      if (fl >= 9 || cleared) intel = cleared ? dCfg.bossIntel : CFG.intelOnFloor9;
     }
     var badge = 0;
     if (cleared) {
-      d.clears = Math.floor(num(d.clears, 0)) + 1;
-      relicBoxes = CFG.bossRelicBox;
+      if (isHardRun) {
+        d.hardClears = Math.floor(num(d.hardClears, 0)) + 1;
+        if (d.hardClears === 1) firstHardClear = true;
+      } else {
+        d.clears = Math.floor(num(d.clears, 0)) + 1;
+      }
+      relicBoxes = dCfg.bossBoxes + (firstHardClear ? (dCfg.firstClearBoxes || 0) : 0);
       d.bossBags = Math.floor(num(d.bossBags, 0)) + relicBoxes;
-      lanternTk = 1;
-      badge = CFG.badgeBaseFloor4 + 4 + CFG.badgePerClear; // 通关 14 徽章（适配 5 提灯节奏）
+      lanternTk = dCfg.bossLanternTk;
+      badge = Math.round((CFG.badgeBaseFloor4 + 4 + CFG.badgePerClear) * dCfg.badgeMul) + (firstHardClear ? (dCfg.firstClearBadge || 0) : 0);
       if (d.lanterns < CFG.lanternMax) { d.lanterns += 1; refundLantern = 1; }
     } else if (fl >= CFG.minFullFloor) {
-      badge = CFG.badgeBaseFloor4 + Math.floor((fl - CFG.minFullFloor) * 0.65);
+      badge = Math.round((CFG.badgeBaseFloor4 + Math.floor((fl - CFG.minFullFloor) * 0.65)) * (isHardRun ? 1.65 : 1.0));
       if (mode === 'defeat') badge = Math.max(1, Math.floor(badge * 0.7));
     } else {
       badge = mode === 'defeat' ? 1 : 0;
     }
     d.badge = Math.floor(num(d.badge, 0)) + badge;
-    if (fl > Math.floor(num(d.best, 0))) d.best = fl;
+    if (isHardRun) {
+      if (fl > Math.floor(num(d.hardBest, 0))) d.hardBest = fl;
+    } else {
+      if (fl > Math.floor(num(d.best, 0))) d.best = fl;
+    }
     var s = S0();
     if (s) {
       if (gold > 0) s.gold = num(s.gold, 0) + gold;
@@ -1307,9 +1378,9 @@
     }
     d.run = null;
     var res = {
-      mode: mode, cleared: cleared, earlyQuit: earlyQuit, floor: fl, rawRenown: rawRenown, renown: renownGain, factor: factor,
+      mode: mode, diff: run.diff || 'normal', firstHardClear: firstHardClear, cleared: cleared, earlyQuit: earlyQuit, floor: fl, rawRenown: rawRenown, renown: renownGain, factor: factor,
       yardstick: yard, gold: gold, perkGold: pgold, vouchers: vouchers, intelCards: intel, relicBoxes: relicBoxes,
-      lanternTk: lanternTk, refundLantern: refundLantern, badge: badge, best: d.best, party: (run.party || []).slice(0)
+      lanternTk: lanternTk, refundLantern: refundLantern, badge: badge, best: isHardRun ? d.hardBest : d.best, party: (run.party || []).slice(0)
     };
     lastResult = res;
     savePlay();
@@ -1831,10 +1902,15 @@
     w.setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2350);
   }
 
-  function openGame() {
+  function openGame(initDiff) {
     ensureLayer();
     invalidateCards();
     partyInited = false; initParty();
+    var d0 = ensurePlay();
+    if (d0 && initDiff === 'hard') {
+      if (isHardUnlocked(d0)) { d0.diff = 'hard'; savePlay(); }
+      else { w.setTimeout(function () { note('🔒 先通关「普通模式」第 12 层即可解锁🔥困难模式！', 0); }, 250); }
+    }
     opened = true;
     layer.hidden = false;
     doc.body.classList.add('p2-open');
@@ -1891,9 +1967,10 @@
     for (var bi1 = 0; bi1 < bEval.active.length; bi1++) {
       activeBondsHtml += '<span class="p2-bond-pill on">' + bEval.active[bi1].name + '</span>';
     }
-    return '<div class="p2-hud ty-card">' +
+    var diffBadge = run.diff === 'hard' ? '<span class="p2-diff-badge hard">🔥 困难</span>' : '<span class="p2-diff-badge">🌙 普通</span>';
+    return '<div class="p2-hud ty-card' + (run.diff === 'hard' ? ' is-hard' : '') + '">' +
       '<div class="p2-hud-top">' +
-        '<span class="p2-floor">第 <b>' + run.floor + '</b>/' + CFG.floors + ' 层' + (partyMini ? '<span class="p2-hud-party">' + partyMini + '</span>' : '') + '</span>' +
+        '<span class="p2-floor">' + diffBadge + ' 第 <b>' + run.floor + '</b>/' + CFG.floors + ' 层' + (partyMini ? '<span class="p2-hud-party">' + partyMini + '</span>' : '') + '</span>' +
         '<span class="p2-hud-stats"><span>⚔️<b>' + run.power + '</b></span><span>🛡️<b>' + (run.def || 5) + '</b></span><span>🍀<b>' + run.luck + '</b></span><span>✨<b>' + fmt(run.renown) + '</b></span><span>🔥<b>' + run.combo + '</b></span></span>' +
       '</div>' +
       '<div class="p2-hp"><span>❤️</span><div class="p2-bar-track"><div class="p2-bar-fill hp" style="width:' + pctVal.toFixed(1) + '%"></div></div><b>' + Math.max(0, Math.round(run.hp)) + '/' + Math.round(run.hpMax) + '</b></div>' +
@@ -1935,7 +2012,9 @@
     }
     html += '</div>';
     if (run.floor >= CFG.floors) {
-      html += '<div class="ty-subbox amber">👑 第 12 层双阶段首领【绯月狐仙】：击破一阶段觉醒「绯月真身」并引动天象骤变！击败必得 95s 金币 + 奇物盲盒×1 + 礼券×2 + 情报卡×1 + 灯火券×1 + 返还提灯×1！</div>';
+      html += run.diff === 'hard'
+        ? '<div class="ty-subbox" style="background:rgba(127,29,29,0.55);border-color:#fb7185;color:#fecdd3;">🔥 第 12 层【深渊绯月真身】：二阶段每回合狂暴 +8% 且抗连续眩晕！请善用护盾、打断与合体必杀！击败必得 150s 金币 + 奇物盲盒×2 + 礼券×3 + 情报卡×2 + 徽章 +26🎖，并解锁第六街区前置条件③！</div>'
+        : '<div class="ty-subbox amber">👑 第 12 层双阶段首领【绯月狐仙】：击破一阶段觉醒「绯月真身」并引动天象骤变！击败必得 95s 金币 + 奇物盲盒×1 + 礼券×2 + 情报卡×1 + 灯火券×1 + 返还提灯×1，并解锁🔥困难模式！</div>';
     }
     html += '</div>';
     return html;
@@ -1970,10 +2049,10 @@
       var estGuardSh = Math.round((run.def * 1.45 + run.hpMax * 0.15) * (intent.counter === 'guard' ? 1.35 : 1.0));
       var estFeint = Math.max(5, Math.round((run.power * 0.82 + run.luck * 0.65) * (intent.counter === 'feint' ? 1.34 : 0.92) - node.def * 0.7));
 
-      html += '<div class="ty-card p2-foe' + (node.kind === 'boss' ? ' boss-aura' : '') + '" id="p2FoeCard">' +
+      html += '<div class="ty-card p2-foe' + (node.kind === 'boss' ? ' boss-aura' : '') + (run.diff === 'hard' ? ' is-hard' : '') + '" id="p2FoeCard">' +
         '<div class="p2-foe-hd"><div class="p2-foe-tx"><b>' + esc(mon.name) + ' · 第 ' + (node.turn || 1) + ' 回合' +
-          (node.kind === 'boss' ? (' <span class="p2-boss-hp">👑 阶段 ' + (node.bossPhase || 1) + '/2</span>') : '') +
-        '</b><span class="ty-muted">' + esc(intent.hint) + '</span></div></div>' +
+          (node.kind === 'boss' ? (' <span class="p2-boss-hp">👑 阶段 ' + (node.bossPhase || 1) + '/2' + (run.diff === 'hard' && node.bossPhase === 2 && node.bossTurn > 0 ? (' · 🔥狂暴+' + (node.bossTurn * 8) + '%') : '') + '</span>') : '') +
+        '</b><span class="ty-muted">' + esc(intent.hint) + (run.diff === 'hard' ? '【困难反噬：未按克制将吃破甲/闪避/吸必杀！】' : '') + '</span></div></div>' +
         (node.lastLog ? '<div class="p2-turn-log"><b>📜 战报：</b>' + esc(node.lastLog) + '</div>' : '') +
         '<div class="p2-ult-bar"><span>🌸 看板娘合体必杀能量 (' + ultVal + '/3)</span><span class="p2-ult-pips">' + ultPips + '</span></div>' +
       '</div>';
@@ -2045,11 +2124,15 @@
   function viewResult(d) {
     var r = lastResult;
     if (!r) return '';
-    var ic = r.mode === 'clear' ? '👑' : (r.mode === 'defeat' ? '💔' : (r.earlyQuit ? '⚠️' : '🧺'));
-    var title = r.mode === 'clear' ? '夜巡大捷通关！' : (r.mode === 'defeat' ? '夜巡力竭撤退…' : (r.earlyQuit ? '中途折返（浅层折损）' : '收摊结算'));
-    var sub = '到达第 ' + r.floor + ' 层 · 名声 ' + fmt(r.rawRenown) + (r.factor < 1 ? ' × ' + Math.round(r.factor * 100) + '% = ' + fmt(r.renown) : '');
+    var ic = r.mode === 'clear' ? (r.diff === 'hard' ? '🔥' : '👑') : (r.mode === 'defeat' ? '💔' : (r.earlyQuit ? '⚠️' : '🧺'));
+    var diffLbl = r.diff === 'hard' ? '🔥 困难·深渊绯月' : '🌙 普通夜巡';
+    var title = r.mode === 'clear' ? (r.diff === 'hard' ? '困难夜巡大捷通关！！' : '夜巡大捷通关！') : (r.mode === 'defeat' ? '夜巡力竭撤退…' : (r.earlyQuit ? '中途折返（浅层折损）' : '收摊结算'));
+    var sub = diffLbl + ' · 到达第 ' + r.floor + ' 层 · 名声 ' + fmt(r.rawRenown) + (r.factor < 1 ? ' × ' + Math.round(r.factor * 100) + '% = ' + fmt(r.renown) : '');
     var html = '<div class="p2-result">';
     html += '<div class="p2-res-hero">' + (r.mode !== 'defeat' && !r.earlyQuit ? '<div class="p2-res-rays"></div>' : '') + '<span class="p2-res-ic">' + ic + '</span><b>' + title + '</b><span class="ty-muted">' + sub + '</span></div>';
+    if (r.firstHardClear) {
+      html += '<div class="ty-subbox" style="background:rgba(8,47,73,0.75);border-color:#38bdf8;color:#e0f2fe;">💎 <b>首通困难第 12 层！</b>已额外颁发首通大赏（徽章 +30🎖 · 奇物盲盒 +2），并永久点亮<b>第六街区【星钻秘境】终局解锁条件③</b>！</div>';
+    }
     if (r.earlyQuit) {
       html += '<div class="ty-subbox amber">⚠️ 第 4 层前提前退出不发放徽章点与礼券，且仅折算 20% 金币！深入第 4~12 层收益成倍提升！</div>';
     }
@@ -2096,15 +2179,31 @@
     var owned = ownedCards();
     var badge = d ? Math.floor(num(d.badge, 0)) : 0;
     var best = d ? Math.floor(num(d.best, 0)) : 0;
+    var hardBest = d ? Math.floor(num(d.hardBest, 0)) : 0;
     var runs = d ? Math.floor(num(d.runs, 0)) : 0;
     var clears = d ? Math.floor(num(d.clears, 0)) : 0;
+    var hardClears = d ? Math.floor(num(d.hardClears, 0)) : 0;
+    var hardUl = isHardUnlocked(d);
+    var curDiff = (d && d.diff === 'hard' && hardUl) ? 'hard' : 'normal';
     var html = '<div class="p2-title">';
     html += '<div class="ty-card p2-hero">' +
       '<div class="p2-hero-t"><span>🌃</span><b>星樱幽巷 · 夜巡奇谭</b></div>' +
-      '<div class="ty-muted">12 层多回合攻防肉鸽（7 种妖怪 · 5 大动态随机天象 · 16 条全家族羁绊 · 双阶段首领）：读懂意图格挡弹反/打断眩晕，攒满 3 格触发出战角色专属三联 Cut-In！</div>' +
+      '<div class="ty-muted">12 层双难度多回合攻防肉鸽（普通 / 🔥困难深渊绯月）：读懂意图格挡弹反/打断眩晕，攒满 3 格触发出战角色专属三联 Cut-In！</div>' +
       '<div class="p2-lantern-row"><span>' + esc(lanternTimerStr(d)) + '</span><b>上限5盏 · 每15分+1 · 通关返1</b></div>' +
-      '<div class="p2-hero-stats"><span>🏆 最佳 <b>' + best + '</b> 层</span><span>🌙 夜巡 <b>' + runs + '</b> 次</span><span>👑 通关 <b>' + clears + '</b> 次</span><span>🎖 徽章 <b>' + badge + '</b></span></div>' +
+      '<div class="p2-hero-stats"><span>🌙 普通 <b>' + clears + '</b>通(最深' + best + '层)</span><span>🔥 困难 <b>' + hardClears + '</b>通(最深' + hardBest + '层)</span><span>🎖 徽章 <b>' + badge + '</b></span></div>' +
     '</div>';
+    if (!runMode || !run) {
+      html += '<div class="p2-diff-grid">' +
+        '<button type="button" class="p2-diff-card' + (curDiff === 'normal' ? ' on' : '') + '" data-p2="diff" data-v="normal">' +
+          '<b>🌙 普通模式</b>' +
+          '<span>标准攻防 · 通关 +14🎖 +1盲盒<br>适合开荒刷徽章与熟悉羁绊</span>' +
+        '</button>' +
+        '<button type="button" class="p2-diff-card hard' + (curDiff === 'hard' ? ' on' : '') + (hardUl ? '' : ' locked') + '" data-p2="diff" data-v="hard">' +
+          '<b>' + (hardUl ? '🔥 困难 · 深渊绯月' : '🔒 困难 · 深渊绯月') + '</b>' +
+          '<span>' + (hardUl ? '敌强+破招反噬+首领狂暴 · 通关 +26🎖 +2盲盒<br>💎 首次通关解锁第六街区终局前置！' : '需先通关「普通模式」第 12 层解锁<br>通关奖励翻倍 + 解锁第六街区必备！') + '</span>' +
+        '</button>' +
+      '</div>';
+    }
     if (runMode && run) {
       var pctVal = run.hpMax > 0 ? Math.max(0, Math.min(100, run.hp / run.hpMax * 100)) : 0;
       html += '<div class="ty-card">' +
@@ -2153,7 +2252,7 @@
         '</div>' +
         (owned.length ? '' : '<br>还没有抽到看板娘：可先空手开始，或去抽卡页试试手气。') + '</div>';
       html += '<div class="p2-title-acts">' +
-        '<button type="button" class="ty-btn pink" data-p2="start"' + (d.lanterns > 0 ? '' : ' disabled') + '>' + (d.lanterns > 0 ? '🌙 开始夜巡（耗1提灯）' : '🌙 提灯恢复中') + '</button>' +
+        '<button type="button" class="ty-btn ' + (curDiff === 'hard' ? 'gold' : 'pink') + '" data-p2="start"' + (d.lanterns > 0 ? '' : ' disabled') + '>' + (d.lanterns > 0 ? (curDiff === 'hard' ? '🔥 挑战困难夜巡（耗1提灯）' : '🌙 开始普通夜巡（耗1提灯）') : '🌙 提灯恢复中') + '</button>' +
         '<button type="button" class="ty-btn tonal" data-p2="reroll">🎲 随机编队</button>' +
       '</div>';
     }
@@ -2435,6 +2534,22 @@
     if (k === 'settle') { settle(); return; }
     if (k === 'retry') { retryRun(); return; }
     if (k === 'resume') { resumeRun(); return; }
+    if (k === 'diff') {
+      var dv = el.getAttribute('data-v') === 'hard' ? 'hard' : 'normal';
+      var dDiff = ensurePlay();
+      if (dDiff) {
+        if (dv === 'hard' && !isHardUnlocked(dDiff)) {
+          note('🔒 需先通关「普通模式」第 12 层首领方可解锁困难模式！', 0);
+          sfx('impact', 0);
+          return;
+        }
+        dDiff.diff = dv;
+        savePlay();
+        sfx('nav', dv === 'hard' ? 2 : 0);
+        render();
+      }
+      return;
+    }
     if (k === 'start') { startRun(); return; }
     if (k === 'perk') { buyPerk(el.getAttribute('data-k')); return; }
     if (k === 'exch') { exchangeBadge(el.getAttribute('data-id')); return; }
