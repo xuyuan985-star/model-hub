@@ -98,7 +98,7 @@
     return reply;
   }
   async function execute(x){
-    if(x.media)return w.Trial.create(x.media);
+    if(x.media)throw new Error('请在当前对话中明确提出创作需求。');
     if(x.name==='voice_mode')return {voice:x.mode,reply:x.mode==='start'?'语音陪伴已就绪，请在下方开始说话。':x.preview+'。'};
     if(x.name==='plugin_search'){
       var list=market().filter(function(p){return [p.name,p.desc,p.title].join(' ').toLowerCase().includes(x.query.toLowerCase());})
@@ -144,12 +144,12 @@
     if(s.remote)arr.push(schema('pc_send','仅当本轮用户明确要求把任务发送给本人已连接的电脑时使用。仅提交任务，不代表已完成。',{
       text:{type:'string',maxLength:4096}}));
     extras(s,arr);
-    return w.Trial?arr.concat(w.Trial.mediaTools()):arr;
+    return w.Studio?arr.concat(w.Studio.mediaTools()):arr;
   }
   function describe(f){
     var a;try{a=JSON.parse(f.arguments);}catch(e){return null;}
     if(!a)return null;
-    if(w.Trial && /^generate_(image|video)$/.test(f.name))return w.Trial.mediaProposal(f.name,a);
+    if(w.Studio && /^generate_(image|video)$/.test(f.name))return w.Studio.mediaProposal(f.name,a);
     if(!['linux_text','pc_send'].includes(f.name))return extraProposal(f.name,a,state());
     if(!a || typeof a.text!=='string'||!a.text.trim())return null;
     var s=state();

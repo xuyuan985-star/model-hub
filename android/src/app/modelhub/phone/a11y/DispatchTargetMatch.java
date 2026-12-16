@@ -115,8 +115,16 @@ public final class DispatchTargetMatch {
             // R3-N06：指纹恰好一个也还要是同一个包，身份缺失时按对不上算（宁拒勿点）。
             ScreenFormat.Indexed hit = exact.get(0);
             String hitPkg = hit.element == null ? null : hit.element.packageName;
-            if (expected == null || !eq(expected.packageName, hitPkg)) {
+            if (expected == null || !eq(expected.packageName, hitPkg) || !expected.equals(identityOf(hit))) {
                 return new Result(MISSING, null, 0, null, false, null);
+            }
+            // A new row may occupy a previous position while the original moves. Coordinates
+            // alone cannot decide between duplicates that just appeared during an approval.
+            if(previousMatchCount==1){
+                for(ScreenFormat.Indexed candidate:candidates){
+                    if(candidate!=hit && expected.equals(identityOf(candidate)))
+                        return new Result(AMBIGUOUS,null,2,Integer.valueOf(1),false,null);
+                }
             }
             return new Result(FOUND, hit, 1, null, false, null);
         }

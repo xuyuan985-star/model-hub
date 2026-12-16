@@ -144,6 +144,10 @@ public final class PhoneContracts {
     // ================= 动作 =================
     /** 工具层 → 驱动的动作描述。kind ∈ tap|type|scroll|key|tapXY|open|read */
     public static final class Action {
+        // Assigned only by PhoneCore after approval. Not accepted from tool arguments.
+        public long owner;
+        public interface Live { boolean allowed(); }
+        public Live live;
         public String kind;
         public String screenId;
         public int elementId = -1;

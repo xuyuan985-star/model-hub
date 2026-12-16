@@ -208,7 +208,7 @@ public final class PhoneSafetyGate {
             }
             if (word != null) reason = "sensitive:" + word;
             else if (PhonePolicies.matches(p.confirmEveryWritePackages, pkg)) reason = "every-write";
-            else if (!tasks.isApproved(pkg)) reason = "first-in-app";
+            else if (tasks.isConversation() || !tasks.isApproved(pkg)) reason = "first-in-app";
         }
 
         if (reason == null) return Verdict.allow();

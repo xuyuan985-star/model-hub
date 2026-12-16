@@ -447,7 +447,7 @@ public final class ControlOverlay {
         String title = paused ? "已暂停" : pendingConfirm != null ? "等待你确认"
                 : !actionText.isEmpty() ? actionText : statusText.isEmpty() ? "正在准备" : statusText;
         statusView.setText(title);
-        subView.setText(subText.isEmpty() ? "灵搭  ·  手机助手" : subText);
+        subView.setText(paused ? "继续后再核对界面" : subText.isEmpty() ? "点左侧收起 · 点文字看详情" : subText);
         pauseKey.setContentDescription(paused ? "继续操作" : "暂停操作");
         pauseKey.invalidate();
         capsuleIcon.invalidate();
@@ -464,8 +464,11 @@ public final class ControlOverlay {
         capsule.setPadding(dp(8), 0, dp(4), 0);
         capsule.setElevation(dp(SHADOW_DP));
 
-        capsuleIcon = new Glyph(Glyph.MARK, "展开任务详情");
-        capsuleIcon.setOnClickListener(v -> expand());
+        capsuleIcon = new Glyph(Glyph.MARK, "收起为可拖动的浮球");
+        capsuleIcon.setOnClickListener(v -> {
+            if (pendingConfirm == null && !editing && !paused) foldToBall();
+            else expand();
+        });
         capsule.addView(capsuleIcon, dp(DISC_DP), dp(DISC_DP));
 
         LinearLayout textBox = new LinearLayout(context);
@@ -489,6 +492,7 @@ public final class ControlOverlay {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         textParams.height = dp(48);
+        textBox.setContentDescription("展开任务详情");
         textBox.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 lastTouchAt = SystemClock.uptimeMillis();

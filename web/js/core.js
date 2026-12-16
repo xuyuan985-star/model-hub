@@ -44,7 +44,7 @@
     pinned: ['opencode', 'opencode-go', 'commandcode'],
     favorites: [], catalogUrl: '', aaDedupe: true,
     est: { inM: 20, outM: 5 }, aaMode: 'scrape',
-    wifiUpdate:true, updateMirror: 'auto', customMirror: '', dataRoute: 'auto', showNewsBar: true
+    updateMirror: 'auto', customMirror: '', dataRoute: 'auto', showNewsBar: true
   };
   core.settings = Object.assign({}, defaults, core.store.get('settings.json', {}));
   core.saveSettings = function (patch) {

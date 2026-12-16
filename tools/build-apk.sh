@@ -128,6 +128,10 @@ if [ -d "$B/classes/com" ]; then JAR_PKGS="app com"; else JAR_PKGS="app"; fi
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
 "$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$AJAR" \
   --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar" "${READER_JARS[@]}"
+grep -Fxq 'app.modelhub.ApkTransferService -> app.modelhub.ApkTransferService:' "$B/mapping.txt" || {
+  echo "Update service name differs from AndroidManifest after R8" >&2
+  exit 1
+}
 (cd "$B" && "$BT/aapt.exe" add base.apk classes.dex >/dev/null)
 
 echo "[5/6] 修正路径、对齐并签名"
@@ -177,5 +181,5 @@ fi
 # 发版：RELEASE=1 时同步写 latest.json（版本、大小、sha256 都来自刚构建的正式包）
 if [ "${RELEASE:-0}" = "1" ]; then
   if [ "$APK_NAME" != "modelhub.apk" ]; then echo "[错误] RELEASE=1 只能用于正式包（不要同时设 DEBUG=1）"; exit 1; fi
-  "$PY" tools/sync-latest.py "$DIST_DIR/$APK_NAME" "$VER" "$ROOT"
+  ANDROID_BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$BT}" "$PY" tools/sync-latest.py "$DIST_DIR/$APK_NAME" "$VER" "$ROOT"
 fi

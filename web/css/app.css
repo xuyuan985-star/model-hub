@@ -373,6 +373,13 @@ table.cmp .rm{color:var(--ink3);font-size:15px;line-height:1;padding:0 0 0 5px}
 /* 更新进度与说明 */
 .ptrack{height:4px;border-radius:var(--r-xs);background:var(--line2);margin:10px 0 0;overflow:hidden}
 .ptrack .pfill{display:block;height:100%;background:var(--zhu);border-radius:var(--r-xs);transition:width .18s linear}
+#udProgress .ptrack{height:7px;margin:14px 0 8px}
+#udProgress .pfill{transform-origin:left center;transition:transform .24s linear}
+#udBytes,#dlBytes{font-variant-numeric:tabular-nums;font-size:13px;color:var(--ink)}
+#udBytes{margin:0 0 10px}
+#dlg .ud-cancel{display:block;min-height:44px;width:100%;margin:5px auto -6px;color:var(--mut);background:none;border:none;font-size:13px}
+#dlg .ud-cancel[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){#udProgress .pfill{transition:none}}
 .card .dlmsg{margin:5px 0 0;color:var(--ink2);font-size:12px;font-family:var(--num)}
 .relnotes{margin:4px 0 8px;padding-left:18px;color:var(--ink2);font-size:13px;line-height:1.6}
 .relnotes li{margin:2px 0}

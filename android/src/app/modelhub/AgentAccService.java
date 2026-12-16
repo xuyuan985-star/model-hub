@@ -88,6 +88,7 @@ public class AgentAccService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        if(driver!=null)disconnectTask();
         instance = this;
         configureServiceInfo();
         teardown();
@@ -105,8 +106,10 @@ public class AgentAccService extends AccessibilityService {
 
             @Override
             public void onPause(boolean paused) {
-                PhoneTasks tasks = tasksOf(PhoneCore.instance(AgentAccService.this));
-                if (tasks != null) tasks.setPaused(paused);
+                PhoneCore core = PhoneCore.instance(AgentAccService.this);
+                PhoneTasks tasks = tasksOf(core);
+                if (tasks == null || !tasks.isActive()) return;
+                core.pauseTask(paused);
                 PhoneTaskService.sync(paused);
             }
 
@@ -209,17 +212,27 @@ public class AgentAccService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
-        PhoneTaskService.cancel(this);
+        disconnectTask();
         teardown();
         return super.onUnbind(intent);
     }
 
+    /** End the original task before releasing the driver. Reconnecting never revives queued writes. */
+    private void disconnectTask() {
+        if(instance!=this)return;
+        instance=null;
+        PhoneTaskService.cancel(this);
+        PhoneTasks tasks=tasksOf(PhoneCore.instance(this));
+        if(tasks!=null && tasks.isActive())
+            tasks.stop("无障碍服务已断开，已停止本轮操作。请重新开启后发起新任务。", PhoneTasks.StopSource.ENVIRONMENT);
+        if(gate!=null)gate.stopAll("无障碍服务已断开");
+    }
+
     @Override
     public void onDestroy() {
-        if (instance == this) PhoneTaskService.cancel(this);
+        disconnectTask();
         teardown();
         removeOverlayBar();
-        if (instance == this) instance = null;
         super.onDestroy();
     }
 
@@ -242,8 +255,10 @@ public class AgentAccService extends AccessibilityService {
         }
         handler.removeCallbacksAndMessages(null);
         // R4-P1-3：悬浮层已收，工具层必须退回网页 confirmId 通道（PhoneRegistry.clear() 不动这个字段）。
-        PhoneRegistry.overlayReady = false;
-        PhoneRegistry.clear();
+        if(PhoneRegistry.driver==driver){
+            PhoneRegistry.overlayReady = false;
+            PhoneRegistry.clear();
+        }
         if (driver != null) {
             driver.close();
             driver = null;

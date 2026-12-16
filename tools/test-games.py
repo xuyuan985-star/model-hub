@@ -127,9 +127,29 @@ def duel(page):
     print('Duel picks, rolls, switch, spread, hand, save, simulation OK', stats['avgRounds'])
 
 
+def check_street_rail(page, count):
+    buttons = page.locator('#tySideRail button')
+    assert buttons.count() == count
+    assert buttons.evaluate_all("""buttons => {
+        const top = document.querySelector('.ty-hud-top').getBoundingClientRect().bottom;
+        const bottom = document.querySelector('#tyWorldHint').getBoundingClientRect().top;
+        let prev = top;
+        return buttons.every(b => {
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+            const ok = r.left > innerWidth * .75 && r.right <= innerWidth &&
+                r.top > prev && r.bottom < bottom && r.width >= 44 && r.height >= 44 &&
+                b.querySelector('i').offsetHeight > 0 && b.contains(hit);
+            prev = r.bottom;
+            return ok;
+        });
+    }""")
+
+
 def street(page):
     click = page.click
     click('[data-launch=tycoon]')
+    check_street_rail(page, 4)
     assert '120' in page.inner_text('#tyWorldHint')
     click('#tyWorldHint')
     assert '回本' in page.inner_text('.ty-forecast')
@@ -153,9 +173,17 @@ def street(page):
     click('[data-ty=sel-dist][data-id=akiba]')
     assert not page.locator('[data-ty=unlock-dist]').is_enabled()
     page.evaluate('window.__onBack()')
+    page.evaluate('Tycoon.state().streetEvent = TycoonData.STREET_EVENTS[0]')
     click('[data-ty=sel-dist][data-id=sakura]')
+    check_street_rail(page, 5)
+    pan = page.eval_on_selector('#tyWorldViewport', 'v => { v.scrollLeft = 97; return v.scrollLeft; }')
+    assert pan > 0
     click('[data-ty=toggle-zoom]')
     assert page.locator('.ty-world-viewport.fit-all').is_visible()
+    assert page.evaluate("""() => document.querySelector('#tyStreetCanvas').getBoundingClientRect().right
+        <= document.querySelector('#tySideRail button').getBoundingClientRect().left""")
+    click('[data-ty=toggle-zoom]')
+    assert abs(page.eval_on_selector('#tyWorldViewport', 'v => v.scrollLeft') - pan) <= 1
     page.evaluate('window.__onBack()')
     page.wait_for_selector('#tycoonLayer', state='hidden')
     print('Street opening, live budget, cooldown, bulk upgrades, district and zoom OK')

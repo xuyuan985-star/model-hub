@@ -1,0 +1,15 @@
+{
+  "format": "game.json/cards-v1",
+  "maxBytes": 786432,
+  "numbers": {
+    "level": [1, 9999], "cells": [0, 9],
+    "drawn": [0, 2147483647], "opens": [0, 2147483647], "lvGift": [0, 2147483647],
+    "timeAcc": [0, 299999], "timePending": [0, 6], "starter": [0, 1],
+    "stardust": [0, 2147483647], "tenMode": [0, 1]
+  },
+  "flags": ["illOff", "artIll", "ach", "earned", "got", "skinsUsed", "memSeen", "favorites"],
+  "maps": ["skin", "firstAt", "opensByDay", "dupe"],
+  "objects": ["packs", "counts", "collected", "week", "month", "days", "bookArt", "pity"],
+  "localPrefixes": ["tycoon-", "brawl-", "duel-"],
+  "blockedKeys": ["__proto__", "constructor", "prototype", "toString", "hasOwnProperty", "valueOf"]
+}

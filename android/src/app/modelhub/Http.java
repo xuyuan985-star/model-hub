@@ -1,6 +1,8 @@
 package app.modelhub;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -186,7 +188,7 @@ public class Http {
         try {
             u = new java.net.URI(url.trim());
         } catch (Exception e) {
-            warn("Http hostProblem: " + e);
+            warn("Http hostProblem: invalid URI");
             return "网址格式不对";
         }
         String scheme = u.getScheme();
@@ -217,7 +219,7 @@ public class Http {
         try {
             host = new java.net.URI(url.trim()).getHost();
         } catch (Exception e) {
-            warn("Http preflight: " + e);
+            warn("Http preflight: " + e.getClass().getSimpleName());
             return "网址格式不对";
         }
         return resolvedProblem(host);
@@ -232,7 +234,7 @@ public class Http {
                 if (isPrivateAddress(ip)) return "「" + host + "」解析到内网地址 " + ip + "，已拒绝";
             }
         } catch (Exception e) {
-            warn("Http resolvedProblem: " + e);
+            warn("Http resolvedProblem: " + e.getClass().getSimpleName());
             /* 解析不了就不在这里拦 */
         }
         return null;
@@ -242,12 +244,100 @@ public class Http {
         store = s;
     }
 
-    private String fill(String s) {
+    static String serviceProblem(String base) {
+        if (base == null || base.length() > 512 ||
+            !base.matches("https://[a-z0-9.-]+(?:/[a-zA-Z0-9._~-]+)*") ||
+            base.matches(".*/\\.{1,2}(?:/.*)?") || base.matches("(?i).*/(?:sk-|bearer).*"))
+            return "请输入不含凭据和参数的 HTTPS 接口根地址";
+        return hostProblem(base, true);
+    }
+
+    static boolean usableKey(String value) {
+        return value != null && value.matches("[!-~]{1,4096}") && !hasSecret(value);
+    }
+
+    /** The bound origin and the credential share one encrypted record. No re-binding in place. */
+    synchronized boolean addService(String id, String base, String key) {
+        if (id == null || !id.matches("svc_[A-Za-z0-9_-]{5,56}") || serviceProblem(base) != null ||
+                !usableKey(key) || base.contains(key) || store.hasSecret(id)) return false;
+        try {
+            return store.setSecret(id, new JSONObject().put("base", base).put("key", key).toString());
+        } catch (Exception ignored) { return false; }
+    }
+
+    static String serviceKey(String record, String base) {
+        try {
+            JSONObject obj = new JSONObject(record);
+            String value = obj.getString("key");
+            if (serviceProblem(base) == null && base.equals(obj.getString("base")) && usableKey(value)) return value;
+        } catch (Exception ignored) { }
+        throw new IllegalStateException("服务地址与密钥不匹配，请重新选择服务");
+    }
+
+    static boolean legacyMatch(JSONArray rows,String id,String base,boolean direct)throws JSONException{
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(!id.equals(row.optString("id")))continue;
+            if(direct)return id.equals("chat_api")&&base.equals(row.getString("base"));
+            String provider=row.optString("providerId"),addr=row.optString("baseUrl","").trim().replaceAll("/+$","");
+            if(addr.isEmpty()){
+                switch(provider){
+                    case "openrouter":addr="https://openrouter.ai";break;
+                    case "deepseek":addr="https://api.deepseek.com";break;
+                    case "siliconflow":addr="https://api.siliconflow.cn";break;
+                    case "moonshot":addr="https://api.moonshot.cn";break;
+                    case "commandcode":addr="https://api.commandcode.ai";break;
+                    default:return false;
+                }
+            }
+            if(provider.equals("openrouter")&&!addr.contains("/api/v1"))addr+="/api/v1";
+            if(provider.matches("newapi|moonshot|siliconflow")&&!addr.contains("/v1"))addr+="/v1";
+            if(provider.equals("commandcode")&&!addr.contains("/provider"))addr+="/provider/v1";
+            addr=addr.replaceAll("(?i)/(chat/completions|models|images/generations|videos)$","");
+            if(addr.matches("https://[^/]+")&&!addr.equals("https://api.deepseek.com"))
+                addr+=addr.equals("https://openrouter.ai")?"/api/v1":"/v1";
+            return base.equals(addr);
+        }
+        return false;
+    }
+    static String legacyKey(Store store,String id,String base) {
+        try {
+            boolean direct=id.equals("chat_api");
+            JSONArray rows=direct?new JSONObject(store.read("chat.json")).getJSONObject("cfg").getJSONArray("apiServices"):
+                    new JSONArray(store.read("accounts.json"));
+            if(serviceProblem(base)==null&&legacyMatch(rows,id,base,direct)){
+                String key=store.getSecret(id);
+                if(usableKey(key))return key;
+            }
+        } catch(Exception ignored) {}
+        throw new IllegalStateException("旧接口地址或密钥已更改，请重新选择服务");
+    }
+
+    private static String headerBase(String id, String url, String method, String header, String raw) {
+        String path = "GET".equals(method) ? "/models" : "POST".equals(method) ? "/chat/completions" : "";
+        if (path.isEmpty() || !url.endsWith(path) || !"Authorization".equalsIgnoreCase(header) ||
+                !raw.equals("Bearer {{secret:" + id + "}}"))
+            throw new IllegalArgumentException("工作接口密钥仅用于绑定的服务");
+        return url.substring(0, url.length() - path.length());
+    }
+
+    static String serviceHeader(String id, String record, String url, String method, String header, String raw) {
+        return "Bearer " + serviceKey(record, headerBase(id,url,method,header,raw));
+    }
+
+    private String fill(String s, String url, String method, String header) {
         if (s == null || s.indexOf("{{secret:") < 0) return s;
         Matcher m = SECRET.matcher(s);
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
-            String v = store.getSecret(m.group(1));
+            String id = m.group(1);
+            if (id.startsWith("svc_")) return serviceHeader(id,store.getSecret(id),url,method,header,s);
+            // Legacy work keys and linked balance accounts remain usable at the original address only.
+            if (id.equals("chat_api") || url.endsWith("/chat/completions") ||
+                    (url.endsWith("/models") && "Authorization".equalsIgnoreCase(header))) {
+                return "Bearer " + legacyKey(store,id,headerBase(id,url,method,header,s));
+            }
+            String v = store.getSecret(id);
             if (v == null) throw new IllegalStateException("密钥读取失败，请重新填写该账户的密钥");
             m.appendReplacement(sb, Matcher.quoteReplacement(v));
         }
@@ -270,6 +360,10 @@ public class Http {
             while (it0.hasNext()) {
                 if (hasSecret(hs.optString(it0.next()))) { keyed = true; break; }
             }
+        }
+        if (hasSecret(bodyRaw) && (req.getString("url").endsWith("/chat/completions") ||
+                (hs!=null && hs.toString().contains("{{secret:svc_")))) {
+            throw new IllegalArgumentException("请移除请求正文中的密钥引用");
         }
         if (!keyed && hasSecret(bodyRaw)) keyed = true;
         String url = req.getString("url");
@@ -302,11 +396,11 @@ public class Http {
             Iterator<String> it = hs.keys();
             while (it.hasNext()) {
                 String k = it.next();
-                if (!"Host".equalsIgnoreCase(k)) request.header(k, fill(hs.optString(k)));
+                if (!"Host".equalsIgnoreCase(k)) request.header(k, fill(hs.optString(k), target.toString(), method, k));
             }
         }
         RequestBody body = "POST".equals(method)
-                ? RequestBody.create((bodyRaw == null ? "" : fill(bodyRaw)).getBytes(StandardCharsets.UTF_8), null)
+                ? RequestBody.create((bodyRaw == null ? "" : fill(bodyRaw, target.toString(), method, "")).getBytes(StandardCharsets.UTF_8), null)
                 : null;
         request.method(method, body);
         try (Response response = client.newCall(request.build()).execute()) {
@@ -337,7 +431,14 @@ public class Http {
                     }
                 }
             }
-            out.put("body", bo.toString("UTF-8"));
+            String text = bo.toString("UTF-8");
+            String token = request.build().header("Authorization");
+            if (token != null && token.startsWith("Bearer ") && token.length() > 7) {
+                String key = token.substring(7);
+                text = text.replace(key, "[redacted]");
+                for (String k : want) if (rh.optString(k).contains(key)) rh.remove(k);
+            }
+            out.put("body", text);
             out.put("bytes", bo.size());
             out.put("ms", System.currentTimeMillis() - t0);
             return out.toString();

@@ -856,6 +856,9 @@
     return pad(m) + ':' + pad(s % 60);
   }
   function tickUi() {
+    // A reward countdown behind the cloud dialog creates accessibility events every second.
+    // Accrual and save ticks continue. Only defer repainting the hidden counters.
+    if (document.getElementById('cardBackup')) return;
     var cd = document.getElementById('gpTimeCd');
     if (cd) cd.textContent = S.timePending >= PEND_CAP ? '已攒满' : '下一份 ' + fmt(PERIOD - S.timeAcc);
     var pe = document.getElementById('gpPend');
@@ -1382,7 +1385,7 @@
   var toastFn = function (t) { deps.toast(t); };
   function rerender() { deps.render(); }
 
-  // 分级揭晓：0 = 落位即卡面（R / SR）；1 = 点击翻面（SSR）；2 = 点击翻面 + 专属特效（UR）
+  // 分级揭晓：0 = 落位即卡面（R / SR）；1 = 日轮（SSR）；2 = 棱晶（UR）
   function revealMode(m) {
     var r = m && m.rarity;
     return r === 'UR' ? 2 : r === 'SSR' ? 1 : 0;
@@ -1556,14 +1559,15 @@
       btn.classList.add('flip');
       var idx = +btn.getAttribute('data-i'), m = cards[idx], rar = m.rarity;
       tip.textContent = '正在揭晓…';
-      if (ov._rare) ov._rare.flip();
+      var scene = ov._rare;
+      scene.flip();
       var reduced = isReduced();
       setTimeout(function () {
         if (ov._closing || btn !== curBtn()) return;
         btn.classList.add('fx-' + rar);
         sfx('reveal', revealTier(m));
         vib(rar === 'UR' ? 36 : 20);
-      }, reduced ? 0 : 245);
+      }, reduced ? 0 : scene.impact);
       setTimeout(function () {
         if (ov._closing || btn !== curBtn()) return;
         btn.classList.add('settled');
@@ -1573,7 +1577,7 @@
           summary.classList.add('orbit-earned');
         }
         updateTip();
-      }, reduced ? 0 : 600);
+      }, reduced ? 0 : scene.duration);
     }
 
     // ---------- 左右划切下一张（照参考站 resetCardSwipe / advanceResult） ----------
@@ -1631,11 +1635,14 @@
         timeout = setTimeout(run, duration + 140);
       } else { setTimeout(run, 0); }
     }
-    var swipe = null, blockUntil = 0;
+    // 减少动效时，蓄满即出现结果页。松开卡包产生的 click 可能落在新卡上。
+    // 只接受在本层按下的指针点击，保留键盘和读屏激活（detail 为 0）。
+    var swipe = null, blockUntil = 0, pressedHere = false;
     function onDown(e) {
       if (!e.isPrimary || e.button !== 0) return;
       if (document.getElementById('gpDetail')) return;
       if (advancing || done) return;
+      pressedHere = true;
       blockUntil = 0;
       var current = curBtn();
       if (!current || !ov.classList.contains('landed')) return;
@@ -1698,7 +1705,7 @@
     ov._swipeOff = offSwipe;
     // 划走之后紧跟的那一下 click 要吃掉，别把「切下一张」当成「点卡牌」
     ov.addEventListener('click', function (e) {
-      if (e.detail && Date.now() < blockUntil) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (e.detail && (!pressedHere || Date.now() < blockUntil)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
 
     // 结果页装配：稀有度光晕 / 涟漪 / 顶部统计条（全是 CSS 钩子，不动 DOM 骨架）
@@ -2399,6 +2406,8 @@
     }).join('') + '</div>';
     // 存档导出 / 导入
     html += secHdHtml('存档', 'save', '');
+    if (w.CardBackup) html += '<button type="button" class="card-backup-open" data-card-cloud>' +
+      '<span><b>抽卡云存档</b><small>内测账号 · 手动备份与恢复</small></span><span aria-hidden="true">›</span></button>';
     html += '<div class="gp-save-btns"><button class="btn sm" type="button" data-saveexp="1">导出存档</button>' +
       '<button class="btn sm" type="button" data-saveimp="1">导入存档</button>' +
       '<button class="btn sm" type="button" data-savereset="1">重置存档</button></div>';
@@ -2633,9 +2642,10 @@
     if (seedRaw) { var ta0 = document.getElementById('gpSaveTa'); if (ta0) ta0.value = seedRaw; }
   }
   // 导入旧抽卡档或重置抽卡时，不清除其他游戏的战绩和领取标记。
-  function preserveOtherGames(target) {
+  function preserveOtherGames(target, extra) {
     target.brawlStats = S.brawlStats;
-    ['ach','earned'].forEach(function(field){
+    ['ach','earned'].concat(extra || []).forEach(function(field){
+      if (!target[field]) target[field] = {};
       Object.keys(target[field]).forEach(function(id){
         if (/^(tycoon|brawl|duel)-/.test(id)) delete target[field][id];
       });
@@ -2643,6 +2653,21 @@
         if (/^(tycoon|brawl|duel)-/.test(id)) target[field][id] = S[field][id];
       });
     });
+  }
+  // Apply only fields from the validated card projection. Keep the live S reference,
+  // local-only fields and other games' progress, including their claimed achievements.
+  function applyCloudCards(cards) {
+    if (!inGame || busy || !saveLooksOk(cards)) return false;
+    var next = JSON.parse(JSON.stringify(S));
+    Object.keys(cards).forEach(function (key) { next[key] = cards[key]; });
+    preserveOtherGames(next, ['got','memSeen']);
+    next.starter = 1;
+    if (!saveLooksOk(next) || !w.CardSaveNative.restoreCards(JSON.stringify(S), JSON.stringify(next))) return false;
+    Object.keys(next).forEach(function (key) { S[key] = next[key]; });
+    lastTickAt = Date.now();
+    dropMemApi();
+    rerender();
+    return true;
   }
   function resetSave() {
     var P = w.GamePolish;
@@ -3051,6 +3076,10 @@
       rerender();
       return;
     }
+    if (t.closest('[data-card-cloud]') && w.CardBackup) {
+      w.CardBackup.open({ snapshot:function () { return S; }, validate:saveLooksOk, apply:applyCloudCards });
+      return;
+    }
     if (t.closest('[data-saveexp]')) { sfx('sheet'); exportSave(); return; }
     if (t.closest('[data-saveimp]')) { sfx('sheet'); importSave(); return; }
     if (t.closest('[data-savereset]')) { sfx('sheet'); resetSave(); return; }
@@ -3119,6 +3148,7 @@
 
   // 成就弹窗由 RewardCenter 处理返回；独立图鉴返回「我的」。
   function handleBack() {
+    if (w.CardBackup && w.CardBackup.close()) return true;
     if(w.Brawl && w.Brawl.back())return true;
     if (document.getElementById('gpDetail')) { closeDetail(); return true; }
     var ovBack = document.getElementById('gpOv');
@@ -3140,6 +3170,7 @@
   }
   /** 离开抽卡页时复位：standalone 不复位会一直劫持别的 tab 的返回键 */
   function leave() {
+    if (w.CardBackup) w.CardBackup.close();
     if(w.Brawl)w.Brawl.close();
     standalone = false;
     inGame = false;
@@ -3316,7 +3347,7 @@
     };
   }
 
-  w.Game = { rewardBook:rewardBook, takeRewards:takeRewards, giveText:giveText,
+  w.Game = { flushForUpdate:save, rewardBook:rewardBook, takeRewards:takeRewards, giveText:giveText,
     brawlStats:function(){return JSON.parse(JSON.stringify(S.brawlStats));},
     recordBrawl: recordBrawl, registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
     catalog: catalog, pxFamily: pxFamily, guideFamily: guideFamily, pxUrl: pxUrl, pxCard: pxCard, pxSkins: pxSkins,

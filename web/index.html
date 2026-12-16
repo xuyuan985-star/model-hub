@@ -12,6 +12,8 @@
 <!-- llm.css 紧随 phone-agent.css：只读 app.css 的变量与质感，端侧模型图层 -->
 <link rel="stylesheet" href="css/llm.css">
 <link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/card-backup.css">
+<link rel="stylesheet" href="css/registration.css">
 <link rel="stylesheet" href="css/game-fx.css">
 <link rel="stylesheet" href="css/game-detail.css">
 <link rel="stylesheet" href="css/game-tear.css">
@@ -40,6 +42,7 @@
 <link rel="stylesheet" href="css/subpage-rank.css">
 <!-- tycoon.css 必须排在最后：《星樱商业街》整层盖在所有页面之上 -->
 <link rel="stylesheet" href="css/tycoon.css">
+<link rel="stylesheet" href="css/tycoon-play.css">
 <!-- game-fx2.css：特效层叠收口（卡面 / 详情页内容永远在最上），排在所有 game-*.css 之后、motion.css 之前 -->
 <link rel="stylesheet" href="css/game-fx2.css">
 <!-- pagelink.css：全站子页面衔接动效层（t41），排在 subpage-*/game-* 之后、motion.css 之前 -->
@@ -50,6 +53,7 @@
 <link rel="stylesheet" href="css/lingda.css">
 <link rel="stylesheet" href="css/library.css">
 <link rel="stylesheet" href="css/reward-center.css">
+<link rel="stylesheet" href="css/point-wallet.css">
 <!-- 整屏动效在各模块样式之后加载 -->
 <link rel="stylesheet" href="css/motion.css">
 <link rel="stylesheet" href="css/media.css">
@@ -137,6 +141,12 @@
 <script src="js/brawl.js"></script>
 <script src="js/library.js"></script>
 <script src="js/pack-foil.js"></script>
+<script src="js/private-account.js"></script>
+<script src="js/private-feed.js"></script>
+<script src="js/point-wallet.js"></script>
+<script src="js/registration.js"></script>
+<script src="js/account-routes.js"></script>
+<script src="js/card-backup.js"></script>
 <script src="js/game.js"></script>
 <script src="js/game-packskin.js"></script>
 <script src="js/game-polish.js"></script>
@@ -146,6 +156,7 @@
 <!-- chat.js 必须排在 app.js 之后：它在加载时包一层 window.__onBack，排在前面会被 app.js 的赋值整层覆盖，返回键就再也关不掉对话层 -->
 <script src="js/personas.js"></script>
 <script src="js/trial.js"></script>
+<script src="js/work-services.js"></script>
 <script src="js/effort.js"></script>
 <script src="js/remote.js"></script>
 <script src="js/companion.js"></script>
@@ -169,6 +180,7 @@
 <script src="js/tycoon-data.js"></script>
 <script src="js/tycoon-stage.js"></script>
 <script src="js/tycoon.js"></script>
+<script src="js/tycoon-play.js"></script>
 <script src="js/reward-center.js"></script>
 
 <script src="js/access-guide.js"></script>

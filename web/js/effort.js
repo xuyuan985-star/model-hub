@@ -26,51 +26,111 @@
       if(!list||cfg.localId)return;
       payload.reasoning_effort=selected(list,key(payload.model));
     }
-    function paint(){
-      var index=Number(slider.value), value=levels[index];
-      var pct=(100*index/(levels.length-1))+'%';
-      root.dataset.level=value;
-      rail.style.setProperty('--at',pct);
-      readout.textContent=names[value];
-      slider.setAttribute('aria-valuetext',names[value]+'，第 '+(index+1)+' 档，共 '+levels.length+' 档');
-      return value;
+    var track,thumb,fill,drag=null,frame=0,fraction=0,lastIndex=-1;
+    function draw(ratio){
+      var idx=Math.round(ratio*(levels.length-1));
+      fill.style.transform='scaleX('+ratio+')';
+      thumb.style.transform='translate3d('+(ratio*100)+'%,0,0)';
+      if(idx===lastIndex)return;
+      lastIndex=idx;
+      root.dataset.level=levels[idx];
+      readout.textContent=names[levels[idx]];
+      slider.setAttribute('aria-valuetext',names[levels[idx]]+'，第 '+(idx+1)+' 档，共 '+levels.length+' 档');
+    }
+    function paintAt(x){
+      fraction=Math.max(0,Math.min(1,(x-drag.left)/drag.width));
+      if(!frame)frame=w.requestAnimationFrame(function(){frame=0;if(drag)draw(fraction);});
+    }
+    function settle(index,commit){
+      if(frame){w.cancelAnimationFrame(frame);frame=0;}
+      drag=null;
+      if(!root)return;
+      root.classList.remove('ef-drag');
+      if(!levels)return;
+      index=Math.max(0,Math.min(levels.length-1,index));
+      slider.value=String(index);
+      draw(index/(levels.length-1));
+      if(commit&&levels[index]!==selected(levels,selectedKey)){
+        prefs[selectedKey]=levels[index];
+        save();
+      }
+    }
+    function restore(){if(levels)settle(levels.indexOf(selected(levels,selectedKey)),false);}
+    function unmount(){
+      if(frame)w.cancelAnimationFrame(frame);
+      frame=0;drag=null;lastIndex=-1;
+      levels=root=slider=track=thumb=fill=rail=readout=null;
     }
     function mount(el){
+      unmount();
       root=el;
-      root.innerHTML='<span class="ef-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3Q11 12 2 12Q11 12 11 21Q11 12 20 12Q11 12 11 3Z"/><path d="M19 2v5m-2.5-2.5h5"/></svg>思考</span>'+
+      root.innerHTML='<div class="ef-head"><span class="ef-title">思考深度</span>'+
+        '<span class="ef-model"></span><span class="ef-value" aria-hidden="true"></span></div>'+
         '<div class="ef-track"><input type="range" min="0" step="1" aria-label="思考强度">'+
-          '<div class="ef-rail" aria-hidden="true"><div class="ef-fill"></div><div class="ef-dots"></div>'+
-          '<i class="ef-star"></i><i class="ef-star"></i><i class="ef-star"></i><b class="ef-knob"></b></div></div>'+
-        '<span class="ef-value" aria-hidden="true"></span>';
+          '<div class="ef-rail" aria-hidden="true"><div class="ef-fill"></div>'+
+          '<i class="ef-star"></i><i class="ef-star"></i><i class="ef-star"></i>'+
+          '<span class="ef-thumb"><b class="ef-knob"></b></span></div></div>'+
+        '<div class="ef-labels" aria-hidden="true"></div>';
       slider=el.querySelector('input');
+      track=el.querySelector('.ef-track');
       rail=el.querySelector('.ef-rail');
+      fill=el.querySelector('.ef-fill');
+      thumb=el.querySelector('.ef-thumb');
       readout=el.querySelector('.ef-value');
+      // Captured pointer movement is continuous. The native range exposes only valid provider
+      // values to keyboard and accessibility clients. It changes once when the drag is released.
+      track.addEventListener('pointerdown',function(e){
+        if(root!==el||!levels||slider.disabled||drag||!e.isPrimary||e.button!==0)return;
+        var r=rail.getBoundingClientRect();
+        if(!r.width)return;
+        track.setPointerCapture(e.pointerId);
+        drag={id:e.pointerId,left:r.left,width:r.width,key:selectedKey};
+        el.classList.add('ef-drag');
+        paintAt(e.clientX);
+      });
+      track.addEventListener('pointermove',function(e){
+        if(root===el&&drag&&drag.id===e.pointerId)paintAt(e.clientX);
+      });
+      track.addEventListener('pointerup',function(e){
+        if(root!==el||!drag||drag.id!==e.pointerId)return;
+        if(slider.disabled||drag.key!==key(cfg.model)||cfg.localId){restore();return;}
+        paintAt(e.clientX);
+        settle(Math.round(fraction*(levels.length-1)),true);
+      });
+      function cancel(e){
+        if(root===el&&drag&&drag.id===e.pointerId)restore();
+      }
+      track.addEventListener('pointercancel',cancel);
+      track.addEventListener('lostpointercapture',cancel);
       slider.addEventListener('input',function(){
-        if(levels&&!slider.disabled) prefs[selectedKey]=paint();
+        if(root===el&&!drag&&levels&&!slider.disabled)draw(Number(slider.value)/(levels.length-1));
       });
       slider.addEventListener('change',function(){
-        if(!levels||slider.disabled)return;
-        prefs[selectedKey]=paint();
-        save();
+        if(root===el&&!drag&&levels&&!slider.disabled)settle(Number(slider.value),true);
       });
     }
-    function sync(show,busy){
+    function sync(show,busy,label){
+      if(!root)return false;
       var list=show&&!cfg.localId&&choices(baseUrl(),cfg.model);
       root.hidden=!list;
       slider.disabled=!!busy||!list;
-      if(!list)return;
+      if(!list){if(drag)restore();levels=null;return false;}
+      var modelKey=key(cfg.model);
+      if(drag&&modelKey===selectedKey&&!busy)return true;
       if(levels!==list){
         levels=list;
         slider.max=String(list.length-1);
-        rail.querySelector('.ef-dots').innerHTML=list.map(function(){
-          return '<i></i>';
+        root.querySelector('.ef-labels').innerHTML=list.map(function(level){
+          return '<span>'+names[level]+'</span>';
         }).join('');
       }
-      selectedKey=key(cfg.model);
-      slider.value=String(list.indexOf(selected(list,selectedKey)));
-      paint();
+      selectedKey=modelKey;
+      root.querySelector('.ef-model').textContent=label||cfg.model;
+      lastIndex=-1;
+      restore();
+      return true;
     }
-    return {mount:mount,sync:sync,apply:apply};
+    return {mount:mount,unmount:unmount,sync:sync,apply:apply};
   }
   w.WorkEffort={create:create};
 })(window);

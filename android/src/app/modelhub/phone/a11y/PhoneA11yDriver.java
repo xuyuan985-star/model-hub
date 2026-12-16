@@ -75,6 +75,11 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
     private final PhoneContracts.UserGate gate;
     private final String ownPackage;
     private final Actuator actuator;
+    private final ActionFeedback feedback = new ActionFeedback();
+    private static final String HALTED = "任务已暂停、停止或失去无障碍权限，未发出下一步。";
+    private boolean live(PhoneContracts.Action a) {
+        return !closed && a.live != null && a.live.allowed();
+    }
 
     private volatile State last;
     private volatile boolean closed;
@@ -124,6 +129,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
     @Override
     public PhoneContracts.ActionResult perform(PhoneContracts.Action a) {
         if (a == null || a.kind == null) return refuse("没有动作可执行。");
+        if (!live(a)) return refuse(HALTED);
         try {
             if ("tap".equals(a.kind)) return doTap(a);
             if ("type".equals(a.kind)) return doType(a);
@@ -507,14 +513,20 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (node == null) return refuseFresh("目标已不在当前屏幕，没有执行；看新屏幕再选。");
             if (node.isPassword() || (node.isEditable() && isSecretNode(node))) return refuse(SECRET_FIELD);
 
+            if(!node.isEnabled()||!node.isVisibleToUser())
+                return refuseFresh("目标已经不可见或不可用，没有点击。请核对新屏幕。");
+            int action=ActionFeedback.target(a,resolved.hit.element);
+            long surface=ActionFeedback.surface(st.snapshot);
+            if(feedback.blocked(a.owner,surface,action))return duplicate(false);
+            if(!live(a))return refuse(HALTED);
             Actuator.Outcome out = actuator.click(node, resolved.hit.bounds, now.capture.screen, a.longPress);
             if (!out.accepted && !out.attempted) {
                 return after("这次" + verb + "没有发出。请先用 screen 读取当前屏幕后重新选择。", false);
             }
-            if (!out.accepted) {
-                return after("系统未确认这次" + verb + "「" + what + "」完成，可能已有部分效果；请先核对新屏幕，不要直接重试。", false);
-            }
-            PhoneContracts.ActionResult r = after("已提交" + verb + "「" + what + "」。", true);
+            boolean moved=pick.bounds!=null&&resolved.hit.bounds!=null&&
+                    (pick.bounds.left!=resolved.hit.bounds.left||pick.bounds.top!=resolved.hit.bounds.top);
+            PhoneContracts.ActionResult r = observe(a,surface,action,false,out.accepted,
+                    (moved?"目标位置已变化，已重新定位。":"")+"已提交" + verb + "「" + what + "」。");
             r.target = info(a.screenId, pick);
             return r;
         } finally {
@@ -557,6 +569,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (a.expectedValue != null && !a.expectedValue.equals(readBackText(node))) {
                 return refuseFresh("输入框内容已变，已保留原文。");
             }
+            if(!live(a))return refuse(HALTED);
             if (!actuator.setText(node, text)) {
                 return after("输入未获系统确认，输入、焦点或点击可能已产生部分效果；请先核对新屏幕，不要重复输入。", false);
             }
@@ -570,7 +583,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (!a.submit) {
                 r = after(message, true);
             } else {
-                SubmitResult submitted = submit(message, st, pick, resolved.hit, node, text, currentSecret);
+                SubmitResult submitted = submit(a, message, st, pick, resolved.hit, node, text, currentSecret);
                 r = after(submitted.message, submitted.ok);
             }
             r.target = info(a.screenId, pick);
@@ -612,6 +625,9 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (c.ownAppInFront || ownPackage.equals(c.packageName)) return refuse(OWN_APP);
             if (!stillExpected(a, now) || st.snapshot.packageName == null || !st.snapshot.packageName.equals(c.packageName))
                 return refuseFresh("前台应用已变化，已停止滚动。");
+            long surface=ActionFeedback.surface(st.snapshot);
+            int action=ActionFeedback.target(a,pick==null?null:pick.element);
+            if(feedback.blocked(a.owner,surface,action))return duplicate(true);
             if (pick == null) {
                 if (WindowContent.unavailable(now.hiddenTitle != null, now.unreadableTitle != null,
                         c.windows.size())) {
@@ -620,23 +636,23 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
                 PhoneContracts.Box screen = c.screen;
                 PhoneContracts.Box area = new PhoneContracts.Box(screen.left,
                         screen.top + screen.height() / 5, screen.right, screen.bottom - screen.height() / 6);
+                if(!live(a))return refuse(HALTED);
                 Actuator.Outcome out = actuator.scroll(null, 0, horizontal, area, screen, dir);
-                if (!out.accepted) {
-                    return after("系统未确认滑动完成，可能已有部分效果；请先核对新屏幕，不要直接重试。", false);
-                }
-                return after("已提交" + dirWord + "滑动屏幕。", true);
+                if(!out.attempted)return refuseFresh("可滚动范围太小，未发出滑动。请重新读屏。");
+                return observe(a,surface,action,true,out.accepted,"已提交" + dirWord + "滑动屏幕。");
             }
             Resolved resolved = resolveTarget(st, pick, now);
             if (resolved.hit == null) return refuseFresh(resolved.refusal);
             AccessibilityNodeInfo node = now.nativeAt(resolved.hit.ref);
+            if(node==null||!node.isEnabled()||!node.isVisibleToUser())
+                return refuseFresh("滚动目标已变化或不可用，没有滑动。请核对新屏幕。");
+            if(!live(a))return refuse(HALTED);
             Actuator.Outcome out = actuator.scroll(node, resolved.hit.element.scroll,
                     resolved.hit.element.horizontal, resolved.hit.bounds, c.screen, dir);
-            if (!out.accepted) {
-                return after("系统未确认" + dirWord + "滚动完成，无法确认是否到底；可能已有部分效果，不要直接重试。", false);
-            }
+            if(!out.attempted)return refuseFresh("可滚动范围太小，未发出滚动。请重新读屏。");
             String what = ScreenFormat.KIND_LIST.equals(resolved.hit.kind)
                     ? "滚动列表 [" + pick.element.id + "]" : "滚动";
-            return after("已提交" + dirWord + what + "。", true);
+            return observe(a,surface,action,true,out.accepted,"已提交" + dirWord + what + "。");
         } finally {
             now.recycle();
         }
@@ -663,6 +679,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         } finally {
             now.recycle();
         }
+        if(!live(a))return refuse(HALTED);
         if (!actuator.global(key)) return refuse("系统没有执行这个按键。");
         String what;
         if ("back".equals(key)) what = "已提交返回键操作。";
@@ -721,6 +738,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (UiTree.crossesSecretField(secrets, sx, sy, sx2, sy2)) {
                 return refuse("截图手势经过已遮罩的密码 / 验证码区域，不代操作。请交给用户。");
             }
+            if(!live(a))return refuse(HALTED);
             boolean ok = swipe
                     ? actuator.swipe(sx, sy, sx2, sy2, a.durationMs)
                     : actuator.tap(sx, sy, longPress);
@@ -736,7 +754,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
 
     // ================================================================== 输入提交
 
-    private SubmitResult submit(String message, State st, Pick pick, ScreenFormat.Indexed typed,
+    private SubmitResult submit(PhoneContracts.Action a, String message, State st, Pick pick, ScreenFormat.Indexed typed,
                                 AccessibilityNodeInfo typedNode, String text, boolean currentSecret) {
         int typedInputType = typedNode.getInputType();
         TreeCapture.Result fresh = capture();
@@ -805,7 +823,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
                         }
                     }
                 }
-                submitted = has && node.performAction(actionId);
+                submitted = has && live(a) && node.performAction(actionId);
             }
             if (submitted) {
                 return new SubmitResult(message + "已提交键盘上的发送 / 搜索操作。", true);
@@ -1108,6 +1126,30 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             try { Thread.sleep(ready - now); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
         }
+    }
+
+    private PhoneContracts.ActionResult duplicate(boolean scroll) {
+        return refuseFresh("当前界面未变化，已拦截重复"+(scroll?"滚动":"点击")+"。请核对当前页或交给用户，不要重试。");
+    }
+
+    private PhoneContracts.ActionResult observe(PhoneContracts.Action a,long previous,int action,
+                                                  boolean scroll,boolean accepted,String submitted) {
+        PhoneContracts.ActionResult r=after(submitted,accepted);
+        if(accepted && previous!=0 && previous==ActionFeedback.surface(r.screen) && live(a)){
+            // Give a slow transition one more read. Never re-dispatch the write.
+            try{Thread.sleep(185);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+            if(live(a))r.screen=snapshot(false,false);
+        }
+        boolean readable=ActionFeedback.readable(r.screen);
+        boolean unchanged=readable && previous!=0 && previous==ActionFeedback.surface(r.screen);
+        if(!accepted||!readable||unchanged){
+            feedback.hold(a.owner,previous,action);
+            r.ok=false;
+            r.message=(!readable?"动作已发出，未能读取新界面":!accepted?"系统没有确认"+(scroll?"滚动":"点击")+"结果":
+                    scroll?"滚动后可见内容未变化，可能已到边界":"点击后界面未变化，无法确认是否生效")
+                    +"。请核对当前界面，不要重复执行。";
+        }
+        return r;
     }
 
     private PhoneContracts.ActionResult after(String message, boolean ok) {

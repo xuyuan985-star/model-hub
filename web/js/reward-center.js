@@ -113,7 +113,9 @@
   }
   function wall(){
     var s=summary();
-    return hero(s)+'<div class="rc-line"><b>按游戏查看</b><small>'+(s.ready?s.ready+' 枚待领取':'玩游戏解锁徽章和称号')+'</small></div>'+
+    var wallet=w.CardBackup&&w.CardBackup.openPoints?
+      '<button type="button" class="rc-points" data-award-points><span><b>积分与用量</b><small>签到 · 凑一对成就 · 模型用量</small></span>'+w.LingdaIcon('arrow')+'</button>':'';
+    return hero(s)+wallet+'<div class="rc-line"><b>按游戏查看</b><small>'+(s.ready?s.ready+' 枚待领取':'玩游戏解锁徽章和称号')+'</small></div>'+
       s.books.map(function(b){
         var g=b.game;
         return '<section class="rc-entry"><button data-app-game="'+g.id+'"><img alt="" src="assets/covers/'+g.id+'.webp">'+
@@ -193,6 +195,7 @@
     if('achback' in a)return back();
     if('rcClose' in a)return close();
     if('rcWall' in a)return go('app');
+    if('awardPoints' in a&&w.CardBackup&&w.CardBackup.openPoints){close();w.CardBackup.openPoints();return;}
     if(a.appGame)return go('app',a.appGame);
     if(a.achg)return go('game',a.achg);
     if(!g)return;

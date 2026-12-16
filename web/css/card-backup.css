@@ -1,0 +1,84 @@
+/* Only present when the isolated card-save bridge is provisioned. */
+.card-backup-open {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  width:100%; text-align:left; margin:4px 0 10px; padding:12px 14px;
+  color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md);
+}
+.card-backup-open small {display:block; font-size:12px; color:var(--ink2); margin-top:2px}
+.card-backup-open span:last-child {font-size:24px; color:var(--ink2)}
+.card-backup-open:active {background:var(--surface-2)}
+#cardBackup {
+  position:fixed; inset:0; z-index:9000; display:flex; align-items:flex-end; justify-content:center;
+  background:var(--mask); overscroll-behavior:contain; color:var(--ink); text-align:left;
+}
+#cardBackup .cs-panel {
+  width:100%; max-width:510px; max-height:94%; overflow:auto; overscroll-behavior:contain;
+  background:var(--surface); border-radius:20px 20px 0 0;
+  padding:10px 18px calc(18px + env(safe-area-inset-bottom));
+  box-shadow:0 -8px 32px #0002;
+}
+#cardBackup header, #cardBackup .cs-account {display:flex; align-items:center; justify-content:space-between; gap:10px}
+#cardBackup h3 {margin:0; font-size:19px; line-height:1.4; letter-spacing:.02em}
+#cardBackup [data-card-close] {width:44px; height:44px; font-size:24px; color:var(--ink2); margin-right:-10px}
+#cardBackup .cs-view, #cardBackup form, #cardBackup label {display:grid; gap:12px}
+#cardBackup .cs-view {margin-top:6px}
+#cardBackup p {margin:0; color:var(--ink2); font-size:14px; line-height:1.6}
+#cardBackup .cs-warn {color:var(--ink)}
+#cardBackup label {gap:5px; font-size:13px; color:var(--ink2)}
+#cardBackup input {
+  width:100%; min-width:0; font-size:16px; color:var(--ink); padding:11px 12px;
+  background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-sm);
+}
+#cardBackup input:focus {outline:2px solid var(--dian); outline-offset:-2px}
+#cardBackup .cs-account b {overflow-wrap:anywhere; min-width:0; font-weight:600}
+#cardBackup [data-card-op=logout] {border:0; color:var(--ink2); padding:4px; flex:none}
+#cardBackup .cs-pair, #cardBackup .cs-row {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+#cardBackup .cs-summary {
+  display:grid; gap:2px; background:var(--surface-2); border:1px solid var(--line);
+  border-radius:var(--r-md); padding:12px; font-variant-numeric:tabular-nums;
+}
+#cardBackup .cs-summary h4 {font-size:13px; line-height:1.45; font-weight:500; margin:0; color:var(--ink2)}
+#cardBackup .cs-summary strong {font:700 23px/1.4 var(--num); margin-bottom:3px}
+#cardBackup .cs-summary span {font-size:13px}
+#cardBackup .cs-pair .cs-summary:last-child {background:var(--dian-soft); border-color:transparent}
+#cardBackup .cs-pair .cs-summary:last-child h4 {color:var(--dian)}
+#cardBackup .btn {padding:10px 8px; font-size:14px; min-height:46px}
+#cardBackup .btn[disabled] {opacity:.58}
+#cardBackup .cs-tabs {display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--surface-2)}
+#cardBackup .cs-tabs .btn {border:0;min-width:0;flex:1 1 auto;margin:0;padding:8px 3px;font-size:14px;min-height:42px}
+#cardBackup .cs-tabs .btn:not(.main) {background:transparent;color:var(--ink2)}
+#cardBackup .cs-sections {flex-wrap:wrap}
+#cardBackup .cs-sections .btn {padding:8px 2px;white-space:nowrap}
+#cardBackup .cs-feed {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;overflow-wrap:anywhere}
+#cardBackup .cs-feed h4 {font-size:15px;margin:0;color:var(--ink)}
+#cardBackup .cs-feed select {width:100%;min-height:44px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);padding:6px 8px;color:var(--ink);font-size:14px}
+#cardBackup .cs-feed article {padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+#cardBackup .cs-feed small {margin:0}
+#cardBackup .cs-feed p {font-size:13px;white-space:pre-wrap}
+#cardBackup .cs-feed .cs-source {color:var(--dian)}
+#cardBackup .cs-feed details .cs-row {margin:10px 0}
+@media (max-width:355px) {
+  #cardBackup .cs-sections .btn {font-size:13px}
+}
+#cardBackup .cs-consent {padding:14px;border:1px solid var(--line);border-radius:var(--r-md);display:grid;gap:10px}
+#cardBackup .cs-consent h4,#cardBackup .cs-notice h4 {margin:0;font-size:15px}
+#cardBackup .cs-consent .cs-state {color:var(--dian);font-weight:600}
+#cardBackup .cs-register {text-align:center;padding-top:6px}
+#cardBackup .cs-register button {background:none;color:var(--dian);border:none;min-height:44px}
+#cardBackup .cs-nickname {color:var(--ink2);max-width:33%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cardBackup .cs-account button {flex:none}
+#cardBackup .cs-notice {border-top:1px solid var(--line);padding-top:2px}
+#cardBackup .cs-notice summary {padding:11px 0;color:var(--dian);font-size:14px;cursor:pointer}
+#cardBackup .cs-notice p {margin:5px 0 12px;font-size:13px}
+#cardBackup .cs-prefs {min-width:0;overflow-wrap:anywhere}
+#cardBackup .cs-prefs b {font-size:17px}
+#cardBackup .cs-view,#cardBackup .cs-panel,#cardBackup form,#cardBackup label {min-width:0}
+#cardBackup .cs-view,#cardBackup form {grid-template-columns:minmax(0,1fr)}
+#cardBackup .cs-status {overflow-wrap:anywhere}
+#cardBackup .cs-status:not(:empty) {margin-top:12px; color:var(--dian)}
+#cardBackup .cs-status[data-failed] {color:var(--bad)}
+#cardBackup small {display:block; color:var(--ink2); font-size:12px; line-height:1.55; margin-top:14px}
+@media (prefers-reduced-motion:no-preference) {
+  #cardBackup .cs-panel {animation:cs-appear .19s cubic-bezier(.22,1,.36,1) both}
+}
+@keyframes cs-appear {from {opacity:.6; transform:translateY(14px)}}

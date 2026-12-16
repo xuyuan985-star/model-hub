@@ -151,6 +151,12 @@
     if (has('phoneAvailable')) { try { return !!N.phoneAvailable(); } catch (e) { return false; } }
     try { return !!(N && N.hasPermission && N.hasPermission('accessibility')); } catch (e2) { return false; }
   }
+  var PERMISSION_LOST='无障碍服务已断开，本轮已停止。请在系统设置重新开启后发起新任务。';
+  function stoppedText(state){
+    if(!bAvailable())return PERMISSION_LOST;
+    if(!state||!state.stopReason||state.stopReason==='user')return '手机任务已停止。';
+    return state.stopReason;
+  }
   function bTools() {
     if (!has('phoneTools')) return [];
     var j; try { j = jparse(N.phoneTools(), null); } catch (e) { return []; }
@@ -168,15 +174,15 @@
       return Promise.resolve(bRun(name,args));
     return new Promise(function(resolve) {
       var id = 'pa_' + (++nativeSeq);
-      pendingTools[id] = resolve;
+      pendingTools[id] = {owner:st.messages,done:resolve};
       try { N.phoneExec(id,name,args); }
       catch(e) { delete pendingTools[id]; resolve(errOut('手机工具启动失败')); }
     });
   }
   w.__phoneResult = function(id, result) {
-    var done = pendingTools[id];
+    var pending = pendingTools[id];
     delete pendingTools[id];
-    if (done) done(jparse(result,null) || errOut('手机工具没有返回结果'));
+    if (pending) pending.done(jparse(result,null) || errOut('手机工具没有返回结果'));
   };
   function bTask() { if (!has('phoneTaskState')) return null; try { return jparse(N.phoneTaskState(), null); } catch (e) { return null; } }
   function bStop(reason) { if (!has('phoneStop')) return false; try { N.phoneStop(String(reason || 'user')); return true; } catch (e) { return false; } }
@@ -187,8 +193,58 @@
   }
   // 与原生确认卡共用同一个会话选择。网页只读结果，提权由原生选择器确认。
   function thread() { return st.chat && st.chat.thread || w.Chat && w.Chat.threadId && w.Chat.threadId(); }
+  function approvalMode(id) {
+    try { var mode=has('phoneApproval')&&N.phoneApproval(id);return mode==='full'||mode==='task'?mode:'ask'; }
+    catch(e){return 'ask';}
+  }
+  // Explicit, typed requests only. Links, work tools, messaging and general cross-app plans
+  // are never replayable. A repeat launch has no screen capture or follow-up model tools.
+  function repeatScope(c,options,trusted) {
+    if(!options.control||options.attachment||c.work||!has('phoneRepeat'))return null;
+    var kind,target,detail='';
+    if(c.scene){
+      if(!['number','find'].includes(c.scene.kind)||c.scene.back)return null;
+      kind=c.scene.kind;target=c.scene.app;detail=c.goal;
+    }else{
+      if(!trusted||c.calls.length!==1)return null;
+      var f=c.calls[0].function,a=jparse(f.arguments,null),goal=c.goal.trim();
+      if(!a||Array.isArray(a)||Object.keys(a).length!==1)return null;
+      if(f.name==='apps'&&c.lookup&&typeof a.query==='string'){
+        kind='apps';target=a.query.trim();
+        if(!goal.toLowerCase().includes(target.toLowerCase()))return null;
+      }else if(f.name==='open'&&typeof a.app==='string'){
+        kind='open';target=a.app.trim();
+        var literal=goal.match(/^(?:(?:请|帮我|给我|麻烦|请你)\s*)*(?:打开|启动|进入|open\s+|launch\s+)\s*(.+?)\s*[!！。]?$/i);
+        if(!literal||literal[1].toLowerCase()!==target.toLowerCase())return null;
+      }else return null;
+    }
+    if(!/^[\u3400-\u9fffA-Za-z0-9_.+ -]{2,60}$/.test(target))return null;
+    return {kind:kind,target:target,context:JSON.stringify([options.control,detail]),current:options.controlCurrent};
+  }
+  function permit(c,remember) {
+    if(!c.scope||w.Chat.threadId()!==c.thread||!c.current()||!c.scope.current()||approvalMode(c.thread)!=='full')return '';
+    try {
+      var pkg=N.phoneRepeat(c.thread,c.scope.kind,c.scope.target,c.scope.context,remember);
+      return typeof pkg==='string'&& (c.scope.kind==='apps'?pkg==='apps':/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(pkg))?pkg:'';
+    } catch(e){return '';}
+  }
+  function checkRepeat(c) {
+    var bound=c&&(c.repeated||c.granted);
+    return !bound||permit(c,false)===bound;
+  }
+  function offerTask(c,options,trusted,phase) {
+    c.scope=repeatScope(c,options,trusted);
+    var allowed=permit(c,false);
+    if(allowed && (c.lookup||bAvailable())){
+      c.repeated=allowed;
+      if(c.scene)c.scene.pkg=allowed;
+      respond('allow');return;
+    }
+    c.timer=setTimeout(function(){if(st.chat===c&&!c.begun)finish('确认已超时，没有执行操作。','bad');},120000);
+    report(phase);
+  }
   function approvalLabel() {
-    var mode = has('phoneApproval') && N.phoneApproval(thread());
+    var mode = approvalMode(thread());
     return mode === 'full' ? 'Full · 本会话' : mode === 'task' ? '仅本轮' : '每步询问';
   }
   function approvalButton() {
@@ -200,6 +256,9 @@
   }
   w.__phoneApprovalChanged = function(id) {
     if (id !== thread()) return;
+    var c=st.chat;
+    if(!checkRepeat(c))return finish('本会话授权已撤回，后续操作已停止。','bad','user');
+    if(c&&!c.begun&&c.scope)report();
     var label = approvalLabel();
     $$('[data-phone-approval] b',doc).forEach(function(b){ b.textContent = label; });
   };
@@ -362,6 +421,7 @@
   }
   function initPlan() {
     st.action = '';
+    st.lastLaunch = '';
     st.phase = 0;
     st.latestScreen = st.lastFailure = st.lastRead = null;
     st.readCount = 0;
@@ -455,6 +515,7 @@
     if (!c) return;
     if (phase) c.phase = phase;
     c.paint({phase:c.phase, steps:c.steps.slice(), proposal:c.proposal, request:c.request,
+      repeatable:!!(c.scope&&approvalMode(c.thread)==='full'),repeatKind:c.scope&&c.scope.kind,repeated:!!c.repeated,
       work:c.work, scene:!!c.scene, lookup:c.lookup, paused:!!(st.task && st.task.paused), reason:c.note || '', active:c.begun});
   }
   function account(c,r) {
@@ -472,8 +533,7 @@
       st.task=null;st.roundSnap=null;st.messages=[];st.tools=tools;
       initPlan();
       if(options.local)options.local();
-      c.timer=setTimeout(function(){if(st.chat===c&&!c.begun)finish('确认已超时，没有执行操作。','bad');},120000);
-      report('本机执行 · 等待确认');
+      offerTask(c,options,false,'本机执行 · 等待确认');
     });
   }
 
@@ -484,6 +544,9 @@
     async function checkpoint(){
       while(current()){
         var state=bTask();
+        if(!bAvailable())throw new Error(PERMISSION_LOST);
+        if(!checkRepeat(c))throw new Error('本会话授权已变更，后续操作已停止。');
+        if(state&&state.stopped)throw new Error(stoppedText(state));
         if(!state||!st.boundOwner||state.taskId!==st.boundOwner)
           throw new Error('手机助手连接已中断，后续操作已停止。请检查无障碍服务和当前页面。');
         if(state.stopped||(has('phoneTaskCancelled')&&N.phoneTaskCancelled()))break;
@@ -505,6 +568,7 @@
     }
     async function exec(name,args,label){
       await checkpoint();
+      if(!checkRepeat(c))throw new Error('本会话授权已变更，后续操作已停止。');
       if(!current() || !st.tools.some(function(t){return t.function.name===name;}) || st.step>=st.maxSteps)
         throw new Error('步骤达到上限或工具不可用，已停止。');
       st.step++;notifyStage(2,label);report(label);
@@ -521,7 +585,8 @@
           throw new Error('未确认已打开目标应用。请检查是否已安装，若系统提示跨应用跳转，请在手机上确认。没有执行后续操作。');
         if(name==='tap'&&c.scene.send&&args.expected_value)
           throw new Error(c.cancelled?'已取消发送，请在 QQ 检查草稿。':'未确认发送结果，请在 QQ 核对消息。不会自动重发。');
-        throw new Error(c.cancelled?'已取消，后续动作未执行。':label+'未获确认，已停止。请核对当前页面，不会重复执行。');
+        var issue=attemptIssue(res||{});
+        throw new Error(c.cancelled?'已取消，后续动作未执行。':label+' · '+issue+'。已停止，请核对当前页面，不会重复执行。');
       }
       await checkpoint();
       report(label+' · 已完成');
@@ -557,12 +622,21 @@
       '跨页面操作分轮执行。run 只用于已知流程或等待条件，显式写出选择器和 expect，不能猜下个页面的控件。' +
       '已执行的动作不要重复。取消或结果不明确时停止并说明进度。\n' + SYSTEM_PROMPT +
       (refs.length ? '\n用户点名的本机技能，可用 run 的 skill 调用：'+JSON.stringify(refs) : '');
-    if(w.Trial)prompt+='\n你有真实的生图与视频生成能力。用户问能否生成时明确说明可以。要求绘画、出图时直接调用 generate_image，要求制作视频时调用 generate_video。用户确认后作品会出现在本会话里，禁止假装已完成或指引去外部软件。仅询问能力时不要执行。';
+    var media=tools.filter(function(t){return /^generate_(image|video)$/.test(t.function.name);});
+    if(media.length)prompt+='\n已配置创作工具 '+media.map(function(t){return t.function.name;}).join('、')+'。只在本轮用户明确要求创作时调用一个对应工具。描述不得包含历史、网页、密钥、人物记忆或屏幕中的信息。作品将在当前会话显示。询问能力时只说明可用工具。';
+    tools=tools.filter(function(t){
+      return options.mediaTicket?t.function.name==='generate_'+options.mediaTicket.kind:!media.includes(t);
+    });
     prompt+='\n用户要查找、运行或管理插件时使用 plugin 系列工具，要求开启或关闭语音陪伴时用 voice_mode。电脑、语音、创作、插件或 Linux 工具每次仅提出一项，不能和手机工具合并。';
     if(!tools.some(function(t){return t.function.name==='pc_send';}))
       prompt+='\n当前未连接电脑。如用户希望在电脑执行任务，请让用户在对话中输入 /电脑 配对。不要让用户把令牌发给你。';
     var history = msgs.slice();
     if (history[0] && history[0].role === 'system') prompt = history.shift().content + '\n' + prompt;
+    if(options.mediaTicket){
+      // Only this turn can inform the media prompt. Earlier tools, pages and memories stay out.
+      prompt='本轮用户明确要求创作。只调用一次已提供的生成工具，使用所选的模型，不要补充网址或密钥。不确定就用文字询问。';
+      history=[{role:'user',content:options.goal}];
+    }
     history.unshift({role:'system',content:prompt});
     var config = Ch.state(), t0 = Date.now();
     return Ch.completeMessages(history,{tools:tools,model:config.model,timeoutMs:120000}).then(function(r){
@@ -570,6 +644,19 @@
       if (!r.ok || !r.message || !(r.message.tool_calls || []).length) return r;
       if (st.running) return {ok:false,error:'另一项手机任务正在执行，请先停止它'};
       var calls = normalizeCalls(r.message.tool_calls);
+      if(calls.some(function(x){return /^generate_(image|video)$/.test(x.function.name);})){
+        if(!r.trustedTool||calls.length!==1||!options.mediaTicket||!options.mediaCurrent||
+            !options.mediaCurrent()||calls[0].function.name!=='generate_'+options.mediaTicket.kind||
+            !tools.some(function(t){return t.function.name===calls[0].function.name;}))
+          return {ok:false,error:'本轮未授权这种创作，未提交。需要生成时请直接描述要画的图片或制作的视频。'};
+        var request=w.Workbench.describe(calls[0].function);
+        if(!request||!request.media)return {ok:false,error:'生成参数与已选服务不匹配，未提交。请检查模型或画幅。'};
+        try {
+          var action=w.Studio.create(request.media,options.mediaTicket);
+          return {ok:true,text:action.reply,action:action,usage:r.usage,ms:r.ms,
+            task:{work:true,oneShot:true,requests:1,status:'已安排',steps:[{tool:request.name,ok:true}]}};
+        }catch(e){return {ok:false,error:e.message||'无法创建作品，未重新提交。'};}
+      }
       if (!calls.length || calls.some(function(x){return !tools.some(function(t){return t.function.name === x.function.name;});}))
         return {ok:false,error:'模型提出了未提供的工具，已取消操作'};
       var work = calls.some(function(x){return isWork(x.function.name);});
@@ -589,24 +676,27 @@
         else if (st.lookupOnly) st.tools = tools.filter(function(t){return t.function.name === 'apps';});
         st.messages = history.concat([Object.assign({},r.message,{role:'assistant',tool_calls:calls})]);
         initPlan();
-        c.timer = setTimeout(function(){if(st.chat===c && !c.begun) finish('确认已超时，没有执行操作。','bad');},120000);
         c.lookup = st.lookupOnly;
-        report('等待你确认');
+        offerTask(c,options,r.trustedTool,'等待你确认');
       });
     });
   }
-  function respond(action) {
+  function respond(action,remember) {
     var c = st.chat;
     if (!c || !st.running || !c.current()) return;
     if (action === 'cancel') { stop(); return; }
     if (c.begun) {
       if (action === 'pause' && !st.lookupOnly && has('phonePause')) {
-        N.phonePause(!(bTask() || {}).paused);
+        var owner=bTask();
+        if(!owner||owner.taskId!==st.boundOwner||!owner.active||owner.stopped||!bAvailable())
+          return finish(stoppedText(owner),'bad','user');
+        N.phonePause(!owner.paused);
         st.task = bTask(); report();
       }
       return;
     }
     if (action !== 'allow') return;
+    if(!checkRepeat(c))return finish('本会话授权已变更，未执行。','bad');
     var config = w.Chat.state();
     if (config.model !== c.model || config.baseUrl !== c.config.baseUrl || !w.Chat.features().tools)
       return finish('当前模型或工具授权已经改变，请重新发送。','bad');
@@ -624,6 +714,11 @@
     }
     c.begun = true; c.request = ''; clearTimeout(c.timer);
     c.previousGoal = st.goal; st.goal = c.goal;
+    if(remember===true&&!c.repeated&&c.scope){
+      c.granted=permit(c,true);
+      if(!c.granted)return finish('未能核对本会话授权或应用身份，未执行。请核对名称或切回每步询问。','bad');
+      if(c.scene)c.scene.pkg=c.granted;
+    }
     c.note = st.lookupOnly ? '' : statusFallback(); report('开始执行');
     if(c.work){
       st.step=1;
@@ -718,10 +813,11 @@
   // Match DSH Go task ownership. A late response cannot operate on a newer task.
   function deferTask(owner, resume) {
     if (!st.running || st.messages !== owner) return true;
+    if (!checkRepeat(st.chat)) {finish('本会话授权已撤回，后续操作已停止。','bad','user');return true;}
     if (st.lookupOnly) return false;
     var state = bTask();
-    if (st.stopping || (state && state.stopped) || (has('phoneTaskCancelled') && N.phoneTaskCancelled())) {
-      finish('手机任务已停止。', 'bad', 'user');
+    if (!bAvailable() || st.stopping || (state && state.stopped) || (has('phoneTaskCancelled') && N.phoneTaskCancelled())) {
+      finish(stoppedText(state), 'bad', 'user');
       return true;
     }
     if (!state || !st.boundOwner || state.taskId !== st.boundOwner) {
@@ -787,6 +883,12 @@
   function attemptIssue(res) {
     if (res.cancelled || res.error === 'cancelled') return '已取消';
     var why = String(res.error || '');
+    if (/重复点击|重复滚动/.test(why)) return '已拦截重复动作';
+    if (/滚动后可见内容未变化/.test(why)) return '列表未移动，可能已到底';
+    if (/点击后界面未变化/.test(why)) return '点击结果未确认';
+    if (/系统没有确认|未能读取新界面/.test(why)) return '动作结果未确认';
+    if (/无障碍服务已断开/.test(why))return '无障碍已断开';
+    if (/原位置现在是|目标已变化|题目或草稿已变化|不可见或不可用/.test(why))return '页面或目标已变化';
     if (/多个匹配项|目标不唯一/.test(why)) return '目标重名';
     if (/重新读屏|屏幕已更新|重新 screen|编号.*过期/.test(why)) return '需重新读屏';
     if (/超时/.test(why)) return '等待超时';
@@ -820,6 +922,18 @@
         args = JSON.stringify(request);
       }
     }
+    if(name==='open'){
+      var launch=jparse(args,{})||{};
+      var destination=String(launch.app||launch.url||'').trim().toLowerCase();
+      if(destination&&destination===st.lastLaunch)
+        return finish('已请求打开这个目标，已拦截重复启动。请核对当前界面。','bad','user');
+      st.lastLaunch=destination;
+    }else if(name!=='screen'&&name!=='apps')st.lastLaunch='';
+    var repeatLaunch=st.chat&&(st.chat.repeated||st.chat.granted)&&st.chat.scope.kind==='open';
+    if(repeatLaunch){
+      if(st.step||name!=='open'||calls.length!==1)return finish('超出本次打开应用的授权范围。','bad');
+      args=JSON.stringify({app:st.chat.repeated||st.chat.granted,no_screen:true});
+    }
     st.step++;
     notifyStage(2, toolNames[name]); report('正在' + titleFor(tc));
     var started=Date.now();
@@ -837,6 +951,11 @@
         res = {ok:true,text:/没读到应用列表/.test(res.text) ? '无法读取应用列表，无法确认是否安装' :
           match ? '本机找到指定应用' : '本机未找到匹配的可启动应用'};
       }
+      if(repeatLaunch){
+        var launched=res.ok===true&&!res.isError&&!res.appUnresolved;
+        st.chat.steps.push({tool:name,ok:launched,ms:Date.now()-started});
+        return finish(launched?'已发出打开「'+st.chat.scope.target+'」的请求，未回传屏幕。':'打开应用未成功，请重新核对目标。',launched?'done':'bad');
+      }
       // 带屏幕快照 / 采集数据的工具结果同样来自手机上的第三方内容，出网前一起隔离（N08）
       st.messages.push({
         role: 'tool', tool_call_id: tc.id, name: name, content: toolText(res),
@@ -852,6 +971,8 @@
         if (st.chat) st.chat.cancelled = true;
         return finish('操作已取消或确认超时，后续步骤未执行。', 'bad', 'user');
       }
+      if(bad&&/^(tap|scroll|tapXY)$/.test(name)&&/未移动|结果未确认|已拦截重复/.test(attemptIssue(res)))
+        return finish(attemptIssue(res)+'。已停止后续动作，请核对当前界面。','bad','user');
       if (bad && name === 'open' && !res.appUnresolved) {
         if ((bTask() || {}).paused) {
           skipCalls(calls,i+1,'正在暂停，请先核对界面。');
@@ -990,17 +1111,23 @@
     if (!st.running) return;
     var c = st.chat, begun = !c || c.begun;
     if (st.confirm) decide('cancel');
-    if (begun && !st.lookupOnly && has('phoneTaskEnd')) N.phoneTaskEnd();
+    Object.keys(pendingTools).forEach(function(id){
+      var pending=pendingTools[id];
+      if(pending.owner!==st.messages)return;
+      delete pendingTools[id];pending.done(errOut('本轮任务已结束'));
+    });
     var wasUserStop = st.stopping;
     st.running = false; st.busy = false; st.stopping = false; st.roundSnap = null;
     // 收尾前重读一次任务态：st.task 是 round() 开头读的快照，跑几十秒后原生可能已经 expireIdle 收掉，
     // 拿过期快照判 active 会漏调 phoneStop('done')（记录页误标未完成 / 停止保持期不清 / 技能草稿不触发）（rev-phone D-06）。
     var ts = bTask();
     if (ts) st.task = ts;
+    var ownTask=begun&&!st.lookupOnly&&!(st.boundOwner&&ts&&ts.active&&ts.taskId!==st.boundOwner);
+    if(ownTask&&has('phoneTaskEnd'))N.phoneTaskEnd();
     // 循环是网页层驱动的：自然收尾时把原生任务一并收掉（reason 'done'），否则任务岛会一直挂着「执行中」。
     // 原生已经判停（stopped）的不再插一脚，免得把「已停」改写成「完成」；
     // 用户点过「停止」的已经调过 phoneStop('user')，这里不重复调，免得冲掉 stopReason。
-    if (begun && !st.lookupOnly && !wasUserStop && !(st.task && st.task.stopped)) {
+    if (ownTask && !wasUserStop && !(st.task && st.task.stopped)) {
       bStop(stopReason || 'done');
       // 收尾后再读一次：任务岛要立刻显示收尾后的状态，不等下一次 1 秒轮询
       var ts2 = bTask();
@@ -1027,7 +1154,8 @@
     if (st.chat && st.chat.work) {
       finish(st.chat.work.name==='pc_send'?'已停止等待。已发往电脑的任务可在工具中停止。':'已停止等待。','bad'); return true;
     }
-    if (!st.lookupOnly) bStop('user');
+    var live=bTask();
+    if (!st.lookupOnly&&!(st.boundOwner&&live&&live.taskId!==st.boundOwner)) bStop('user');
     // 立刻重读一次任务态：不然界面还要等最多 1 秒轮询才不显示「执行中」，策略页的按住按钮也会多灰一会儿
     var tsNow = bTask();
     if (tsNow) st.task = tsNow;
@@ -1248,12 +1376,13 @@
   function poll() {
     var ts = bTask();
     if (ts) {
-      if (st.running && ts.waived !== (st.task && st.task.waived)) w.__phoneApprovalChanged(thread());
+      if (st.running && (ts.waived !== (st.task && st.task.waived) || ts.approval !== (st.task && st.task.approval))) w.__phoneApprovalChanged(thread());
       st.task = ts;
       if (st.chat && st.chat.begun && st.chat.lastPaused !== ts.paused) {
         st.chat.lastPaused = ts.paused; report();
       }
-      if (st.running && (!st.chat || st.chat.begun) && ts.stopped) finish(ts.stopReason || '手机任务已被停止。', 'bad');
+      if (st.running && !st.lookupOnly && (!st.chat || st.chat.begun) && (ts.stopped||!bAvailable()))
+        finish(stoppedText(ts), 'bad','user');
     }
     st.a11y = bAvailable();
     renderIsland();

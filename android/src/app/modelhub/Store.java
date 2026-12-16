@@ -22,7 +22,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /** 本地文件缓存 + 用 Android 硬件密钥库加密保存的 API 密钥。密钥原文只在联网那一刻出现在原生层。 */
-public class Store {
+public class Store implements CardRestore.Files {
     /** 旧密钥别名：没有「设备已解锁」约束，老密钥继续用它解密，不动、不删、不迁移。 */
     private static final String KEY_ALIAS = "modelhub_secret_key";
     /** 新密钥别名：新写入的密钥用它加密，密钥只在设备已解锁时可用。 */
@@ -43,6 +43,10 @@ public class Store {
         dir.mkdirs();
         prefs = c.getSharedPreferences("secrets", Context.MODE_PRIVATE);
     }
+
+    File studioDirectory() { return new File(dir.getParentFile(), "studio"); }
+
+    CardRestore cardRestore() { return new CardRestore(dir, this, File::renameTo); }
 
     private File file(String name) {
         // 只允许简单文件名，防止网页传入 ../ 之类逃出数据目录

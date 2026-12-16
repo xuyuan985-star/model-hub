@@ -8,6 +8,7 @@ import app.modelhub.phone.core.PhoneSafetyGate;
 import app.modelhub.phone.core.PhoneSafetyGate.Verdict;
 import app.modelhub.phone.core.PhoneSafetyGate.WriteKind;
 import app.modelhub.phone.core.PhoneTasks;
+import app.modelhub.phone.core.PhoneApprovalBook;
 
 /** javac -encoding UTF-8 -sourcepath android/src -d <out> tools/PhoneApprovalTest.java */
 public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
@@ -49,7 +50,31 @@ public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
         button.editable = true; button.focused = true;
         expect(PhoneActionTarget.bind(a, frame) == null && a.elementId == 4);
     }
+    private void receipts(){
+        String a=PhoneApprovalBook.fingerprint("open","练习场","lab.app#1","model-A");
+        String b=PhoneApprovalBook.fingerprint("open","练习场","lab.app#2","model-A");
+        String c=PhoneApprovalBook.fingerprint("open","练习场","lab.app#1","model-B");
+        String lookup=PhoneApprovalBook.fingerprint("apps","练习场","presence","model-A");
+        String value=PhoneApprovalBook.remember("",a);
+        expect(a!=null && value.length()==64 && !value.contains("练习场"));
+        expect(PhoneApprovalBook.valid("cDemo")&&!PhoneApprovalBook.valid("other"));
+        expect(!PhoneApprovalBook.slot("cDemo").equals(PhoneApprovalBook.slot("cOther")));
+        expect(!PhoneApprovalBook.permits(false,value,a));
+        expect(PhoneApprovalBook.permits(true,value,a));
+        expect(!PhoneApprovalBook.permits(true,value,b));
+        expect(!PhoneApprovalBook.permits(true,value,c));
+        expect(!PhoneApprovalBook.permits(true,value,lookup));
+        expect(PhoneApprovalBook.fingerprint("send","练习场","lab.app#1","model-A")==null);
+        expect(PhoneApprovalBook.fingerprint("open","https://example.org","lab.app#1","model-A")==null);
+        String persisted=PhoneApprovalBook.remember(value,lookup);
+        expect(PhoneApprovalBook.permits(true,persisted,lookup));
+        expect(PhoneApprovalBook.permits(true,persisted,a));
+        for(int i=0;i<25;i++)persisted=PhoneApprovalBook.remember(persisted,
+            PhoneApprovalBook.fingerprint("find","练习场","lab.app#1","context"+i));
+        expect(persisted.split(",").length==24&&!PhoneApprovalBook.permits(true,persisted,a));
+    }
     private void test() {
+        receipts();
         targets();
         policies.confirmMode = PhonePolicies.ConfirmMode.ALWAYS; // old preference must not leak into new chats
         expect(tasks.begin() == null);
@@ -82,7 +107,14 @@ public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
         expect(!check(WriteKind.TAP, "删除").canAllowRound());
         expect(check(WriteKind.TAP_XY, "").needsConfirm());
         expect(check(WriteKind.KEY, "").needsConfirm());
+        long allowEpoch=tasks.approvalEpoch();
+        expect("full".equals(tasks.stateMap().get("approval")));
+        tasks.approve("test.app");
         expect(tasks.changeApproval("cA", owner, "ask"));
+        expect(allowEpoch!=tasks.approvalEpoch());
+        expect("ask".equals(tasks.stateMap().get("approval")));
+        expect(check(WriteKind.TAP,"确认支付").needsConfirm());
+        expect(check(WriteKind.TAP,"下一页").needsConfirm());
         expect(check(WriteKind.SCROLL, "").needsConfirm());
         tasks.allowRound(generation);
         expect(check(WriteKind.SCROLL, "").isAllow());
@@ -102,7 +134,12 @@ public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
         expect(tasks.begin() == null);
         expect(tasks.attachConversation("cA", tasks.taskId(), true));
         expect(check(WriteKind.TAP, "下一页").isAllow());
-        System.out.println("Conversation approval checks passed.");
+        expect(check(WriteKind.TAP,"发送").needsConfirm());
+        expect(PhoneSafetyGate.checkWrite(this,WriteKind.TYPE,null,"test.app","示例","test",true,"").needsConfirm());
+        expect(PhoneSafetyGate.checkWrite(this,WriteKind.TAP,null,"app.modelhub","灵搭","",false,"").isRefuse());
+        expect(PhoneSafetyGate.checkWrite(this,WriteKind.TAP,null,null,"","",false,"").isRefuse());
+        expect(PhoneSafetyGate.checkWrite(this,WriteKind.TAP,null,"com.android.settings","设置","",false,"").isRefuse());
+        System.out.println("PASS native phone policy, scoped receipts, lifecycle, revoke, mandatory gates.");
     }
     public static void main(String[] args) { new PhoneApprovalTest().test(); }
 }

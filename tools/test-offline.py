@@ -162,7 +162,7 @@ def check_work(browser):
         window.calls = [];
         let exists = false;
         Native.hasSecret = () => exists;
-        Native.setSecret = () => exists = true;
+        Native.setWorkSecret = Native.setSecret = () => exists = true;
         Core.net = async (url, opt) => {
             if (opt.method === 'POST') calls.push(typeof opt.body === 'string' ? JSON.parse(opt.body) : opt.body);
             return {status:200, body:JSON.stringify({choices:[{message:{content:'OK'}}],
@@ -592,6 +592,8 @@ def check_trial(browser):
     page.click('[data-chpv="deepseek-v4.1-flash-1214"]')
     assert page.evaluate('Chat.features().tools && Chat.features().vision')
     assert page.locator('#chEffort').is_visible()
+    page.click('.ch-sub [data-chact=close]')
+    page.wait_for_selector('#chEffort',state='hidden')
     page.click('[data-studio=pick]')
     assert 'HappyWan' not in page.inner_text('.ch-sub') and '1080p · 5 秒' in page.inner_text('.ch-sub')
     assert not page.locator('[data-studio^=time-],[data-studio=happywan]').count()
@@ -723,12 +725,15 @@ def check_effort(browser):
             }
         }""")
     def pick(model):
-        page.click('.ch-ttl')
+        if not page.locator('.ch-sub.on').count():page.click('.ch-ttl')
         page.click('[data-chpv="'+model+'"]')
+    def finish():
+        page.click('.ch-sub [data-chact=close]')
+        page.wait_for_selector('#chEffort',state='hidden')
     def dial(step):
-        box=page.locator('#chEffort input').bounding_box()
+        box=page.locator('#chEffort .ef-rail').bounding_box()
         n=int(page.get_attribute('#chEffort input','max'))
-        page.touchscreen.tap(box['x']+10+step*(box['width']-20)/n,box['y']+20)
+        page.touchscreen.tap(box['x']+step*box['width']/n,box['y']+3)
     enter()
     assert page.evaluate("""() => {
         let old=JSON.parse(Native.readFile("chat.json"));
@@ -736,17 +741,41 @@ def check_effort(browser):
             old.cfg.model===Chat.state().model && old.cfg.rememberedModels.join()==='minimax-m4,deepseek-v4.1-flash-1214' &&
             old.sessions[0].msgs[0].model==='旧模型' && old.sessions[0].msgs[0].content==='保留消息';
     }""")
-    assert '深入' in page.inner_text('#chEffort')
+    assert not page.locator('#chEffort').count()
+    page.click('.ch-ttl')
+    assert '深入' in page.inner_text('.ch-sub #chEffort') and not page.locator('.ch-foot #chEffort').count()
+    assert page.evaluate("document.querySelector('.ch-sub').scrollWidth<=document.querySelector('.ch-sub').clientWidth")
+    box=page.locator('.ef-rail').bounding_box()
+    touch=page.context.new_cdp_session(page)
+    def gesture(event,ratio=0):
+        points=[] if event in ['touchEnd','touchCancel'] else [{'x':box['x']+ratio*box['width'],'y':box['y']+3}]
+        touch.send('Input.dispatchTouchEvent',{'type':event,'touchPoints':points})
+    stored=page.evaluate("JSON.parse(Native.readFile('chat.json')).cfg.efforts")
+    positions=set()
+    gesture('touchStart',.67)
+    for n in range(12,0,-1):
+        gesture('touchMove',n*.05)
+        page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+        positions.add(page.evaluate("document.querySelector('.ef-thumb').style.transform"))
+    assert len(positions)>=10 and stored==page.evaluate("JSON.parse(Native.readFile('chat.json')).cfg.efforts")
+    gesture('touchCancel')
+    assert page.get_attribute('#chEffort','data-level')=='high'
+    gesture('touchStart',.15);gesture('touchMove',.96);gesture('touchEnd')
+    assert page.get_attribute('#chEffort','data-level')=='max'
+    print('Continuous thumb positions before release:',len(positions),'(12 touch moves), cancel restores, fast swipe commits')
     for i,level in enumerate(['low','medium','high','max']):
+        if i:page.click('.ch-ttl')
         dial(i)
         assert page.get_attribute('#chEffort','data-level')==level
-        page.fill('.ch-input textarea','回复完成')
+        if i==3:
+            assert page.evaluate("""getComputedStyle(document.querySelector('.ef-star')).animationName==='none' &&
+                getComputedStyle(document.querySelector('.ef-fill'),'::after').animationName==='none'""")
+        finish()
+        page.fill('.ch-input textarea','画一张日落风景图')
         page.click('.ch-action')
         page.wait_for_function('!Chat._internal.isBusy() && sent.length>'+str(i))
         assert page.evaluate("sent.at(-1).reasoning_effort") == level
         assert page.evaluate("sent.at(-1).model==='deepseek-v4.1-flash-1214' && sent.at(-1).tools.length>0")
-    assert page.evaluate("""getComputedStyle(document.querySelector('.ef-star')).animationName==='none' &&
-        getComputedStyle(document.querySelector('.ef-fill'),'::after').animationName==='none'""")
     pick('glm-5.4')
     assert page.get_attribute('#chEffort input','max')=='2'
     dial(0)
@@ -755,17 +784,24 @@ def check_effort(browser):
     pick('deepseek-v4.1-flash-eco')
     assert page.get_attribute('#chEffort','data-level')=='high'
     pick('minimax-m4')
+    page.wait_for_selector('#chEffort',state='hidden')
     assert not page.locator('#chEffort').is_visible()
     page.evaluate("Chat.complete({user:'测试'})")
     assert page.evaluate("!('reasoning_effort' in sent.at(-1))")
     pick('deepseek-v4.1-flash-1214')
+    finish()
     page.click('[data-studio=magi-2]')
     assert not page.locator('#chEffort').is_visible()
     page.click('[data-studio=chat]')
     enter()
+    page.click('.ch-ttl')
     assert page.get_attribute('#chEffort','data-level')=='max'
     page.locator('#chEffort input').press('ArrowLeft')
     assert page.get_attribute('#chEffort','data-level')=='high'
+    page.locator('#chEffort input').press('Home')
+    assert page.get_attribute('#chEffort input','aria-valuetext')=='轻快，第 1 档，共 4 档'
+    page.locator('#chEffort input').press('End')
+    assert page.get_attribute('#chEffort','data-level')=='max'
     assert page.evaluate("""() => {
         let url='https://api.deepseek.com', cfg={}, m='deepseek-flash';
         const e=WorkEffort.create(cfg,()=>url,id=>id,()=>{});
@@ -954,7 +990,7 @@ def check_calls(browser):
             sent.push(o.body);
             const last=o.body.messages.at(-1);
             let msg=last.role==='tool'?{content:'总结 '+last.content.slice(0,100)}:
-            {content:'',reasoning_content:'mock-tool-context',tool_calls:[{id:'c1',type:'function',function:spec}]};
+            {role:'assistant',content:'',reasoning_content:'mock-tool-context',tool_calls:[{id:'c1',type:'function',function:spec}]};
             return {status:200,body:JSON.stringify({choices:[{message:msg}]})};
         };
     }""")
@@ -985,14 +1021,22 @@ def check_calls(browser):
         page.click('[data-task='+choice+']')
         page.wait_for_function('!Chat._internal.isBusy()')
     image={'prompt':'雪山与日出','ratio':'9:16','model':'seedream-5.5'}
-    ask('generate_image',image,'cancel')
+    def generate(name,args,prompt):
+        count=page.evaluate('art.length')
+        page.evaluate("([name,args])=>window.spec={name,arguments:JSON.stringify(args)}",[name,args])
+        page.fill('.ch-input textarea',prompt)
+        page.click('.ch-action')
+        page.wait_for_function('!Chat._internal.isBusy()')
+        assert not page.locator('[data-task=allow]').count()
+        assert page.evaluate('art.length')==count+int(prompt!=name)
+    generate('generate_image',image,'generate_image')
     assert page.evaluate('!art.length')
-    ask('generate_image',image)
+    generate('generate_image',image,'画一张雪山日出')
     assert '正在提交图片' in page.inner_text('.gen-paint')
     page.evaluate("finishCreation()")
     page.wait_for_selector('.ld-art img',state='attached')
     assert page.evaluate("art.length===1 && art[0].ratio==='9:16' && art[0].model==='seedream-5.5'")
-    ask('generate_video',{'prompt':'白云移动'})
+    generate('generate_video',{'prompt':'白云移动'},'生成一段白云移动的视频')
     assert '正在提交视频' in page.inner_text('.gen-film')
     page.evaluate("finishCreation()")
     page.wait_for_selector('.ld-art video',state='attached')
@@ -1001,8 +1045,9 @@ def check_calls(browser):
         playingElement.parentNode.dataset.state='playing';
     }""")
     assert page.evaluate("""art.length===2 && art[1].duration===5 && art[1].model==='magi-2'
-        && sent.at(-1).messages.some(m=>m.content.includes('生成完成') && m.content.includes('雪山与日出'))""")
+        && sent.at(-1).messages.length===2 && !sent.at(-1).messages.some(m=>m.content.includes('雪山与日出'))""")
     ask('pc_send',{'text':'请计算 12 + 34'})
+    assert page.evaluate("sent.some(s=>s.messages.some(m=>m.content.includes('生成完成') && m.content.includes('雪山与日出')))")
     page.wait_for_function("document.querySelector('.ch-body').innerText.includes('计算结果 46')")
     assert page.evaluate("""ops[0].data.thread===Chat.threadId() && ops[1].data.thread===Chat.threadId()
         && ops[1].name==='pc_status' && ops[1].data.job==='job-1'""")
@@ -1015,6 +1060,7 @@ def check_calls(browser):
     page.click('.ch-ttl')
     page.click('[data-chpv="deepseek-v4.1-flash-1214"]')
     page.locator('#chEffort input').press('End')
+    page.click('.ch-sub [data-chact=close]')
     ask('plugin_run',{'key':'demo','text':'测试'})
     assert page.evaluate("ops.at(-1).data.rev==='1' && sent.at(-1).messages.at(-1).content.includes('返回的文本')")
     assert page.evaluate('''sent.slice(-2).every(r=>r.reasoning_effort==='max' && r.model==='deepseek-v4.1-flash-1214')
@@ -1254,6 +1300,15 @@ def check_phone_scenes(browser):
       const unchanged=await run('打开数字练习场，按提示点数字，完成三题',()=>({id:'game',packageName:'game',
         appLabel:'数字练习场',text:'请点击数字 1',elements:[{label:'请点击数字 1'},{id:2,label:'1',clickable:true}]}));
       check(!unchanged.ok&&unchanged.steps.filter(r=>r[0]==='tap').length===1,'stale game question');
+      const find='打开数字练习场，向下滚动三次查找「练习终点」，找到后返回';
+      const listing=(n,t)=>({id:'s'+n,packageName:'game',appLabel:'数字练习场',elements:[{label:t}]});
+      const found=await run(find,n=>listing(n,n===2?'练习终点':'第1行'));
+      check(found.ok&&found.steps.map(r=>r[0]).join()==='open,scroll,key'&&
+        found.steps[2][1].expected_prompt==='练习终点'&&found.steps[2][1].expected_app==='game','bounded find and back');
+      const same=await run(find,n=>listing(n,'第1行'));
+      check(!same.ok&&same.steps.length===2,'do not repeat a stuck scroll');
+      const switchedApp=await run(find,n=>Object.assign(listing(n,'第1行'),{packageName:n===1?'game':'other'}));
+      check(!switchedApp.ok&&switchedApp.steps.length===2,'stop on app change');
       const video='打开哔哩哔哩，刷2条视频，每条停留2秒';
       const result=await run(video,n=>({id:'s'+n,packageName:bili,screenWidth:1000,screenHeight:2000,
         text:n%3===1?'推荐 直播':'简介 评论 弹幕',elements:n%3===1?['视频,广告','视频,甲','视频,乙'].map((label,i)=>({
@@ -1284,6 +1339,63 @@ def check_phone_scenes(browser):
     print('Local numeric game, confirmation, no cloud history, protected drafts and two video cards OK')
 
 
+def check_phone_controls(browser):
+    pg=new_scene(browser,True)
+    pg.set_default_timeout(6000)
+    errors=[]
+    pg.on('pageerror',lambda exc:errors.append(str(exc)))
+    pg.evaluate("""() => {
+      window.flags={connected:true,active:false,paused:false,id:10,model:0,steps:[],ended:0};
+      Native.phoneAvailable=()=>flags.connected;
+      Native.phoneTools=()=>JSON.stringify(['open','screen','tap','scroll','key'].map(name=>({name})));
+      Native.phoneTaskBegin=Native.phoneTaskVisible=Native.phoneBindConversation=Native.phoneAsyncReady=()=>true;
+      Native.phoneTaskState=()=>JSON.stringify({active:flags.active,paused:flags.paused,taskId:flags.id});
+      Native.phoneRun=name=>{if(name==='task'){flags.id++;flags.active=true;flags.paused=false;}return '{"ok":true}'};
+      Native.phonePause=p=>flags.paused=p;
+      Native.phoneTaskEnd=()=>flags.ended++;
+      Native.phoneStop=()=>flags.active=false;
+      Native.phoneExec=(id,name)=>{
+        flags.steps.push(name);
+        window.reply=()=>__phoneResult(id,JSON.stringify({ok:true,snapshot:{id:'s'+flags.id,packageName:'local.test',
+          appLabel:'数字练习场',text:'请点击数字 1',elements:[{label:'请点击数字 1'},{label:'1',id:2,clickable:true}]}}));
+        if(name==='tap')__phoneResult(id,JSON.stringify({ok:false,error:'点击后界面未变化，无法确认是否生效。'}));
+      };
+      Chat.completeMessages=()=>{flags.model++;throw Error('unexpected model call')};
+    }""")
+    pg.click('[data-tab=chat]')
+    def begin():
+        pg.evaluate('flags.steps=[];flags.connected=true')
+        pg.fill('.ch-input textarea','打开数字练习场，按提示点数字，完成三题')
+        pg.click('.ch-action')
+        pg.click('[data-task=allow]')
+        pg.wait_for_function("flags.steps.join()==='open' && flags.active")
+    begin()
+    pg.click('[data-task=pause]')
+    pg.wait_for_function('flags.paused')
+    pg.evaluate('reply()')
+    pg.wait_for_timeout(450)
+    assert pg.evaluate("flags.steps.join()==='open'")
+    pg.click('[data-task=pause]')
+    pg.wait_for_function("!flags.active && flags.steps.join()==='open,tap'")
+    pg.wait_for_function("document.body.innerText.includes('点击结果未确认')")
+    begin()
+    pg.evaluate('()=>{window.late=reply;}')
+    pg.click('[data-task=cancel]')
+    pg.wait_for_function('!flags.active')
+    begin()
+    pg.evaluate('late()')
+    pg.wait_for_timeout(300)
+    assert pg.evaluate("flags.steps.join()==='open'&&flags.active")
+    pg.evaluate('flags.connected=false')
+    pg.wait_for_function('!flags.active')
+    pg.wait_for_function("document.body.innerText.includes('无障碍服务已断开')")
+    pg.evaluate('reply()')
+    assert pg.evaluate("flags.steps.join()==='open' && flags.ended===3 && flags.model===0")
+    assert not errors,errors
+    pg.close()
+    print('Phone in-chat controls OK: pause during a pending step, resume, ambiguous tap, stop, stale response, lost accessibility')
+
+
 def check_model_guide(browser):
     """真实发送入口，拦截模型请求。固定断言使用打包快照，不调用真实密钥。"""
     pg=new_scene(browser,True)
@@ -1291,6 +1403,7 @@ def check_model_guide(browser):
     pg.on('pageerror',lambda e: errors.append(str(e)))
     pg.evaluate("""() => {
         window.sent=[];window.created=0;Native.studio=()=>created++;
+        Native.phoneTools=()=>JSON.stringify([{name:'apps'}]);
         Core.net=async(url,o)=>{
             if(!o.body||!o.body.messages)return {status:0,error:'offline'};
             sent.push(o.body);
@@ -1323,7 +1436,7 @@ def check_model_guide(browser):
     assert all(x in question for x in ['AA 大语言','Arena 智能体','ReLE 中文','编程','models.dev','每百万 tokens','工具调用'])
     assert '灵搭榜单' not in request['messages'][-2]['content']
     assert 'AA 大语言' not in request['messages'][-3]['content']
-    assert request.get('tools')
+    assert [t['function']['name'] for t in request['tools']]==['apps']
     pg.locator('.ch-sources summary').last.click()
     assert '每百万 tokens' in pg.locator('.ch-sources').last.inner_text()
     assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -1373,7 +1486,7 @@ def check_model_guide(browser):
     pg.click('.ch-menu')
     pg.click('.wk-drawer [data-chact=settings]')
     pg.evaluate("""() => {
-        window.sent=[]; Native.hasSecret=Native.setSecret=()=>true;
+        window.sent=[]; Native.hasSecret=Native.setWorkSecret=Native.setSecret=()=>true;
         Core.net=async(url,o)=>{
             if(o.body && o.body.messages)sent.push(o.body);
             return {status:200,body:JSON.stringify({choices:[{message:{content:'测试回复'}}]})};
@@ -1410,20 +1523,35 @@ def check_update_channels(browser):
     for trial in (False, True):
         pg = new_scene(browser, trial)
         pg.evaluate("""() => {
-          Object.assign(Core.info, {version:'1.1.8',versionCode:10111});
+          Object.assign(Core.info, {version:'1.1.8',versionCode:10111,updateSigner:'9'.repeat(64),
+            packageName:Update.privateOnly?'app.modelhub.trial':'app.modelhub'});
           window.checked=0;window.downloads=[];window.installs=[];window.wifi=true;
-          window.fixture={version:'1.1.8',versionCode:10111,apkName:'modelhub.apk',size:612000000,
+          window.fixture={packageName:Core.info.packageName,signerSha256:Core.info.updateSigner,version:'1.1.8',versionCode:10111,apkName:'modelhub.apk',size:612000000,
             publishedAt:'2099-01-01T00:00:00Z',sha256:'a'.repeat(64)};
+          window.delta={format:'ld-apk-v1',fromVersion:'1.1.8',fromVersionCode:10111,
+            fromSize:609000000,fromSha256:'c'.repeat(64),size:260000,sha256:'d'.repeat(64),
+            name:'delta-10111-cccccccccccccccc-aaaaaaaaaaaaaaaa.ldp'};
+          fixture.patches=[delta];
+          window.invites=[];
+          Native.checkTrialUpdate=(source,id)=>{
+            invites.push(source);
+            setTimeout(()=>__trialUpdate(id,JSON.stringify(fixture)),20);
+            return true;
+          };
           Core.net = async () => { checked++; return {status:200, body:JSON.stringify(fixture)}; };
           Native.updateWifi=()=>wifi;
           Native.updateRequest=raw=>{
             const req=JSON.parse(raw);downloads.push(req);
-            window.job={sha:req.sha,auto:req.auto,line:0,state:'downloading',got:10000,total:req.size};
+            window.job={sha:req.sha,delta:req.mode==='delta',auto:req.auto,line:0,state:'downloading',got:10000,total:req.size};
             return true;
           };
           Native.updateState=()=>JSON.stringify(job);
+          window.exitChoices=[];
+          Native.setExitUpdate=(sha,on)=>{if(sha!==job.sha)return false;
+            exitChoices.push(on); job.install=on?'exit':'';return true;};
           Native.installReady=sha=>{installs.push(sha);return true;};
           Native.updatePause=()=>{job.state='paused';};
+          Native.updateDiscard=sha=>{if(sha!==job.sha)return false;job.state='discarded';return true;};
         }""")
         pg.click('[data-tab=mine]')
         pg.click('#miscOpen')
@@ -1437,15 +1565,72 @@ def check_update_channels(browser):
               return Update.privateOnly && checked===old && !downloads.length &&
                 !Update.copyUrl({}) && !Update.latest;
             }""")
+            pg.fill('#trialLink', 'http://app.test/trial-update.json')
+            pg.click('#trialCheck')
+            assert pg.evaluate('!invites.length && Update.problem.includes("HTTPS")')
+            pg.evaluate("fixture.versionCode++;fixture.packageName='app.modelhub'")
+            pg.click('#trialUsb')
+            pg.wait_for_function('!Update.checking && Update.problem.includes("不匹配")')
+            assert not pg.locator('#dl').count()
+            pg.evaluate("fixture.packageName='app.modelhub.trial';wifi=false;fixture.signerSha256='1'.repeat(64)")
+            pg.click('#trialUsb')
+            pg.wait_for_function('!Update.checking && Update.problem.includes("适用")')
+            assert not pg.evaluate('downloads.length')
+            pg.evaluate("fixture.signerSha256=Core.info.updateSigner")
+            pg.click('#trialUsb')
+            pg.wait_for_selector('#dl')
+            assert '增量包' in pg.inner_text('#upcard') and '节省' in pg.inner_text('#upcard')
+            assert pg.evaluate('downloads.length===1 && downloads[0].auto && !downloads[0].wifiOnly && !downloads[0].urls && downloads[0].mode==="delta"')
+            assert not pg.locator('#udGo,#downloadYes').count()
+            pg.evaluate('Object.assign(job,{downloadSize:260000,downloaded:130000,delta:true});Update.resume()')
+            assert '50%' in pg.inner_text('#dlBytes') and pg.inner_text('#dl') == '暂停'
+            pg.evaluate('Object.assign(job,{state:"checkingBase",got:0,total:612000000});Update.resume()')
+            assert '50%' in pg.inner_text('#dlBytes') and '核对' in pg.inner_text('#dlPhase')
+            pg.evaluate('Object.assign(job,{state:"failed",recoverable:true});Update.resume()')
+            pg.wait_for_function('!Update.dl && Update.record.recoverable')
+            pg.evaluate('Update.autoCheck(true);Update.resume()')
+            assert pg.evaluate('downloads.length===2 && Update.dl && downloads[1].auto && !downloads[1].wifiOnly')
+            pg.evaluate('job.state="failed";job.message="当前安装包与增量基线不匹配"')
+            pg.wait_for_function('!Update.dl && Update.problem.includes("基线")')
+            assert not pg.locator('#fullUpdate,#cpUrl,#mir,#udGo').count()
+            pg.click('#dl')
+            pg.evaluate('job.state="restoring"')
+            pg.wait_for_function('Update.dl.phase==="restoring"')
+            assert '还原安装包' in pg.inner_text('#upcard')
+            pg.evaluate('job.state="ready"')
+            pg.wait_for_selector('#udLater')
+            assert pg.inner_text('#udLater') == '退出后更新'
+            assert pg.inner_text('#udGo') == '现在更新'
+            pg.click('#udLater')
+            pg.wait_for_selector('#dlg',state='hidden')
+            pg.evaluate("Update.resume();Update.autoCheck(true);document.dispatchEvent(new Event('visibilitychange'))")
+            assert pg.evaluate('exitChoices.join()==="true" && !installs.length && !checked && downloads.length===3')
+            assert not pg.locator('#udGo').is_visible()
+            pg.click('#deferUpdate')
+            assert pg.evaluate('exitChoices.join()==="true,false" && job.install===""')
+            pg.click('#deferUpdate')
+            pg.click('[data-tab=mine]')
+            pg.evaluate("Native.takeUpdateOpen=()=>true;window.__updateOpen()")
+            pg.wait_for_selector('#dl')
+            assert pg.inner_text('#dl') == '现在更新' and pg.evaluate('!installs.length && !checked')
         else:
             pg.click('#ck')
             pg.wait_for_function('Update.latest && !Update.checking')
             assert pg.evaluate('!Update.latest.newer && !Update.privateOnly && !downloads.length')
-            assert pg.locator('#autoWifi').is_checked()
-            pg.evaluate('fixture.versionCode++')
-            pg.click('#ck')
+            assert not pg.locator('#autoWifi').count()
+            pg.evaluate("fixture.signerSha256='f'.repeat(64);fixture.versionCode++;Update.check()")
+            pg.wait_for_function('!Update.checking')
+            assert pg.evaluate('!downloads.length && !Update.hasDelta()')
+            pg.evaluate("fixture.signerSha256=Core.info.updateSigner;fixture.patches=[];Update.check()")
+            pg.wait_for_function('!Update.checking')
+            assert pg.evaluate('!downloads.length && !Update.hasDelta()')
+            pg.evaluate("fixture.patches=[delta];fixture.versionCode--;window.wifi=true;Update.check()")
+            pg.wait_for_function('!Update.checking')
+            # Change metadata and press Check in one event turn, before the scheduled startup check.
+            pg.evaluate("fixture.versionCode++;Update.check()")
             pg.wait_for_function('Update.latest.isPatch && downloads.length===1')
-            assert pg.evaluate('downloads[0].auto && downloads[0].urls[0].endsWith("/v1.1.8/modelhub.apk")')
+            assert pg.evaluate('''downloads[0].auto && !downloads[0].wifiOnly && downloads[0].mode==="delta" &&
+                !downloads[0].urls && downloads[0].patches[0].urls.every(u=>u.endsWith("/v1.1.8/"+delta.name))''')
             assert not pg.locator('#udGo').count()
             pg.evaluate('Update.autoCheck(true)')
             pg.evaluate('job.state="verifying"')
@@ -1453,13 +1638,20 @@ def check_update_channels(browser):
             assert not pg.locator('#udGo').count() and pg.evaluate('downloads.length')==1
             pg.evaluate('job.state="ready"')
             pg.wait_for_selector('#udGo')
-            assert '下载完成' in pg.inner_text('#dlg') and not pg.evaluate('installs.length')
+            assert '是否重启' in pg.inner_text('#dlg') and not pg.evaluate('installs.length')
+            pg.evaluate('window.savedPut=Core.store.set; Core.store.set=()=>false')
+            pg.click('#udGo')
+            assert pg.evaluate('!installs.length && !Update.installing && Update.ready')
+            pg.evaluate('Core.store.set=savedPut;window.wifi=false')
             pg.click('#udGo')
             pg.wait_for_function('installs.length === 1')
-            pg.evaluate('__installResult("permission","授权后重试")')
+            pg.evaluate('job.install="permission";__installResult("permission","授权后重试")')
             pg.click('#dl')
             assert pg.evaluate('downloads.length===1 && installs.length===2')
-            pg.evaluate('__installResult("opened","已打开安装")')
+            pg.evaluate('job.install="opened";__installResult("opened","已打开安装");Update.resume()')
+            assert not pg.locator('#udGo').is_visible()
+            pg.click('#discardUpdate')
+            pg.click('#downloadYes')
             pg.evaluate("""() => {
               Core.settings.updateMirror='direct';window.wifi=false;
               fixture={tag_name:'v1.1.9',body:'versionCode 10112',published_at:'2099-01-01T00:00:00Z',
@@ -1467,22 +1659,76 @@ def check_update_channels(browser):
                 browser_download_url:'https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.9/modelhub.apk'}]};
               return Update.check();
             }""")
-            pg.wait_for_selector('#udGo')
-            assert '未连接 Wi-Fi' in pg.inner_text('#dlg')
-            assert pg.evaluate('downloads.length===1 && Update.latest.apk.name==="modelhub.apk"')
-            pg.click('#udLater')
-            pg.wait_for_selector('#dlg',state='hidden')
-            pg.click('#autoWifi')
-            pg.evaluate('wifi=true;Update.autoCheck(true)')
+            assert not pg.locator('#udGo').is_visible()
+            assert pg.evaluate('downloads.length===1 && !Update.hasDelta() && Update.latest.apk.name==="modelhub.apk"')
+            pg.click('#dl')
+            pg.click('#downloadNo')
             assert pg.evaluate('downloads.length===1')
-            pg.click('#autoWifi')
+            pg.click('#dl')
+            pg.click('#downloadYes')
             pg.wait_for_function('downloads.length===2')
+            assert pg.evaluate('downloads[1].mode==="full" && !downloads[1].auto && downloads[1].confirmedFull')
             pg.click('#dl')
             pg.wait_for_function('!Update.dl && Update.problem.includes("暂停")')
             pg.evaluate('Update.autoCheck(true)')
             assert pg.evaluate('downloads.length===2')
+            pg.click('#discardUpdate')
+            pg.click('#downloadNo')
+            assert pg.evaluate('Update.record.downloaded===10000 && downloads.length===2')
+            pg.click('#discardUpdate')
+            pg.click('#downloadYes')
+            assert pg.evaluate('!Update.dl && !Update.record && downloads.length===2')
+            # A failed silent transfer stays failed, even on resume, until the user chooses what to do.
+            pg.evaluate("""() => {
+              fixture={version:'1.1.10',versionCode:10114,packageName:'app.modelhub',signerSha256:Core.info.updateSigner,size:613000000,
+                sha256:'e'.repeat(64),patches:[{...delta,name:delta.name.replace('aaaaaaaaaaaaaaaa','eeeeeeeeeeeeeeee')}]};
+              return Update.autoCheck(true);
+            }""")
+            pg.wait_for_function('downloads.length===3 && downloads[2].mode==="delta"')
+            pg.evaluate('job.state="failed";job.downloaded=0;job.message="当前安装包与增量基线不匹配"')
+            pg.wait_for_function('!Update.dl && Update.problem.includes("基线")')
+            assert '基线不匹配' in pg.inner_text('#upcard') and not pg.locator('#udGo').is_visible()
+            pg.evaluate('Update.autoCheck(true)')
+            assert pg.evaluate('!downloads[2].wifiOnly && downloads[2].auto')
+            pg.click('#fullUpdate')
+            pg.click('#downloadNo')
+            assert pg.evaluate('downloads.length===3 && !Update.dl && !Update.ready')
+        # Recreate the WebView. A ready trial package should only be checked locally,
+        # and a failed public delta must not start any network transfer on restart.
+        pg.reload(wait_until='domcontentloaded')
+        pg.evaluate("""() => {
+          Object.assign(Core.info, {version:'1.1.8',versionCode:10111,updateSigner:'9'.repeat(64),
+            packageName:Update.privateOnly?'app.modelhub.trial':'app.modelhub'});
+          window.resumeChecks=[];
+          const prev=Core.store.get('pending-update.json',null);
+          if(!prev)throw Error('lost update state');
+          Native.updateWifi=()=>true;
+          Native.updateRequest=raw=>{ resumeChecks.push(JSON.parse(raw));return true; };
+          Native.updateState=()=>JSON.stringify({sha:prev.sha256,delta:true,install:'exit',state:Update.privateOnly?'ready':'missing'});
+          Core.net=async()=>({status:200,body:JSON.stringify({packageName:'app.modelhub',signerSha256:Core.info.updateSigner,version:prev.tag,
+            versionCode:prev.versionCode,sha256:prev.sha256,size:prev.apk.size,patches:prev.patches})});
+          return Update.autoCheck(true);
+        }""")
+        if trial:
+            assert pg.evaluate('Update.ready && Update.installPhase==="exit" && !Update.needsPrompt()')
+            pg.click('[data-tab=mine]')
+            pg.click('#miscOpen')
+            pg.click('#mUp')
+            pg.wait_for_function('Update.ready')
+            pg.evaluate('''Native.updateState=()=>JSON.stringify({sha:Update.latest.sha256,state:"ready",delta:true,install:"confirm"});
+                Update.resume();Update.resume()''')
+            pg.wait_for_selector('#udGo')
+            assert pg.inner_text('#udGo')=='继续安装'
+            pg.click('#udLater')
+            pg.wait_for_selector('#dlg',state='hidden')
+            pg.evaluate('Update.autoCheck(true)')
+            assert not pg.locator('#udGo').is_visible()
+        else:
+            pg.wait_for_function('!Update.dl && !Update.checking')
+            assert pg.evaluate('!Update.ready && Update.hasDelta()')
+        assert pg.evaluate('resumeChecks.length===1 && resumeChecks[0].cacheOnly && !resumeChecks[0].urls')
         pg.close()
-    print('Private distribution, silent Wi-Fi updates, install permission retry, cellular, pause and preferences OK')
+    print('App settings: Wi-Fi / cellular delta, private isolation, signer, retry, pause, explicit full, save gate, now / exit, notification, WebView restart and prompt dedupe OK')
 
 
 def check_companion(browser):
@@ -2351,6 +2597,7 @@ if __name__ == '__main__':
             check_work_transitions(chromium)
             check_mobile_layout(chromium)
             check_phone_scenes(chromium)
+            check_phone_controls(chromium)
             check_model_guide(chromium)
             check_update_channels(chromium)
             check_companion(chromium)

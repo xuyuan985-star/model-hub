@@ -1,5 +1,6 @@
-param([string]$TrialInput = "", [int]$InstalledCode = 0)
+param([string]$TrialInput = "", [int]$InstalledCode = 0, [string]$TestUsbCertificate = "")
 $ErrorActionPreference = "Stop"
+if ($TestUsbCertificate -and -not $TrialInput) { throw "USB QA transport requires the private trial variant" }
 $ROOT = Split-Path -Parent $PSScriptRoot
 # 路径可用环境变量覆盖：ANDROID_TOOLCHAIN（build-tools + platform 缓存根）、JDK_BIN（javac/jar/java 所在目录）、
 # PYTHON（跑 tools/fix-apk-paths.py 的解释器）、BUILD_DIR（中间产物目录）
@@ -92,6 +93,11 @@ if ($TrialInput) {
   $strings = "$resDir\values\strings.xml"
   [IO.File]::WriteAllText($strings,([IO.File]::ReadAllText($strings).Replace('灵搭','灵搭·内测')))
   Copy-Item -LiteralPath $TrialInput -Destination "$B\assets\trial.bin"
+  if ($TestUsbCertificate) {
+    $pem = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $TestUsbCertificate).Path).Trim()
+    if ($pem -notmatch '\A-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9/+=\r\n]+\s*-----END CERTIFICATE-----\z') { throw 'Only a single public certificate is accepted' }
+    [IO.File]::WriteAllText("$B\assets\usb-update-test.pem", $pem + [Environment]::NewLine)
+  }
 }
 Write-Host "[1/6] Compiling Android res..."
 & $AAPT2 compile --dir $resDir -o "$B\res.zip"
@@ -180,6 +186,9 @@ Pop-Location
 & "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.R8 --release --min-api 24 --lib $AJAR `
   --pg-conf "$ROOT\android\proguard-rules.pro" --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar" @readerJars
 if ($LASTEXITCODE -ne 0) { throw "R8 failed" }
+if (-not (Select-String -LiteralPath "$B\mapping.txt" -SimpleMatch 'app.modelhub.ApkTransferService -> app.modelhub.ApkTransferService:' -Quiet)) {
+  throw "Update service name differs from AndroidManifest after R8"
+}
 
 Write-Host "[5/6] Adding native libs, fixing slash paths (STORED for resources.arsc / .png / .so), and zipaligning..."
 # 端侧模型原生库：aapt add 默认把 .so 压成 DEFLATE，下一步 fix-apk-paths.py 统一改成 STORED。

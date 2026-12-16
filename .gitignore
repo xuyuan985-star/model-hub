@@ -2,9 +2,36 @@
 build/
 dist/
 *.apk
+*.ldp
+trial-update.json
 
 # 签名密钥（不要上传；本地保留，换掉会导致已装版本无法覆盖升级）
 tools/debug.keystore
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pass
+*.pk8
+*.db-wal
+*.db-shm
+*.key
+*.pem
+*.idsig
+*.apk.part
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.ldp.part
+.env.*
+!.env.example
+assignment-wrap.bin
+model-rates.json
+grant-policy.json
+tier-limits.json
 trial.bin
 .env
 .env.local

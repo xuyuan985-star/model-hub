@@ -1,10 +1,15 @@
-/* The range stays native for TalkBack, touch and keyboard. Only the rail is decorative. */
+/* Model picker only. The captured pointer controls presentation, the native range controls semantics. */
 .ch #chEffort:not([hidden]) {
   --tint:var(--wk-blue); --start:#4a91e5; --end:#526ee4; --glow:rgba(66,122,220,.14);
-  display:flex; align-items:center; gap:10px; padding:0 9px; margin:-5px 0 3px;
+  display:block; padding:13px 14px 11px; margin:5px 0 12px;
+  border:1px solid var(--line); border-radius:16px;background:var(--surface);
   color:var(--ink2); font:550 13px/1.2 var(--sans);
 }
-.ch .ch-foot.ws-writing #chEffort:not([hidden]),.ch #chEffort[hidden] { display:none; }
+.ch #chEffort[hidden],.ch .wk-checked[hidden]{display:none}
+.ef-head,.ef-labels{display:flex;align-items:center;gap:9px;justify-content:space-between}
+.ef-model{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--ink2)}
+.ef-labels{padding:0 1px;font-size:11px;font-weight:450;color:var(--ink2)}
+.ef-labels span{white-space:nowrap}
 .ch #chEffort[data-level=low] { --start:#6094c9; --end:#5098c8; }
 .ch #chEffort[data-level=high] {
   --tint:var(--wk-violet); --start:#4599ef; --end:#8c58e8; --glow:rgba(124,87,231,.22);
@@ -13,33 +18,35 @@
   --tint:#9740ae; --start:#3f9df7; --end:#dc56a5; --glow:rgba(194,76,197,.26);
 }
 [data-theme=dark] .ch #chEffort[data-level=max] { --tint:#feb2e0; }
-.ef-title { display:flex; gap:5px; align-items:center; white-space:nowrap; }
-.ef-title svg { width:16px; height:16px; stroke:var(--tint); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; fill:var(--glow); }
+.ef-title { color:var(--ink);font-size:14px;font-weight:650;white-space:nowrap; }
 .ef-value { color:var(--tint); font-weight:650; white-space:nowrap; }
-.ef-track { flex:1; position:relative; height:40px; }
-.ef-track input {
-  position:absolute; inset:0; z-index:1; cursor:pointer; width:100%; height:100%; border:0; margin:0; padding:0;
-  appearance:none; -webkit-appearance:none; background:transparent; opacity:0; touch-action:pan-y;
+.ef-track { position:relative;overflow:hidden;margin:0 -10px;height:46px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none; }
+.ch .ef-track input[type=range] {
+  position:absolute;inset:0;width:100%;height:100%;border:0;margin:0;padding:0;
+  pointer-events:none;appearance:none;-webkit-appearance:none;background:transparent;opacity:0;
 }
-.ef-track input::-webkit-slider-thumb { -webkit-appearance:none; width:20px; height:32px; }
-.ef-track input::-moz-range-thumb { width:20px; height:32px; border:none; }
 .ef-rail {
-  position:absolute; inset:50% 10px auto; margin-top:-3px; height:6px; border-radius:8px;
+  position:absolute; inset:50% 20px auto; margin-top:-3px; height:6px; border-radius:8px;
   pointer-events:none; background:var(--line); isolation:isolate;
 }
 .ef-track input:focus-visible + .ef-rail { outline:2px solid var(--wk-blue); outline-offset:8px; }
 .ef-track input:disabled { cursor:default; }
 .ef-track input:disabled + .ef-rail { opacity:.65; }
-.ef-dots { position:absolute; inset:0 -2px; display:flex; align-items:center; justify-content:space-between; }
-.ef-dots i { width:4px; height:4px; background:var(--ink3); border-radius:50%; opacity:.65; }
 .ef-fill {
-  position:absolute; inset:0 auto 0 0; width:var(--at); border-radius:inherit; overflow:hidden; z-index:1;
+  position:absolute; inset:0; transform-origin:left center; border-radius:inherit; overflow:hidden; z-index:1;
   background:linear-gradient(90deg,var(--start),var(--end));
 }
+.ef-thumb{position:absolute;inset:0;z-index:3}
 .ef-knob {
-  position:absolute; left:var(--at); top:50%; transform:translate(-50%,-50%); box-sizing:border-box;
-  width:18px; height:18px; border-radius:50%; border:3px solid var(--surface);
+  position:absolute;left:0;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;
+  width:21px;height:21px;border-radius:50%;border:3px solid var(--surface);
   background:var(--end); z-index:3; box-shadow:0 1px 4px #11152a38,0 0 0 3px var(--glow);
+}
+.ef-drag .ef-thumb,.ef-drag .ef-fill{will-change:transform}
+.ef-drag .ef-knob{transform:translate(-50%,-50%) scale(1.14)}
+@media (prefers-reduced-motion:no-preference){
+  #chEffort:not(.ef-drag) .ef-fill,#chEffort:not(.ef-drag) .ef-thumb{transition:transform .15s cubic-bezier(.23,.79,.17,1)}
+  #chEffort .ef-knob{transition:transform .12s ease}
 }
 #chEffort:not([data-level=low]) .ef-fill { box-shadow:0 0 8px var(--glow); }
 #chEffort:not([data-level=low]) .ef-fill:after {
