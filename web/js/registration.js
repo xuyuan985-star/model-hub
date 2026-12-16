@@ -49,7 +49,7 @@
     main.className='registration-page';
     main.dataset.route=route;
     main.setAttribute('aria-label',title);
-    main.innerHTML='<div class="rg-column">'+top(title,route==='register')+html+'</div>';
+    main.innerHTML='<div class="rg-column">'+top(title,route==='register'||route==='login')+html+'</div>';
     return main;
   }
   function focus(el) { el.focus({preventScroll:true}); }
@@ -69,6 +69,13 @@
     var viewport=w.visualViewport, height=viewport?viewport.height:w.innerHeight;
     var width=w.innerWidth, baseline=height, keyboard=false, imeJustClosed=false;
     var refs=form.elements;
+    var unavailable=typeof send!=='function';
+    if (unavailable) {
+      // A route can be shown without exposing an unprovisioned password form.
+      fields.forEach(function(f){refs[f[0]].disabled=true;});
+      refs.terms.disabled=submit.disabled=true;
+      submit.textContent='注册暂未开放';
+    }
     function inputActive(){return view.contains(document.activeElement)&&document.activeElement.matches('.rg-field input');}
     function measure(){
       var h=viewport?viewport.height:w.innerHeight;
@@ -138,7 +145,7 @@
       submit.textContent=value?'注册中…':'注册';
     }
     function rejected(code){
-      if (closed) return;
+      if (closed || unavailable) return;
       lock(false);
       var e=Object.prototype.hasOwnProperty.call(failures,code)?failures[code]:['submit','注册未完成，请稍后再试'];
       if (e[0]==='terms') refs.terms.checked=false;
@@ -171,7 +178,7 @@
     };
     form.onsubmit=function(e){
       e.preventDefault();
-      if (pending || closed || article) return;
+      if (unavailable || pending || closed || article) return;
       clear('submit');
       var payload=validate();
       if (!payload) return;
@@ -188,5 +195,53 @@
     focus(view.querySelector('h1'));
     return {back:back,finish:finish,rejected:rejected,active:function(){return !closed;}};
   }
-  w.RegistrationPage={open:open};
+  // The signed public app can expose the account entry before a service has been
+  // provisioned. This route has no transport, no storage and no native bridge.
+  var leaveAccount=null;
+  function localTerms() {
+    return '<h2>账号服务</h2><p>本版本尚未接入账号服务，无法注册或登录。此页不接收账号、密码或邀请码，也不会创建本地账号。</p>'+
+      '<h2>数据与选择</h2><p>查看本页不会上传聊天、模型密钥或游戏存档，不会开启在线统计。返回后可以继续使用本机功能。</p>';
+  }
+  function showAccount() {
+    if (leaveAccount) return;
+    var root=document.getElementById('app'), signup=null;
+    var hidden=root.getAttribute('aria-hidden'), wasInert=root.hasAttribute('inert');
+    var view=page('login','登录灵搭',
+      '<div class="rg-login">'+
+        '<p class="rg-status" role="status">账号服务尚未接入，可继续离线使用</p>'+
+        '<div class="rg-fields">'+field(fields[0])+field(fields[2])+'</div>'+
+        '<div class="rg-actions"><button class="rg-submit" type="button" disabled>登录</button></div>'+
+        '<button class="rg-invite" type="button" data-card-op="signUp">邀请码注册</button>'+
+      '</div>');
+    view.querySelectorAll('input').forEach(function(input){input.disabled=true;});
+    function close() {
+      if (signup && signup.active()) signup.finish();
+      leaveAccount=null;
+      view.remove();
+      if (!wasInert) root.removeAttribute('inert');
+      if (hidden==null) root.removeAttribute('aria-hidden'); else root.setAttribute('aria-hidden',hidden);
+      document.removeEventListener('keydown',keys);
+      w.removeEventListener('pagehide',close);
+      var trigger=document.getElementById('mineAccount');
+      if (trigger) focus(trigger);
+    }
+    function back() {
+      if (signup && signup.active()) return signup.back();
+      close();
+      return true;
+    }
+    function keys(e) {
+      if (e.key==='Escape') { e.preventDefault(); e.stopPropagation(); back(); }
+    }
+    leaveAccount=back;
+    view.querySelector('[data-rg-back]').onclick=back;
+    view.querySelector('[data-card-op=signUp]').onclick=function(){signup=open(view,localTerms,null);};
+    document.body.appendChild(view);
+    focus(view.querySelector('h1'));
+    root.setAttribute('inert','');
+    root.setAttribute('aria-hidden','true');
+    document.addEventListener('keydown',keys);
+    w.addEventListener('pagehide',close);
+  }
+  w.RegistrationPage={open:open,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
 })(window);

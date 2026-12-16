@@ -289,6 +289,7 @@
     }, 'wide');
   }
   w.__onBack = function () {
+    if (w.RegistrationPage && w.RegistrationPage.back()) return true;
     if (w.CardBackup && w.CardBackup.close()) return true;
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) { w.Duel.close(); return true; }
     // 商业街：tycoon.js 在本文件之后加载并外包一层 __onBack（先 handleBack 再落到这里），

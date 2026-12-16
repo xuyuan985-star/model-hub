@@ -131,12 +131,15 @@ def presence(browser, serve, out):
                 context.close()
 
 
-def run(path, expected, out, lab=False):
+def run(path, expected, out, lab=False, public=False):
+    if public and lab:
+        raise ValueError('Choose a single APK variant')
     if not __debug__ or not re.fullmatch('[a-fA-F0-9]{64}', expected):
         raise ValueError('Provide the signed target SHA-256 and use normal Python assertions')
     if out:
         out.mkdir(parents=True, exist_ok=True)
-    cases = runpy.run_path(str(Path(__file__).with_name('test-tycoon-integration.py')))
+    late = runpy.run_path(str(Path(__file__).with_name('test-tycoon-endgame.py')))
+    cases = late['tests']
     offline = cases['offline']
     modules = offline['new_scene'].__globals__
     cases['city'].__globals__['args'] = argparse.Namespace(out=out)
@@ -150,7 +153,7 @@ def run(path, expected, out, lab=False):
             raise ValueError('Unexpected target package')
         print('APK SHA-256', digest.hexdigest())
         with zipfile.ZipFile(signed) as apk, sync_playwright() as playwright:
-            assert ('assets/trial.bin' in apk.namelist()) != lab
+            assert ('assets/trial.bin' in apk.namelist()) == (not lab and not public)
             assert 'assets/usb-update-test.pem' not in apk.namelist()
             assert ('assets/card-save/local-public.pem' in apk.namelist()) == lab
 
@@ -174,11 +177,21 @@ def run(path, expected, out, lab=False):
 
             # The UI tests have no access to the developer web/ tree through their network route.
             modules['local_only'] = offline['local_only'] = serve
-            offline['SHIM'] += ';Native.trialBuild=()=>true;'
+            if not public:
+                offline['SHIM'] += ';Native.trialBuild=()=>true;'
             browser = playwright.chromium.launch()
             try:
                 if lab:
                     presence(browser, serve, out)
+                elif public:
+                    offline['check_public_account'](browser, out)
+                    offline['check_work'](browser, lambda name: apk.read('assets/web/'+name))
+                    offline['check_starter'](browser)
+                    offline['check_preferences'](browser)
+                    late['verify_shops'](browser, (360, 784))
+                    cases['city'](browser, (360, 784), 'dark', False)
+                    for case in ('verify_citadel', 'verify_hard', 'verify_guide'):
+                        late[case](browser)
                 else:
                     for check in ('check_trial', 'check_effort', 'check_phone_controls'):
                         offline[check](browser)
@@ -192,6 +205,8 @@ def run(path, expected, out, lab=False):
     must = {'/web/index.html', '/web/js/chat.js', '/web/js/effort.js', '/web/js/phone-agent.js',
             '/web/assets/tycoon/town_lantern_map.jpg', '/web/assets/tycoon/shop_shrine.png',
             '/web/assets/tycoon/night-patrol.png'}
+    if public:
+        must.update({'/web/assets/tycoon/town_citadel_map.jpg', '/web/assets/tycoon/citadel_tower.png'})
     if lab:
         must = {'/web/index.html','/web/js/private-account.js','/web/js/card-backup.js'}
     assert must <= used, sorted(must-used)
@@ -204,6 +219,8 @@ if __name__ == '__main__':
     parser.add_argument('--apk', type=Path, required=True)
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--lab', action='store_true', help='Use an isolated save lab APK and exercise account privacy')
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument('--public', action='store_true', help='Check a public build with no private configuration')
+    variant.add_argument('--lab', action='store_true', help='Use an isolated save lab APK and exercise account privacy')
     cli = parser.parse_args()
-    run(cli.apk, cli.sha256, cli.out, cli.lab)
+    run(cli.apk, cli.sha256, cli.out, cli.lab, cli.public)

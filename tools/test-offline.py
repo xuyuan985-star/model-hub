@@ -143,8 +143,102 @@ def check(browser):
     page.close()
 
 
-def check_work(browser):
+def check_public_account(browser, out=None):
+    """A normal package has a visible account entry and no account transport."""
+    for width, height, theme in [(320, 640, 'dark'), (360, 784, 'light'), (704, 360, 'light')]:
+        page = browser.new_page(viewport={'width': width, 'height': height}, is_mobile=True, has_touch=True,
+                                reduced_motion='reduce' if width == 320 else 'no-preference', color_scheme=theme)
+        page.set_default_timeout(5500)
+        page.set_default_navigation_timeout(30000)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route('**/*', local_only)
+        page.add_init_script(SHIM + """
+            Native.info=()=>JSON.stringify({packageName:'app.modelhub'});
+            Native.trialBuild=()=>false;
+            localStorage.setItem('settings.json', JSON.stringify({theme:""" + repr(theme) + """}));
+        """)
+
+        def shot(name):
+            if out:
+                page.wait_for_timeout(250)
+                page.screenshot(path=str(out / f'{width}-{theme}-{name}.png'))
+
+        def active(name):
+            p = page.locator('main.registration-page')
+            assert p.count() == 1 and p.get_attribute('data-route') == name
+            assert p.evaluate("""e=>e.parentElement===document.body && e.scrollWidth<=e.clientWidth &&
+                Math.abs(e.clientHeight-innerHeight)<=1""")
+            assert page.locator('#app[inert][aria-hidden=true]').count() == 1
+
+        try:
+            page.goto('https://app.test/web/index.html', wait_until='networkidle')
+            page.tap('[data-tab=mine]')
+            assert not page.evaluate('!!(window.CardBackup || window.CardSaveNative || window.AccountRoutes)')
+            assert page.is_visible('#mineAccount') and page.is_visible('#mineChat')
+            assert page.locator('.mine-head').evaluate("""e=>e.scrollWidth<=e.clientWidth+1 &&
+                [...e.querySelectorAll('button')].every(b=>{
+                    const r=b.getBoundingClientRect();
+                    return r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                })""")
+            shot('mine')
+            page.evaluate("""() => {
+                window.accountWrites=[];
+                const write=Native.writeFile;
+                Native.writeFile=(k,v)=>{accountWrites.push(k);return write(k,v);};
+                // Don't count the delayed startup check for the latest APK as an account request.
+                if (window.Update) Update.autoCheck=()=>{};
+                window.accountRequests=[];
+                const http=Native.http;
+                Native.http=(id,r)=>{
+                    const opts=JSON.parse(r),u=new URL(opts.url);
+                    accountRequests.push([opts.method||'GET',u.hostname,u.pathname]);
+                    return http(id,r);
+                };
+            }""")
+            page.tap('#mineAccount')
+            active('login')
+            assert page.locator('.rg-login input:disabled').count() == 2
+            assert page.is_disabled('.rg-submit') and '尚未接入' in page.inner_text('.rg-status')
+            shot('login')
+            page.tap('[data-card-op=signUp]')
+            active('register')
+            assert page.locator('.registration-page input').evaluate_all(
+                'xs=>xs.map(x=>x.name)') == ['account','nickname','password','invite','terms']
+            assert not page.is_checked('[name=terms]')
+            assert page.locator('.registration-page input:enabled').count() == 0
+            assert page.is_disabled('[data-register]')
+            assert not page.locator('.registration-page p,.registration-page [role=dialog]').count()
+            page.locator('.registration-page form').evaluate('form=>form.requestSubmit()')
+            shot('register')
+            page.tap('[data-rg-terms]')
+            active('registration-terms')
+            assert '不会上传' in page.inner_text('article')
+            assert page.evaluate('window.__onBack()')
+            active('register')
+            page.tap('[data-rg-back]')
+            active('login')
+            assert page.evaluate('window.__onBack()')
+            assert not page.locator('.registration-page,#app[inert],#app[aria-hidden=true]').count()
+            page.tap('#mineAccount')
+            page.keyboard.press('Escape')
+            assert not page.locator('.registration-page').count()
+            assert page.is_visible('#mineAccount')
+            assert page.evaluate('accountRequests.length===0 && accountWrites.length===0'), page.evaluate('[accountWrites, accountRequests]')
+            page.tap('#mineChat')
+            assert page.is_visible('.ch-top')
+            assert not errors, errors
+            print('PASS account entry, disabled credentials, terms, back and AI Work shortcut', width, theme)
+        finally:
+            page.close()
+
+
+def check_work(browser, read_asset=None):
     from hashlib import sha256
+    if read_asset is None:
+        def read_asset(path):
+            return (WEB / path).read_bytes()
+    portrait = {'name': 'ref-gpt.png', 'mimeType': 'image/png', 'buffer': read_asset('assets/px/ref-gpt.png')}
     page = browser.new_page(viewport={'width': 360, 'height': 767}, reduced_motion='reduce')
     page.set_default_timeout(4000)
     page.set_default_navigation_timeout(30000)
@@ -189,7 +283,7 @@ def check_work(browser):
     page.evaluate('Chat._internal.showPersonas()')
     assert page.locator('.ch-pcard').count() == 15
     page.locator('[data-chpick=pedit]').first.click()
-    page.set_input_files('#wkFile', WEB / 'assets/px/ref-gpt.png')
+    page.set_input_files('#wkFile', portrait)
     page.wait_for_function("document.querySelector('#wkPreview').src.startsWith('data:image/')")
     page.check('#chPNow')
     page.click('[data-chpick=psave]')
@@ -203,7 +297,7 @@ def check_work(browser):
     page.click('[data-chact=attach]')
     with page.expect_file_chooser() as chooser:
         page.click('[data-ws=pick]')
-    chooser.value.set_files(WEB/'assets/px/ref-gpt.png')
+    chooser.value.set_files(portrait)
     page.wait_for_selector('#wsDraft img')
     assert not page.evaluate('calls.length')
     assert not page.evaluate("Chat.runGoal('unauthorized fixture')")
@@ -215,7 +309,7 @@ def check_work(browser):
     assert not page.is_visible('#wsDraft')
     with page.expect_file_chooser() as chooser:
         page.click('[data-chact=attach]')
-    chooser.value.set_files(WEB/'assets/px/ref-gpt.png')
+    chooser.value.set_files(portrait)
     page.wait_for_selector('#wsDraft img')
     send()
     assert page.evaluate("calls[0].messages.at(-1).content.filter(c=>c.type==='image_url').length===2")
@@ -484,12 +578,23 @@ def check_work(browser):
     }""")
     page.click('[data-tab=game]')
     page.click('[data-launch=pack]')
-    paths = page.evaluate("""() => Game.catalog().list.map(m => {
-        const a=Game.pxCard(m), b=TycoonStage.resolveCardWaifu(m);
-        if (a.pending || a.f!==b.pxFile) throw Error(m.name);
-        return Game.pxUrl(a.f);
-    })""")
-    assert len(paths) == len({sha256((WEB / a).read_bytes()).digest() for a in paths}) >= 529
+    # The ranking feed changes independently of the bundled character roster.
+    # Check every permanent binding even when a model has fallen out of the feed.
+    paths, live = page.evaluate("""() => [
+        Object.values(PX_MODELS).map(([, file]) => Game.pxUrl(file)),
+        Game.catalog().list.map(m => {
+            const a = Game.pxCard(m), b = TycoonStage.resolveCardWaifu(m);
+            const entry = PX_MODELS[m.key] || PX_MODELS[m.name];
+            if (a.f !== b.pxFile || a.pending !== !entry ||
+                (entry ? entry[1] !== a.f : !/^(ref|orig)-/.test(a.f))) throw Error(m.name);
+            return [Game.pxUrl(a.f), a.pending, m.key, m.creator];
+        })
+    ]""")
+    assert len(paths) == len({sha256(read_asset(a)).digest() for a in paths}) >= 529
+    matched = [path for path, pending, *_ in live if not pending]
+    assert matched and len(set(matched)) == len(matched) and set(matched) <= set(paths)
+    for fallback in {path for path, pending, *_ in live if pending}:
+        assert read_asset(fallback), fallback
     assert page.evaluate("""() => {
         const test=Game.pxCard({key:'GPT-999',name:'GPT-999',creator:'OpenAI'});
         return test.pending && test.f==='ref-gpt';
@@ -521,7 +626,7 @@ def check_work(browser):
             result.data.items.some(a=>a.url===x.url);
     }""")
     assert not errors, errors
-    print('work, usage, news, pack, pixel art OK', len(paths))
+    print('work, usage, news, pack, pixel art OK', len(paths), 'registered,', len(live)-len(matched), 'pending')
     page.close()
 
 
@@ -2610,6 +2715,7 @@ if __name__ == '__main__':
             check_pack_touch(chromium)
             check_brawl(chromium)
             check_remote(chromium)
+            check_public_account(chromium)
             check_work(chromium)
             check_deepseek_balance(chromium)
             check_trial(chromium)

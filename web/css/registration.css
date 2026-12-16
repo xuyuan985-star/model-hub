@@ -13,7 +13,7 @@
   --rg-edge:#30374c;--rg-halo:rgba(123,113,255,.14);--rg-cta:#151939;
   background-color:var(--paper);color-scheme:dark
 }
-.registration-page[data-route=register]{
+.registration-page[data-route=register],.registration-page[data-route=login]{
   top:var(--rg-y,0px);bottom:auto;height:var(--rg-h,100%);
   background-image:radial-gradient(ellipse 90% 39% at 50% 0%,var(--rg-halo),transparent);
   background-repeat:no-repeat
@@ -39,7 +39,13 @@
   font:700 clamp(24px,6.8vw,28px)/1.35 var(--sans);
   letter-spacing:.018em;margin:17px 0 31px;outline:none
 }
-.registration-page form{display:block;margin:0 0 auto}
+.registration-page form,.registration-page .rg-login{display:block;margin:0 0 auto}
+.registration-page[data-route=login] h1{margin-bottom:8px}
+.registration-page .rg-status{margin:0 0 26px;font:400 14px/1.5 var(--sans);text-align:center;color:var(--rg-caption)}
+.registration-page .rg-control input:disabled{opacity:1;cursor:default}
+.registration-page .rg-invite{display:block;min-height:48px;margin:8px auto 0;padding:0 14px;
+  font:600 15px/1.45 var(--sans);color:var(--rg-blue)}
+.registration-page .rg-invite:active{opacity:.72}
 .registration-page .rg-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--rg-gap)}
 .registration-page .rg-control{position:relative;height:var(--rg-row)}
 .registration-page .rg-control input{
@@ -73,7 +79,7 @@
   letter-spacing:.1em;padding:10px 10px 10px calc(10px + .1em);
   box-shadow:0 5px 14px var(--rg-halo);transition:opacity .14s,transform .14s
 }
-.registration-page .rg-submit:active{opacity:.9;transform:scale(.988)}
+.registration-page .rg-submit:not(:disabled):active{opacity:.9;transform:scale(.988)}
 .registration-page button:disabled{cursor:default;opacity:.65}
 .registration-page .rg-consent{
   display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
@@ -123,5 +129,5 @@
 }
 @media(prefers-reduced-motion:reduce){
   .registration-page .rg-control input,.registration-page .rg-control label,.registration-page .rg-submit{transition:none}
-  .registration-page .rg-submit:active{transform:none}
+  .registration-page .rg-submit:not(:disabled):active{transform:none}
 }

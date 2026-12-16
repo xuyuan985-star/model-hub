@@ -522,7 +522,8 @@
       page.innerHTML = '<div class="sp sp-page ld-mine' + navCls('mine') + '">' +
         '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
         '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
-        '</small></span>' + w.LingdaIcon('arrow') + '</button></section>' +
+        '</small></span></button>' +
+        '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : '登录 / 注册') + '</button></section>' +
         '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
         (w.CardBackup&&w.CardBackup.openPoints?action('minePoints','rank','积分与用量'):'')+
@@ -531,6 +532,10 @@
         '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
       if (w.RewardCenter) w.RewardCenter.profile();
       $('#mineChat').onclick = function () { w.Chat.open(); };
+      $('#mineAccount').onclick = function () {
+        if (w.CardBackup) w.CardBackup.open(null);
+        else w.RegistrationPage.showAccount();
+      };
       if($('#minePoints'))$('#minePoints').onclick=w.CardBackup.openPoints;
       $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
       bindUsage(page);
