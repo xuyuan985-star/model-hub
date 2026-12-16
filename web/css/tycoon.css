@@ -7,8 +7,10 @@
   background:linear-gradient(#fee5e2,#fff2e5 20%,#fee0dd);
   color: #2b2342;
   font-family: var(--sans);
-  animation: tyLayerIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   transition: opacity 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+#tycoonLayer.ty-entering {
+  animation: tyLayerIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 #tycoonLayer[hidden] { display: none !important; }
 #tycoonLayer.out { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.985); }
@@ -625,8 +627,8 @@ body.ty-open #toast { z-index: 46; pointer-events: none; }
   0% { box-shadow: inset 0 0 22px rgba(251, 191, 36, 0.45), inset 0 0 46px rgba(236, 72, 153, 0.28); }
   100% { box-shadow: inset 0 0 38px rgba(254, 240, 138, 0.78), inset 0 0 78px rgba(244, 114, 182, 0.52); }
 }
-#tycoonLayer.ty-shake-sm { animation: tyShakeSm 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
-#tycoonLayer.ty-shake-lg { animation: tyShakeLg 0.46s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+.ty-shake-sm { animation: tyShakeSm 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+.ty-shake-lg { animation: tyShakeLg 0.46s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
 @keyframes tyShakeSm {
   0%, 100% { transform: translate3d(0, 0, 0); }
   20% { transform: translate3d(-4px, 2px, 0); }
@@ -1182,12 +1184,12 @@ body.ty-open #toast { z-index: 46; pointer-events: none; }
   position: fixed;
   inset: 0;
   z-index: 95;
-  background: #ffffff;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 253, 235, 0.92), rgba(251, 191, 36, 0.38) 65%, transparent 100%);
   pointer-events: none;
-  animation: tyFlashWhite 0.42s ease-out forwards;
+  animation: tyFlashWhite 0.38s ease-out forwards;
 }
 @keyframes tyFlashWhite {
-  0% { opacity: 0.96; }
+  0% { opacity: 0.9; }
   100% { opacity: 0; }
 }
 .ty-relic-flip {
@@ -1449,6 +1451,170 @@ body.ty-open #toast { z-index: 46; pointer-events: none; }
   gap: 6px;
 }
 .ty-codex-item.done { border-color: #fbbf24; background: linear-gradient(180deg, #fffef5, #fef3c7); }
+
+/* ==================== 9. 新手引导条 & 抽屉分段子标签 & 简洁商铺行 ==================== */
+.ty-ftue-bar {
+  position: absolute;
+  z-index: 11;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  left: 10px;
+  right: 10px;
+  margin: auto;
+  max-width: 510px;
+  padding: 9px 11px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #2e1065, #581c87 60%, #9d174d);
+  border: 2px solid #fde047;
+  box-shadow: 0 6px 20px rgba(46, 16, 101, 0.45), 0 0 0 2px rgba(253, 224, 71, 0.25);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ty-ftue-bar[hidden] { display: none !important; }
+.ty-ftue-badge {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: rgba(254, 240, 138, 0.18);
+  border: 1.5px solid #fde047;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+}
+.ty-ftue-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ty-ftue-tx b { font-size: 12.5px; color: #fef08a; line-height: 1.25; }
+.ty-ftue-tx span { font-size: 11px; color: #f3e8ff; line-height: 1.3; opacity: 0.94; }
+.ty-ftue-go {
+  flex: none;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #451a03;
+  font-size: 12px;
+  font-weight: 900;
+  border: none;
+  box-shadow: 0 3px 0 #b45309;
+  white-space: nowrap;
+}
+.ty-ftue-go:active { transform: translateY(1.5px); }
+.ty-ftue-skip {
+  flex: none;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+/* 抽屉内分段子页签（告别一屏塞 2~5 个系统） */
+.ty-subtabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f5ebf3;
+  border: 1.5px solid #ead8e6;
+}
+.ty-subtab {
+  flex: 1;
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: transparent;
+  color: #5b4c7a;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.ty-subtab.on {
+  background: #ffffff;
+  color: #be185d;
+  box-shadow: 0 2px 6px rgba(84, 42, 92, 0.14);
+}
+.ty-subtab-dot {
+  padding: 0 5px;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 99px;
+  background: #f43f5e;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* 商铺总览简洁管理底条 */
+.ty-shop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #eedce9;
+}
+.ty-shop-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 800;
+  color: #6b5b84;
+}
+.ty-shop-chip {
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #f8f1f6;
+  border: 1px solid #ead9e6;
+}
+.ty-shop-chip.warn {
+  background: #fff1f6;
+  border-color: #fbcfe8;
+  color: #be185d;
+}
+.ty-shop-more {
+  border-radius: 12px;
+  background: #faf5f9;
+  border: 1.5px dashed #e3d0df;
+  padding: 8px 10px;
+}
+.ty-shop-more > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6b5b84;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ty-shop-more > summary::-webkit-details-marker { display: none; }
+.ty-shop-more-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* 新手目标按钮轻度脉冲高亮 */
+.ty-guide-pulse {
+  box-shadow: 0 0 0 3px #fde047, 0 0 18px rgba(245, 158, 11, 0.65) !important;
+  animation: tyGuidePulse 1.2s ease-in-out infinite !important;
+}
+@keyframes tyGuidePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   #tycoonLayer,
