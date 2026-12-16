@@ -149,6 +149,8 @@ public final class PhoneContracts {
         public int elementId = -1;
         public boolean longPress;
         public String text;            // type：要输入的文本；tap：期望文字（可选）
+        // Optional local workflow preconditions. Rechecked on the live UI after any approval.
+        public String expectedApp, expectedTitle, expectedValue, expectedPrompt;
         public String targetText;      // type：目标输入框当前文字（可选校验）
         public boolean submit;
         public String direction;       // up|down|left|right
@@ -189,6 +191,7 @@ public final class PhoneContracts {
         public boolean confirmRound;
         public ScreenSnapshot snapshot;
         public boolean isError, cancelled;
+        public boolean appUnresolved; // Name lookup failed before any launch attempt.
     }
 
     // ================= 驱动接口（无障碍层实现，工具层调用） =================

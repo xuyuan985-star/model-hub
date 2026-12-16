@@ -519,75 +519,54 @@ html[data-theme=dark] body.has-bg .chartbox .g1{
   text-shadow:0 0 6px rgba(11,15,24,.9),0 0 2px rgba(11,15,24,.9);
 }
 
-/* ===== 殿堂感效果（效果插件）：仅在 body 带 pod-gold/pod-silver/pod-bronze 时生效 ===== */
-/* 行不加左右 margin（.row 已是 width:100%，外加 margin 会把右边顶出列表）。
-   金属边框用 ::before 的 mask 镂空实现；反光用 ::after 的斜向高光扫过动画。 */
-body.pod-gold .row.pod-1,body.pod-silver .row.pod-2,body.pod-bronze .row.pod-3{position:relative;overflow:hidden;isolation:isolate;border-bottom:0;margin:0;box-sizing:border-box}
-body.pod-gold .row.pod-1::before,body.pod-silver .row.pod-2::before,body.pod-bronze .row.pod-3::before{content:"";position:absolute;inset:0;padding:1px;border-radius:0;pointer-events:none;z-index:0;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-/* 底纹 + 反光层：纹样常驻，高光带从左到右扫过 */
-body.pod-gold .row.pod-1::after,body.pod-silver .row.pod-2::after,body.pod-bronze .row.pod-3::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;background-size:auto,auto,220% 100%;animation:podSheen 1.6s ease-out 1 both}
-body.pod-gold .row.pod-1>:not(.gdot),body.pod-silver .row.pod-2>:not(.gdot),body.pod-bronze .row.pod-3>:not(.gdot){position:relative;z-index:1}
-
-/* 第一名 · 金 */
-body.pod-gold .row.pod-1{background:linear-gradient(135deg,#2A2110 0%,#1A1508 55%,#2E2410 100%)}
-body.pod-gold .row.pod-1::before{background:linear-gradient(120deg,#8A6A1E,#F3D77A 22%,#B8862C 48%,#FFF1B0 62%,#8A6A1E 86%,#D9B45A)}
-body.pod-gold .row.pod-1::after{background-image:repeating-linear-gradient(45deg,rgba(243,215,122,.09) 0 1px,transparent 1px 9px),repeating-linear-gradient(-45deg,rgba(243,215,122,.07) 0 1px,transparent 1px 9px),linear-gradient(105deg,transparent 42%,rgba(255,244,190,.16) 50%,transparent 58%)}
-body.pod-gold .row.pod-1 .seal{margin-top:12px;background:url(../assets/podium/medal-gold.webp) center/contain no-repeat;border-color:transparent;color:#2A1E05;box-shadow:none;text-shadow:0 0 2px rgba(255,255,255,.6)}
-body.pod-gold .row.pod-1 .nt{color:#F6E7B0}
-body.pod-gold .row.pod-1 .sub{color:#B9A373}
-body.pod-gold .row.pod-1 .val{color:#F6E7B0}
-
-/* 第二名 · 银 */
-body.pod-silver .row.pod-2{background:linear-gradient(135deg,#1E2228 0%,#14171C 55%,#21262D 100%)}
-body.pod-silver .row.pod-2::before{background:linear-gradient(120deg,#6B7480,#E6EBF2 24%,#9AA3AE 50%,#F7FAFF 64%,#6B7480 88%,#C5CCD6)}
-body.pod-silver .row.pod-2::after{background-image:repeating-linear-gradient(45deg,rgba(220,228,238,.08) 0 1px,transparent 1px 9px),repeating-linear-gradient(-45deg,rgba(220,228,238,.06) 0 1px,transparent 1px 9px),linear-gradient(105deg,transparent 42%,rgba(240,246,255,.13) 50%,transparent 58%)}
-body.pod-silver .row.pod-2 .seal{background:url(../assets/podium/medal-silver.webp) center/contain no-repeat;border-color:transparent;color:#1A1E25;box-shadow:none;text-shadow:0 0 2px rgba(255,255,255,.6)}
-body.pod-silver .row.pod-2 .nt{color:#E9EEF5}
-body.pod-silver .row.pod-2 .sub{color:#8D97A4}
-body.pod-silver .row.pod-2 .val{color:#E9EEF5}
-
-/* 第三名 · 铜 */
-body.pod-bronze .row.pod-3{background:linear-gradient(135deg,#2A1A10 0%,#1C110A 55%,#2C1B11 100%)}
-body.pod-bronze .row.pod-3::before{background:linear-gradient(120deg,#7A4A24,#E09A62 24%,#A8673A 50%,#F2B888 64%,#7A4A24 88%,#C98452)}
-body.pod-bronze .row.pod-3::after{background-image:repeating-linear-gradient(45deg,rgba(224,154,98,.09) 0 1px,transparent 1px 9px),repeating-linear-gradient(-45deg,rgba(224,154,98,.07) 0 1px,transparent 1px 9px),linear-gradient(105deg,transparent 42%,rgba(255,205,160,.13) 50%,transparent 58%)}
-body.pod-bronze .row.pod-3 .seal{background:url(../assets/podium/medal-bronze.webp) center/contain no-repeat;border-color:transparent;color:#2A1608;box-shadow:none;text-shadow:0 0 2px rgba(255,255,255,.6)}
-body.pod-bronze .row.pod-3 .nt{color:#F2D2B0}
-body.pod-bronze .row.pod-3 .sub{color:#B68A66}
-body.pod-bronze .row.pod-3 .val{color:#F2D2B0}
-
-/* 第一名头顶小皇冠：仅殿堂效果开启且名次为 1 时显示。纯 CSS 图形（内联 SVG 背景），不加载图片。 */
-body.pod-gold .row.pod-1 .seal{position:relative}
-body.pod-gold .row.pod-1 .seal::before{content:"";position:absolute;left:50%;top:-18px;width:24px;height:16px;transform:translateX(-50%);pointer-events:none;z-index:3;background:url(../assets/podium/crown.webp) center/contain no-repeat}
-
-/* ===== 浅色模式变体：金属色保留，底色改为浅色金属纸，文字改深色 ===== */
-html[data-theme=light] body.pod-gold .row.pod-1{background:linear-gradient(135deg,#FBF3D6 0%,#F6E8B8 55%,#FDF5DC 100%)}
-html[data-theme=light] body.pod-gold .row.pod-1::after{background-image:repeating-linear-gradient(45deg,rgba(150,108,20,.10) 0 1px,transparent 1px 9px),repeating-linear-gradient(-45deg,rgba(150,108,20,.08) 0 1px,transparent 1px 9px),linear-gradient(105deg,transparent 42%,rgba(255,255,255,.55) 50%,transparent 58%)}
-html[data-theme=light] body.pod-gold .row.pod-1 .nt{color:#4A3606}
-html[data-theme=light] body.pod-gold .row.pod-1 .sub{color:#8A6A2A}
-html[data-theme=light] body.pod-gold .row.pod-1 .val{color:#4A3606}
-
-html[data-theme=light] body.pod-silver .row.pod-2{background:linear-gradient(135deg,#F7F9FB 0%,#E9EEF4 55%,#FBFCFE 100%)}
-html[data-theme=light] body.pod-silver .row.pod-2::after{background-image:repeating-linear-gradient(45deg,rgba(80,92,110,.08) 0 1px,transparent 1px 9px),repeating-linear-gradient(-45deg,rgba(80,92,110,.06) 0 1px,transparent 1px 9px),linear-gradient(105deg,transparent 42%,rgba(255,255,255,.6) 50%,transparent 58%)}
-html[data-theme=light] body.pod-silver .row.pod-2 .nt{color:#232A34}
-html[data-theme=light] body.pod-silver .row.pod-2 .sub{color:#667282}
-html[data-theme=light] body.pod-silver .row.pod-2 .val{color:#232A34}
-
-html[data-theme=light] body.pod-bronze .row.pod-3{background:linear-gradient(135deg,#FBEBDD 0%,#F4DCC4 55%,#FDF1E6 100%)}
-html[data-theme=light] body.pod-bronze .row.pod-3::after{background-image:repeating-linear-gradient(45deg,rgba(140,82,40,.09) 0 1px,transparent 1px 9px),repeating-linear-gradient(-45deg,rgba(140,82,40,.07) 0 1px,transparent 1px 9px),linear-gradient(105deg,transparent 42%,rgba(255,255,255,.5) 50%,transparent 58%)}
-html[data-theme=light] body.pod-bronze .row.pod-3 .nt{color:#55301A}
-html[data-theme=light] body.pod-bronze .row.pod-3 .sub{color:#8A5E3A}
-html[data-theme=light] body.pod-bronze .row.pod-3 .val{color:#55301A}
-
-/* 反光扫过：高光带横向移动，三档共用 */
-@keyframes podSheen{0%{background-position:0 0,0 0,-120% 0}100%{background-position:0 0,0 0,120% 0}}
-/* 名次徽记微闪光：每 4 秒一次，使徽记像金属反光 */
-body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze .row.pod-3 .seal{animation:podGlint 1.2s ease-out 1 both}
-@keyframes podGlint{0%{filter:brightness(1)}40%{filter:brightness(1.12)}100%{filter:brightness(1)}}
-/* 减少动态效果的用户：去掉动画，保留静态金属色 */
-@media (prefers-reduced-motion: reduce){
-  body.pod-gold .row.pod-1::after,body.pod-silver .row.pod-2::after,body.pod-bronze .row.pod-3::after,
-  body.pod-gold .row.pod-1 .seal,body.pod-silver .row.pod-2 .seal,body.pod-bronze .row.pod-3 .seal{animation:none}
+/* 为只声明旧色板的社区示例补齐新版组件。 */
+:root[data-app-theme=cm-ink-night][data-theme=dark]{
+  --paper:#101827;--surface:#172336;--surface-2:#1D2D46;--line:#2B4059;--line2:#21354A;
+  --ld-glass:#152337EB;--ld-bar:#101B2CF5;
 }
+:root[data-theme=dark]:is([data-app-theme=ocean-blue],[data-app-theme=rose-ink],[data-app-theme=cm-ink-night])
+:is(.btn.main,.wk-primary,.ws-categories button[aria-pressed=true],body:not(.pod-gold) .seal.top){color:var(--paper)}
+
+/* 殿堂榜首与宫殿共用列表底色。金属光泽只在徽章和分数条上出现。 */
+body.pod-gold .pod-1{--metal:#AE7014;--tint:#F1B43C28;--medal:url(../assets/podium/medal-gold.webp)}
+body[data-podium=silver] .row.pod,body.pod-silver .pod-2{--metal:#687E9A;--tint:#93A9C428;--medal:url(../assets/podium/medal-silver.webp)}
+body[data-podium=bronze] .row.pod,body.pod-bronze .pod-3{--metal:#B15F37;--tint:#DF845424;--medal:url(../assets/podium/medal-bronze.webp)}
+[data-theme=dark] body.pod-gold .pod-1{--metal:#F3C66B}
+[data-theme=dark] body[data-podium=silver] .row.pod,[data-theme=dark] body.pod-silver .pod-2{--metal:#B7CBE3}
+[data-theme=dark] body[data-podium=bronze] .row.pod,[data-theme=dark] body.pod-bronze .pod-3{--metal:#E3A481}
+body.pod-gold #page .list .row.pod{
+  background:linear-gradient(105deg,var(--tint),transparent 92%);
+  box-shadow:inset 3px 0 var(--metal);
+}
+body.pod-gold #page .list .row.pod:active{background-color:var(--tint)}
+body.pod-gold .row.pod .seal{
+  position:relative;background:var(--medal) center/contain no-repeat;
+  border:0;color:#2A1E10;text-shadow:0 0 2px #ffffffb0;
+}
+body[data-podium=gold] .row.pod-1 .seal:before{
+  content:"";position:absolute;left:50%;top:-11px;width:19px;height:14px;transform:translateX(-50%);
+  background:url(../assets/podium/crown.webp) center/contain no-repeat;
+}
+body.pod-gold .row.pod .bar{background:var(--metal);position:relative;overflow:hidden}
+@media (prefers-reduced-motion:no-preference){
+  body.pod-gold .row.pod .bar:after{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(115deg,transparent 37%,#ffffff88,transparent 63%);
+    animation:podSheen 950ms ease-out both;
+  }
+  body.pod-gold .row.pod-2 .bar:after{animation-delay:90ms}
+  body.pod-gold .row.pod-3 .bar:after{animation-delay:180ms}
+}
+@keyframes podSheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
+#petSprite{
+  position:fixed;left:0;top:0;z-index:29;object-fit:contain;touch-action:none;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  filter:drop-shadow(0 3px 4px #10223926);
+}
+#petSprite[hidden]{display:none}
+#petSprite[data-pose=sleep]{opacity:.8}
+#petSprite:focus-visible{outline:2px solid var(--dian);border-radius:50%}
 
 /* 厂商国旗小图：模型行副标题里，紧跟厂商名 */
 .sub .flag{display:inline-block;width:13px;height:9px;margin-left:3px;vertical-align:-1px;border-radius:1px;box-shadow:0 0 0 .5px rgba(0,0,0,.18);object-fit:cover}

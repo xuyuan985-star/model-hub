@@ -59,6 +59,18 @@ public class AgentAccService extends AccessibilityService {
         }
     };
 
+    static void showProgress(long owner, int step, int stage, String action) {
+        AgentAccService service = instance;
+        if (service == null) return;
+        service.handler.post(() -> {
+            PhoneTasks tasks = tasksOf(PhoneCore.instance(service));
+            if (service == instance && service.control != null && tasks != null
+                    && tasks.isActive() && owner == tasks.taskId()) {
+                service.control.setProgress(owner, step, stage, action);
+            }
+        });
+    }
+
     public static boolean isConnected() {
         return instance != null;
     }
@@ -99,10 +111,9 @@ public class AgentAccService extends AccessibilityService {
             }
 
             @Override
-            public void onSteer(String text) {
-                if (text == null || text.trim().isEmpty()) return;
+            public boolean onSteer(long owner, String text) {
                 PhoneTasks tasks = tasksOf(PhoneCore.instance(AgentAccService.this));
-                if (tasks != null) tasks.say("用户插话：" + clip(text, 40), text);
+                return tasks != null && tasks.steer(owner, text);
             }
         });
 
@@ -180,6 +191,10 @@ public class AgentAccService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
+        if (driver != null && event.getPackageName() != null
+                && !getPackageName().contentEquals(event.getPackageName())) {
+            driver.onUiChange();
+        }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED && control != null) {
             control.onWindowsChanged();
             // 窗口状态变化时同步确认卡可用性。
@@ -234,11 +249,6 @@ public class AgentAccService extends AccessibilityService {
             driver = null;
         }
         control = null;
-    }
-
-    private static String clip(String value, int cap) {
-        String v = value == null ? "" : value.trim();
-        return v.length() <= cap ? v : v.substring(0, cap - 1) + "…";
     }
 
     // ------------------------------------------------------------------ 回传悬浮条

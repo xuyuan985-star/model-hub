@@ -265,54 +265,29 @@
     function celebrate(id, big) {
       triggerShopFx(id, big ? 'milestone' : 'upgrade');
     }
-    // 四大街区围绕「传世伟大建筑」重新设计的专属豪华空间排布（中轴主殿 + 错落星阵商铺，零重叠且避开顶部HUD栏！）
+    // 四大商业街严格对齐全新手绘 6 带道路底图的无重叠建筑排布（顶部天际线 / 上层奇观主坛+双翼 / 上层步行廊道 / 中庭开阔广场+双侧 / 下层三连铺 / 底部步行大道）
     var DISTRICT_WONDERS = {
-      sakura:   { x: 266, y: 128, w: 208, h: 156, tier: 0 }, // 樱花御殿制高点正中（完整避开顶部悬浮栏）
-      akiba:    { x: 268, y: 126, w: 204, h: 160, tier: 0 }, // 霓虹高架桥星穹塔中枢
-      harajuku: { x: 264, y: 200, w: 212, h: 158, tier: 0 }, // 游园花坛圆心旋转宫殿
-      skyline:  { x: 264, y: 124, w: 212, h: 160, tier: 0 }  // 云端大理石天穹圣殿
+      sakura:   { x: 265, y: 122, w: 210, h: 156, tier: 0 },
+      akiba:    { x: 265, y: 122, w: 210, h: 156, tier: 0 },
+      harajuku: { x: 265, y: 122, w: 210, h: 156, tier: 0 },
+      skyline:  { x: 265, y: 122, w: 210, h: 156, tier: 0 }
     };
+    function mkAlignedSlots() {
+      return [
+        { idx: 0, tier: 0, x: 26,  y: 164, w: 156, h: 112 }, // 上层左翼地块 (3%~26% X)
+        { idx: 1, tier: 0, x: 558, y: 164, w: 156, h: 112 }, // 上层右翼地块 (74%~97% X)
+        { idx: 2, tier: 1, x: 34,  y: 346, w: 156, h: 110 }, // 中庭左翼地块 (4%~26% X，中庭 30%~70% 留空赏景)
+        { idx: 3, tier: 1, x: 550, y: 346, w: 156, h: 110 }, // 中庭右翼地块 (74%~96% X)
+        { idx: 4, tier: 1, x: 30,  y: 472, w: 156, h: 110 }, // 下层左铺 (4%~25% X)
+        { idx: 5, tier: 1, x: 292, y: 472, w: 156, h: 110 }, // 下层中铺 (39%~61% X)
+        { idx: 6, tier: 1, x: 554, y: 472, w: 156, h: 110 }  // 下层右铺 (75%~96% X)
+      ];
+    }
     var DISTRICT_SLOTS = {
-      // ① 樱花通学街：中轴千年樱皇天守阁坐镇上层，两翼双旗舰 + 中庭对望 + 下层三连烟火商铺
-      sakura: [
-        { idx: 0, tier: 0, x: 30,  y: 168, w: 168, h: 118 }, // 左翼上层御前茶点
-        { idx: 1, tier: 0, x: 542, y: 168, w: 168, h: 118 }, // 右翼上层御前便利
-        { idx: 2, tier: 0, x: 104, y: 312, w: 164, h: 114 }, // 中庭樱阶左铺
-        { idx: 3, tier: 0, x: 472, y: 312, w: 164, h: 114 }, // 中庭樱阶右铺
-        { idx: 4, tier: 1, x: 34,  y: 472, w: 164, h: 116 }, // 下层通学街左铺
-        { idx: 5, tier: 1, x: 288, y: 476, w: 164, h: 116 }, // 下层通学街中轴铺
-        { idx: 6, tier: 1, x: 542, y: 472, w: 164, h: 116 }  // 下层通学街右铺
-      ],
-      // ② 秋叶霓虹街：顶中赛博电波塔领衔，左右双霓虹纵列夹道 + 下层星光三联广场（中央大道畅通）
-      akiba: [
-        { idx: 0, tier: 0, x: 18,  y: 196, w: 164, h: 114 }, // 左霓虹大道·上
-        { idx: 1, tier: 0, x: 558, y: 196, w: 164, h: 114 }, // 右霓虹大道·上
-        { idx: 2, tier: 0, x: 16,  y: 344, w: 164, h: 114 }, // 左霓虹大道·中
-        { idx: 3, tier: 0, x: 560, y: 344, w: 164, h: 114 }, // 右霓虹大道·中
-        { idx: 4, tier: 1, x: 42,  y: 502, w: 162, h: 114 }, // 左下霓虹星块
-        { idx: 5, tier: 1, x: 289, y: 506, w: 162, h: 114 }, // 中下潮流旗舰块
-        { idx: 6, tier: 1, x: 536, y: 502, w: 162, h: 114 }  // 右下霓虹星块
-      ],
-      // ③ 原宿潮玩大道：中心幻梦旋转宫殿坐落游园圆心，7 家马卡龙洋房呈王冠环状众星拱月！
-      harajuku: [
-        { idx: 0, tier: 0, x: 52,  y: 112, w: 164, h: 114 }, // 左上花园入口
-        { idx: 1, tier: 0, x: 524, y: 112, w: 164, h: 114 }, // 右上花园入口
-        { idx: 2, tier: 0, x: 20,  y: 282, w: 162, h: 114 }, // 宫殿左翼花廊
-        { idx: 3, tier: 0, x: 558, y: 282, w: 162, h: 114 }, // 宫殿右翼花廊
-        { idx: 4, tier: 1, x: 46,  y: 468, w: 164, h: 114 }, // 左下甜品草坪
-        { idx: 5, tier: 1, x: 288, y: 496, w: 164, h: 114 }, // 正前游园主道
-        { idx: 6, tier: 1, x: 530, y: 468, w: 164, h: 114 }  // 右下香薰花坛
-      ],
-      // ④ 星穹中央CBD：云巅白金星仪圣殿加冕中轴，双翼阶梯财阀摩天楼 + 下层星港三联露台
-      skyline: [
-        { idx: 0, tier: 0, x: 30,  y: 184, w: 166, h: 116 }, // 左翼云端高定塔
-        { idx: 1, tier: 0, x: 544, y: 184, w: 166, h: 116 }, // 右翼云端温泉塔
-        { idx: 2, tier: 0, x: 18,  y: 340, w: 164, h: 114 }, // 左翼星轨巨蛋
-        { idx: 3, tier: 0, x: 558, y: 340, w: 164, h: 114 }, // 右翼星尘影院
-        { idx: 4, tier: 1, x: 40,  y: 498, w: 164, h: 114 }, // 左下星港料亭
-        { idx: 5, tier: 1, x: 288, y: 508, w: 164, h: 114 }, // 正中白金双子港
-        { idx: 6, tier: 1, x: 536, y: 498, w: 164, h: 114 }  // 右下电竞主场
-      ]
+      sakura:   mkAlignedSlots(),
+      akiba:    mkAlignedSlots(),
+      harajuku: mkAlignedSlots(),
+      skyline:  mkAlignedSlots()
     };
     function getSlots(distId) {
       return DISTRICT_SLOTS[distId] || DISTRICT_SLOTS.sakura;
@@ -453,16 +428,16 @@
       octx.imageSmoothingEnabled = true;
       octx.imageSmoothingQuality = 'high';
       octx.drawImage(img, 0, 0, 420, 360);
-      // 真实手游离屏环境光统一着色（Ambient Color Grading Pass），让建筑贴图完美吃进当前街区天色！
+      // 16 款专属风格店铺已有纯正街区原画色温，仅加轻柔环境微润色，保持最高清晰度与鲜明风格反差！
       var glaze = distId === 'akiba'
-        ? 'rgba(42, 34, 118, 0.30)'
+        ? 'rgba(34, 24, 96, 0.09)'
         : distId === 'lantern'
-          ? 'rgba(255, 206, 162, 0.14)'
+          ? 'rgba(255, 206, 162, 0.12)'
           : distId === 'skyline'
-            ? 'rgba(255, 224, 148, 0.20)'
+            ? 'rgba(255, 224, 148, 0.08)'
             : distId === 'harajuku'
-              ? 'rgba(248, 214, 255, 0.14)'
-              : 'rgba(255, 206, 198, 0.11)';
+              ? 'rgba(248, 214, 255, 0.06)'
+              : 'rgba(255, 216, 206, 0.05)';
       octx.globalCompositeOperation = 'source-atop';
       octx.fillStyle = glaze;
       octx.fillRect(0, 0, 420, 360);
@@ -517,12 +492,12 @@
       }
 
       // 绘制真正手绘二次元透明底店铺建筑立绘（assets/tycoon/shop_<arch>.png）！
-      var arch = sh.arch || 'machiya';
+      var arch = sh.arch || 'sakura_1';
       var spRec = getImg('assets/tycoon/shop_' + arch + '.png');
-      var drawW = r.w + 26;
-      var drawH = Math.round(drawW * (240 / 280));
+      var drawW = r.w + 18;
+      var drawH = Math.round(drawW * (360 / 420));
       var drawX = cx - drawW / 2;
-      var drawY = r.y + r.h - drawH + 8;
+      var drawY = r.y + r.h - drawH + 6;
 
       var fx = shopFx[sh.id], sx = 1, sy = 1, liftY = 0;
       if (fx) {
@@ -718,14 +693,9 @@
               wk.y = 402 + rT * 84 + (wk.idx % 3 - 1) * 8;
             }
           }
-        } else if (S.currentDistrict === 'akiba') {
-          wk.y = (wk.tier === 0 ? 355 : 445) + Math.sin(wk.x * 0.0085 + wk.idx) * 34;
-        } else if (S.currentDistrict === 'harajuku') {
-          wk.y = (wk.tier === 0 ? 375 : 595) + Math.sin(wk.x * 0.011) * 42;
-        } else if (S.currentDistrict === 'skyline') {
-          wk.y = (wk.tier === 0 ? 350 : 480) + Math.cos(wk.x * 0.009) * 28;
         } else {
-          wk.y = wk.tier === 0 ? (316 + (wk.idx % 3) * 10) : (590 + (wk.idx % 3) * 12);
+          // 四大商业街行人严格沿上下两条水平步行大道自然漫步（上层廊道 y=312~328，下层大道 y=602~620），绝不穿墙踩店！
+          wk.y = wk.tier === 0 ? (312 + (wk.idx % 3) * 7) : (602 + (wk.idx % 3) * 8);
         }
         if (wk.wish) {
           wk.wish.ttl -= dt;
@@ -856,10 +826,10 @@
           }
         }
 
-        // 高清 520×520 豪华伟大建筑立绘（比普通店铺高大 1.4×，视觉统御整条街道！）
+        // 高清 520×520 豪华伟大建筑立绘（比普通店铺高大宏伟，同时留足左右呼吸间距！）
         var spW = getImg(wd.img);
-        var drawW = wSlot.w + 30;
-        var drawH = Math.round(drawW * 0.96);
+        var drawW = wSlot.w + 22;
+        var drawH = Math.round(drawW * 0.94);
         var drawX = wcx - drawW / 2;
         var drawY = baseY - drawH + 10;
         if (spW && spW.ok) {
@@ -1122,6 +1092,10 @@
         getImg('assets/tycoon/wonder_akiba.png');
         getImg('assets/tycoon/wonder_harajuku.png');
         getImg('assets/tycoon/wonder_skyline.png');
+        var distKeys = ['sakura', 'akiba', 'harajuku', 'skyline'];
+        for (var dki = 0; dki < distKeys.length; dki++) {
+          for (var ski = 1; ski <= 4; ski++) getImg('assets/tycoon/shop_' + distKeys[dki] + '_' + ski + '.png');
+        }
         getStateFn = getter;
         if (!raf && ctx) { lastMs = 0; raf = requestAnimationFrame(frame); }
       },

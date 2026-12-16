@@ -44,11 +44,16 @@
     });
     return result;
   }
+  function remaining(m){return m.items.filter(function(_,n){return !m.done[n];});}
+  function progress(m){
+    var left=remaining(m).length;
+    return left?'还有 '+left+' 项待办':'全部完成';
+  }
   function receipt(m,i,ready){
-    return '<section class="ws-result" data-mi="'+i+'"><small>本机整理 · 未调用模型</small><h3>待办清单</h3>'+
+    return '<section class="ws-result" data-mi="'+i+'"><small>本机整理 · <span data-ws-progress>'+progress(m)+'</span></small><h3>待办清单</h3>'+
       m.items.map(function(item,n){return '<label><input type="checkbox" data-ws-item="'+n+'" '+(m.done[n]?'checked':'')+'><span>'+esc(item)+'</span></label>';}).join('')+
       '<div><button data-ws="copy">复制清单</button><button data-ws="sample">再整理一条</button></div></section>'+
-      '<div class="ws-next">'+(ready?'<button data-ws="question">试着向模型提问　→</button>':
+      '<div class="ws-next">'+(ready?'<button data-ws="plan" data-list="'+i+'" '+(remaining(m).length?'':'hidden')+'>带入未完成项，向模型提问　→</button>':
       '<button data-chact="localModels">下载本地模型</button>　<button data-chact="settings">连接云端 API</button>')+'</div>';
   }
   function loadImage(file){
@@ -71,5 +76,5 @@
       img.src=url;
     });
   }
-  w.WorkStart={seen:seen,dismiss:dismiss,reset:reset,hint:hint,intro:intro,list:list,receipt:receipt,sample:sample,loadImage:loadImage};
+  w.WorkStart={seen:seen,dismiss:dismiss,reset:reset,hint:hint,intro:intro,list:list,receipt:receipt,sample:sample,loadImage:loadImage,remaining:remaining,progress:progress};
 })(window);

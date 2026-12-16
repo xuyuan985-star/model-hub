@@ -13,11 +13,12 @@
   var videos={'magi-2':'Magi-2'};
   var defaultVideo=Object.keys(videos)[0];
   function supported(id){
-    return Object.prototype.hasOwnProperty.call(images,id)||Object.prototype.hasOwnProperty.call(videos,id);
+    return typeof id==='string'&&(Object.prototype.hasOwnProperty.call(images,id)||Object.prototype.hasOwnProperty.call(videos,id));
   }
-  var all=Object.assign({},models,images,videos), selection='chat',ratio='1:1';
+  var ratios=['1:1','16:9','9:16'];
+  var all=Object.assign({},models,images,videos), selection='chat',ratio=ratios[0];
   var endpoint='https://amr-link.open-design.ai/v1';
-  var pending={}, serial=0, active=new Set(), seen=new WeakSet();
+  var pending={}, serial=0, active=new Map(), waiting=new Map(), limit=2;
   function inPeriod(t){return t>=Date.UTC(2026,11,11,16) && t<Date.UTC(2026,11,17,16);}
   function campaign(now){
     var t=now==null?Date.now():now;
@@ -52,14 +53,32 @@
   }
   function pick(){
     return '<div class="wk-line"><h2>生成设置</h2><button class="wk-link" data-chact="close">完成</button></div>'+
-      '<p class="wk-hint">'+campaign()+'</p><div class="wk-ranges">'+['1:1','16:9','9:16'].map(function(r){
+      '<p class="wk-hint">'+campaign()+'</p><div class="wk-ranges" style="--slots:'+ratios.length+';--slot:'+ratios.indexOf(ratio)+'">'+ratios.map(function(r){
         return '<button data-studio="ratio-'+r+'" aria-pressed="'+(ratio===r)+'">'+r+'</button>';
       }).join('')+'</div>'+row('图片',images,function(){return '2K · 单张';})+row('视频',videos,detail);
   }
   function detail(id){return videos[id]?'1080p · 5 秒':'2K';}
-  function set(id){
-    if(id.indexOf('ratio-')===0){ratio=id.slice(6);return;}
-    if(id==='chat'||supported(id))selection=id;
+  // Only the visible composer uses selection and ratio. Tasks retain their original parameters.
+  function restore(s,forceChat){
+    var g=s.generation;
+    selection='chat';ratio=ratios[0];
+    if(forceChat||s.localId||!g||g.model!=='chat'&&!supported(g.model)){
+      delete s.generation;
+      return;
+    }
+    selection=g.model;
+    if(ratios.includes(g.ratio))ratio=g.ratio;
+  }
+  function set(id,s){
+    if(id==='chat'||s&&s.localId){
+      selection='chat';ratio=ratios[0];
+      if(s)delete s.generation;
+      return;
+    }
+    if(id.indexOf('ratio-')===0&&ratios.includes(id.slice(6)))ratio=id.slice(6);
+    else if(supported(id))selection=id;
+    else return;
+    if(s)s.generation={model:selection,ratio:ratio};
   }
   function bar(){
     return '<div class="ld-modes">'+[['chat','对话'],['nano-banana-3','生图'],[defaultVideo,'视频']].map(function(x){
@@ -97,6 +116,7 @@
       '<path class="gen-spark" d="M212 42q0 7-7 7 7 0 7 7 0-7 7-7-7 0-7-7M120 20q0 4-4 4 4 0 4 4 0-4 4-4-4 0-4-4M242 31q0 3-3 3 3 0 3 3 0-3 3-3-3 0-3-3" fill="white"/></svg></div>';
   function status(t){
     var kind=videos[t.model]?'视频':'图片';
+    if(waiting.has(t))return t.id?'等待查询'+kind+'进度':'等待提交'+kind;
     if(t.phase==='download')return '正在下载'+kind;
     if(!t.id)return '正在提交'+kind;
     if(t.phase==='queued')return kind+'排队中';
@@ -130,9 +150,10 @@
     else bar.setAttribute('aria-valuenow',pct);
     bar.firstChild.style.width=(pct==null?40:pct)+'%';
   }
-  function request(payload,transfer){
+  function request(payload,transfer,job){
     return new Promise(function(resolve){
       var id='m'+Date.now()+(++serial);
+      if(job)job.request=id;
       var timer=setTimeout(function(){w.__studioDone(id,{error:'等待超时，未重复提交'});},400000);
       pending[id]={transfer:transfer,done:function(r){clearTimeout(timer);resolve(r);}};
       try{N.studio(id,JSON.stringify(payload));}
@@ -155,64 +176,110 @@
       result='<small>'+esc(label)+'</small>'+(video?w.LingdaPlayer.html(src,src+'?cover=1',t.ratio,t.duration):
         '<img data-media-image tabindex="0" role="button" aria-label="查看生成图片" alt="生成图片" src="'+src+'">')+
         '<button class="wk-link" data-studio="save-'+index+'">保存到相册</button>';
-    }else if(retired||t.error){
+    }else if(retired||t.error||t.terminal){
       result='<div class="gen-error"><small>'+esc(label)+'</small><p role="status">'+
-        (retired?'原生成模型已下线，未重新提交。':esc(t.error))+'</p>'+
-        (!retired&&t.id&&!t.terminal?'<button class="wk-link" data-studio="poll-'+index+'">查询原任务</button>':'')+'</div>';
+        (retired?'原生成模型已下线，未重新提交。':esc(t.error||'生成任务已结束，未获取到作品'))+'</p>'+
+        (!retired&&validId(t.id)&&!t.terminal?'<button class="wk-link" data-studio="poll-'+index+'">查询原任务</button>':'')+'</div>';
     }else{
       result=preview(t,index,label);
     }
-    return '<div class="ch-msg ch-a ld-art"><div class="ch-col">'+result+'</div></div>';
+    return '<div class="ch-msg ch-a ld-art" data-mi="'+index+'"><div class="ch-col">'+result+'</div></div>';
   }
-  function run(t,save){
-    if(!supported(t.model)||active.has(t)||t.name||t.terminal)return;
-    var started=Date.now();
-    t.startedAt=t.startedAt||started;
+  function validId(id){return typeof id==='string'&&/^[a-zA-Z0-9_-]{1,180}$/.test(id);}
+  function running(t){return active.has(t)||waiting.has(t);}
+  function drain(){
+    while(waiting.size&&active.size<limit){
+      var job=waiting.values().next().value;
+      waiting.delete(job.t);
+      active.set(job.t,job);
+      start(job);
+    }
+  }
+  function release(job){
+    active.delete(job.t);
+    clearTimeout(job.timer);
+    if(pending[job.request])w.__studioDone(job.request,{error:'会话已移除'});
+    // Deleting several conversations may also remove jobs in the queue.
+    Promise.resolve().then(drain);
+  }
+  function forget(s){
+    waiting.forEach(function(job,t){if(job.s===s)waiting.delete(t);});
+    active.forEach(function(job){if(job.s===s)release(job);});
+  }
+  function run(s,m,save,createNew){
+    var t=m.studio;
+    if(!supported(t.model)||running(t)||t.name||t.terminal)return;
+    // A restored job must never fall through to the bridge's create-on-empty-id path.
+    if((!createNew||t.id!=null)&&!validId(t.id)){
+      t.error=t.id?'任务编号无效，未重复提交':'上次生成被中断，未重复提交';
+      t.terminal=true;save(false,m,true);return;
+    }
+    t.startedAt=t.startedAt||m.at||Date.now();
     if(t.phase==='download'||t.error){t.percent=null;t.phase='sync';}
-    seen.add(t);active.add(t);t.error='';save();
+    t.error='';
+    waiting.set(t,{s:s,m:m,t:t,save:save,id:t.id||''});
+    drain();
+    if(waiting.has(t))save(false,m);
+  }
+  function start(job){
+    var t=job.t,m=job.m,save=job.save,started=Date.now();
+    function valid(){
+      if(active.get(t)!==job)return false;
+      if(m.studio===t&&job.s.msgs.includes(m)&&!t.name&&!t.terminal&&!t.error&&(t.id||'')===job.id)return true;
+      release(job);return false;
+    }
+    function finish(){
+      release(job);
+      save(false,m,true);
+    }
     function receiving(n){
+      if(!valid())return;
       t.phase='download';t.percent=validPercent(n)?n:null;
       refresh(t);
     }
     function next(){
-      request({model:t.model,ratio:t.ratio,duration:t.duration,prompt:t.id?'':t.prompt,id:t.id||''},receiving).then(function(r){
-        if(r.name){t.name=r.name;t.bytes=r.bytes;active.delete(t);save();return;}
-        var initial=!t.id;
-        if(r.id)t.id=r.id;
-        if(r.error||!t.id||Date.now()-started>18*60000){
-          t.error=r.error||(!t.id?'未取得任务编号，未自动重发':'等待时间较长，可继续查询原任务');
-          t.terminal=!!r.terminal;
-          active.delete(t);save();return;
+      if(!valid())return;
+      var initial=!job.id;
+      request({model:t.model,ratio:t.ratio,duration:t.duration,prompt:initial?t.prompt:'',id:job.id},receiving,job).then(function(r){
+        if(!valid())return;
+        if(r.id&&(!validId(r.id)||!initial&&r.id!==job.id)){
+          t.error='生成任务编号不匹配，已停止查询';
+          t.terminal=initial;finish();return;
+        }
+        if(initial&&r.id)job.id=t.id=r.id;
+        if(r.name){t.name=r.name;t.bytes=r.bytes;finish();return;}
+        if(r.error||r.terminal||!job.id||Date.now()-started>18*60000){
+          t.error=r.error||(r.terminal?'生成任务已结束，未获取到作品':!job.id?'未取得任务编号，未自动重发':'等待时间较长，可继续查询原任务');
+          t.terminal=!!r.terminal||!job.id;
+          finish();return;
         }
         var ready=/^(success|completed|succeeded|done)$/i.test(r.state);
         var phase=ready?'ready':/^(queued|pending|waiting|submitted|created|in_queue)$/i.test(r.state)?'queued':'running';
         var pct=validPercent(r.percent)?r.percent:null;
         if(initial||phase!==t.phase||pct!==t.percent){
           t.phase=phase;t.percent=pct;
-          save(true);refresh(t);
+          save(true,m);refresh(t);
         }
-        setTimeout(next,initial&&ready?0:9000);
+        job.timer=setTimeout(next,initial&&ready?0:9000);
       });
     }
+    if(!valid())return;
+    save(false,m);
     next();
   }
   function resume(s,save){
     s.msgs.forEach(function(m){
       var t=m.studio;
-      if(!t||t.name||t.error||!supported(t.model)||seen.has(t))return;
-      if(!t.startedAt)t.startedAt=m.at||Date.now();
-      if(t.id)run(t,save);
-      else {t.error='上次生成被中断，未重复提交';save();}
+      if(t&&!t.error)run(s,m,save);
     });
   }
   function submit(s,text,save){
     if(!supported(selection))return '请选择可用的创作模型';
     if(text.length>3500)return '描述请控制在 3500 字以内';
-    if(active.size>=2)return '已有两项作品正在生成';
+    if(active.size>=limit||waiting.size)return '已有两项作品正在生成';
     var t={model:selection,ratio:ratio,duration:5,prompt:text};
     s.msgs.push({role:'user',content:text,at:Date.now(),studioPrompt:true});
-    s.msgs.push({role:'assistant',content:'',at:Date.now(),studio:t,model:t.model});
-    run(t,save);return '';
+    attach(t,s,save);return '';
   }
   function action(k,s,save,toast){
     var m=s.msgs[+k.split('-')[1]],t=m&&m.studio;if(!t)return;
@@ -224,7 +291,7 @@
       card.querySelector('button').setAttribute('aria-expanded',String(!mini));
       return;
     }
-    if(k.indexOf('poll-')===0 && t.id&&!t.name)run(t,save);
+    if(k.indexOf('poll-')===0 && t.id&&!t.name)run(s,m,save);
     if(k.indexOf('save-')===0 && t.name)request({action:'save',name:t.name}).then(function(r){toast(r.error||'已保存到相册 · 灵搭');});
   }
   function mediaTools(){
@@ -234,7 +301,7 @@
         description:video?'用 Magi-2 生成 1080p 视频，仅支持 5 秒。把用户要求整理为完整镜头描述。':'文生图。在当前对话绘制一张 2K 图片。把用户要求整理为完整的画面描述，保留指定文字。',
         parameters:{type:'object',additionalProperties:false,required:['prompt'],properties:{
           prompt:{type:'string',description:'只含要发送给生成模型的描述，不含对话或系统指令。',maxLength:3500},
-          model:{type:'string',enum:Object.keys(video?videos:images)},ratio:{type:'string',enum:['1:1','16:9','9:16']},
+          model:{type:'string',enum:Object.keys(video?videos:images)},ratio:{type:'string',enum:ratios.slice()},
           ...(video?{duration:{type:'integer',enum:[5]}}:{})
         }}}};
     });
@@ -243,21 +310,23 @@
     var video=name==='generate_video',choices=video?videos:images;
     var id=a.model||(video?defaultVideo:'nano-banana-3'),shape=a.ratio||(video?'16:9':'1:1');
     var sec=video && a.duration!=null?Number(a.duration):5;
-    if(sec!==5 || typeof id!=='string'||!Object.prototype.hasOwnProperty.call(choices,id)||!['1:1','16:9','9:16'].includes(shape)||
+    if(sec!==5 || typeof id!=='string'||!Object.prototype.hasOwnProperty.call(choices,id)||!ratios.includes(shape)||
        typeof a.prompt!=='string'||!a.prompt.trim()||a.prompt.length>3500)return null;
     return {name:name,preview:a.prompt,hint:all[id]+' · '+detail(id)+' · '+shape+'。只发送下方描述，可能消耗额度。',
       media:{model:id,prompt:a.prompt.trim(),duration:sec,ratio:shape}};
   }
   function create(t){
     if(!supported(t.model))throw new Error('创作模型不可用');
-    if(active.size>=2)throw new Error('已有两项作品正在生成');
+    if(active.size>=limit||waiting.size)throw new Error('已有两项作品正在生成');
     return {reply:'已确认使用 '+all[t.model]+'，生成进度见下方作品卡。',media:t};
   }
   function attach(t,s,save){
     if(!supported(t.model))return;
-    s.msgs.push({role:'assistant',content:'',at:Date.now(),studio:t,model:t.model});
-    run(t,save);
+    var m={role:'assistant',content:'',at:Date.now(),studio:t,model:t.model};
+    s.msgs.push(m);
+    run(s,m,save,true);
   }
   w.Trial={watch:watch,flash:flash,campaign:campaign,inPeriod:inPeriod,mediaTools:mediaTools,mediaProposal:mediaProposal,supported:supported,create:create,attach:attach,available:available,configure:configure,menu:menu,models:models,bar:bar,pick:pick,set:set,detail:detail,
-    label:function(){return all[selection];},active:function(){return selection!=='chat';},submit:submit,render:render,action:action,resume:resume};
+    label:function(){return all[selection];},active:function(){return selection!=='chat';},submit:submit,render:render,action:action,resume:resume,
+    restore:restore,running:running,forget:forget};
 })(window);

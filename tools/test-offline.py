@@ -235,6 +235,7 @@ def check_work(browser):
     page.evaluate("window.budget=document.querySelector('#wkBudget')")
     for period in ('today', '30d', 'month', 'all', '7d'):
         page.click(f'[data-chpick=statrange][data-chpv="{period}"]')
+        check_range_highlight(page, '.ch-page .wk-ranges')
         assert page.evaluate("budget.isConnected && budget.value==='15'")
     page.evaluate('window.__onBack()')
     page.click('.ch-ttl')
@@ -408,6 +409,79 @@ def check_work(browser):
         await Promise.resolve();
         return !st.running && seen.join()==='task,task';
     }""")
+    # Discovery can lead to a real task. Never run speculative taps or a plan
+    # overtaken by user input. Preserve matching tool IDs and only the current screen.
+    assert page.evaluate("""async () => {
+        const agent=PhoneAgent, seen=[], history=[];
+        let note='', turn=0, lookup;
+        const tool=(name,args={})=>({function:{name,arguments:args}});
+        const tools=(...calls)=>({ok:true,message:{tool_calls:calls}});
+        const done={ok:true,message:{content:'完成'}};
+        Native.phoneAvailable=()=>true;
+        Native.phoneTools=()=>JSON.stringify(['apps','open','tap','screen'].map(name=>({name})));
+        Native.phoneTakeSteer=owner=>{if(owner!==1) throw Error('owner');const x=note;note='';return x};
+        Native.phoneRun=name=>{
+            seen.push(name);
+            return JSON.stringify({ok:true,text:'计算器',snapshot:name==='open'?
+              {id:'s2',text:'[7] 旧页面'}:name==='screen'?{id:'s'+seen.length,text:'屏幕 s'+seen.length+'·计算器·[8] 新页面'}:null});
+        };
+        const start=async goal=>{
+            const result=agent.converse([{role:'user',content:goal}],{goal,current:()=>true,
+                paint:x=>lookup=x.lookup});
+            await Promise.resolve();
+            agent.respond('allow');
+            return result;
+        };
+        Chat.completeMessages=async messages=>{
+            history.push(JSON.stringify(messages));
+            switch(++turn){
+            case 1:return tools(tool('apps',{query:'计算器'}));
+            case 2:{
+                let pair=messages.at(-2).tool_calls[0];
+                if(!pair.id || pair.id!==messages.at(-1).tool_call_id ||
+                    typeof pair.function.arguments!=='string')throw Error('tool id');
+                return tools(tool('open',{app:'计算器'}),tool('tap',{id:1}));
+            }
+            case 3: note='改成只看结果'; return tools(tool('tap',{id:7}));
+            case 4:return tools(tool('screen'));
+            default:return done;
+            }
+        };
+        await start('查找并打开计算器');
+        if(lookup || seen.join()!=='task,apps,open,screen' || !history[2].includes('未执行')
+            || !history[2].includes('旧页面') || !history[3].includes('改成只看结果')
+            || history[4].includes('旧页面') || !history[4].includes('新页面')) return false;
+        seen.length=turn=0;
+        let nativeRun=Native.phoneRun,answer='';
+        Native.phoneRun=name=>{seen.push(name);return JSON.stringify({ok:true,dataJson:'[]',
+            text:'没有找到名称或包名含「计算器」的应用。'})};
+        Chat.completeMessages=async msgs=>{
+            if(!turn++)return tools(tool('apps',{query:'计算器'}));
+            answer=msgs.at(-1).content;
+            return done;
+        };
+        await start('有没有安装计算器');
+        if(!lookup || seen.join()!=='apps' || !answer.includes('未找到'))return false;
+        seen.length=turn=0;
+        Native.phoneRun=name=>{
+            if(name!=='open')return nativeRun(name);
+            seen.push(name);
+            return JSON.stringify({ok:false,error:'未找到',appUnresolved:true});
+        };
+        Chat.completeMessages=async()=>[tools(tool('open',{app:'计算器'})),tools(tool('apps',{query:'计算器'})),done][turn++];
+        await start('打开计算器');
+        if(seen.join()!=='task,open,apps')return false;
+        Native.phoneRun=nativeRun;
+        seen.length=0;
+        Chat.completeMessages=async()=>tools(tool('screen'));
+        await start('看看屏幕');
+        if(seen.join()!=='task,screen,screen,screen') return false;
+        seen.length=0;
+        Native.phoneRun=name=>{seen.push(name);return JSON.stringify(name==='task'?{ok:true}:{ok:false,error:'目标不唯一'})};
+        Chat.completeMessages=async()=>tools(tool('tap',{text:'确定'}),tool('open'));
+        await start('点击确定');
+        return seen.join()==='task,tap,tap';
+    }""")
     page.click('[data-tab=game]')
     page.click('[data-launch=pack]')
     paths = page.evaluate("""() => Game.catalog().list.map(m => {
@@ -451,6 +525,45 @@ def check_work(browser):
     page.close()
 
 
+def check_deepseek_balance(browser):
+    for trial in (False, True):
+        page = new_scene(browser, trial)
+        page.evaluate("""() => {
+            Usage.accounts = [{id:'demo', providerId:'deepseek', label:'DeepSeek'}];
+            Usage.results.demo = {ok:false, error:'offline'};
+            Native.http = (id, raw) => {
+                const req = JSON.parse(raw);
+                if (req.url !== 'https://api.deepseek.com/user/balance' || req.method !== 'GET' ||
+                    req.headers.Authorization !== 'Bearer {{secret:demo}}') return;
+                const body = JSON.stringify({balance_infos:[
+                    {currency:'USD', total_balance:'99.00'},
+                    {currency:'CNY', total_balance:'23.65', granted_balance:'3.65', topped_up_balance:'20.00'}
+                ]});
+                setTimeout(() => __nativeDone(id, JSON.stringify({status:200, body})), 0);
+            };
+        }""")
+        page.click('[data-tab=mine]')
+        page.click('[data-acct=demo]')
+        page.click('[data-q=demo]')
+        page.wait_for_selector('.sp-sheet .big.good')
+        detail = page.inner_text('.sp-sheet')
+        assert all(value in detail for value in ('¥23.65', '¥3.65', '¥20.00'))
+        assert '¥23.65' in page.inner_text('[data-acct=demo]')
+        page.close()
+    print('DeepSeek balance retry and CNY breakdown OK')
+
+
+def check_range_highlight(page, selector):
+    # 直接比较绘制后的滑块与选中按钮，避免只验证文字变色。
+    delta = page.locator(selector).evaluate("""el => {
+        const bg = getComputedStyle(el, '::before');
+        const button = el.querySelector('[aria-pressed=true]').getBoundingClientRect();
+        const x = el.getBoundingClientRect().left + parseFloat(bg.left) + new DOMMatrix(bg.transform).m41;
+        return [Math.abs(x - button.left), Math.abs(parseFloat(bg.width) - button.width)];
+    }""")
+    assert max(delta) < 1, delta
+
+
 def check_trial(browser):
     page=browser.new_page(viewport={'width':360,'height':767},reduced_motion='reduce')
     page.set_default_timeout(5000)
@@ -482,7 +595,11 @@ def check_trial(browser):
     page.click('[data-studio=pick]')
     assert 'HappyWan' not in page.inner_text('.ch-sub') and '1080p · 5 秒' in page.inner_text('.ch-sub')
     assert not page.locator('[data-studio^=time-],[data-studio=happywan]').count()
-    page.click('[data-studio="ratio-16:9"]')
+    check_range_highlight(page, '.ch-sub .wk-ranges')
+    for ratio in ('9:16', '1:1', '16:9'):
+        page.click(f'[data-studio="ratio-{ratio}"]')
+        assert page.locator('.ch-sub .wk-ranges [aria-pressed=true]').inner_text() == ratio
+        check_range_highlight(page, '.ch-sub .wk-ranges')
     page.click('[data-studio="seedream-5.5"]')
     assert not page.locator('#chEffort').is_visible()
     page.fill('.ch-input textarea','山林和云')
@@ -1019,61 +1136,507 @@ def check_remote(browser):
 def new_scene(browser,trial=False):
     page=browser.new_page(viewport={'width':360,'height':760},reduced_motion='reduce',is_mobile=True,has_touch=True)
     page.set_default_timeout(7000)
+    page.set_default_navigation_timeout(30000)
     page.route('**/*',local_only)
     page.add_init_script(SHIM+(';Native.trialBuild=()=>true;' if trial else ''))
     page.goto('https://app.test/web/index.html',wait_until='networkidle')
     return page
 
 
+def check_phone_scenes(browser):
+    pg=new_scene(browser,True)
+    errors=[]
+    pg.on('pageerror',lambda e:errors.append(str(e)))
+    pg.evaluate("""() => {
+        window.calls=[];window.modelCalls=0;window.score=0;window.active=false;
+        Native.phoneTools=()=>JSON.stringify(['open','screen','tap','type','scroll','key'].map(name=>({name})));
+        Native.phoneTaskBegin=Native.phoneTaskVisible=Native.phoneBindConversation=Native.phoneAvailable=()=>true;
+        Native.phoneTaskState=()=>JSON.stringify({taskId:3,active,paused:false});
+        Native.phoneStop=()=>{active=false};
+        Native.phoneRun=(name,raw)=>{
+          calls.push(name);
+          if(name==='task'){active=true;return JSON.stringify({ok:true});}
+          const a=JSON.parse(raw);
+          if(name==='tap'){
+            if(a.id!==score+1||a.expected_prompt!=='请点击数字 '+(score+1)||a.expected_app!=='game')
+              throw Error('wrong target');
+            score++;
+          }
+          const q=score===3?'挑战完成':'请点击数字 '+(score+1);
+          return JSON.stringify({ok:true,snapshot:{id:'s'+calls.length,appLabel:'数字练习场',packageName:'game',
+             text:q,elements:[{label:q},...[1,2,3].map(id=>({id,label:String(id),clickable:true}))]}});
+        };
+        Chat.completeMessages=async history=>{window.historyData=JSON.stringify(history);modelCalls++;return {ok:true,text:'收到',message:{content:'收到'}}};
+    }""")
+    pg.click('[data-tab=chat]')
+    def ask(text):
+        pg.fill('.ch-input textarea',text)
+        pg.click('.ch-action')
+    goal='打开数字练习场，按屏幕提示点数字，连续完成三题。'
+    ask(goal)
+    pg.wait_for_selector('[data-task=allow]')
+    assert pg.evaluate('!modelCalls && !calls.length')
+    pg.click('[data-task=cancel]')
+    assert pg.evaluate('!calls.length')
+    ask(goal)
+    pg.click('[data-task=allow]')
+    pg.wait_for_function('score===3 && !active')
+    assert pg.evaluate("calls.join() === 'task,open,tap,tap,tap' && !modelCalls")
+    pg.locator('.wk-task-history summary').last.click()
+    assert '本机处理' in pg.locator('.wk-task-history').last.inner_text()
+    ask('普通问题')
+    pg.wait_for_function('modelCalls===1')
+    assert pg.evaluate("!historyData.includes('数字练习场')")
+    # Keep the task paused longer than the dwell timer, then cancel it. No
+    # subsequent system key, video click or remote call should escape the task.
+    pg.evaluate("""()=>{
+      window.paused=false;calls.length=0;
+      Native.phoneTaskState=()=>JSON.stringify({taskId:3,active,paused});
+      Native.phonePause=v=>{paused=v};
+      Native.phoneRun=name=>{
+        calls.push(name);
+        if(name==='task'){active=true;return JSON.stringify({ok:true})}
+        const snap={id:'s'+calls.length,screenWidth:1000,screenHeight:2000,packageName:'tv.danmaku.bili',
+          text:'简介 评论 弹幕',elements:[]};
+        if(name==='open'){
+          snap.text='推荐 热门';
+          snap.elements=[{id:2,label:'视频,测试',clickable:true,bounds:'100,100,600,800'}];
+        }
+        return JSON.stringify({ok:true,snapshot:snap});
+      };
+    }""")
+    ask('打开B站，刷两条视频，每条停留2秒')
+    pg.click('[data-task=allow]')
+    pg.wait_for_function("calls.includes('tap')")
+    pg.click('[data-task=pause]')
+    pg.wait_for_timeout(2300)
+    assert pg.evaluate('paused && calls.join()==="task,open,tap"')
+    pg.click('[data-task=cancel]')
+    pg.wait_for_timeout(450)
+    assert pg.evaluate('!active && modelCalls===1 && calls.join()==="task,open,tap"')
+    assert pg.evaluate(r"""async () => {
+      const P=PhoneScenes,qq='com.tencent.mobileqq',bili='tv.danmaku.bili';
+      const goal='QQ给「同学」发送「下午好」',test='QQ给「我的电脑」试填「临时草稿」，并清除';
+      const check=(x,t)=>{if(!x)throw Error(t)};
+      const run=async (q,reply)=>{
+        let steps=[];
+        try {let value=await P.run(P.parse(q),async(tool,a)=>{
+          steps.push([tool,a]);return {snapshot:reply(steps.length,tool,a)};},async()=>{});
+          return {ok:true,steps,value};
+        }catch(e){return {steps,why:e.message};}
+      };
+      const chat=(title,v)=>({id:'s1',packageName:qq,screenHeight:2100,text:'会话',captureComplete:true,
+        elements:[{id:1,label:title,bounds:'80,100,600,200'},{id:2,editable:true,focused:true,value:v,bounds:'80,1450,600,1600'},
+          {id:3,label:'发送',clickable:true}]});
+      const trial=await run(test,n=>chat('我的电脑',n===2?'临时草稿':''));
+      check(trial.ok&&trial.steps.length===3&&trial.steps[2][1].expected_value==='临时草稿'&&!trial.steps[1][1].submit,'draft');
+      check(P.parse('打开QQ，给同学发消息「你好」').send && !P.parse('用QQ给同学发送「你好」，不要发送').send,'scope');
+      check(!P.parse('QQ给「同学」发送「下午好」并点其他按钮'),'no compound requests');
+      const changed=await run(test,n=>chat('我的电脑',n===1?'':'新的原文'));
+      check(!changed.ok&&changed.steps.length===2,'do not clear user edits');
+      const group=await run(goal,()=>Object.assign(chat('同学',''),{text:'群公告'}));
+      check(!group.ok&&!group.steps.some(r=>r[0]==='type'||r[0]==='tap'),'no group');
+      const customSearch=await run(test,n=>({id:'s'+n,packageName:qq,text:'搜索',elements:n===1?[{label:'搜索',id:1,clickable:true}]:[]}));
+      check(!customSearch.ok&&customSearch.why.includes('先在 QQ 打开')&&!customSearch.steps.some(r=>r[0]==='type'),'non-editable search');
+      const old=await run(goal,()=>chat('同学','原文'));
+      check(!old.ok&&old.steps.length===1,'keep original');
+      const switched=await run(goal,n=>chat(n===1?'同学':'别人',''));
+      check(!switched.ok&&switched.steps.length===2,'wrong chat');
+      const uncertain=await run(goal,n=>chat('同学',n===1?'':'下午好'));
+      check(!uncertain.ok&&uncertain.steps.length===3&&uncertain.steps[2][1].expected_title==='同学','no retry');
+      const duplicate=await run(goal,n=>{
+        let x=chat('同学',n===1?'':'下午好');x.elements.push({label:'发送',id:4,clickable:true});return x;});
+      check(!duplicate.ok&&duplicate.steps.length===2,'ambiguous');
+      const partial=await run(goal,n=>Object.assign(chat('同学',n===1?'':'下午好'),{captureComplete:false}));
+      check(!partial.ok&&partial.steps.length===2,'no send on incomplete screen');
+      const sent=await run(goal,n=>chat('同学',n===2?'下午好':''));
+      check(sent.ok&&sent.steps.length===3&&sent.steps[2][1].expected_value==='下午好','one send');
+      const unchanged=await run('打开数字练习场，按提示点数字，完成三题',()=>({id:'game',packageName:'game',
+        appLabel:'数字练习场',text:'请点击数字 1',elements:[{label:'请点击数字 1'},{id:2,label:'1',clickable:true}]}));
+      check(!unchanged.ok&&unchanged.steps.filter(r=>r[0]==='tap').length===1,'stale game question');
+      const video='打开哔哩哔哩，刷2条视频，每条停留2秒';
+      const result=await run(video,n=>({id:'s'+n,packageName:bili,screenWidth:1000,screenHeight:2000,
+        text:n%3===1?'推荐 直播':'简介 评论 弹幕',elements:n%3===1?['视频,广告','视频,甲','视频,乙'].map((label,i)=>({
+        label,clickable:true,id:i+1,bounds:'100,100,600,800'})):[]}));
+      check(result.ok&&result.steps.filter(r=>r[0]==='tap').map(r=>r[1].id).join()==='2,3','two cards');
+      check(result.steps.filter(r=>r[0]==='key').every(r=>r[1].key==='back'&&r[1].expected_app===bili),'guarded back');
+      const refresh=await run('B站刷两条视频',n=>{
+        const x={id:'s'+n,packageName:bili,screenWidth:1000,screenHeight:2000,elements:[]};
+        if(n===2||n===3)return Object.assign(x,{unreadable:true});
+        if(n===1||n===6||n===9)return Object.assign(x,{text:'热门 推荐',elements:['视频,甲,'+n+'播放','视频,乙'].map((label,i)=>({
+          id:i+1,label,clickable:true,bounds:'100,100,600,800'}))});
+        return Object.assign(x,{text:'简介 评论'});
+      });
+      check(refresh.ok&&refresh.steps.filter(r=>r[0]==='tap').map(r=>r[1].id).join()==='1,2','transition without replay');
+      const interrupted=await run(video,n=>({id:'s'+n,packageName:n>2?'other':bili,screenWidth:1000,screenHeight:2000,
+        text:n===1?'推荐 热门':'简介 评论',elements:n===1?[{label:'视频,甲',clickable:true,id:4,bounds:'100,100,600,800'}]:[]}));
+      check(!interrupted.ok&&!interrupted.steps.some(r=>r[0]==='key'),'no back after switch');
+      const vertical=await run('抖音刷2条视频',n=>({
+        id:'s'+n,packageName:'com.ss.android.ugc.aweme',text:'点赞 评论 分享',
+        elements:[{label:n>2?'这是第二条视频':'这是第一条视频'}]}));
+      check(vertical.ok&&vertical.steps.map(r=>r[0]).join()==='open,screen,scroll,screen','vertical feed');
+      const outside=await run(video,()=>({id:'s1',packageName:'other',elements:[]}));
+      check(!outside.ok&&outside.steps.length===1,'wrong app');
+      return !P.parse('讲解如何打开QQ')&&!P.parse('打开哔哩哔哩，刷20条视频');
+    }""")
+    assert not errors,errors
+    pg.close()
+    print('Local numeric game, confirmation, no cloud history, protected drafts and two video cards OK')
+
+
+def check_model_guide(browser):
+    """真实发送入口，拦截模型请求。固定断言使用打包快照，不调用真实密钥。"""
+    pg=new_scene(browser,True)
+    errors=[]
+    pg.on('pageerror',lambda e: errors.append(str(e)))
+    pg.evaluate("""() => {
+        window.sent=[];window.created=0;Native.studio=()=>created++;
+        Core.net=async(url,o)=>{
+            if(!o.body||!o.body.messages)return {status:0,error:'offline'};
+            sent.push(o.body);
+            return {status:200,body:JSON.stringify({choices:[{message:{content:'测试回复'}}]})};
+        };
+    }""")
+    def send(q):
+        pg.fill('.ch-input textarea',q)
+        pg.click('.ch-action')
+        pg.wait_for_function("sent.length && document.querySelectorAll('.ch-a .ch-md').length===sent.length")
+        return pg.evaluate('sent.at(-1)')
+    for mode,selector in [('aa','[data-i]'),('cn','[data-ci]'),('t2i','[data-mi]'),('t2v','[data-mi]'),('price','[data-i]')]:
+        pg.click('[data-rm='+mode+']')
+        pg.locator('#page .row'+selector).first.click()
+        pg.wait_for_selector('#sheet [data-ask-model]')
+        pg.click('#sheet #cl')
+    pg.click('[data-rm=llm]')
+    pg.click('.ar-row')
+    pg.click('#sheet [data-ask-model]')
+    original=pg.input_value('.ch-input textarea')
+    assert '怎么样' in original and pg.evaluate('sent.length===0')
+    request=send(original)
+    assert 'Arena 智能体' in request['messages'][-1]['content']
+    assert '灵搭模型资料' in request['messages'][0]['content']
+    assert pg.locator('.ch-u .ch-bub').last.inner_text()==original
+    assert pg.evaluate('Chat._internal.sessions()[0].msgs[0].content')==original
+    request=send('MiniMax M4 和 GLM-5.4 哪个更适合写代码？价格差多少？')
+    question=request['messages'][-1]['content']
+    assert 'MiniMax-M4 (Max)' in question and 'GLM-5.4' in question
+    assert all(x in question for x in ['AA 大语言','Arena 智能体','ReLE 中文','编程','models.dev','每百万 tokens','工具调用'])
+    assert '灵搭榜单' not in request['messages'][-2]['content']
+    assert 'AA 大语言' not in request['messages'][-3]['content']
+    assert request.get('tools')
+    pg.locator('.ch-sources summary').last.click()
+    assert '每百万 tokens' in pg.locator('.ch-sources').last.inner_text()
+    assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    pg.evaluate("Core.saveSettings({currency:'CNY'})")
+    question=send('那前者的价格呢？')['messages'][-1]['content']
+    assert '人民币' in question and 'GLM-5.4' not in question
+    assert pg.evaluate('Core.money(0.8)') in question
+    question=send('和千问4 Max比呢？')['messages'][-1]['content']
+    assert 'Qwen4 Max' in question and 'MiniMax-M4' in question
+    q=send('DS V4.1 Flash 1214 怎么样？')['messages'][-1]['content']
+    assert '未收录' in q and '智能指数' not in q and '每百万 tokens' not in q
+    q=send('MiniMax M4 Low 如何？')['messages'][-1]['content']
+    assert 'MiniMax-M4 (Low)' in q and 'MiniMax-M4 (Max)' not in q
+    assert 'AA 生图' in send('Nano Banana 3 怎么样')['messages'][-1]['content']
+    assert '/分钟' in send('MAGI-2 怎么样')['messages'][-1]['content']
+    assert pg.evaluate('created===0')
+    plain=send('请用一句话解释潮汐。')
+    assert all('灵搭模型资料' not in x['content'] and '"灵搭榜单"' not in x['content'] for x in plain['messages'])
+    assert pg.evaluate("""() => [ModelGuide.lookup('苹果的 M4 芯片怎么样？'),
+      ModelGuide.lookup('帮我写一篇关于 GPT-5 的小说'),ModelGuide.lookup('那它价格呢？',[])].every(x=>!x)""")
+    assert pg.evaluate("""() => ModelGuide.lookup('当前模型怎么样',[],'MiniMax M4').keys[0]==='minimaxm4' &&
+        ModelGuide.lookup('灵搭的中文榜单前五名').lines.every(l=>l.startsWith('ReLE 中文'))""")
+    missed=pg.evaluate(r"""() => ['aa','arena','cn_bench','aa_t2i','aa_t2v'].flatMap(id=>{
+        let d=Core.sources[id].data;
+        return (d.models||d.rows).filter(m=>{
+            let r=ModelGuide.lookup(m.name+' 怎么样？结合灵搭榜单和价格，讲讲适合的场景和局限。');
+            return !r || !r.lines.some(l=>l.split('\n')[1].startsWith(m.name+' · '));
+        }).map(m=>m.name);
+    })""")
+    assert not missed,missed[:15]
+    pg.evaluate("""() => {
+        Core.sources.aa.data={models:[{name:'MiniMax M4',intelligenceIndex:87.51,doc:'NEVER_LEAK_ME'}]};
+        Core.sources.aa.version++;
+    }""")
+    question=send('M4 怎么样？')['messages'][-1]['content']
+    assert '87.51' in question and 'NEVER_LEAK_ME' not in question
+    pg.reload(wait_until='networkidle')
+    pg.click('[data-tab=chat]')
+    assert '87.51' in pg.locator('.ch-sources').last.text_content()
+    assert not errors,errors
+    pg.close()
+
+    # 公测配置不开工具，随后切换端侧模型，验证两条路径都能得到资料。
+    pg=new_scene(browser)
+    pg.on('pageerror',lambda e: errors.append(str(e)))
+    pg.click('[data-tab=chat]')
+    pg.click('.ch-menu')
+    pg.click('.wk-drawer [data-chact=settings]')
+    pg.evaluate("""() => {
+        window.sent=[]; Native.hasSecret=Native.setSecret=()=>true;
+        Core.net=async(url,o)=>{
+            if(o.body && o.body.messages)sent.push(o.body);
+            return {status:200,body:JSON.stringify({choices:[{message:{content:'测试回复'}}]})};
+        };
+    }""")
+    pg.fill('#chBase','https://app.test/v1')
+    pg.fill('#chKey','offline-only')
+    pg.fill('#chModel','test-model')
+    pg.uncheck('#chTools')
+    pg.uncheck('#chStream')
+    pg.click('[data-chpick=save]')
+    if pg.is_visible('.ch-page'):
+        pg.evaluate('Chat.handleBack()')
+    if pg.is_visible('.ch-sub.on'):
+        pg.click('[data-chpick=model][data-chpv=test-model]')
+    request=send('深度求索 V4 Pro 适合写代码吗？')
+    assert 'tools' not in request and 'deepseek-v4-pro' in request['messages'][-1]['content']
+    pg.evaluate("""() => {
+        Llm.installed=()=>[{id:'demo',name:'demo'}];
+        Llm.complete=async(id,messages)=>{window.localMessages=messages;return {ok:true,text:'本机回复'};};
+        Chat.useLocal('demo');
+    }""")
+    pg.fill('.ch-input textarea','MiniMax M4 和 GLM 5.4 怎么选？')
+    pg.click('.ch-action')
+    pg.wait_for_function('window.localMessages && document.querySelector(".ch-sources")')
+    assert pg.evaluate("""() => localMessages[0].content.includes('灵搭模型资料') &&
+       ['MiniMax-M4','GLM-5.4'].every(n=>localMessages.at(-1).content.includes(n)) &&
+       localMessages.at(-1).content.length<1300 && sent.length===1""")
+    assert not errors,errors
+    pg.close()
+
+
 def check_update_channels(browser):
     for trial in (False, True):
         pg = new_scene(browser, trial)
         pg.evaluate("""() => {
-          Object.assign(Core.info, {version:'1.1.7',versionCode:10110});
-          window.checked = 0;
-          window.downloads = [];
-          window.fixture = {version:'1.1.7',versionCode:10110,apkName:'modelhub.apk',
+          Object.assign(Core.info, {version:'1.1.8',versionCode:10111});
+          window.checked=0;window.downloads=[];window.installs=[];window.wifi=true;
+          window.fixture={version:'1.1.8',versionCode:10111,apkName:'modelhub.apk',size:612000000,
             publishedAt:'2099-01-01T00:00:00Z',sha256:'a'.repeat(64)};
           Core.net = async () => { checked++; return {status:200, body:JSON.stringify(fixture)}; };
-          Native.downloadApk = (id,url,sha) => {
-            downloads.push(url); __apkProgress(id,4,5);
-            __apkDone(id, JSON.stringify({ok:true,sha256:sha}));
+          Native.updateWifi=()=>wifi;
+          Native.updateRequest=raw=>{
+            const req=JSON.parse(raw);downloads.push(req);
+            window.job={sha:req.sha,auto:req.auto,line:0,state:'downloading',got:10000,total:req.size};
+            return true;
           };
-          Native.installApk = sha => JSON.stringify({ok:true});
+          Native.updateState=()=>JSON.stringify(job);
+          Native.installReady=sha=>{installs.push(sha);return true;};
+          Native.updatePause=()=>{job.state='paused';};
         }""")
         pg.click('[data-tab=mine]')
         pg.click('#miscOpen')
         pg.click('#mUp')
         if trial:
             assert '请联系开发者获取内测更新包' in pg.locator('.sp-page').inner_text()
-            assert not pg.locator('#dl,#ck,#mir,#cpUrl,#udGo').count()
+            assert not pg.locator('#dl,#ck,#mir,#cpUrl,#udGo,#autoWifi').count()
             assert pg.evaluate("""async () => {
               const old=checked;
-              await Update.autoCheck(true); await Update.check();
-              const r=await Update.download({name:'modelhub.apk'});
-              return Update.privateOnly && checked===old && !r.ok && !downloads.length &&
+              await Update.autoCheck(true); await Update.check();Update.start();
+              return Update.privateOnly && checked===old && !downloads.length &&
                 !Update.copyUrl({}) && !Update.latest;
             }""")
         else:
             pg.click('#ck')
             pg.wait_for_function('Update.latest && !Update.checking')
-            assert pg.evaluate('!Update.latest.newer && !Update.privateOnly')
+            assert pg.evaluate('!Update.latest.newer && !Update.privateOnly && !downloads.length')
+            assert pg.locator('#autoWifi').is_checked()
             pg.evaluate('fixture.versionCode++')
             pg.click('#ck')
+            pg.wait_for_function('Update.latest.isPatch && downloads.length===1')
+            assert pg.evaluate('downloads[0].auto && downloads[0].urls[0].endsWith("/v1.1.8/modelhub.apk")')
+            assert not pg.locator('#udGo').count()
+            pg.evaluate('Update.autoCheck(true)')
+            pg.evaluate('job.state="verifying"')
+            pg.wait_for_function('Update.dl.phase==="verifying"')
+            assert not pg.locator('#udGo').count() and pg.evaluate('downloads.length')==1
+            pg.evaluate('job.state="ready"')
             pg.wait_for_selector('#udGo')
-            assert pg.evaluate('Update.latest.isPatch')
+            assert '下载完成' in pg.inner_text('#dlg') and not pg.evaluate('installs.length')
             pg.click('#udGo')
-            pg.wait_for_function('downloads.length === 1 && !Update.dl')
-            assert pg.evaluate('downloads[0].endsWith("/v1.1.7/modelhub.apk")')
-            assert pg.evaluate("""async () => {
-              Core.settings.updateMirror='direct';
-              fixture={tag_name:'v1.1.7',body:'versionCode 10110',published_at:'2099-01-01T00:00:00Z',
-                assets:[{name:'different.apk'},{name:'modelhub.apk',digest:'sha256:'+'a'.repeat(64)}]};
-              const api=await Update.check();
-              return !api.newer && api.apk.name==='modelhub.apk';
+            pg.wait_for_function('installs.length === 1')
+            pg.evaluate('__installResult("permission","授权后重试")')
+            pg.click('#dl')
+            assert pg.evaluate('downloads.length===1 && installs.length===2')
+            pg.evaluate('__installResult("opened","已打开安装")')
+            pg.evaluate("""() => {
+              Core.settings.updateMirror='direct';window.wifi=false;
+              fixture={tag_name:'v1.1.9',body:'versionCode 10112',published_at:'2099-01-01T00:00:00Z',
+                assets:[{name:'different.apk'},{name:'modelhub.apk',digest:'sha256:'+'b'.repeat(64),
+                browser_download_url:'https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.9/modelhub.apk'}]};
+              return Update.check();
             }""")
+            pg.wait_for_selector('#udGo')
+            assert '未连接 Wi-Fi' in pg.inner_text('#dlg')
+            assert pg.evaluate('downloads.length===1 && Update.latest.apk.name==="modelhub.apk"')
+            pg.click('#udLater')
+            pg.wait_for_selector('#dlg',state='hidden')
+            pg.click('#autoWifi')
+            pg.evaluate('wifi=true;Update.autoCheck(true)')
+            assert pg.evaluate('downloads.length===1')
+            pg.click('#autoWifi')
+            pg.wait_for_function('downloads.length===2')
+            pg.click('#dl')
+            pg.wait_for_function('!Update.dl && Update.problem.includes("暂停")')
+            pg.evaluate('Update.autoCheck(true)')
+            assert pg.evaluate('downloads.length===2')
         pg.close()
-    print('Private contact-only updates, public version codes, release selection and download OK')
+    print('Private distribution, silent Wi-Fi updates, install permission retry, cellular, pause and preferences OK')
+
+
+def check_companion(browser):
+    pg = new_scene(browser, True)
+    errors=[]
+    pg.on('pageerror',lambda e:errors.append(str(e)))
+    pg.on('dialog',lambda d:d.accept())
+    def setup():
+        pg.evaluate("""() => {
+            window.voices=[];window.sent=[];window.desk=false;
+            Native.hasPermission=()=>true;
+            Native.desktopPetActive=()=>desk;
+            Native.desktopPet=(act,art)=>{desk=act!=='stop';window.petArt=art;return true;};
+            Native.workState=()=>JSON.stringify({bundled:true,voice:true,offlineVoice:true});
+            Native.workOp=(id,name,raw)=>{
+              if(name==='voice')voices.push(JSON.parse(raw));
+              setTimeout(()=>__workResult(id,{value:true}),10);
+            };
+            Core.net=async(url,o)=>{
+              if(!o.body||!o.body.messages)return {status:0,error:'offline'};
+              sent.push(o.body);
+              return {status:200,body:JSON.stringify({choices:[{message:{content:'已收到'}}]})};
+            };
+        }""")
+        pg.click('[data-tab=chat]')
+    def submit(text):
+        pg.fill('.ch-input textarea',text)
+        pg.click('.ch-action')
+    def back():
+        pg.evaluate('window.__onBack()')
+        pg.wait_for_selector('.ch-page',state='hidden')
+    setup()
+    pg.click('[data-worktab=voice]')
+    pg.click('[data-buddy=choose]')
+    pg.click('[data-chpick=puse][data-chpv=guide_deepseek]')
+    pg.click('[data-chpick=pmemory]')
+    pg.fill('.bd-editor textarea','只属于蓝卡的记忆')
+    pg.click('.bd-save')
+    pg.click('[data-buddy=edit0]')
+    pg.fill('.bd-editor textarea','蓝卡专属测试')
+    pg.click('.bd-save')
+    pg.click('[data-buddy=tab0]')
+    pg.locator('[data-bval=rate]').press('ArrowRight')
+    pg.click('[data-buddy=preview]')
+    assert pg.evaluate('voices.at(-1).rate===1.05')
+    pg.evaluate('__speechEnd(true)')
+    pg.click('[data-buddy=tab2]')
+    pg.wait_for_selector('.bd-intro canvas[data-frame]')
+    pg.wait_for_selector('.bd-intro canvas[data-skin=snow]')
+    assert pg.locator('[data-buddy=skin-snow]').get_attribute('aria-pressed')=='true'
+    assert pg.locator('[data-preview]').count()==13
+    for action in pg.locator('[data-preview]').all():
+        action.click()
+        assert pg.locator('.bd-intro canvas').get_attribute('data-clip')==action.get_attribute('data-preview')
+    pg.emulate_media(reduced_motion='no-preference')
+    pg.click('[data-preview=spin]')
+    # Timings are shared with Android. A tap holds its final cell until the
+    # gesture restores the mood, even when that callback is late.
+    assert pg.evaluate("""async()=>{
+        const c=document.createElement('canvas');
+        c.hidden=true;c.style.display='none';document.body.appendChild(c);
+        try {
+            const expected={idle:4200,walk:734,wave:1500,done:1000,spin:1000,
+                listening:1800,bow:1667,drag:1234,sleep:3000,working:1750,
+                speaking:1450,thinking:2500,error:2400};
+            for (const [id,ms] of Object.entries(expected)) {
+                if (PetMotion.play(c,id,true)!==ms) throw Error('duration '+id);
+            }
+            if (PetMotion.react(c,'spin')!==1000) return false;
+            await new Promise(done=>setTimeout(done,1200));
+            return c.dataset.frame==='95';
+        } finally {PetMotion.stop(c); c.remove();}
+    }""")
+    pg.wait_for_function('''() => {
+        const el=document.querySelector('.bd-intro canvas');
+        window.seenSpin=window.seenSpin||new Set();
+        seenSpin.add(el.dataset.frame);
+        return seenSpin.size>=12 && el.getContext('2d').getImageData(0,0,160,160).data.some(v=>v);
+    }''')
+    pg.emulate_media(reduced_motion='reduce')
+    pg.click('[data-preview=bow]')
+    frame=pg.locator('.bd-intro canvas').get_attribute('data-frame')
+    pg.wait_for_timeout(180)
+    assert frame==pg.locator('.bd-intro canvas').get_attribute('data-frame')
+    pg.emulate_media(reduced_motion='no-preference')
+    pg.click('[data-buddy=pet]')
+    pg.click('[data-buddy=desktop]')
+    pg.click('#bdNo')
+    assert not pg.evaluate('desk')
+    pg.click('[data-buddy=desktop]')
+    pg.click('#bdYes')
+    pg.wait_for_function("desk && document.querySelector('[data-buddy=desktop]').getAttribute('aria-checked')==='true'")
+    assert pg.evaluate("petArt==='assets/pets/pet-idle.webp'")
+    for skin in ['maid','snow','maid']:
+        pg.click('[data-buddy=skin-'+skin+']')
+        pg.wait_for_selector('.bd-intro canvas[data-skin='+skin+']')
+        assert pg.evaluate('petArt')==('assets/px/ref-deepseek.png' if skin=='maid' else 'assets/pets/pet-idle.webp')
+    pg.evaluate('desk=false;__onResume()')
+    pg.wait_for_selector('[data-buddy=desktop][aria-checked=false]')
+    pg.click('[data-buddy=desktop]')
+    pg.click('#bdYes')
+    pg.wait_for_selector('[data-buddy=desktop][aria-checked=true]')
+    pg.click('[data-buddy=desktop]')
+    back()
+    pg.wait_for_selector('#buddyPet')
+    pg.wait_for_selector('#buddyPet canvas[data-frame][data-skin=maid]')
+    check_pet_hold(pg,'#buddyPet')
+    pg.evaluate("Companion.mood('working')")
+    pg.wait_for_selector('#buddyPet canvas[data-clip=working]')
+    pg.evaluate("Companion.mood('idle')")
+    assert pg.evaluate('document.querySelector("#buddyPet").getBoundingClientRect().right <= innerWidth')
+    pg.click('#buddyPet')
+    pg.wait_for_selector('#buddyPet[data-reaction]')
+    assert not pg.is_visible('.bd-room')
+    pg.wait_for_selector('#buddyPet[data-reaction]',state='detached')
+    assert int(pg.locator('#buddyPet canvas').get_attribute('data-frame')) < 8
+    pg.dblclick('#buddyPet')
+    pg.wait_for_selector('.bd-room')
+    back()
+    submit('测试 1')
+    pg.wait_for_selector('[data-remember]')
+    assert pg.evaluate("JSON.stringify(sent.at(-1).messages[0]).includes('蓝卡专属测试')")
+    pg.click('[data-remember]')
+    assert pg.input_value('.bd-editor textarea')=='已收到'
+    pg.click('[data-buddy=recall]')
+    back()
+    submit('测试 2')
+    pg.wait_for_function('sent.length===2')
+    assert not pg.evaluate("JSON.stringify(sent.at(-1)).includes('蓝卡专属测试')")
+    pg.reload(wait_until='networkidle')
+    setup()
+    assert pg.evaluate('PetMotion.skin()')=='maid'
+    submit('/记忆')
+    pg.wait_for_selector('[data-buddy=recall][aria-checked=false]')
+    assert '蓝卡专属测试' in pg.inner_text('.bd-room')
+    pg.click('[data-buddy=recall]')
+    pg.click('[data-buddy=choose]')
+    pg.click('[data-chpick=puse][data-chpv=guide_qwen]')
+    pg.click('[data-chpick=pmemory]')
+    assert not pg.locator('.bd-room article').count()
+    back()
+    submit('测试 3')
+    pg.wait_for_function('sent.length===1')
+    assert not pg.evaluate("JSON.stringify(sent.at(-1)).includes('蓝卡专属测试')")
+    submit('/记忆')
+    pg.click('[data-buddy=choose]')
+    pg.click('[data-chpick=puse][data-chpv=guide_deepseek]')
+    pg.click('[data-chpick=pmemory]')
+    pg.click('[data-buddy=del0]')
+    pg.click('#bdYes')
+    assert not pg.locator('.bd-room article').count()
+    assert not errors, errors
+    pg.close()
+    print('Voice preset, scoped memory, recall/deletion/reload, pet controls and isolation OK')
 
 
 def check_mobile_layout(browser):
@@ -1284,6 +1847,197 @@ def check_reader(browser):
     pg.close()
 
 
+def check_pet_hold(pg, selector):
+    """Hold still, shift the pointer, and hold again. Only the middle frames may repeat."""
+    pet=pg.locator(selector)
+    canvas=pet if selector=='#petSprite' else pet.locator('canvas')
+    bounds=pet.bounding_box()
+    x,y=bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2
+    pg.mouse.move(x,y)
+    pg.mouse.down()
+    try:
+        pg.wait_for_function("""sel=>{
+            const el=document.querySelector(sel),c=el.querySelector('canvas')||el;
+            return c.dataset.clip==='drag'&&Number(c.dataset.frame)===67;
+        }""",arg=selector)
+        canvas.evaluate("""c=>{
+            window.held=[Number(c.dataset.frame)];
+            window.frameWatch=new MutationObserver(()=>held.push(Number(c.dataset.frame)));
+            frameWatch.observe(c,{attributes:true,attributeFilter:['data-frame']});
+        }""")
+        pg.wait_for_timeout(1100)
+        pg.mouse.move(x-8 if x>50 else x+8,y,steps=2)
+        pg.wait_for_timeout(1050)
+        frames=pg.evaluate('frameWatch.disconnect(); held')
+        assert set(frames)=={67,68,69} and frames.count(67)>=2, (selector,frames)
+        assert canvas.get_attribute('data-clip')=='drag'
+    finally:
+        pg.mouse.up()
+    pg.wait_for_function("""sel=>{
+        const el=document.querySelector(sel);
+        return (el.querySelector('canvas')||el).dataset.clip!=='drag'&&!el.dataset.flight;
+    }""",arg=selector)
+    print('Continuous hold and release OK',selector,canvas.get_attribute('data-skin'))
+
+
+def check_pet_throw(pg, selector):
+    pet=pg.locator(selector)
+    pg.emulate_media(reduced_motion='no-preference')
+    pg.wait_for_timeout(80)
+    check_pet_hold(pg,selector)
+    def throw():
+        r=pet.bounding_box()
+        x,y=r['x']+r['width']/2,r['y']+r['height']/2
+        pg.mouse.move(x,y)
+        pg.mouse.down()
+        pg.mouse.move(x-25,y-215,steps=2)
+        pg.mouse.up()
+        pg.wait_for_function("sel=>document.querySelector(sel).dataset.flight==='outside'",arg=selector)
+        assert pet.evaluate("e=>getComputedStyle(e).visibility==='hidden' && e.getBoundingClientRect().bottom<15")
+    throw()
+    pg.wait_for_function("sel=>document.querySelector(sel).dataset.flight==='fall'",arg=selector)
+    pg.wait_for_function("sel=>document.querySelector(sel).dataset.flight==='bounce'",arg=selector)
+    pg.wait_for_function("sel=>!document.querySelector(sel).dataset.flight",arg=selector)
+    r=pet.bounding_box()
+    assert r and r['y']>pg.viewport_size['height']/2 and r['x']>=-1
+    # A pause before release should discard earlier momentum.
+    pg.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2)
+    pg.mouse.down()
+    pg.mouse.move(170,345)
+    pg.wait_for_timeout(160)
+    pg.mouse.up()
+    pg.wait_for_timeout(80)
+    assert not pet.get_attribute('data-flight')
+    assert abs(pet.bounding_box()['y']+r['height']/2-345)<2
+    throw()
+    pg.evaluate("document.querySelector('#dlg').hidden=false")
+    pg.wait_for_function("sel=>!document.querySelector(sel).dataset.flight",arg=selector)
+    pg.evaluate("document.querySelector('#dlg').hidden=true")
+    pet.wait_for(state='visible')
+    assert pet.bounding_box()['y']>=0
+    pg.emulate_media(reduced_motion='reduce')
+
+
+def check_app_plugins(browser):
+    import json
+    catalog = json.loads((WEB/'seed/app-plugins.json').read_text('utf-8'))
+    legacy = json.loads((WEB/'seed/app-plugin-legacy.json').read_text('utf-8'))
+    for mod_id, mod in catalog.items():
+        assert mod == json.loads((WEB.parent/'plugins'/mod_id/'mod.json').read_text('utf-8'))
+
+    pg=browser.new_page(viewport={'width':320,'height':675},is_mobile=True,has_touch=True,reduced_motion='reduce')
+    pg.set_default_timeout(6000)
+    pg.set_default_navigation_timeout(30000)
+    errors=[]
+    pg.on('pageerror',lambda e:errors.append(str(e)))
+    pg.route('**/*',local_only)
+    pg.add_init_script(SHIM+";Native.info=()=>JSON.stringify({version:'1.1.8'});")
+    pg.goto('https://app.test/web/index.html',wait_until='networkidle')
+    pg.click('[data-tab=mine]')
+    pg.click('#wsOpen')
+    pg.click('[data-scope=app]')
+    assert pg.locator('.ws-entry').count()==5
+    for mod_id in catalog:
+        pg.click('[data-dl="'+mod_id+'"]')
+    assert pg.evaluate("""!requests.some(url=>url.endsWith('/mod.json')) &&
+        Mods.enabledId==='rose-ink' && Mods.effectId==='hall-podium' &&
+        Mods.petId==='desktop-pet' && Mods.backgroundId==='palace'""")
+    pg.click('[data-switch=ocean-blue]')
+    pg.click('[data-tab=rank]')
+    pg.wait_for_selector('#petSprite')
+    pg.click('#petSprite')
+    assert pg.evaluate("Pet.state()==='surprised'")
+    pet=pg.locator('#petSprite')
+    first=pet.get_attribute('data-clip')
+    pg.tap('#petSprite')
+    assert first!=pet.get_attribute('data-clip') and pet.get_attribute('data-reaction')
+    bounds=pet.bounding_box()
+    pg.mouse.move(bounds['x']+48,bounds['y']+48)
+    pg.mouse.down()
+    pg.wait_for_function("Pet.state()==='drag'")
+    pg.mouse.move(95,235)
+    pg.mouse.up()
+    assert abs(pet.bounding_box()['x']-47)<2 and pg.evaluate("Pet.state()==='idle'")
+    check_pet_throw(pg,'#petSprite')
+    pg.evaluate("document.querySelector('#dlg').hidden=false")
+    pg.wait_for_selector('#petSprite',state='hidden')
+    pg.evaluate("document.querySelector('#dlg').hidden=true")
+    pg.wait_for_selector('#petSprite')
+    assert pg.evaluate("""document.querySelector('.pod-1') &&
+        getComputedStyle(document.querySelector('.pod-1')).backgroundImage.includes('gradient') &&
+        getComputedStyle(document.documentElement).getPropertyValue('--zhu').trim()==='#006884'""")
+    pg.evaluate("document.documentElement.dataset.theme='dark';Core.emit('theme')")
+    assert pg.evaluate("""document.querySelector('#bgLayer').style.backgroundImage.includes('bg-dark') &&
+        getComputedStyle(document.documentElement).getPropertyValue('--zhu').trim()==='#57D4EB'""")
+    pg.focus('#q')
+    pg.wait_for_selector('#petSprite',state='hidden')
+    pg.click('[data-tab=game]')
+    assert not pg.is_visible('#petSprite')
+    pg.click('[data-tab=chat]')
+    pg.fill('.ch-input textarea','/插件')
+    pg.click('.ch-action')
+    pg.click('.wk-shop [data-scope=app]')
+    pg.click('.wk-shop [data-seg=installed]')
+    assert pg.locator('.wk-shop .ws-entry').count()==5
+    pg.click('.wk-shop [data-switch=hall-podium]')
+    assert pg.evaluate("!Mods.effectId && !document.body.classList.contains('pod-gold')")
+    assert pg.evaluate("""async () => {
+        const old=Core.net,entry={id:'remote-test',version:'1.0.0',path:'remote/mod.json'};
+        Core.net=async()=>({status:200,body:JSON.stringify({...Mods.get('ocean-blue'),version:'3.0.0'})});
+        const result=await Workshop.install(entry);
+        Core.net=old;
+        return !result.ok && Mods.get('ocean-blue').version==='1.1.0';
+    }""")
+
+    # Recreate a 1.1.3 profile with retired ids, an unmodified theme, an edited
+    # theme, a disabled effect and an incompatible third-party plugin.
+    old={m['id']:m for m in reversed(legacy)}
+    old['rose-ink']['light']['--zhu']='#FF0099'
+    source=[old[k] for k in ('ocean-blue','rose-ink','day-hall','night-hall','blue-fish','hall-podium')]
+    source.append(dict(old['rose-ink'],id='expired',maxApp='1.1.7'))
+    pg.evaluate("""list=>{
+        Core.store.set('mods.json',{list,enabled:'ocean-blue',effect:null,pet:'blue-fish',background:'night-hall'});
+        Core.store.set('workshop.json',{list:list.map(m=>({...m,path:'plugins/'+m.id+'/mod.json'}))});
+    }""",source)
+    for _ in range(2):
+        pg.reload(wait_until='networkidle')
+        assert pg.evaluate("""Mods.list().length===6 && Mods.enabledId==='ocean-blue' &&
+            Mods.get('ocean-blue').version==='1.1.0' && Mods.get('rose-ink').light['--zhu']==='#FF0099' &&
+            Mods.get('rose-ink').version==='1.0.0' && Mods.petId==='desktop-pet' &&
+            Mods.backgroundId==='palace' && !Mods.effectId && !Mods.enable('expired') &&
+            !Workshop.cached().some(m=>m.id==='day-hall') &&
+            Workshop.cached().find(m=>m.id==='ocean-blue').version==='1.1.0'""")
+    assert pg.evaluate("""async () => {
+        const list=await Community.refresh();
+        for (const id of ['cm-ink-night','cm-brass-rank','cm-token-ruler']) {
+            const result=await Community.install(list.find(e=>e.id===id));
+            if (!result.ok) return false;
+        }
+        Mods.enableEffect('cm-brass-rank');
+        const medals=[...document.querySelectorAll('.row.pod .seal')];
+        if (medals.length!==3 || !medals.every(e=>
+            getComputedStyle(e).backgroundImage.includes('medal-bronze')))return false;
+        Mods.enable('cm-token-ruler');
+        const bar=document.createElement('div');
+        bar.className='wk-bars';
+        document.body.append(bar);
+        const lines=getComputedStyle(bar).backgroundImage.includes('repeating-linear-gradient');
+        bar.remove();
+        Mods.enable('ocean-blue');
+        return lines;
+    }""")
+    pg.evaluate("Core.store.set('companion.json',{'card:':{pet:true}})")
+    pg.reload(wait_until='networkidle')
+    pg.wait_for_selector('#buddyPet')
+    assert not pg.is_visible('#petSprite')
+    check_pet_throw(pg,'#buddyPet')
+    pg.evaluate("Mods.remove('desktop-pet'); Mods.remove('palace'); Mods.remove('ocean-blue')")
+    assert pg.evaluate("!document.querySelector('#petSprite,#bgLayer') && !Mods.enabledId")
+    assert not errors,errors
+    pg.close()
+    print('Official App plugin upgrade, offline install, two entry points and stacking OK')
+
+
 def check_shop(browser):
     pg=new_scene(browser,trial=True)
     pg.evaluate("""()=>{
@@ -1438,6 +2192,8 @@ def check_tool_states(browser):
     pg.wait_for_selector('.wk-group button:disabled')
     assert '不支持语音输入' in pg.inner_text('.wk-group')
     assert not pg.evaluate("Workbench.tools().some(t=>t.function.name==='voice_mode'&&t.function.parameters.properties.mode.enum.includes('start'))")
+    pg.evaluate('window.__onBack()')
+    pg.click('[data-chact=workspace]')
     pg.click('[data-work=tab-linux]')
     pg.wait_for_selector('.wk-group button:disabled')
     assert '缺少 Linux' in pg.inner_text('.wk-group')
@@ -1524,7 +2280,11 @@ def check_library(browser):
         assert pg.inner_text('[data-start]')=='进入'+name
     for k in ['pack','book','ach','reward']:
         pg.click('[data-launch='+k+']')
-        pg.wait_for_selector('[data-seg='+k+'].on')
+        if k=='ach':
+            pg.wait_for_selector('.rc-dialog .rc-entry')
+            assert pg.locator('[data-app-game]').count()==4
+        else:
+            pg.wait_for_selector('[data-seg='+k+'].on')
         if k=='pack': pg.click('[data-hall]')
         else: pg.evaluate('window.__onBack()')
         pg.wait_for_selector('.lib-hall')
@@ -1590,8 +2350,12 @@ if __name__ == '__main__':
             check_motion(chromium)
             check_work_transitions(chromium)
             check_mobile_layout(chromium)
+            check_phone_scenes(chromium)
+            check_model_guide(chromium)
             check_update_channels(chromium)
+            check_companion(chromium)
             check_reader(chromium)
+            check_app_plugins(chromium)
             check_shop(chromium)
             check_preferences(chromium)
             check_tool_states(chromium)
@@ -1600,6 +2364,7 @@ if __name__ == '__main__':
             check_brawl(chromium)
             check_remote(chromium)
             check_work(chromium)
+            check_deepseek_balance(chromium)
             check_trial(chromium)
             check_effort(chromium)
             check_creation(chromium)

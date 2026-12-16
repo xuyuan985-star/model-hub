@@ -1,0 +1,79 @@
+/* AI 工作 · 人格陪伴 */
+.bd-room{color:var(--ink);font-family:var(--sans);margin:4px 0 12px}
+.bd-room button{background:none;border:0;color:var(--dian);font:600 14px var(--sans);min-height:38px;padding:6px 10px}
+.bd-room .bd-intro{display:flex;align-items:center;gap:12px;background:var(--dian-soft);border-radius:22px;overflow:hidden;padding:10px 12px}
+.bd-intro img{width:80px;height:96px;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 5px 5px #14214f16)}
+.bd-intro>span,.bd-row>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.bd-intro b{font:700 19px/1.4 var(--serif)}
+.bd-intro small,.bd-row small{margin-top:4px}
+.bd-intro button{flex-shrink:0}
+.bd-room .bd-tabs{display:flex;border-bottom:1px solid var(--line2);margin:12px 0 6px}
+.bd-tabs button{flex:1;min-height:44px;color:var(--ink2);border-bottom:2px solid transparent}
+.bd-tabs [aria-pressed=true]{border-color:var(--dian);color:var(--dian)}
+.bd-content{padding:6px 2px}
+.bd-content .bd-row{display:flex;align-items:center;gap:14px;text-align:left;color:var(--ink);width:100%;padding:12px 0}
+.bd-row small{font-weight:400}
+.bd-row i{position:relative;display:block;width:42px;height:25px;border-radius:16px;background:var(--ink2);opacity:.7}
+.bd-row i:before{position:absolute;content:'';top:3px;left:3px;border-radius:50%;width:19px;height:19px;background:white}
+.bd-row[aria-checked=true] i{opacity:1;background:var(--dian)}
+.bd-row[aria-checked=true] i:before{left:20px}
+.bd-room .bd-range{display:flex;gap:10px;align-items:center;font-size:14px;min-height:48px}
+.bd-range output{color:var(--ink2);min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.wk-work .bd-room input[type=range]{appearance:auto;-webkit-appearance:auto;flex:1;min-width:0;padding:0;height:32px;accent-color:var(--dian);background:none}
+.bd-editor{margin:4px 0 14px;padding:12px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line2)}
+.wk-work .bd-room .bd-editor textarea{font:15px/1.6 var(--sans);color:var(--ink);padding:0;background:none;border:0;outline:0;display:block;min-height:82px;width:100%;resize:vertical}
+.bd-editor:focus-within{border-color:var(--dian)}
+.bd-editor div{display:flex;align-items:center;gap:4px}
+.bd-editor small{margin-right:auto}
+.bd-editor .bd-save{background:var(--dian);border-radius:12px;color:var(--paper)}
+.bd-room article{padding:10px 0;border-bottom:1px solid var(--line2);text-align:right}
+.bd-room article p{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;font-size:15px;line-height:1.6;margin:4px 0}
+.bd-room article button{font-weight:400;font-size:13px}
+.bd-room article button:last-child{color:var(--zhu)}
+.bd-clock{display:flex;align-items:center;gap:2px;height:20px;font-size:12px;font-variant-numeric:tabular-nums}
+.bd-clock i{width:3px;height:13px;background:currentColor;border-radius:3px}
+.bd-clock i:nth-child(2){animation-delay:-.35s;height:8px}
+.bd-clock i:nth-child(3){animation-delay:-.2s}
+.bd-clock i:nth-child(4){animation-delay:-.45s;height:6px}
+.bd-clock time{margin-left:5px}
+#buddyPet{display:block;position:fixed;z-index:39;background:none;border:none;padding:0;touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none;outline-offset:2px;-webkit-tap-highlight-color:transparent}
+#buddyPet img{width:100%;height:100%;object-fit:contain;pointer-events:none;transform-origin:50% 94%;filter:drop-shadow(0 5px 5px #11224e27);image-rendering:pixelated}
+#buddyPet span{position:absolute;right:10%;bottom:97%;width:max-content;max-width:114px;background:var(--surface);color:var(--ink);border:1px solid var(--line2);border-radius:13px 13px 3px 13px;box-shadow:0 4px 12px #1623411a;padding:6px 10px;font-size:12px;pointer-events:none}
+#buddyPet[data-lifted] span{display:none}
+#buddyPet.bd-left span{right:auto;left:10%;border-radius:13px 13px 13px 3px}
+#buddyPet[data-mood=sleep] img{opacity:.6;transform:rotate(-7deg)}
+#buddyPet[data-mood=waiting] span,#buddyPet[data-mood=error] span{color:var(--zhu)}
+body.bd-hide-pet #buddyPet,body.bd-hide-pet #petSprite{display:none}
+@media(prefers-reduced-motion:no-preference){
+ .bd-row i:before{transition:left .18s}
+ #wkCall[data-phase=listen] .bd-clock i,#wkCall[data-phase=talk] .bd-clock i{animation-name:bdPulse;animation-duration:.55s;animation-iteration-count:infinite;animation-direction:alternate}
+ #buddyPet[data-mood=idle] img{animation:bdRest 5s ease-in-out infinite}
+ #buddyPet[data-mood=working] img,#buddyPet[data-mood=speaking] img,#buddyPet[data-mood=listening] img{animation:bdRest 1.7s ease-in-out infinite}
+ #buddyPet[data-mood=thinking] img{animation:bdThink 2.8s ease-in-out infinite}
+ #buddyPet[data-mood=waiting] img,#buddyPet[data-mood=done] img{animation:bdHop .95s ease-out 2}
+ #buddyPet:is([data-lifted],[data-reaction]) img{animation:none}
+}
+@keyframes bdRest{50%{transform:translateY(-4%) scale(1.015)}}
+@keyframes bdHop{35%{transform:translateY(-16%) rotate(6deg)}70%{transform:scaleY(.96)}}
+@keyframes bdThink{50%{transform:rotate(-7deg)}}
+@keyframes bdPulse{from{transform:scaleY(.38)}to{transform:scaleY(1.1)}}
+
+.bd-intro img.bd-default-art{transform:scale(1.7)}
+.bd-intro .bd-default-art+span{position:relative}
+#buddyPet img[src*="assets/pets/"]{object-fit:cover;scale:1.6}
+@media(max-width:345px){.bd-intro img{width:60px;height:86px}.bd-room .bd-intro{gap:6px}.bd-intro b{font-size:16px}}
+
+.bd-intro canvas{width:86px;height:96px;object-fit:contain;flex-shrink:0}
+#buddyPet canvas{width:100%;height:100%;pointer-events:none}
+#buddyPet canvas,.bd-intro canvas{filter:drop-shadow(0 4px 4px #10223920)}
+.bd-intro [hidden],#buddyPet [hidden]{display:none!important}
+.bd-plays{display:flex;overflow-x:auto;gap:6px;scrollbar-width:none;padding:4px 0 9px;scroll-snap-type:x proximity}
+.bd-plays::-webkit-scrollbar{display:none}
+.bd-plays button{flex:none;border:1px solid var(--line2);border-radius:14px;color:var(--ink2);padding:0 13px;scroll-snap-align:start}
+.bd-plays [aria-pressed=true]{background:var(--dian-soft);color:var(--dian);border-color:var(--dian)}
+@media(max-width:345px){.bd-intro canvas{width:66px;height:86px}}
+
+.bd-skins{display:flex;gap:4px;padding:4px;background:var(--dian-soft);border-radius:16px;margin:2px 0 10px}
+.bd-skins button{flex:1;min-width:0;border-radius:12px;color:var(--ink2)}
+.bd-skins [aria-pressed=true]{color:var(--ink);background:var(--surface);box-shadow:0 1px 5px #14214f18}
+.bd-skins [aria-pressed=true]::before{content:'✓';margin-right:6px;color:var(--dian)}

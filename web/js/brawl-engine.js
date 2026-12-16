@@ -44,12 +44,13 @@
           var skill=cfg.skills[id];return {spec:skill,next:skill.cooldown*(.3+rand()*.45)};
         }),damage:0,casts:0,kills:0,attacks:0,guarded:false,turn:1,change:0,flash:0};
     });
-    function emit(kind,a,b,label,log){
+    function emit(kind,a,b,label,log,detail){
       var event={kind:kind,actor:a.i,target:b.i,from:[a.x,a.y],to:[b.x,b.y],label:label,at:match.time};
+      if(detail)Object.assign(event,detail);
       match.events.push(event);
       if(log)match.log.push({at:match.time,text:log});
     }
-    function strike(a,b,power,effect){
+    function strike(a,b,power,effect,skill){
       if(b.hp<=0)return;
       var crit=rand()<.11;
       var value=Math.max(1,Math.round(power*(crit?1.55:1)*(.92+rand()*.16)*(a.boss?2.15:1)*(match.rush?1.5:1)));
@@ -65,10 +66,13 @@
       if(freeForAll && b.target!==a.i && !(b.focusUntil>match.time)){
         b.focus=a.i;b.focusUntil=match.time+1.4;
       }
-      emit(crit?'crit':'hit',a,b,loss?(crit?'暴击 ':'')+'−'+loss:'格挡');
+      emit(crit?'crit':'hit',a,b,loss?(crit?'暴击 ':'')+'−'+loss:'格挡',null,{
+        skill:skill||'',absorbed:absorb,broken:absorb>0&&!b.shield,stun:effect.stun?b.stun-match.time:0,
+        push:force,damage:loss
+      });
       if(b.hp && b.hp<=b.max/2 && b.spec.trait==='guard' && !b.guarded){
         b.guarded=true;b.shield+=85;
-        emit('buff',b,b,'护盾 +85',b.name+' 触发护盾');
+        emit('buff',b,b,'护盾 +85',b.name+' 触发护盾',{effect:'guard'});
       }
       if(!b.hp){a.kills++;emit('out',a,b,'出局',a.name+' 淘汰了 '+b.name);}
       return crit;
@@ -82,12 +86,12 @@
       var crit=strike(a,b,power,{});
       if(trait==='drain' && crit && a.hp<a.max){
         var gain=Math.min(28,a.max-a.hp);
-        a.hp+=gain;emit('buff',a,a,'+'+gain);
+        a.hp+=gain;emit('buff',a,a,'+'+gain,null,{effect:'drain'});
       }
       a.next=match.time+a.spec.interval*(trait==='rapid' && a.hp<a.max/2 ? .75 : 1);
     }
-    function cast(a,b,skill){
-      a.casts++;emit('skill',a,b,skill.name,a.name+' 对 '+b.name+' 释放「'+skill.name+'」');
+    function cast(a,b,skill,key){
+      a.casts++;emit('skill',a,b,skill.name,a.name+' 对 '+b.name+' 释放「'+skill.name+'」',{skill:key});
       skill.effects.forEach(function(e){
         switch(e.kind){
           case 'dash':{
@@ -95,12 +99,12 @@
             a.x=b.x+45*(a.x-b.x)/r;a.y=b.y+45*(a.y-b.y)/r;bound(a);break;
           }
           case 'burst':
-            all.forEach(function(c){if(c.team!==a.team&&distance(c,b)<=e.radius)strike(a,c,e.power,e);});break;
-          case 'hit':strike(a,b,e.power,e);break;
+            all.forEach(function(c){if(c.team!==a.team&&distance(c,b)<=e.radius)strike(a,c,e.power,e,key);});break;
+          case 'hit':strike(a,b,e.power,e,key);break;
           case 'shield':
-            a.shield=Math.min(a.max/2,a.shield+e.power);emit('buff',a,a,'护盾 +'+e.power);break;
+            a.shield=Math.min(a.max/2,a.shield+e.power);emit('buff',a,a,'护盾 +'+e.power,null,{effect:'shield'});break;
           case 'heal':{
-            var heal=Math.min(a.max-a.hp,e.power);a.hp+=heal;if(heal)emit('buff',a,a,'+'+heal);break;
+            var heal=Math.min(a.max-a.hp,e.power);a.hp+=heal;if(heal)emit('buff',a,a,'+'+heal,null,{effect:'heal'});break;
           }
           default:throw Error('未知效果 '+e.kind);
         }
@@ -121,7 +125,7 @@
         a.vy+=((dy*chase+dx*drift)*a.spec.speed-a.vy)*.15;
         var ready=a.skills.find(function(s){return s.next<=match.time&&r<=s.spec.range;});
         if(ready){
-          cast(a,b,ready.spec);ready.next=match.time+ready.spec.cooldown;
+          cast(a,b,ready.spec,a.spec.skills[a.skills.indexOf(ready)]);ready.next=match.time+ready.spec.cooldown;
           a.next=Math.max(match.time+.25,a.next);
         }else if(r<=a.spec.range&&a.next<=match.time){
           basic(a,b,r);

@@ -35,81 +35,91 @@
 .bf-roster em { display:block; font:500 11px/1.5 var(--sans); color:#d4c7fc; }
 #bfArena header button[data-bf=draft] { color:#7bf0de; background:#2c3055; }
 .bf-format { text-align:center; color:#cac6fa; font-size:13px; line-height:34px; }
-.bf-draft {
-  width:min(100%,530px); min-height:100%; margin:auto; padding:0 14px;
-  display:flex; flex-direction:column;
-  background:radial-gradient(ellipse at 50% 28%,#42336c66,transparent 55%);
-}
+/* 街机选人。街景和头像墙沿同一条中线对齐。 */
+#bfArena { background:#0e1029; --coin:#ffdc64; }
+.bf-draft { width:min(100%,530px); min-height:100%; margin:auto; display:flex; flex-direction:column;
+  background:repeating-linear-gradient(135deg,#161735 0 6px,#14152f 6px 12px); }
 .bf-draft > * { flex-shrink:0; }
+#bfArena .bf-draft header { padding:0 12px; height:49px; background:#10122e; }
+#bfArena header b { font-weight:900; letter-spacing:1px; }
 #bfArena .bf-draft header button:first-child { width:36px; text-align:left; }
-#bfArena [data-bf=random] { color:#8cf6e7; background:#303457; padding:0 13px; }
-.bf-line { display:flex; align-items:center; justify-content:space-between; font-size:14px; padding-top:5px; }
-#bfArena [data-bf=clear] { font-size:12px; color:#c9c2ec; padding-right:3px; }
-#bfArena [data-bf=clear]:disabled { opacity:.45; }
-.bf-slots { display:flex; gap:7px; }
-#bfArena .bf-slots button {
-  flex:1; min-width:0; padding:7px 0; color:var(--team);
-  background:linear-gradient(#272751,#171a36); border:1px dashed #625e86;
+#bfArena [data-bf=random] { color:#88ffed; font-weight:800; }
+#bfArena [data-bf=random]::before { content:"⚄"; font:19px/1 sans-serif; vertical-align:-1px; margin-right:5px; }
+.bf-draft .bf-modes { border-radius:0; gap:3px; background:#0c0d24; padding:0 9px 4px; }
+#bfArena .bf-modes button { border-radius:0; clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%); background:#303154; color:#c7cbef; min-height:40px; }
+#bfArena .bf-modes [aria-pressed=true] { background:var(--coin); color:#201736; box-shadow:inset 0 -4px #f58c45; font-weight:900; }
+.bf-select { position:relative; isolation:isolate; background:url(../assets/px/brawl-sky.svg) center/100% 100% no-repeat;
+  display:flex; flex-direction:column; flex:auto; border-bottom:2px solid #6666ab; }
+.bf-select::before { content:""; position:absolute; inset:0; z-index:-1; background:repeating-linear-gradient(#1c143512 0 1px,transparent 1px 3px); }
+.bf-select>strong { font:1000 italic clamp(23px,7.6vw,36px)/1 var(--num); letter-spacing:1.5px; transform:scaleX(1.09);
+  align-self:center; padding:10px 0; color:#fff4b7; text-shadow:0 2px #ffbe3d,0 4px #d83d54,0 6px #44164c,3px 6px #191533; }
+.bf-select.ready>strong { color:#97ffea; text-shadow:0 2px #34d1c9,0 4px #134778,3px 6px #191533; }
+.bf-slots { flex:auto; display:flex; gap:3px; padding:2px 9px 6px; }
+#bfArena .bf-slots button { position:relative; flex:1; min-width:0; padding:0; color:var(--team); display:flex; flex-direction:column; align-items:center; background:none; }
+.bf-slots small,.bf-slots b { display:block; font:800 12px/20px var(--sans); }
+.bf-slots small { padding:0 6px; background:#181637df; border-left:3px solid; }
+.bf-slots span { position:relative; flex:auto; width:100%; min-height:clamp(74px,13vh,152px); display:grid; place-items:center; }
+.bf-slots img { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; image-rendering:pixelated; filter:drop-shadow(0 4px 0 #0c0e25b3); }
+.bf-slots .empty img { filter:brightness(0) saturate(0) drop-shadow(0 0 2px white); opacity:.73; }
+.bf-slots .empty em { position:relative; font:1000 italic 34px var(--num); text-shadow:2px 3px #070827; }
+.bf-slots b { width:94%; color:#f4efff; background:#141331; border-bottom:3px solid var(--team); transform:skew(-8deg); }
+#bfArena .bf-slots [aria-pressed=true] small,#bfArena .bf-slots [aria-pressed=true] b { background:var(--team); color:#11112d; }
+.bf-select:not([data-mode="0"]) .rival::after { content:"VS"; position:absolute; top:39%; left:-17px; z-index:2; font:1000 italic 23px var(--num); color:#ffe470; text-shadow:1px 2px #d24235,2px 4px #261742; pointer-events:none; }
+.bf-line { display:flex; align-items:center; padding:0 14px; background:#10122ef5; }
+.bf-count { color:var(--coin); font:900 italic 14px var(--num); width:48px; }
+#bfArena [data-bf=clear] { color:#dae0ff; padding:0; width:48px; }
+#bfArena [data-bf=clear]:disabled { opacity:.5; }
+.bf-turn { color:#f7f3ff; font-size:13px; font-weight:800; text-align:center; flex:1; }
+.bf-turn::before { content:"▶"; margin-right:6px; color:var(--cursor); }
+.bf-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:10px 12px 6px; }
+#bfArena .bf-draft .bf-pick { --tile:#9772db; position:relative; isolation:isolate; overflow:hidden; color:white; padding:0; height:clamp(72px,12.2vh,140px);
+  background:repeating-linear-gradient(122deg,#ffeccc15 0 6px,transparent 6px 19px),linear-gradient(145deg,var(--tile),#1b1c45);
+  border:2px solid #64628a; border-radius:2px; box-shadow:2px 2px #06081c; }
+#bfArena .bf-draft .bf-pick:nth-child(2){--tile:#3ba2e8}
+#bfArena .bf-draft .bf-pick:nth-child(3){--tile:#ff985d}
+#bfArena .bf-draft .bf-pick:nth-child(4){--tile:#e14d72}
+#bfArena .bf-draft .bf-pick:nth-child(5){--tile:#448892}
+#bfArena .bf-draft .bf-pick:nth-child(6){--tile:#855ce3}
+#bfArena .bf-draft .bf-pick[aria-pressed=true] { border-color:var(--team); color:#fff; }
+#bfArena .bf-pick.focused { box-shadow:0 0 0 2px #fff4c5; }
+.bf-pick img { width:125%; height:156%; position:absolute; left:-12%; top:0; object-fit:contain; object-position:center top; image-rendering:pixelated; z-index:-1; }
+.bf-pick i:not(:empty) { position:absolute; top:0; left:0; padding:2px 7px 3px 5px; color:#151634; font:1000 italic 13px var(--num); background:var(--team); clip-path:polygon(0 0,100% 0,81% 100%,0 100%); }
+.bf-pick b { position:absolute; inset:auto 0 0; background:linear-gradient(transparent,#100e25e8 44%); padding:10px 0 3px; font:900 13px/16px var(--sans); text-shadow:0 1px 2px #07081f; }
+.bf-pick small { position:absolute; right:4px; top:1px; font:900 italic 12px var(--num); color:#fff; text-shadow:1px 1px #15152f; }
+.bf-detail { margin:4px 12px; min-height:76px; padding:8px 10px; font-size:12px; line-height:20px; color:#cbd5f2; border-left:3px solid #9393ce; background:#202345; }
+.bf-detail.intro::before { content:"比赛规则"; font-weight:900; color:var(--coin); margin-right:8px; }
+.bf-detail b {color:#fff; font-size:14px}
+.bf-detail strong {color:#80f9da}
+.bf-submit { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:8px 12px; background:#0f112b; margin-top:auto; position:sticky; bottom:0; z-index:3; }
+.bf-submit small { grid-column:1/-1; text-align:center; color:#b6b9db; font-size:11px; }
+#bfArena .bf-submit button,#bfArena .bf-result button { min-height:46px; background:#85f6dd; border-radius:3px; color:#161832; font-size:15px; font-weight:900; box-shadow:inset 0 -4px #2cacb2; }
+#bfArena .bf-submit [data-bf=single],#bfArena .bf-result button:last-child { background:var(--coin); box-shadow:inset 0 -4px #ee8537; }
+#bfArena .bf-submit button:disabled { background:#38395c; color:#acb0cc; box-shadow:inset 0 -4px #25274b; }
+.bf-wrap .bf-format { color:var(--coin); font-weight:900; letter-spacing:1px; background:linear-gradient(95deg,transparent,#343269,transparent); }
+.bf-roster section { padding-bottom:10px; }
+.bf-roster i { height:6px; border-radius:0; background:repeating-linear-gradient(90deg,var(--team) 0 7px,#13142e 7px 8px); }
+.bf-stage canvas,.bf-result { border-radius:3px; outline:2px solid #464778; }
+.bf-result h3 { color:var(--coin); font-weight:900; text-shadow:2px 2px #c13a56; }
+#bfArena .bf-result button { min-height:40px; font-size:13px; }
+#bfArena footer button { border-radius:3px; border-bottom:3px solid #4b4d7f; }
+@media(max-height:735px){
+  .bf-select>strong{font-size:22px;padding:6px 0 8px}
+  .bf-slots span{min-height:64px}
+  .bf-options{padding:6px 9px 3px; gap:5px}
+  .bf-detail{margin:3px 9px; line-height:17px; min-height:61px; padding:5px 8px}
+  .bf-submit{padding:5px 9px;gap:4px}
+  .bf-draft .bf-modes button{font-size:12px}
+  #bfArena .bf-draft header{height:43px}
+  .bf-line button[data-bf=clear]{min-height:33px}
 }
-#bfArena .bf-slots button[aria-pressed=true] {
-  border:1px solid var(--team); box-shadow:inset 0 -3px var(--team); background:#33315b;
+@media(max-height:580px){.bf-submit{position:static}}
+@media(prefers-reduced-motion:no-preference){
+  .bf-turn::before { display:inline-block; animation:bfCursor .72s steps(2) infinite alternate; }
+  .bf-slots button[aria-pressed=true] em { animation:bfFloat .65s steps(4) infinite alternate; }
+  .bf-select.ready>strong { animation:bfFinish .24s ease-out; }
 }
-.bf-slots small,.bf-slots b { display:block; font:600 12px/17px var(--sans); }
-.bf-slots span { display:grid; place-items:center; height:clamp(38px,7vh,64px); font-size:24px; }
-.bf-slots img { height:inherit; width:100%; object-fit:contain; image-rendering:pixelated; }
-.bf-slots b { color:#f1efff; }
-.bf-turn { font-size:13px; color:#e2dbff; padding:14px 0 10px; }
-.bf-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-#bfArena .bf-pick {
-  position:relative; display:flex; flex-direction:column; align-items:center; gap:2px;
-  padding:10px 2px 8px; color:#f1f3ff; border-radius:13px; border:1px solid #363b63;
-  background:radial-gradient(ellipse at 50% 43%,#424275,#1e2547 75%);
-}
-#bfArena .bf-pick[aria-pressed=true] { color:#f2f5ff; border-color:var(--team); background:#202d49; }
-#bfArena .bf-pick.focused { box-shadow:inset 0 0 0 1px var(--team); }
-.bf-pick img { width:92%; height:clamp(52px,9vh,96px); object-fit:contain; image-rendering:pixelated; }
-.bf-pick i:not(:empty) {
-  position:absolute; top:0; left:0; color:#10142c; background:var(--team);
-  padding:2px 6px; font:700 10px/14px var(--sans); border-radius:11px 0 8px 0;
-}
-.bf-pick b { font:700 14px/18px var(--sans); }
-.bf-pick small { color:#bbc6e1; font-size:11px; line-height:15px; }
-.bf-detail {
-  margin:13px 0 8px; padding:9px 12px; min-height:78px; color:#cbd2ea;
-  background:#191f3c; border-left:3px solid #897dc4; border-radius:3px 10px 10px 3px;
-  font-size:12px; line-height:20px;
-}
-.bf-detail b { color:#fff; font-size:14px; }
-.bf-detail strong { color:#7eecdd; }
-.bf-submit {
-  display:grid; grid-template-columns:1fr 1fr; gap:7px; padding:10px 0;
-  margin-top:auto; background:#0e1328; position:sticky; bottom:0; z-index:1;
-}
-.bf-submit small { grid-column:1/-1; text-align:center; color:#a5b0d0; font-size:11px; }
-#bfArena .bf-submit button { min-height:46px; background:#333561; color:white; font-size:15px; }
-#bfArena .bf-submit [data-bf=single] { background:#73eddd; color:#11223a; }
-#bfArena .bf-submit button:disabled { background:#272c49; color:#969fba; cursor:default; }
-@media(max-height:750px){
-  .bf-line { padding-top:0; }
-  .bf-turn { padding:8px 0; }
-  .bf-options { gap:6px; }
-  #bfArena .bf-pick { padding:5px 1px; gap:0; }
-  .bf-pick img { height:clamp(43px,7.8vh,58px); }
-  .bf-slots span { height:36px; }
-  #bfArena .bf-slots button { padding:4px 0; }
-  .bf-detail { margin:8px 0 3px; padding:6px 8px; line-height:18px; min-height:66px; }
-  .bf-submit { padding:7px 0; gap:5px; }
-}
-@media(max-height:670px){
-  .bf-draft .bf-line { height:32px; }
-  .bf-line .bf-count { font-size:13px; }
-  .bf-options .bf-pick img { height:44px; }
-  .bf-draft .bf-submit { padding-block:5px; }
-  #bfArena .bf-submit button { min-height:42px; }
-}
-@media(max-height:580px){
-  .bf-submit { position:static; }
-}
+@keyframes bfCursor{to{transform:translateX(-4px)}}
+@keyframes bfFloat{to{transform:translateY(-5px)}}
 #bfArena button:focus-visible { outline:2px solid #ffdf84; }
 @media(max-width:350px), (max-height:700px) {
   #bfArena header { font-size:15px; gap:5px; height:46px; }
@@ -152,3 +162,6 @@
   .bf-pick i:not(:empty){animation:bfRosterIn .16s ease-out}
 }
 @keyframes bfLand{from{transform:translateY(-9px) scale(.965);opacity:.55}}
+#bfArena .bf-result [data-bf=prizes]{display:block;width:max-content;min-width:0;margin:10px auto 0;padding:0 16px;border:1px solid #ffdb7666;color:var(--coin);background:#201e36}
+#bfArena .bf-draft header [data-bf=rewards]{border-left:1px solid #ffffff32;border-radius:0;color:#ffdc83;min-height:24px;padding-left:12px}
+@media(max-width:360px){#bfArena .bf-draft header{gap:4px;padding-inline:8px}#bfArena .bf-draft header b{font-size:14px}#bfArena .bf-draft header button{font-size:12px;padding-inline:5px}#bfArena .bf-draft header button:first-child{font-size:26px;width:30px}}

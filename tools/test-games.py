@@ -14,7 +14,25 @@ def duel(page):
     click('[data-dl=slot][data-i="0"]')
     click('[data-el=anemo]')
     click('[data-dl=pick]')
+    click('[data-dl=deck]')
+    click('[data-dl=preset][data-i="1"]')
+    click('[data-dl=minus][data-k=sk-calendar]')
+    assert page.is_disabled('[data-dl=saveDeck]')
+    click('[data-dl=filter][data-filter=事件]')
+    click('[data-dl=plus][data-k=sk-shell]')
+    click('[data-dl=saveDeck]')
+    assert '自组牌库' in page.inner_text('.dl-deck-link')
     click('[data-dl=start]')
+    assert page.locator('[data-dl=swap]').count()==5
+    click('[data-dl=lead][data-i="1"]')
+    click('[data-dl=swap][data-i="3"]')
+    click('[data-dl=back]')
+    click('[data-dl=resume]')
+    assert page.evaluate('Duel.state().sides[0].active===1')
+    assert page.get_attribute('[data-dl=swap][data-i="3"]','aria-pressed')=='true'
+    click('[data-dl=lead][data-i="0"]')
+    click('[data-dl=begin]')
+    assert page.evaluate('Duel.state().sides.every(p=>p.dice.length===8 && p.hand.length===5 && p.deck.length===15)')
     page.evaluate("""() => {
         const s=Duel.state(), [me,op]=s.sides;
         me.dice=['hydro','anemo','anemo','omni','pyro','pyro','pyro','pyro'];
@@ -39,10 +57,22 @@ def duel(page):
         const op=Duel.state().sides[1];
         return op.chars.every((c,i)=>i===op.active ? c.hp===7 : c.aura==='pyro');
     }""")
+    assert page.evaluate("Duel.state().sides[0].echo.uses===2")
+    click('[data-dl=log]')
+    assert '星灵' in page.inner_text('.dl-help')
+    click('[data-dl=subback]')
+    click('[data-dl=lock][data-i="0"]')
     click('[data-dl=card]')
+    click('[data-dl=play]')
+    assert page.evaluate('Duel.state().sides[0].locks.length===0')
     click('[data-dl=all]')
     assert page.evaluate("Duel.state().sides[0].dice.length===3 && !Duel.state().sides[0].rerollAll")
+    page.evaluate("Duel.state().sides[0].dice[0]='pyro'")
+    click('[data-dl=card]')
+    click('[data-dl=tune][data-i="0"]')
+    assert page.evaluate("Duel.state().sides[0].dice[0]==='anemo' && Duel.state().sides[0].hand.length===0")
     click('[data-dl=end]')
+    assert page.evaluate("Duel.state().sides[0].echo.uses===1 && Duel.state().sides[1].chars[Duel.state().sides[1].active].hp===6")
     page.evaluate("Duel.close()")
     page.wait_for_selector('.duel', state='hidden')
     click('[data-launch=duel]')
@@ -61,6 +91,37 @@ def duel(page):
     assert stat['win'] == stat['flawless'] == stat['bursts'] == 1 and stat['reactions'] >= 1, stat
     page.evaluate("Duel.close()")
     page.wait_for_selector('.duel', state='hidden')
+    # Import an unfinished v1 match, including the old duplicate discard.
+    page.evaluate('''() => {
+        const s=Duel.newGame({seed:17,first:0}), [p,o]=s.sides;
+        p.dice=Array(8).fill('omni');
+        p.hand=['mcp-memory'];
+        p.chars[0].equip={key:'mcp-sqlite',fx:'armor',n:1};
+        p.discard=['mcp-sqlite'];
+        delete p.locks;
+        delete s.turn;
+        delete s.nextFirst;
+        delete s.pool;
+        s.phase='action';
+        s.order=[0,1];
+        s.queue=[];
+        o.dice=Array(8).fill('omni');
+        o.hand=[];
+        const stats=JSON.parse(Native.readFile('duel.json'));
+        stats.game={v:1,seed:s.rng.state(),marks:{},S:s};
+        Native.writeFile('duel.json',JSON.stringify(stats));
+    }''')
+    click('[data-launch=duel]')
+    assert page.evaluate("Duel.state().sides[0].discard.length===0 && Duel.state().turn===0")
+    click('[data-dl=card]')
+    click('[data-dl=play]')
+    assert page.evaluate("Duel.state().turn===0 && Duel.state().sides[0].discard[0]==='mcp-sqlite'")
+    click('[data-dl=switch][data-i="1"]')
+    page.wait_for_function("Duel.state().turn===0 && Duel.state().sides[1].spent>0")
+    assert page.evaluate("Duel.state().sides[0].active===1")
+    page.evaluate("Duel.close()")
+    page.wait_for_selector('.duel',state='hidden')
+    assert page.evaluate("JSON.parse(Native.readFile('duel.json')).game.v===2")
     stats = page.evaluate('Duel.sim(100)')
     assert stats['games'] == 100 and not stats['capped']
     print('Duel picks, rolls, switch, spread, hand, save, simulation OK', stats['avgRounds'])
@@ -104,6 +165,7 @@ def brawl(page):
     click = page.click
     click('[data-launch=brawl]')
     assert not page.locator('#bfArena canvas').count()
+    assert page.locator('.bf-slots .empty').count()==3
     assert page.is_disabled('[data-bf=single]') and page.is_disabled('[data-bf=series]')
     page.evaluate('window.__onBack()')
     assert not page.locator('#bfArena').count()
@@ -114,6 +176,8 @@ def brawl(page):
     click('[data-bf=random]')
     names = page.locator('.bf-slots b').all_text_contents()
     assert names[3] == 'MiniMax' and len(set(names)) == 4
+    assert page.locator('.bf-select.ready').count()==1
+    assert page.evaluate('bfArena.scrollWidth<=innerWidth')
     assert not page.locator('#bfArena canvas').count()
     click('[data-bf=single]')
     assert 'MiniMax' in page.inner_text('.bf-roster section:last-child')

@@ -212,7 +212,7 @@
     }
     return s;
   })();
-  function save() { C.store.set(STORE, S); dropMemApi(); }
+  function save() { var ok = C.store.set(STORE, S); dropMemApi(); return ok; }
 
   // ---------- 细节打磨：音效 / 演出桥 / 星辰 / 保底 / 收藏 ----------
   // game-sound.js、game-polish.js 都在 game.js 之后加载，所以一律在运行时取，调用全部 try/catch 包住：
@@ -646,7 +646,7 @@
     });
     dropMemApi();
     memList(false).forEach(function (a) { if (a.done) S.earned[a.id] = 1; });
-    save();
+    if (save() && w.RewardCenter) w.RewardCenter.sync('pack');
     return { cards: cards, ups: ups, gained: gained, fresh: fresh, sd: sd, sdTotal: sdTotal };
   }
   // 登录日登记：只在真正开包或进页面时调用，保留最近 30 天
@@ -684,22 +684,6 @@
     add('col-', cols, '收集', Object.keys(S.collected).length, function(n){return '收集 ' + n + ' 个不同模型';});
     return list;
   }
-  // 本次会话里刚领掉的里程碑档位：里程碑是「叠加替换」的，领完那一档就从 achievements() 里消失、
-  // 直接换成下一档，奖励页上会看不出「我刚领到了」。这里留一份快照，奖励页把它补成一行「已领取」。
-  var msRecent = [];
-  function claimAch(id) {
-    if (id && id.indexOf('mem-') === 0) { claimMem(id); return; }
-    var a = achievements().filter(function (x) { return x.id === id; })[0];
-    if (!a || S.ach[id] || a.have < a.need) return;
-    S.ach[id] = 1;
-    msRecent = msRecent.filter(function (x) { return x.id !== id; });
-    msRecent.unshift({ id: a.id, group: a.group, name: a.name, need: a.need, give: a.give });
-    if (msRecent.length > 6) msRecent = msRecent.slice(0, 6);
-    grant(a.give); save();
-    toastFn('领取成就奖励：' + giveText(a.give));
-    rerender();
-  }
-
   // ---------- 纪念成就（v1.1.5：定义表在 game-ach.js，状态存在 S.ach / S.skinsUsed / S.days） ----------
   var MEM = w.GAME_ACH || null;
   var memApi = null;
@@ -774,13 +758,6 @@
     });
     return out;
   }
-  function claimMem(id) {
-    var a = memList(false).filter(function (x) { return x.id === id; })[0];
-    if (!a || !a.done) return;
-    S.ach[id] = 1; grant(a.give); save();
-    toastFn('成就「' + a.name + '」达成：' + giveText(a.give));
-    rerender();
-  }
   // 换皮肤时登记（openDetail 里的 data-skin 分支调用）
   function noteSkin(key) { if (!S.skinsUsed) S.skinsUsed = {}; S.skinsUsed[key] = 1; }
 
@@ -808,9 +785,6 @@
     var wn = S.week.k === wk ? S.week.n : 0, mn = S.month.k === mk ? S.month.n : 0;
     rows.push({ id: 'week-' + wk, group: '周', name: '本周开包 10 次', sub: '本周 ' + Math.min(wn, 10) + ' / 10', ok: wn >= 10, give: { sr: 1 } });
     rows.push({ id: 'month-' + mk, group: '月', name: '本月开包 30 次', sub: '本月 ' + Math.min(mn, 30) + ' / 30', ok: mn >= 30, give: { ssr: 1 } });
-    fixedRewards().forEach(function (f) {
-      rows.push({ id: f.id, group: '固定成就', name: f.name, sub: f.sub || (f.ok ? '已达成' : '未达成'), ok: f.ok, give: f.give });
-    });
     return rows;
   }
   function claimReward(id) {
@@ -886,6 +860,8 @@
     if (cd) cd.textContent = S.timePending >= PEND_CAP ? '已攒满' : '下一份 ' + fmt(PERIOD - S.timeAcc);
     var pe = document.getElementById('gpPend');
     if (pe) pe.textContent = String(S.timePending);
+    var claim = document.querySelector('.gp-supply [data-timeclaim]');
+    if (claim) claim.disabled = !S.timePending;
   }
 
   // ---------- 卡图（占位：厂家 logo；替换时放 web/assets/cards/<slug>.webp） ----------
@@ -2199,12 +2175,11 @@
   var seg = 'pack', fromLibrary = false;
   var standalone = false; // 从「我的」直达图鉴页：无 seg 栏，返回回「我的」
   var page = null;
-  function segHtml(books) {
-    var achN = books.reduce(function(n,b){return n+b.ready;},0);
+  function segHtml() {
+    var achN = rewardBook('pack').ready;
     var rwN = (S.timePending > 0 ? 1 : 0) + (S.lvGift > 0 ? 1 : 0) +
-      rewardRows().filter(function (r) { return r.ok && !S.got[r.id]; }).length +
-      msRows().filter(function (x) { return x.done && !x.claimed; }).length;
-    var items = [['pack', '卡包', 0], ['book', '图鉴', 0], ['ach', '成就', achN], ['reward', '奖励', rwN]];
+      rewardRows().filter(function (r) { return r.ok && !S.got[r.id]; }).length;
+    var items = [['pack', '卡包', 0], ['book', '图鉴', 0], ['ach', '成就', achN], ['reward', '补给', rwN]];
     return '<div class="seg-wrap gp-sections"><div class="gp-play"><button data-hall>‹ 游戏</button></div><div class="seg">' + items.map(function (it) {
       var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
@@ -2309,20 +2284,8 @@
   }
 
   // ---------- 奖杯册 ----------
-  var achGroup = null, trophyFilter = 'all', trophyCategory = '';
   var T = w.GameTrophies;
   var MS_ICON = { '抽卡': 'card', '开包': 'pack', '收集': 'book' };
-  // 可叠加里程碑补齐 achRow 需要的字段（icon / desc / rar / done / claimed）。
-  // achievements() 按「叠加替换」每类只出下一个未领的档位，正常情况下不会出已领取行；
-  // claimed 仍然读 S.ach[id]，奖励页和成就页共用这一份判定，别再写死 false。
-  function msRows() {
-    return achievements().map(function (a) {
-      var need = Math.max(1, a.need);
-      var claimed = !!S.ach[a.id];
-      return { id: a.id, group: a.group, name: a.name, desc: '', icon: MS_ICON[a.group] || 'flag', rar: 'R',
-        give: a.give, have: Math.min(a.have, need), need: need, done: a.have >= need, claimed: claimed };
-    });
-  }
   function recordBrawl(mode, picks, series, boss) {
     var st = S.brawlStats;
     st.rounds = (st.rounds || 0) + 1;
@@ -2334,7 +2297,7 @@
     st.picks = st.picks || {};
     st.modes[mode] = 1;
     picks.forEach(function(id){ st.picks[id] = 1; });
-    save();
+    if (save() && w.RewardCenter) w.RewardCenter.sync('brawl');
   }
   function trophyBook(game) {
     var rows;
@@ -2355,26 +2318,26 @@
     }
     return T.build(game, rows, S.ach, S.earned);
   }
-  function trophyBooks() {
-    var books = T.games.map(trophyBook), changed = false;
-    books.forEach(function(book){
-      book.rows.forEach(function(row){
-        if (row.done && !row.claimed && !S.earned[row.id]) {
-          S.earned[row.id] = 1;
-          changed = true;
-        }
-      });
-    });
-    if (changed) save();
-    return books;
-  }
-  function showTrophyView(kind) {
-    T.motion(page, kind, function(){rerender();page.scrollTop=0;});
-  }
-  function claimTrophies(gameId, id, source) {
-    if (seg !== 'ach' || achGroup !== gameId) return;
+  function rewardBook(gameId) {
     var game = T.games.find(function(g){return g.id === gameId;});
     if (!game) return;
+    var book = trophyBook(game), changed = false;
+    book.rows.forEach(function(row){
+      if (row.done && !row.claimed && !S.earned[row.id]) {
+        S.earned[row.id] = 1;
+        changed = true;
+      }
+    });
+    if (changed) save();
+    return book;
+  }
+  function takeRewards(gameId, id) {
+    var game = T.games.find(function(g){return g.id === gameId;});
+    if (!game) return;
+    var old = {ach:S.ach, got:S.got, packs:S.packs};
+    S.ach = Object.assign({}, S.ach);
+    S.got = Object.assign({}, S.got);
+    S.packs = w.Game.packCounts();
     var count = 0, gained = {basic:0,sr:0,ssr:0,ur:0,v:{}};
     // 领取本身也可能达成「第一份奖励」并解锁白金，按本游戏重新计算至无可领项。
     do {
@@ -2388,32 +2351,14 @@
         count++;
       });
     } while (!id && pending.length);
-    if (!count) return;
-    grant(gained); save(); sfx('claim');
-    toastFn(game.name + ' · 已领取 ' + count + ' 项　' + giveText(gained));
-    T.motion(page, 'claim', rerender, gained, source);
-  }
-  function achPage(books) {
-    var book = books.find(function(b){return b.game.id === achGroup;});
-    if (!book) return T.overview(books);
-    var html = T.detail(book, trophyFilter, trophyCategory, giveText, esc);
-    if (achGroup === 'pack' && w.GAME_UI && w.GAME_UI.sparkBars) {
-      var ro = recentOpens(7);
-      html += '<details class="gp-panel"><summary>近 7 天开包 · ' +
-        ro.vals.reduce(function(a,b){return a+b;},0) + ' 次</summary>' + w.GAME_UI.sparkBars(ro.vals,ro.labs) + '</details>';
+    if (!count) { Object.assign(S, old); return; }
+    grant(gained);
+    if (!save()) {
+      Object.assign(S, old);
+      return {error:'游戏存档写入失败，请重试'};
     }
-    return html;
-  }
-  function plainAchRow(a) {
-    var claimed = !!a.claimed, done = !!a.done;
-    var p = Math.min(100, Math.round(Math.min(a.have, a.need) / Math.max(1, a.need) * 100));
-    var tail = claimed ? '<span class="gp-done">已领取</span>'
-      : (done ? '<button class="btn sm main gp-claim" data-ach="' + a.id + '">领取</button>'
-        : '<span class="gp-lock">' + Math.min(a.have, a.need) + ' / ' + a.need + '</span>');
-    return '<div class="gp-row' + (claimed ? ' is-claimed' : (done ? ' is-done' : ' is-locked')) +
-      '"><div class="gp-row-mid"><b>' + esc(a.name) + '</b>' +
-      '<div class="gp-bar-s"><i style="width:' + p + '%"></i></div>' +
-      '<small>' + Math.min(a.have, a.need) + ' / ' + a.need + ' · 奖励 ' + esc(giveText(a.give)) + '</small></div>' + tail + '</div>';
+    sfx('claim');
+    return {count:count, gained:gained, text:giveText(gained)};
   }
   function secHdHtml(title, iconName, pill) {
     var U = w.GAME_UI;
@@ -2423,69 +2368,21 @@
   }
 
   function rewardPage() {
-    var U = w.GAME_UI, rows = rewardRows(), html = '', last = '';
-    var claimable = rows.filter(function (r) { return r.ok && !S.got[r.id]; }).length;
-    var pend = S.timePending;
-    html += '<p class="gp-hint">这里只放<b>周期性与可叠加</b>的奖励：每 5 分钟一份的冷却包、每日 / 每周 / 每月开包、升级礼包。'
-      + (pend > 0 ? '现在有 <b>' + pend + '</b> 个冷却包可以领。' : '冷却包每 5 分钟攒一份，最多攒 ' + PEND_CAP + ' 个。') + '</p>';
-    html += '<div class="gp-row ' + (S.timePending > 0 ? 'is-done' : 'is-locked') + '"><div class="gp-row-mid"><b>5 分钟奖励</b><small>待领取 <b id="gpPend">' + S.timePending + '</b> 个（最多 ' + PEND_CAP + ' 个）· <span id="gpTimeCd">' +
-      (S.timePending >= PEND_CAP ? '已攒满' : '下一份 ' + fmt(PERIOD - S.timeAcc)) + '</span></small></div>' +
-      (S.timePending > 0 ? '<button class="btn sm main gp-claim" data-timeclaim="1">领取</button>' : '<span class="gp-lock">等待中</span>') + '</div>';
-    // 「固定成就」是一次性的，三列排布；已领取的排到最后，别占着首屏。
-    // GAME_UI.rewardCard 不在时退回普通行（fixedIds 留空，走下面 else 分支）
-    var fixed = rows.filter(function (r) { return r.group === '固定成就'; });
-    var fixedIds = {};
-    var fixedHtml = '';
-    if (U && U.rewardCard) {
-      fixed.forEach(function (r) { fixedIds[r.id] = 1; });
-      fixed = (U.sortCards ? U.sortCards(fixed, function (r) { return !!S.got[r.id]; }) : fixed);
-      fixed.forEach(function (r) {
-        fixedHtml += U.rewardCard({ id: r.id, group: r.group, name: r.name, sub: r.sub || '', ok: r.ok, give: r.give, claimed: !!S.got[r.id] });
-      });
-    }
-    rows.forEach(function (r) {
-      if (fixedIds[r.id]) {
-        if (r.group !== last) {
-          last = r.group;
-          // 一次性成就奖励：语义上和「成就」页是一类，放在本页最底下并明确标注，不和周期性奖励混排
-          html += secHdHtml('一次性成就奖励', 'trophy', '');
-          html += '<p class="gp-hint gp-hint-sub">这些是成就页里「固定成就」的奖励，达成后在成就页也能看到同一条。</p>';
-          html += '<div class="gp-achgrid">' + fixedHtml + '</div>';
-        }
-        return;
-      }
-      if (r.group !== last) {
-        last = r.group;
-        // 胶囊只数「本组」里还能领的条数 —— 原来用全页 claimable，等级/日/周/月四个分组会显示同一个数字
-        var gClaim = rows.filter(function (x) { return x.group === r.group && x.ok && !S.got[x.id]; }).length;
-        html += secHdHtml(r.group, r.group === '等级' ? 'star' : r.group === '日' ? 'sun' : r.group === '周' ? 'calendar' : r.group === '月' ? 'moon' : 'trophy', gClaim ? String(gClaim) : '');
-      }
-      var claimed = !!S.got[r.id];
-      // 等级 / 日 / 周 / 月是可叠加或周期性的，保持一排一个
-      if (U && U.rewardRow) {
-        html += U.rewardRow({ id: r.id, group: r.group, name: r.name, sub: r.sub || '', ok: r.ok, give: r.give, claimed: claimed }, { giveText: giveText });
-      } else {
-        html += '<div class="gp-row"><div class="gp-row-mid"><b>' + esc(r.name) + '</b><small>' + esc(r.sub || '') + ' · 奖励 ' + esc(giveText(r.give)) + '</small></div>' +
-          (claimed ? '<span class="gp-done">已领取</span>' : r.ok ? '<button class="btn sm main gp-claim" data-rw="' + esc(r.id) + '">领取</button>' : '<span class="gp-lock">未达成</span>') + '</div>';
-      }
+    var U = w.GAME_UI, rows = rewardRows(), pend = S.timePending;
+    var html = '<section class="gp-supply"><div><small>每 5 分钟补充 1 包</small><b>基础卡包 <span id="gpPend">' + pend +
+      '</span> / ' + PEND_CAP + '</b><small id="gpTimeCd">' +
+      (pend >= PEND_CAP ? '已攒满' : '下一份 ' + fmt(PERIOD - S.timeAcc)) + '</small></div>' +
+      '<button class="btn sm" data-timeclaim ' + (pend ? '' : 'disabled') + '>领取</button></section>';
+    if (S.lvGift) html += '<div class="gp-row is-done"><div class="gp-row-mid"><b>升级礼包 ×' + S.lvGift +
+      '</b><small>基础卡包 ×' + (S.lvGift * LV_GIFT_BASIC) + '</small></div><button class="btn sm main" data-lvgift>领取</button></div>';
+    html += secHdHtml('等级与周期补给', 'calendar', '');
+    rows.forEach(function(r) {
+      html += U.rewardRow(Object.assign({},r,{claimed:!!S.got[r.id]}),{giveText:giveText});
     });
-    // 奖励页每类只出下一个未领的档位，领完自动换下一档。
-    // 本次会话刚领掉的那一档（achievements() 里已经没有它了）补一行「已领取」，点完能看见结果。
-    var ms = msRows();
-    var msLive = {};
-    ms.forEach(function (x) { msLive[x.id] = 1; });
-    var msAll = ms.concat(msRecent.filter(function (x) { return S.ach[x.id] && !msLive[x.id]; }).map(function (x) {
-      return { id: x.id, group: x.group, name: x.name, desc: '', icon: MS_ICON[x.group] || 'flag', rar: 'R',
-        give: x.give, have: x.need, need: x.need, done: true, claimed: true };
-    }));
-    if (msAll.length) {
-      var msClaim = ms.filter(function (x) { return x.done && !x.claimed; }).length;
-      html += secHdHtml('里程碑', 'flag', msClaim ? String(msClaim) : '');
-      html += '<p class="gp-hint gp-hint-sub">可叠加的里程碑：每类只显示下一个未领的档位，领完自动换下一档。</p>';
-      msAll = (U && U.sortAch) ? U.sortAch(msAll) : msAll;
-      for (var mi = 0; mi < msAll.length; mi++) {
-        html += (U && U.achRow) ? U.achRow(msAll[mi], { giveText: giveText }) : plainAchRow(msAll[mi]);
-      }
+    if (U.sparkBars) {
+      var ro = recentOpens(7);
+      html += '<details class="gp-panel"><summary>近 7 天开包 · ' +
+        ro.vals.reduce(function(a,b){return a+b;},0) + ' 次</summary>' + U.sparkBars(ro.vals,ro.labs) + '</details>';
     }
     // 星辰商店入口：重复卡折成的星辰在这里换卡包
     html += secHdHtml('星辰商店', 'star', String(S.stardust || 0));
@@ -2716,6 +2613,7 @@
         }
         var f = fresh(), legacy = obj.brawlStats === undefined;
         Object.keys(f).forEach(function (k) { if (obj[k] === undefined) obj[k] = f[k]; });
+        if (w.RewardCenter) w.RewardCenter.sync('pack');
         if (legacy) preserveOtherGames(obj);
         obj.packs = Object.assign({}, f.packs, obj.packs || {});
         obj.packs.v = obj.packs.v || {};
@@ -2725,7 +2623,6 @@
         var cur2 = C.store.get(STORE, null) || obj;
         Object.keys(S).forEach(function (k) { delete S[k]; });
         Object.keys(cur2).forEach(function (k) { S[k] = cur2[k]; });
-        msRecent = [];
         dropMemApi();
         pol('reset');
         rerender();
@@ -2739,6 +2636,9 @@
   function preserveOtherGames(target) {
     target.brawlStats = S.brawlStats;
     ['ach','earned'].forEach(function(field){
+      Object.keys(target[field]).forEach(function(id){
+        if (/^(tycoon|brawl|duel)-/.test(id)) delete target[field][id];
+      });
       Object.keys(S[field]).forEach(function(id){
         if (/^(tycoon|brawl|duel)-/.test(id)) target[field][id] = S[field][id];
       });
@@ -2749,24 +2649,24 @@
     if (!P || !P.openDialog) return;
     P.openDialog({
       cls: 'save', title: '重置抽卡存档',
-      html: '<p class="gp-hint gp-hint-sub">清空卡包、图鉴、抽卡成就、星辰和保底进度。其他游戏的战绩和成就记录会保留。' +
+      html: '<p class="gp-hint gp-hint-sub">清空卡包、图鉴、抽卡成就、星辰和保底进度。其他游戏的战绩、游戏奖励、成就徽章与称号会保留。' +
         '<b>设置和密钥不受影响。</b></p>' +
         '<p class="gp-save-msg" id="gpSaveMsg"></p>',
       ok: '确认重置', cancel: '取消',
       onOk: function () {
         var f = fresh();
+        if (w.RewardCenter) w.RewardCenter.sync('pack');
         preserveOtherGames(f);
         // 内存里的状态一起换掉：逐字段覆盖（外部拿到的 S 引用不会失效）
         Object.keys(S).forEach(function (k) { delete S[k]; });
         Object.keys(f).forEach(function (k) { S[k] = f[k]; });
-        msRecent = [];
         save();
         clearOpenTimers();
         clearFxDom();   // 升级横幅 / 经验条定时器：重置存档一并清光
         closeDetail();
         closeOverlay();
         stopGest(); stopReel(null); resetTear();
-        busy = false; pendingFx = null; achGroup = null; standalone = false;
+        busy = false; pendingFx = null; standalone = false;
         cur = { type: 'basic', vendor: null };
         pol('reset');
         rerender();
@@ -3040,6 +2940,7 @@
   function viewGame() {
     if (seg === 'library') {
       w.GameLibrary.show(page, function (target) {
+        if (target === 'ach') return w.RewardCenter.open();
         if (target === 'brawl') return w.Brawl.open();
         if (target === 'duel') return w.Duel.open();
         if (target === 'tycoon') return w.Tycoon.open();
@@ -3060,20 +2961,17 @@
     var keepTop = page.scrollTop || 0;
     var shelf0 = page.querySelector('.gp-shelf');
     var keepLeft = shelf0 ? shelf0.scrollLeft : 0;
-    var books = standalone && seg !== 'ach' ? [] : trophyBooks();
-    var body = seg === 'pack' ? packPage() : seg === 'book' ? bookPage() : seg === 'ach' ? achPage(books) : rewardPage();
+    var body = seg === 'pack' ? packPage() : seg === 'book' ? bookPage() : rewardPage();
+    // 后台数据到达会重绘卡包页，未到期的升等级提示仍按原计时展示。
+    var activeNotice = !pendingFx && seg === 'pack' && page.querySelector('#gpLvUp');
     var packView = seg === 'pack' && !standalone;
     // 进场动画（view-in / tile-in）每个 seg 只播一次：viewGame 会被后台数据到达反复触发，
     // 每次重建都重播的话图鉴格子会一直闪。参考站用 .home-entered 同样的办法防重播。
     var seen = !!enteredSeg[seg];
-    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (standalone ? '' : segHtml(books)) + body + '</div>';
+    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (standalone ? '' : segHtml()) + body + '</div>';
     enteredSeg[seg] = true;
     page.onclick = onClick;
     if (keepTop > 0) page.scrollTop = keepTop;
-    if (seg === 'ach' && achGroup === 'pack' && trophyCategory) {
-      var selected = page.querySelector('.tr-cats [aria-pressed=true]');
-      if (selected) selected.parentNode.scrollLeft = selected.offsetLeft - 10;
-    }
     var shelf1 = page.querySelector('.gp-shelf');
     if (shelf1 && keepLeft > 0) shelf1.scrollLeft = keepLeft;
     // 渐隐跟着实际可滚状态走：节点每次重建都换新，监听不会重复挂
@@ -3082,6 +2980,8 @@
     markFirstClaim();
     if (seg === 'pack') {
       bindPack();
+      var noticeSlot = activeNotice && page.querySelector('.gp-hud .gp-bar-wrap');
+      if (noticeSlot) noticeSlot.appendChild(activeNotice);
       var pouch=$('#gpPack');
       if(pouch&&(returning||arriving))pouch.classList.add(returning?'foil-return':'foil-enter');
       fitPack();
@@ -3121,7 +3021,7 @@
     if (t.closest('[data-duel-start]')) { if (w.Duel && w.Duel.open) w.Duel.open(); return; }
     if (t.closest('[data-tycoon]')) { sfx('nav'); if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); return; }
     if (t.closest('[data-hall]')) { deps.go('game', 'library'); return; }
-    var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
+    var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); if (sg.dataset.seg === 'ach') return w.RewardCenter.openGame('pack',rerender); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
     // 图鉴筛选：只重绘本段，保留滚动位置
     var bf = t.closest('[data-bf]');
     if (bf) {
@@ -3199,22 +3099,6 @@
       return;
     }
     if (t.closest('[data-lvgift]')) { sfx('claim'); claimLvGift(); return; }
-    var take = t.closest('[data-take-game]');
-    if (take) { claimTrophies(take.dataset.takeGame, null, take); return; }
-    var single = t.closest('[data-trophy]');
-    if (single) { claimTrophies(achGroup, single.dataset.trophy, single); return; }
-    var filter = t.closest('[data-tfilter]'), category = t.closest('[data-tcat]');
-    if (filter || category) {
-      if (filter) trophyFilter = filter.dataset.tfilter;
-      else trophyCategory = category.dataset.tcat;
-      showTrophyView('filter');
-      return;
-    }
-    var ag = t.closest('[data-achg]');
-    if (ag) { trophyFilter = 'all'; trophyCategory = ''; achGroup = ag.getAttribute('data-achg'); showTrophyView('open'); return; }
-    if (t.closest('[data-achback]')) { achGroup = null; showTrophyView('back'); return; }
-    var ac = t.closest('[data-ach]'); if (ac) { sfx('claim'); claimAch(ac.getAttribute('data-ach')); return; }
-    var mc = t.closest('[data-mem]'); if (mc) { sfx('claim'); claimMem(mc.getAttribute('data-mem')); return; }
     var rw = t.closest('[data-rw]'); if (rw) { sfx('claim'); claimReward(rw.getAttribute('data-rw')); return; }
     if (t.closest('[data-timeclaim]')) { sfx('claim'); claimTime(); return; }
   }
@@ -3233,7 +3117,7 @@
   }
   try { document.addEventListener('keydown', onEscKey); } catch (e4) { /* 静默 */ }
 
-  // 后退键：先关开包演出；成就下钻先退回游戏列表；图鉴独立入口（从「我的」进）返回回「我的」
+  // 成就弹窗由 RewardCenter 处理返回；独立图鉴返回「我的」。
   function handleBack() {
     if(w.Brawl && w.Brawl.back())return true;
     if (document.getElementById('gpDetail')) { closeDetail(); return true; }
@@ -3246,7 +3130,6 @@
       if (resBack) afterOpen(resBack); else rerender();
       return true;
     }
-    if (achGroup) { achGroup = null; showTrophyView('back'); return true; }
     if (standalone) { standalone = false; deps.go && deps.go('mine'); return true; }
     if (fromLibrary && seg !== 'library') {
       deps.go('game','library');
@@ -3259,7 +3142,6 @@
   function leave() {
     if(w.Brawl)w.Brawl.close();
     standalone = false;
-    achGroup = null;
     inGame = false;
     clearOpenTimers();                // 退出抽卡页：没到点的开包延迟一并作废，别在别的 tab 凭空弹出 #gpOv
     // 按住蓄力 / 封条回弹也是「还没到点的开包」：rAF 在别的页面会继续跑，蓄满那一刻照样把卡包开掉、
@@ -3304,16 +3186,15 @@
     if (s === 'library') { seg = 'library'; standalone = false; inGame = false; return; }
     inGame = true;
     enteredSeg = {};   // 重新进抽卡页：进场动画再播一次
-    if (['pack', 'book', 'ach', 'reward'].indexOf(s) >= 0) seg = s;
+    if (['pack', 'book', 'reward'].indexOf(s) >= 0) seg = s;
     else if (seg === 'library') seg = 'pack';
     standalone = !!stand;
-    achGroup = null;   // 每次进入都回到游戏列表
     ensureNotifyPerm();
     ensureMedia();
   }
   function setSeg(s) {
-    if (['pack', 'book', 'ach', 'reward'].indexOf(s) < 0) return;
-    if (s !== seg) { achGroup = null; clearFxDom(); }
+    if (['pack', 'book', 'reward'].indexOf(s) < 0) return;
+    if (s !== seg) { clearFxDom(); }
     seg = s;
   }
 
@@ -3345,11 +3226,8 @@
     rewardRows().forEach(function (r) {
       if (r.ok && !S.got[r.id]) list.push({ kind: 'rw', id: r.id, name: r.name, giveText: giveText(r.give) });
     });
-    achievements().forEach(function (a) {
-      if (!S.ach[a.id] && a.have >= a.need) list.push({ kind: 'ach', id: a.id, name: a.name, giveText: giveText(a.give) });
-    });
-    memList(false).forEach(function (m) {
-      if (m.done) list.push({ kind: 'mem', id: m.id, name: '成就·' + m.name, giveText: giveText(m.give) });
+    trophyBook(T.games.find(function(g){return g.id==='pack';})).rows.forEach(function(r){
+      if (r.status==='ready') list.push({kind:'ach',id:r.id,name:r.name,giveText:giveText(r.give)});
     });
     return {
       totalCount: list.length,
@@ -3387,22 +3265,17 @@
           S.got[r.id] = 1; grant(r.give); addGive(gained, r.give); count++; progressed = true;
         }
       });
-      achievements().forEach(function (a) {
-        if (!S.ach[a.id] && a.have >= a.need) {
-          S.ach[a.id] = 1; grant(a.give); addGive(gained, a.give); count++; progressed = true;
-        }
-      });
     }
-    memList(false).forEach(function (m) {
-      if (m.done && !S.ach[m.id]) {
-        S.ach[m.id] = 1; grant(m.give); addGive(gained, m.give); count++;
-      }
-    });
-    if (count > 0) {
+    // 商业街的抽卡总控台也走抽卡单游戏领取逻辑，保留所有旧档标记。
+    var rewards = takeRewards('pack');
+    if (rewards && rewards.count) {
+      addGive(gained,rewards.gained);
+      count += rewards.count;
+    } else if (count > 0) {
       save();
       sfx('claim');
-      if (inGame) rerender();
     }
+    if (count && inGame) rerender();
     return { count: count, gained: gained, text: giveText(gained) || '暂无新卡包' };
   }
 
@@ -3443,7 +3316,9 @@
     };
   }
 
-  w.Game = { recordBrawl: recordBrawl, registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
+  w.Game = { rewardBook:rewardBook, takeRewards:takeRewards, giveText:giveText,
+    brawlStats:function(){return JSON.parse(JSON.stringify(S.brawlStats));},
+    recordBrawl: recordBrawl, registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
     catalog: catalog, pxFamily: pxFamily, guideFamily: guideFamily, pxUrl: pxUrl, pxCard: pxCard, pxSkins: pxSkins,
     noScroll: function () { return seg === 'pack' && !standalone; },
     collectedMap: function () { return Object.assign({}, S.collected); },

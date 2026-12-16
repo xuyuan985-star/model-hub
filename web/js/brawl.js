@@ -95,32 +95,7 @@
     }
     c.restore();
   }
-  function skillFx(e,u,ink){
-    var x=e.from[0],y=e.from[1],tx=e.to[0],ty=e.to[1];
-    var spec=match.all[e.actor].skills[0].spec;
-    c.globalAlpha=1-u;
-    var effect=spec.effects[0];
-    if(effect.kind==='burst'){
-      ring(tx,ty,12+effect.radius*u,ink,4*(1-u));
-      ring(tx,ty,6+effect.radius*u,'#fff',1);
-    }else if(effect.kind==='dash'){
-      for(var j=-1;j<=1;j++)line(x,y+j*11,tx,ty+j*2,j?'#eeeeff':ink,j?1:6);
-    }else{
-      line(x,y,tx,ty,ink,5);line(x,y,tx,ty,'white',1);
-      if(effect.kind==='shield')ring(x,y,12+22*u,'#93ecff',4);
-      if(effect.stun){
-        for(var k=0;k<3;k++)ring(tx,ty,5+12*k+15*u,'#e6afff',2);
-      }
-      if(spec.effects.some(function(f){return f.kind==='heal';})){
-        line(x-10,y,x+10,y,'#72ffae',5);line(x,y-10,x,y+10,'#72ffae',5);
-      }
-    }
-    for(var i=0;i<9;i++){
-      var a=i*Math.PI/4.5;
-      c.fillStyle=i%2?ink:'#ffeebb';
-      c.fillRect(tx+Math.sin(a)*(16+u*40),ty+Math.cos(a)*(16+u*40),3,3);
-    }
-  }
+  var actions=w.BrawlMotion;
   function paint(){
     var now=match.time;
     c.drawImage(background,0,0,360,360);
@@ -131,8 +106,8 @@
     match.events.forEach(function(e){
       var u=now-e.at,ink=color(match.all[e.actor]);
       if(motion.matches)return;
-      if(e.kind==='skill'&&u<.42)skillFx(e,u/.42,ink);
-      else if((e.kind==='hit'||e.kind==='crit')&&u<.21)drawHit(e,u,ink);
+      if(e.kind==='skill'&&u<.72)actions.cast(c,e,u);
+      else if(!e.skill&&(e.kind==='hit'||e.kind==='crit')&&u<.21)drawHit(e,u,ink);
       else if(e.kind==='out')drawExit(e,u,color(match.all[e.target]));
       c.globalAlpha=1;
     });
@@ -151,27 +126,32 @@
       if(a.shield)ring(x,y-1,r+3,'#9ae8ff',2);
       if(a.boss)label('擂主',x,Math.max(14,y-39),'#ffca70',11);
       if(img.complete&&img.naturalWidth){
-        var scale=2*r/Math.max(img.naturalWidth,img.naturalHeight);
-        var width=Math.round(img.naturalWidth*scale),height=Math.round(img.naturalHeight*scale);
-        var stride=motion.matches?0:Math.min(1,Math.hypot(a.vx,a.vy)/85);
-        var hop=Math.abs(Math.sin(now*10+a.i))*3.2*stride;
-        var impact=motion.matches?0:Math.max(0,(a.flash-now)/.14);
-        c.save();c.imageSmoothingEnabled=false;
-        c.translate(Math.round(x),Math.round(y+19-hop));
-        c.rotate(Math.max(-.13,Math.min(.13,a.vx*.00085))*stride);
-        c.scale(1+.08*impact,1-.1*impact);
-        c.drawImage(img,-Math.round(width/2),-height,width,height);
-        c.restore();
+        if(motion.matches)c.drawImage(img,x-r,y+19-2*r,2*r,2*r);
+        else actions.fighter(c,match,a,img);
       }else label(a.name,x,y,ink,11);
       if(a.flash>now)ring(x,y,r,'#fff',1.6);
-      if(a.stun>now)label('✦',x,y-15,'#ffd779',15);
+      if(motion.matches&&a.stun>now)label('✦',x,y-15,'#ffd779',15);
+      if(!motion.matches)actions.status(c,a,now);
       c.fillStyle='#08142a';c.fillRect(x-23,y+20,46,6);c.fillStyle=ink;c.fillRect(x-22,y+21,44*a.hp/a.max,4);
     });
-    match.events.forEach(function(e){
+    // 同帧触发护盾、伤害、技能名时，先保留技能名，再寻找不重叠的飘字位置。
+    var occupied=[];
+    if(!motion.matches)match.events.forEach(function(e){
+      if(e.kind==='hit'||e.kind==='crit'||e.kind==='buff')actions.response(c,match,e,now-e.at);
+    });
+    match.events.slice().reverse().sort(function(a,b){return Number(b.kind==='skill')-Number(a.kind==='skill');}).forEach(function(e){
       var u=now-e.at,skill=e.kind==='skill',pos=skill?e.from:e.to;
+      var half=Math.min(51,6+e.label.length*5.5),x=Math.max(half,Math.min(360-half,pos[0]+(skill?-7:6)));
+      var y=Math.max(15,pos[1]-(skill?38:28)-(motion.matches?0:u*27));
+      var base=y,offset=0;
+      while(offset<8&&occupied.some(function(box){return Math.abs(box.x-x)<box.w+half&&Math.abs(box.y-y)<15;})){
+        offset++;
+        y=base-16*offset;
+        if(y<15)y=base+16*(offset-Math.floor((base-15)/16));
+      }
+      occupied.push({x:x,y:y,w:half});
       c.globalAlpha=Math.min(1,(.9-u)*2.5);
-      label(e.label,Math.max(27,Math.min(333,pos[0]+(skill?-7:6))),Math.max(15,pos[1]-(skill?38:19)-(motion.matches?0:u*31)),
-        skill?color(match.all[e.actor]):e.kind==='buff'?'#91ffc7':e.kind==='crit'?'#ffe683':'white',skill?14:12);
+      label(e.label,x,y,skill?color(match.all[e.actor]):e.kind==='buff'?'#91ffc7':e.kind==='crit'?'#ffe683':'white',skill?14:12);
       c.globalAlpha=1;
     });
     if($('.bf-time').textContent!==time(now))$('.bf-time').textContent=time(now);
@@ -258,7 +238,7 @@
     box.innerHTML='<small>'+(replay?'回放':'终局')+' · '+time(match.time)+'</small><h3>'+esc(heading)+'</h3>'+summary+
       match.all.slice().sort(function(a,b){return b.damage-a.damage;}).map(function(a){
         return '<div><b style="color:'+color(a)+'">'+esc(a.name)+'</b><span>伤害 '+a.damage+'　淘汰 '+a.kills+'　技能 '+a.casts+'</span></div>';
-      }).join('')+'<button data-bf="replay">原局回放</button><button data-bf="advance">'+next+'</button>';
+      }).join('')+'<button data-bf="prizes">游戏奖励</button><button data-bf="replay">原局回放</button><button data-bf="advance">'+next+'</button>';
     if(loop)nextAt=performance.now()+4500;
   }
   function schedule(){cancelAnimationFrame(frame);if(root&&match&&!paused&&!d.hidden&&(!match.result||nextAt))frame=requestAnimationFrame(tick);}
@@ -312,7 +292,7 @@
     $('.bf-draft').hidden=false;
     root.scrollTop=0;
     $('.bf-draft header button').setAttribute('aria-label',match?'返回原局':'返回游戏');
-    $('.bf-draft header b').textContent=match?'调整阵容':'斗蛐蛐 · 选人';
+    $('.bf-draft header b').textContent=match?'调整阵容':'电子斗蛐蛐';
     $('.bf-submit small').textContent=match&&!match.result?'重新开赛将结束当前对局':'积分赛固定阵容打三局，每胜一局得一分';
     if(shuffle)randomize();
     else renderDraft();
@@ -349,11 +329,15 @@
     $('.bf-modes').querySelectorAll('button').forEach(function(b,i){b.setAttribute('aria-pressed',i===draftMode);});
     $('[data-bf=random]').textContent=full?'随机换组':count?'随机补齐':'随机组队';
     $('[data-bf=clear]').disabled=!count;
-    $('.bf-count').textContent='上场阵容　'+count+' / '+draft.length;
+    $('.bf-count').textContent=count+' / '+draft.length;
+    var scene=$('.bf-select');
+    scene.dataset.mode=draftMode;
+    scene.classList.toggle('ready',full);
+    scene.style.setProperty('--cursor',colors[format.teams[slot]-1]);
     var slots=$('.bf-slots'),origins={},moves=[];
     var animate=!motion.matches && slots.animate;
     if(animate){
-      slots.querySelectorAll('img').forEach(function(img){
+      slots.querySelectorAll('img[data-id]').forEach(function(img){
         origins[img.dataset.id]=img.getBoundingClientRect();
       });
     }
@@ -368,8 +352,11 @@
       btn.setAttribute('aria-pressed',slot===i);
       btn.querySelector('small').textContent=role(i);
       var spot=btn.querySelector('span'),current=spot.firstElementChild;
-      if(!spec)spot.textContent='＋';
-      else if(!current || Number(current.dataset.id)!==id){
+      btn.classList.toggle('empty',!spec);
+      btn.classList.toggle('rival',i>0 && format.teams[i]!==format.teams[i-1]);
+      if(!spec){
+        spot.innerHTML='<img alt="" src="'+portrait({spec:cfg.fighters[[0,5,2,1][i]]}).src+'"><em>?</em>';
+      }else if(!current || current.dataset.id!==String(id)){
         spot.innerHTML='<img alt="" data-id="'+id+'" src="'+portrait({spec:spec}).src+'">';
         if(animate)moves.push(spot.firstElementChild);
       }
@@ -380,9 +367,11 @@
       btn.setAttribute('aria-pressed',index!==-1);
       btn.classList.toggle('focused',preview===id);
       btn.style.setProperty('--team',index===-1?'#bda8ff':colors[format.teams[index]-1]);
-      btn.querySelector('i').textContent=index===-1?'':role(index);
+      btn.querySelector('i').textContent=index===-1?'':(index===format.boss?'擂主':(index+1)+'P');
     });
-    $('.bf-turn').textContent=full?'点上方位置换人，再点同一选手可撤下':'请为「'+role(slot)+'」选择选手';
+    $('.bf-turn').textContent=full?'阵容就绪 · 点席位换人':'请选择'+role(slot);
+    $('.bf-select strong').textContent=full?'READY !':'PLAYER SELECT';
+    $('.bf-detail').classList.toggle('intro',preview==null);
     $('.bf-detail').innerHTML=preview!=null?skillInfo(cfg.fighters[preview]):
       ['三人各自为战，最后留在擂台的选手获胜。射程不足 100 的选手受到射程外伤害降低 20%。',
        '青红双方一对一交锋，击败对手即可获胜。',
@@ -464,6 +453,12 @@
     }
     if(b.hasAttribute('data-pick')){selectFighter(Number(b.dataset.pick));return;}
     switch(b.dataset.bf){
+      case 'prizes':
+        nextAt=0;schedule();
+        w.RewardCenter.openGame('brawl',function(){
+          if(loop&&match&&match.result){nextAt=performance.now()+4500;schedule();}
+        });break;
+      case 'rewards':w.RewardCenter.openGame('brawl');break;
       case 'back':back();break;
       case 'pause':pause(!paused);break;
       case 'speed':speed=speed===4?1:speed*2;b.textContent=speed+'×';break;
@@ -483,19 +478,19 @@
   function open(){
     if(root)return;
     cfg=w.Core.store.asset('web/seed/brawl.json');
-    if(!cfg||!Engine||!cfg.fighters.every(function(f){return !!w.PX_MODELS[f.model];})){
+    if(!cfg||!Engine||!actions||!cfg.fighters.every(function(f){return !!w.PX_MODELS[f.model];})){
       w.Native.toast('暂时无法载入参赛角色');return;
     }
     root=d.createElement('section');root.id='bfArena';root.setAttribute('aria-label','电子斗蛐蛐');
     root.innerHTML='<section class="bf-draft" aria-label="赛前选人">'+
-      '<header><button data-bf="back">‹</button><b></b><button data-bf="random"></button></header>'+
+      '<header><button data-bf="back">‹</button><b></b><button data-bf="rewards">奖励</button><button data-bf="random"></button></header>'+
       '<nav class="bf-modes" aria-label="比赛模式">'+cfg.modes.map(function(m,i){return '<button data-mode="'+i+'">'+esc(m.name)+'</button>';}).join('')+'</nav>'+
-      '<div class="bf-line"><b class="bf-count"></b><button data-bf="clear">清空</button></div>'+
-      '<div class="bf-slots"></div><div class="bf-turn" aria-live="polite"></div>'+
+      '<div class="bf-select"><strong aria-hidden="true"></strong><div class="bf-slots"></div>'+
+      '<div class="bf-line"><b class="bf-count"></b><div class="bf-turn" aria-live="polite"></div><button data-bf="clear">清空</button></div></div>'+
       '<div class="bf-options">'+cfg.fighters.map(function(spec,id){
         var skill=cfg.skills[spec.skills[0]];
-        return '<button class="bf-pick" data-pick="'+id+'"><i></i><img alt="" src="'+portrait({spec:spec}).src+'">'+
-          '<b>'+esc(spec.name)+'</b><small>'+esc(skill.name)+' · '+skill.cooldown+' 秒</small></button>';
+        return '<button class="bf-pick" data-pick="'+id+'" aria-label="'+esc(spec.name+' · '+skill.name+' '+skill.cooldown+' 秒')+'"><i></i><img alt="" src="'+portrait({spec:spec}).src+'">'+
+          '<b>'+esc(spec.name)+'</b><small>0'+(id+1)+'</small></button>';
       }).join('')+'</div><div class="bf-detail" aria-live="polite"></div>'+
       '<div class="bf-submit"><button data-bf="single">单局开赛</button><button data-bf="series">三局积分赛</button>'+
       '<small>积分赛固定阵容打三局，每胜一局得一分</small></div></section>'+

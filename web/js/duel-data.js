@@ -1,57 +1,4 @@
-/* duel-data.js — 「模型对决」数值表 / 元素表 / 反应表（纯数据：无 DOM、无网络、无依赖）
- *
- * 第 12 条：仿原神「七圣召唤」的对战数值全部从这里来，duel.js 的引擎和界面只读不改。
- * 加载顺序（index.html 由队长接）：duel-data.js → game-skill.js → duel.js
- * 本文件不引用任何其它脚本，可直接在 Node 里 eval 跑模拟器（tools/_duel.cjs 就是这么做的）。
- *
- * ───────────────────────────── 数值预算表 ─────────────────────────────
- * 一、硬规则（照抄七圣召唤）
- *   · 双方各 3 名角色卡，每名 10 点生命；3 名全倒判负。
- *   · 每回合掷 8 颗元素骰（火/水/冰/雷/风/草/岩 + 万能），可重掷 1 次；
- *     先手方第 1 回合只有 5 颗骰（这是本局唯一给先手方的补偿，见「平衡依据」）。
- *   · 行动阶段：双方同时选行动 → 按先手权顺序揭示执行 → 双方都「结束回合」后进入结束阶段。
- *   · 手牌上限 10 张，每回合摸 2 张，起手 5 张。
- *   · 行动消耗骰子；本回合累计消耗 = 行动值，行动值小的一方拿下一回合先手权（相等则本回合后手方拿）。
- *   · 切换角色消耗 1 颗任意骰。
- *
- * 二、技能预算（每颗骰子的伤害价值是整套数值的锚）
- *   ┌──────────┬──────┬───────────┬────────┬────────┬──────────┐
- *   │ 行动     │ 骰耗 │ 构成      │ 伤害   │ 能量   │ 伤害/骰  │
- *   ├──────────┼──────┼───────────┼────────┼────────┼──────────┤
- *   │ 普通攻击 │  3   │ 1 元素+2 任│ 1 物理 │ +1     │ 0.33     │
- *   │ 元素战技 │  4   │ 2 元素+2 任│ 2 元素 │ +1     │ 0.50     │
- *   │ 元素爆发 │  5   │ 3 元素+2 任│ 4 元素 │ 需 3   │ 0.80     │
- *   │ 切换角色 │  1   │ 1 任意    │ —      │ —      │ —        │
- *   └──────────┴──────┴───────────┴────────┴────────┴──────────┘
- *   能量上限 3；爆发打空能量。战技 / 爆发会附着自身元素，物理普攻不附着。
- *
- * 三、反应倍率（照抄七圣召唤，+N 是「本次伤害追加」）
- *   蒸发 +2   融化 +2   超载 +1（击退：对手必须换人）   感电 +1（目标下次行动骰耗 +1）
- *   冻结 +1（目标下次行动被跳过）   扩散 +1（把被扩散的元素洒给对手其余存活角色）
- *   燃烧 +1（目标 2 回合内每回合开始受 1 点伤害）   绽放 +1（草原核：对手另一名随机存活角色受 1 点伤害）
- *   结晶 +1（攻击方当前角色 +1 护盾）   物理：不反应、不清附着   同元素：无反应、附着保留
- *   风 / 岩自身不附着，只能与已有附着反应。
- *
- * 四、卡牌价值表（1 颗骰 ≈ 0.5 价值，事件牌略高因为一次性且占手牌）
- *   1 点伤害（当前目标）0.5   1 点伤害（任意目标）0.6   1 点治疗 0.45   1 点护盾 0.45
- *   摸 1 张牌 0.35            本次攻击 +1 伤害 0.5      骰耗 -1（单次）0.5
- *   对手下次骰耗 +1 0.45      弃对手 1 张手牌 0.5       弃对手 1 张支援/装备 0.8
- *   额外重掷 1 次 0.3         免费切换 1 次 0.5
- *   支援牌耐久：2 费 4 点、3 费 5 点，每回合结束 -1，归零离场（给「SQL Query」这类拆牌留口子）。
- *
- * 五、平衡依据（为什么是这套数）
- *   1) 8 颗骰最多排 2 个战技（4+4）或 战技+普攻（4+3），所以「标准回合」= 2 次行动。
- *   2) 标准回合期望伤害 = 战技 2 + 战技 2 = 4 点；算上反应（期望 +0.5）与卡牌（期望 +0.3），
- *      实际净伤害约 3.5~4 点 / 回合；护盾、治疗、切换会再扣掉一部分。
- *   3) 3 名角色共 30 点生命 → 30 / 3.7 ≈ 8 回合，加上溢出浪费与首回合 5 骰的空转，
- *      落在 8~14 回合区间（实测见 tools/_duel.cjs 的 200 局统计）。
- *   4) 先手方的优势是「同一步里先结算」：先手方打空对手当前角色时，后手方这一步的行动落空。
- *      补偿有两处：首回合只有 5 颗骰（打不出 2 个战技），以及行动值规则（多花骰子就丢下回合先手）。
- *      200 局实测先手胜率目标 45%~55%。
- *   5) 骰面只出「自己队伍里 3 名角色的元素 + 万能」：七圣召唤原规则是 7 种全随机，
- *      但这里 3 名角色就是全部元素来源，全随机会让战技几乎永远凑不齐同色，重掷沦为摆设；
- *      队伍元素互不相同（开战时强制去重）才能凑出反应，这是照抄玩法后的唯一规则改动。
- */
+/* 模型对决 · 数值表。角色、牌库和战术预设在 UI 与离线模拟间共用。 */
 (function (w) {
   'use strict';
 
@@ -133,7 +80,7 @@
   var BUDGET = {
     HP: 10,
     DICE: 8,
-    FIRST_DICE: 5,          // 先手方第 1 回合
+    DECK: 20,
     HAND_MAX: 10,
     DRAW: 2,
     START_HAND: 5,
@@ -148,11 +95,11 @@
     SWITCH: { el: 0, any: 1 }
   };
 
-  /* 元素爆发附带效果（照抄七圣召唤的元素特性，数值按 0.5/骰 折算） */
+  /* 元素爆发附带效果 */
   var BURST_FX = {
     pyro:    { fx: 'splash',  arg: 1, text: '追加 1 点伤害给对手另一名随机存活角色' },
     hydro:   { fx: 'heal',    arg: 2, text: '回复自身 2 点生命' },
-    cryo:    { fx: 'freeze',  arg: 1, text: '目标下次行动被跳过' },
+    cryo:    { fx: 'freeze',  arg: 1, text: '目标冻结，使用行动牌或换人可解除' },
     electro: { fx: 'tax',     arg: 2, text: '对手本回合下次行动骰耗 +2' },
     anemo:   { fx: 'knock',   arg: 1, text: '击退：对手必须切换角色' },
     dendro:  { fx: 'burn',    arg: 2, text: '目标 2 回合内每回合开始受 1 点伤害' },
@@ -238,7 +185,35 @@
   };
   var CARD_KEYS = Object.keys(CARDS);
 
+  // 每组十种牌各两份。自组牌只允许从 CARDS 选取。
+  var PRESETS = [
+    { name:'星火快攻', text:'积攒能量，强化下一击',
+      keys:['sk-codeinterp','sk-shell','sk-filesystem','sk-websearch','sk-docparse','sk-git','sk-imagegen','mcp-memory','mcp-playwright','mcp-seqthink'] },
+    { name:'潮汐轮转', text:'低费换人，连续触发元素反应',
+      keys:['sk-calendar','sk-workflow','sk-git','sk-dataanalysis','sk-websearch','sk-filesystem','mcp-puppeteer','mcp-everart','mcp-brave','mcp-github'] },
+    { name:'磐石守阵', text:'护甲减伤，回复生命并拆除支援',
+      keys:['sk-tts','sk-docparse','sk-sql','sk-computer','sk-websearch','sk-shell','mcp-sqlite','mcp-memory','mcp-filesystem','mcp-fetch'] }
+  ];
+  // 用短标题展示作用，详情保留原工具名。
+  var TITLES={
+    'sk-websearch':'检索补给','sk-codeinterp':'强力编译','sk-browser':'干扰',
+    'sk-computer':'指令阻塞','sk-filesystem':'文件速取','sk-docparse':'整理恢复',
+    'sk-imagegen':'定点绘制','sk-deepresearch':'深度研究','sk-dataanalysis':'重投骰子',
+    'sk-sql':'拆解支援','sk-git':'版本回退','sk-shell':'终端冲击','sk-email':'邮件拦截',
+    'sk-calendar':'换班','sk-kb':'知识检索','sk-workflow':'流程加速','sk-stt':'语音转写','sk-tts':'治愈之声',
+    'mcp-filesystem':'资源调度','mcp-github':'协作开发','mcp-postgres':'定时备份',
+    'mcp-memory':'能量记忆','mcp-fetch':'普攻强化','mcp-seqthink':'爆发增幅',
+    'mcp-puppeteer':'快速轮换','mcp-playwright':'战技增幅','mcp-slack':'额外重掷',
+    'mcp-notion':'紧急补给','mcp-gdrive':'云端轮替','mcp-sqlite':'数据护甲',
+    'mcp-brave':'反应增幅','mcp-everart':'元素着色','mcp-time':'校准骰面','mcp-everything':'万能调度'
+  };
+  var ECHO = {
+    pyro:'strike', electro:'strike', anemo:'strike', hydro:'heal', dendro:'heal', cryo:'shield', geo:'shield'
+  };
+  var ECHO_TEXT={strike:'对敌方出战者造成 1 点伤害',heal:'我方出战者回复 1 点生命',shield:'我方出战者获得 1 点护盾'};
+
   w.DuelData = {
+    TITLES:TITLES, PRESETS:PRESETS, ECHO:ECHO, ECHO_TEXT:ECHO_TEXT,
     ELEMENTS: ELEMENTS, AURA_ELS: AURA_ELS, EL: EL, OMNI: 'omni', PHYS: 'phys',
     VENDOR_EL: VENDOR_EL, elOfVendor: elOfVendor, elOf: elOf, vendorCovered: vendorCovered,
     REACTION: REACTION, reactionOf: reactionOf,

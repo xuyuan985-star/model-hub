@@ -39,7 +39,7 @@
     applyTheme(); if (st.rankMode === 'price' && st.priceMode === 'value') render();
   };
   // 回到前台也静默查一次更新（原生桥在 onResume 时调这个）
-  w.__onResume = function () { C.refreshAll(false); if (w.Update && w.Update.autoCheck) w.Update.autoCheck(true); };
+  w.__onResume = function () { if(w.Companion)w.Companion.resume(); C.refreshAll(false); if (w.Update && w.Update.autoCheck) w.Update.autoCheck(true); };
 
   // ---------- 通用小工具 ----------
   function toast(t) { var el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { el.hidden = true; }, 2200); }
@@ -167,6 +167,14 @@
     hideAfter(d, function () { d.hidden = true; flushData(); });
     hideAfter(m, function () { m.hidden = true; });
   }
+  w.askCompanion=function(title,detail,action,yes){
+    if(dlgOpen)return;
+    openDlg('<h3>'+esc(title)+'</h3><p class="dsub">'+esc(detail)+'</p>'+
+      '<div class="dbtns"><button class="btn" id="bdNo">取消</button><button class="btn main" id="bdYes">'+esc(action)+'</button></div>',function(){
+        $('#bdNo').onclick=closeDlg;
+        $('#bdYes').onclick=function(){this.disabled=true;closeDlg();yes();};
+      });
+  };
   $('#dlgMask').addEventListener('click', closeDlg);
   /** 切 tab 时同步关掉弹层：不能等退场动画（220ms），否则遮罩会挡住新页面和底栏，底栏点不到 */
   /** keepChat：底栏再点一次「对话」时只收别的层，对话层自己留着（它本来就不走 go()） */
@@ -680,38 +688,44 @@
     syncMineBadge();
     if (st.tab === 'update' && moreMod) moreMod.upCard();
     if (st.tab === 'mine') render();
-    if (l && l.newer && !w.Update.snoozed()) updateDlg();
   });
-  C.on('updl', function (ev) {
-    if (st.tab === 'update' && moreMod) moreMod.upCard();
-    if (st.tab === 'mine') render();
-    drawUpdProg();
-    if (ev && ev.done) { toast(ev.msg); var g = $('#udGo'); if (g) { g.disabled = false; g.textContent = ev.ok ? '重新安装' : '重试'; } }
-  });
-
-  // ---------- 居中更新弹窗：发现新版本时提醒，可一键更新 ----------
-  function sizeOf(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
-  function drawUpdProg() {
-    var box = $('#udProg'); if (!box) return;
-    var d = w.Update.dl;
-    if (!d) { box.innerHTML = ''; return; }
-    var pct = Math.max(0, Math.min(100, d.pct || 0));
-    box.innerHTML = '<div class="ptrack"><i class="pfill" style="width:' + pct + '%"></i></div>' +
-      '<p class="dsub" style="margin:6px 0 0">' + (pct >= 100 ? '下载并校验完成，正在打开安装…' : '正在下载 ' + pct + '%' + (d.via ? ' · ' + esc(d.via) : '')) + '</p>';
-    var g = $('#udGo'); if (g) { g.disabled = true; g.textContent = '下载中…'; }
+  var pendingUpdate=0,prompted='';
+  function showUpdateWhenFree(){
+    clearTimeout(pendingUpdate);
+    var u=w.Update,l=u.latest,key=l&&l.sha256+(u.ready?'/ready':'/offer');
+    if(!l||!l.newer||u.snoozed()||u.dl||key===prompted||u.privateOnly||document.hidden)return;
+    if(anyLayerOpen()||['INPUT','TEXTAREA'].indexOf(document.activeElement.tagName)>=0){
+      pendingUpdate=setTimeout(showUpdateWhenFree,1800);
+      return;
+    }
+    prompted=key;updateDlg();
   }
-  function updateDlg() {
-    var Up = w.Update, l = Up.latest;
-    if (!l || !l.newer || $('#udGo')) return;
-    openDlg('<h3>发现新版本 ' + esc(l.tag) + '</h3>' +
-      '<p class="dsub">当前版本 ' + esc(Up.current()) + (l.apk && l.apk.size ? ' · 安装包 ' + sizeOf(l.apk.size) : '') + ' · 走国内镜像，不用梯子</p>' +
-      (l.notes ? '<div class="dnotes">' + X.notesHtml(l.notes) + '</div>' : '') +
-      '<div id="udProg"></div>' +
-      '<div class="dbtns"><button class="btn" id="udLater">稍后再说</button><button class="btn main" id="udGo">立即更新</button></div>', function () {
-      $('#udLater').onclick = function () { Up.snooze(); closeDlg(); };
-      $('#udGo').onclick = function () { Up.start(); };
-      drawUpdProg();
-    });
+  C.on('updatePrompt',showUpdateWhenFree);
+  C.on('updl',function(ev){
+    if(st.tab==='update'&&moreMod)moreMod.upCard();
+    if(dlgOpen&&$('#udGo')&&w.Update.dl)closeDlg();
+    if(dlgOpen&&$('#udGo')&&w.Update.installing){
+      $('#udGo').disabled=true;$('#udGo').textContent='正在校验…';
+    }
+    if(ev&&ev.done){
+      if(dlgOpen&&$('#udGo'))closeDlg();
+      if(ev.msg)toast(ev.msg);
+    }
+  });
+  function sizeOf(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function updateDlg(){
+    var Up=w.Update,l=Up.latest;
+    if(!l||!l.newer||Up.privateOnly||Up.dl||dlgOpen)return;
+    var title=Up.ready?'已下载完成':'有新版本';
+    var detail=Up.ready?'已核对安装包和签名，点「去安装」后由系统确认。':
+      Up.wifi()?'是否立即下载安装包？':'当前未连接 Wi-Fi，未自动下载。'+(C.settings.wifiUpdate!==false?'连接 Wi-Fi 后可自动下载。':'');
+    openDlg('<h3>灵搭 '+esc(l.tag)+' '+title+'</h3>'+
+      '<p class="dsub">当前版本 '+esc(Up.current())+(l.apk&&l.apk.size?' · '+sizeOf(l.apk.size):'')+'</p>'+
+      '<p class="dsub">'+detail+'</p>'+(l.notes?'<div class="dnotes">'+X.notesHtml(l.notes)+'</div>':'')+
+      '<div class="dbtns"><button class="btn" id="udLater">稍后再说</button><button class="btn main" id="udGo">'+(Up.ready?'去安装':'下载更新')+'</button></div>',function(){
+        $('#udLater').onclick=function(){if(Up.ready)Up.snooze();closeDlg();};
+        $('#udGo').onclick=function(){Up.start();};
+      });
   }
 
   // ================= 榜单 =================
@@ -885,6 +899,7 @@
         : '<button class="btn" id="op">官网</button>') +
       '<button class="btn" id="cl">关闭</button></div>';
     function mount(sheetEl) {
+      if (w.Chat) w.Chat.offerModel(sheetEl,m.name,closeSheet);
       if (w.Insights) w.Insights.bindCostSim(sheetEl, m.priceInputPer1M, m.priceOutputPer1M);
       sheetEl.querySelector('#fv').onclick = function () { toggleFav(key); closeSheet(); render(); toast(isFav(key) ? '已加入自选' : '已移出自选'); };
       sheetEl.querySelector('#cmp').onclick = function () {
@@ -1098,6 +1113,7 @@
       (more.length ? '<button class="more-tog" id="specTog" aria-expanded="false">更多规格<span class="arr">›</span></button><div id="specBox" hidden>' + more.join('') + '</div>' : '') +
       (w.Insights ? w.Insights.costSimHtml(m.i, m.o, 'code') : '') +
       '<div class="btns"><button class="btn main" id="goCmp">跨平台比价</button><button class="btn" id="cl">关闭</button></div>', function (sheetEl) {
+      if (w.Chat) w.Chat.offerModel(sheetEl,m.n,closeSheet);
       if (w.Insights) w.Insights.bindCostSim(sheetEl, m.i, m.o);
       var tg = sheetEl.querySelector('#specTog'), bx = sheetEl.querySelector('#specBox');
       if (tg && bx) tg.onclick = function () { var open = bx.hidden; bx.hidden = !open; tg.classList.toggle('on', open); tg.setAttribute('aria-expanded', open ? 'true' : 'false'); };
@@ -1219,7 +1235,6 @@
   // ---------- 注册子视图与额度/更多/赞赏页并启动 ----------
   subMod = w.registerSubViews({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, modelSheet: modelSheet, openDlg: openDlg, closeDlg: closeDlg });
   moreMod = w.registerMoreViews({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go, openDlg: openDlg, closeDlg: closeDlg, pickDlg: pickDlg });
-  moreMod.setUpdateDlg(updateDlg);
   VIEWS.mine = moreMod.mine; VIEWS.misc = moreMod.misc;
   // ---------- 「手机」入口（网页层手机 agent） ----------
   // 不改 views-more.js：在这里给「我的」页的「常用」列表追加一行，模块没加载也只提示。

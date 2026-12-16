@@ -54,6 +54,19 @@ public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
         policies.confirmMode = PhonePolicies.ConfirmMode.ALWAYS; // old preference must not leak into new chats
         expect(tasks.begin() == null);
         long owner = tasks.taskId(), generation = tasks.lifecycle();
+        expect(!tasks.needsReplan());
+        expect(!tasks.steer(owner + 1, "旧窗口"));
+        expect(tasks.steer(owner, "先核对"));
+        expect(tasks.needsReplan());
+        tasks.setPaused(true);
+        expect(tasks.steer(owner, "只查看"));
+        expect(tasks.takeSteer(owner).isEmpty());
+        tasks.setPaused(false);
+        expect(tasks.takeSteer(owner - 1).isEmpty());
+        expect("先核对\n只查看".equals(tasks.takeSteer(owner)));
+        expect(tasks.takeSteer(owner).isEmpty());
+        expect(!tasks.needsReplan());
+        expect(tasks.steer(owner, "不要带入新任务"));
         String[] written = new String[1];
         expect(tasks.attachConversation("cA", owner, false, id -> written[0] = id));
         expect(check(WriteKind.TAP, "下一页").canAllowRound());
@@ -77,6 +90,8 @@ public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
         tasks.finish();
         expect(tasks.approvalFor("cA") == null);
         expect(tasks.begin() == null);
+        expect(tasks.takeSteer(tasks.taskId()).isEmpty());
+        expect(!tasks.steer(owner, "迟到的消息"));
         expect(tasks.attachConversation("cB", tasks.taskId(), false, id -> written[0] = id));
         expect(!tasks.allowConversation(generation) && "cA".equals(written[0]));
         tasks.allowRound(generation);

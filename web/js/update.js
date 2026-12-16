@@ -29,7 +29,6 @@
   // 内测版仅私下分发，不能从 GitHub 公测源检查、复制或下载更新。
   U.privateOnly = (C.info || {}).packageName === 'app.modelhub.trial';
   try { if (w.Native && w.Native.trialBuild && w.Native.trialBuild()) U.privateOnly = true; } catch (e) {}
-  var PRIVATE_NOTICE = '内测版请联系开发者获取更新包';
   function isPatchNewer(ver, code) {
     var installed = Number((C.info || {}).versionCode);
     return cmp(ver, U.current()) === 0 && installed > 0 && Number(code) > installed;
@@ -68,6 +67,7 @@
         rawTag: rawTag,
         tag: rawTag.replace(/^v/i, ''),
         newer: cmp(rawTag, U.current()) > 0 || patchNewer,
+        versionCode: Number(code && code[1]) || 0,
         isPatch: patchNewer,
         apk: apk ? { name: apk.name, size: apk.size || 0, url: apk.browser_download_url } : null,
         sha256: sha,
@@ -88,6 +88,7 @@
       rawTag: rtag,
       tag: ver,
       newer: cmp(ver, U.current()) > 0 || patchNewer2,
+      versionCode: Number(j.versionCode)||0,
       isPatch: patchNewer2,
       apk: { name: fname, size: +j.size || 0, url: url },
       sha256: String(j.sha256 || '').toLowerCase(),
@@ -110,6 +111,7 @@
     if (U.privateOnly) return Promise.resolve(null);
     if (U.checking) return U.promise;
     U.checking = true; U.error = null;
+    restore();
     var list = metaOrder(), idx = 0, lastErr = '检查更新失败';
     function step() {
       if (idx >= list.length) return Promise.reject(new Error(lastErr));
@@ -127,16 +129,25 @@
         var j;
         try { j = JSON.parse(r.body); } catch (e) { lastErr = '版本信息格式异常'; return step(); }
         var info = normalizeMeta(j, item.isApi, item.name);
-        if (!info) { lastErr = '版本信息不完整'; return step(); }
+        if (!info || !/^\d+(\.\d+){1,3}$/.test(info.tag) || !info.apk ||
+            !/^[a-f0-9]{64}$/.test(info.sha256) || info.apk.url!=='https://github.com/'+REPO+'/releases/download/'+info.rawTag+'/modelhub.apk') {
+          lastErr = '版本信息不完整'; return step();
+        }
+        if (cmp(info.tag,U.current())<0 && idx < list.length) return step();
         return info;
       });
     }
     U.promise = step().then(function (info) {
-      U.latest = info;
       U.lastAt = Date.now();
       U.error = null;
-      C.emit('update', U.latest);
-      return U.latest;
+      if(U.latest&&U.latest.newer&&(cmp(U.latest.tag,info.tag)>0||
+          (U.latest.tag===info.tag&&U.latest.versionCode>info.versionCode)))return U.latest;
+      if(U.dl && U.latest && info.sha256!==U.latest.sha256)return U.latest;
+      if(U.latest && info.sha256!==U.latest.sha256)reset();
+      U.latest = info;
+      C.emit('update', info);
+      if(info.newer)consider();
+      return info;
     }).catch(function (e) {
       U.error = { message: (e && e.message) || '检查更新失败', at: Date.now() };
       return null;
@@ -166,127 +177,113 @@
     return arr;
   };
 
-  /**
-   * 依次尝试各镜像下载安装包，下载完核对 SHA-256，校验不过则自动换下一条镜像，
-   * 确保无梯下载既快又安全。
-   *
-   * 校验值是「这条线路给的文件就是官方那一份」的唯一凭据，所以两种情况一律拒绝安装：
-   *  1) 版本信息（latest.json / Releases API）里没有 sha256 —— 无从比对；
-   *  2) 原生下载没回报 sha256 —— 算不出摘要。
-   * （以前这两种情况都直接放行，等于只要镜像肯给一个 APK 就能装上。）
-   */
-  var NO_SHA = '更新包缺少校验值，已取消安装（为防镜像篡改，只安装带 SHA-256 的更新包）';
-  var NO_DIGEST = '无法校验安装包（原生未返回校验值），已取消安装';
-
-  /**
-   * SEC-03：直调原生下载，把期望 SHA-256 一起交给原生比对。
-   * core.js 的 fetchApk 只传两参（拿不到摘要期望值），所以这里自带一张 pending 表；
-   * 回调是链式接在 core.js 之后，原来的 fetchApk 不受影响。
-   */
-  var apkOwn = {}, apkOwnSeq = 0;
-  var prevDone = w.__apkDone, prevProgress = w.__apkProgress;
-  w.__apkDone = function (id, json) {
-    var p = apkOwn[id];
-    if (p) { delete apkOwn[id]; clearTimeout(p.timer); p.resolve(json); return; }
-    if (typeof prevDone === 'function') { try { prevDone(id, json); } catch (e) {} }
-  };
-  w.__apkProgress = function (id, got, total) {
-    var p = apkOwn[id];
-    if (p) { if (p.onBytes) { try { p.onBytes(got, total); } catch (e) {} } return; }
-    if (typeof prevProgress === 'function') { try { prevProgress(id, got, total); } catch (e) {} }
-  };
-  function nativeApk(url, wantSha, onBytes) {
-    return new Promise(function (resolve) {
-      var id = 'u' + (++apkOwnSeq);
-      // 持续传输的大包不应在五分钟后重启下载。
-      function timeout() {
-        if (apkOwn[id]) { delete apkOwn[id]; resolve({ ok: false, error: '下载超时' }); }
-      }
-      var timer = setTimeout(timeout, 300000);
-      apkOwn[id] = {
-        timer: timer, onBytes: function (got, total) {
-          clearTimeout(timer);
-          apkOwn[id].timer = timer = setTimeout(timeout, 300000);
-          if (onBytes) onBytes(got, total);
-        },
-        resolve: function (json) {
-          var r; try { r = JSON.parse(json); } catch (e) { r = { ok: false, error: '返回内容异常' }; }
-          resolve(r);
-        }
-      };
-      try { w.Native.downloadApk(id, url, wantSha); } catch (e) {
-        clearTimeout(timer); delete apkOwn[id];
-        resolve({ ok: false, error: String(e && e.message || e) });
-      }
-    });
+  // Android 持有唯一的下载任务。WebView 恢复时只接回状态，不重启同一传输。
+  var timer=0,waiting=0,restored=false,sources=[],CACHE='pending-update.json',PAUSE='update.pause';
+  U.dl=null;U.ready=false;U.installing=false;U.problem='';U.waitWifi=false;
+  U.wifi=function(){try{return !!w.Native.updateWifi();}catch(e){return false;}};
+  U.copyUrl=function(a){var lines=U.sources(a);return lines.length?lines[0].url:'';};
+  function nativeState(){try{return JSON.parse(w.Native.updateState())||{};}catch(e){return {};}}
+  function reset(){
+    clearTimeout(timer);clearTimeout(waiting);
+    U.dl=null;U.ready=U.waitWifi=false;U.problem='';
   }
-  U.download = function (asset, onProgress, onBytes) {
-    if (U.privateOnly) return Promise.resolve({ ok: false, error: PRIVATE_NOTICE });
-    var wantSha = (U.latest && U.latest.sha256) ? String(U.latest.sha256).toLowerCase() : '';
-    if (!/^[0-9a-f]{64}$/.test(wantSha)) return Promise.resolve({ ok: false, error: NO_SHA });
-    var list = U.sources(asset), i = 0;
-    var lastErr = '';
-    function next() {
-      if (i >= list.length) {
-        return Promise.resolve({ ok: false, error: lastErr || '所有镜像均下载失败，可复制链接到浏览器下载' });
-      }
-      var item = list[i++];
-      if (onProgress) onProgress({ name: item.name, mirror: item.prefix, url: item.url, step: i, total: list.length });
-      return nativeApk(item.url, wantSha, onBytes).then(function (r) {
-        if (r && r.ok) {
-          var got = String(r.sha256 || '').toLowerCase();
-          if (!/^[0-9a-f]{64}$/.test(got)) return { ok: false, error: NO_DIGEST };
-          if (got !== wantSha) {
-            lastErr = '文件校验不一致，已自动换线路';
-            return next();
-          }
-          return { ok: true, mirror: item.prefix, name: item.name, sha256: got };
-        }
-        lastErr = (r && r.error) || '下载失败';
-        return next();
-      });
+  function paused(){try{return w.localStorage.getItem(PAUSE)===U.latest.sha256;}catch(e){return false;}}
+  function hold(on){try{if(on)w.localStorage.setItem(PAUSE,U.latest.sha256);else w.localStorage.removeItem(PAUSE);}catch(e){}}
+  function notify(){C.emit('updl');if(!U.snoozed())C.emit('updatePrompt',U.latest);}
+  function waitForWifi(){
+    clearTimeout(waiting);U.waitWifi=true;
+    if(C.settings.wifiUpdate!==false&&!paused())waiting=setTimeout(function(){
+      if(docVisible()&&U.wifi())consider();else waitForWifi();
+    },12000);
+  }
+  function docVisible(){return !w.document.hidden;}
+  function consider(){
+    var l=U.latest;if(!l||!l.newer||U.privateOnly||U.installing||U.dl)return;
+    if(U.ready){
+      if(nativeState().state==='ready'){notify();return;}
+      U.ready=false;
     }
-    return next();
-  };
-
-  /** 返回当前优先镜像下的 APK 下载链接，方便用户一键复制。 */
-  U.copyUrl = function (asset) {
-    var list = U.sources(asset);
-    return list.length ? list[0].url : '';
-  };
-
-  /**
-   * 一键更新：下载（自动换镜像 + 校验）并拉起安装。进度放在 U.dl，通过 'updl' 事件通知界面，
-   * 弹窗和「更多」页的更新卡片共用这一份状态。
-   */
-  U.dl = null;
-  U.start = function () {
-    if (U.privateOnly || U.dl || !U.latest || !U.latest.newer || !U.latest.apk) return;
-    var asset = U.latest.apk, last = 0;
-    U.dl = { pct: 0, via: '', total: asset.size || 0 };
-    C.emit('updl');
-    U.download(asset, function (p) {
-      if (!U.dl) return;
-      U.dl.pct = 0; U.dl.via = p.name || ''; C.emit('updl');
-    }, function (got, total) {
-      var now = Date.now();
-      if (!U.dl || (now - last < 250 && got < total)) return;
-      last = now;
-      U.dl.total = total || asset.size || 0;
-      U.dl.pct = U.dl.total ? Math.min(100, Math.round(got / U.dl.total * 100)) : 0;
+    if(paused()){C.emit('updl');return;}
+    if(C.settings.wifiUpdate!==false&&U.wifi()){begin(true,false);return;}
+    if(!U.wifi())waitForWifi();
+    notify();
+  }
+  function restore(){
+    if(restored||U.privateOnly)return;restored=true;
+    var l=C.store.get(CACHE,null);
+    if(!l||!l.apk||l.apk.name!=='modelhub.apk'||l.apk.url!=='https://github.com/'+REPO+'/releases/download/'+l.rawTag+'/modelhub.apk'||
+      !/^[a-f0-9]{64}$/.test(l.sha256)||!(cmp(l.tag,U.current())>0||isPatchNewer(l.tag,l.versionCode))){
+      if(l)C.store.del(CACHE);return;
+    }
+    U.latest=l;C.emit('update',l);begin(true,true);
+  }
+  function begin(auto,cacheOnly,lockWifi){
+    var l=U.latest;
+    if(U.privateOnly||!l||!l.newer||!l.apk||U.dl||U.installing)return;
+    clearTimeout(waiting);clearTimeout(timer);
+    sources=U.sources(l.apk);
+    var req={auto:auto,wifiOnly:auto||!!lockWifi,cacheOnly:cacheOnly,sha:l.sha256,tag:l.tag,size:l.apk.size||0,
+      urls:sources.map(function(line){return line.url;})};
+    U.waitWifi=U.ready=false;U.problem='';
+    if(!cacheOnly){hold(false);C.store.set(CACHE,l);}
+    try{
+      if(!w.Native.updateRequest(JSON.stringify(req)))throw Error();
+      U.dl={auto:auto,pct:0,total:req.size,via:'',phase:cacheOnly?'verifying':'pending'};
       C.emit('updl');
-    }).then(function (r) {
-      if (!r.ok) { U.dl = null; C.emit('updl', { done: true, ok: false, msg: r.error || '下载失败' }); return; }
-      if (U.dl) { U.dl.pct = 100; C.emit('updl'); }
-      var res;
-      // SEC-03：安装前原生再算一次摘要比对，期望值必须一起传下去。
-      try { res = JSON.parse(w.Native.installApk(r.sha256)); } catch (e) { res = { ok: false, error: String(e && e.message || e) }; }
-      var msg = res.ok ? '校验通过，按提示完成安装'
-        : res.need === 'permission' ? '请先允许安装，返回后再点一次更新'
-        : (res.error || '未能拉起安装界面');
-      setTimeout(function () { U.dl = null; C.emit('updl', { done: true, ok: !!res.ok, msg: msg }); }, 600);
-    });
+      function poll(){
+        var d=U.dl,s=nativeState();
+        if(!d||U.latest.sha256!==req.sha)return;
+        if(s.sha!==req.sha){fail('下载任务已结束，请重新检查',auto);return;}
+        if(['pending','downloading','verifying'].indexOf(s.state)>=0){
+          d.phase=s.state;d.auto=!!s.auto;d.total=s.total||req.size;
+          d.pct=d.total?Math.max(0,Math.min(100,Math.floor(s.got*100/d.total))):0;
+          d.via=(sources[s.line]||{}).name||'';
+          C.emit('updl');timer=setTimeout(poll,600);return;
+        }
+        U.dl=null;
+        if(s.state==='ready'){U.ready=true;U.problem='';notify();return;}
+        if(s.state==='missing'){consider();return;}
+        if(s.state==='wifi'){
+          waitForWifi();U.problem=s.message;notify();return;
+        }
+        if(s.state==='paused'){hold(true);U.problem='已暂停，手动继续时保留进度';C.emit('updl');return;}
+        fail(s.message||'下载未完成，请稍后再试',auto);
+      }
+      timer=setTimeout(poll,60);
+    }catch(e){fail('暂时无法启动下载，请稍后重试',auto);}
+  }
+  function fail(text,silent){
+    U.dl=null;U.problem=text;U.ready=false;
+    C.emit('updl',silent?null:{done:true,ok:false,msg:text});
+  }
+  U.setWifi=function(enabled){
+    if(U.privateOnly||!C.saveSettings({wifiUpdate:enabled}))return false;
+    if(!enabled){clearTimeout(waiting);if(U.dl&&U.dl.auto)U.pause();}
+    else if(U.latest&&U.latest.newer){hold(false);consider();}
+    return true;
   };
+  U.pause=function(){if(!U.dl||U.privateOnly)return;hold(true);w.Native.updatePause();};
+  U.start=function(){
+    if(U.privateOnly||!U.latest||!U.latest.newer||U.dl||U.installing)return;
+    if(U.ready){
+      U.installing=true;C.emit('updl');
+      try{if(w.Native.installReady(U.latest.sha256))return;}catch(e){}
+      w.__installResult('failed','安装包已失效，请重新下载');return;
+    }
+    var wifi=U.wifi();
+    if(!wifi&&!w.confirm('当前没有连接 Wi-Fi，继续下载可能消耗移动流量。仍要下载吗？'))return;
+    begin(false,false,wifi);
+  };
+  w.__installResult=function(state,text){
+    U.installing=false;
+    if(state==='failed'){U.ready=false;U.problem=text;}
+    if(state==='opened')U.snooze();
+    C.emit('updl',{done:true,ok:state==='opened',msg:text});
+  };
+  w.document.addEventListener('visibilitychange',function(){
+    if(!docVisible()||U.privateOnly)return;
+    if(U.waitWifi||U.ready)consider();
+  });
 
   /** 「稍后再说」：同一个版本 24 小时内不再自动弹窗。 */
   var SNOOZE = 'update.snooze';
@@ -304,6 +301,8 @@
   /** 每次打开应用都静默检查一次（30 分钟内不重复），查到新版由界面弹窗提醒。 */
   U.autoCheck = function (force) {
     if (U.privateOnly) return null;
+    restore();
+    if(U.waitWifi||U.ready)consider();
     var KEY = 'update.checkedAt', last = 0;
     try { last = parseInt(w.localStorage.getItem(KEY) || '0', 10) || 0; } catch (e) { last = 0; }
     // force：打开应用 / 回前台 / 断网重连这三种时机必须真查一次，穿透 30 分钟节流

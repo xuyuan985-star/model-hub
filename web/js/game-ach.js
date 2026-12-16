@@ -128,7 +128,9 @@
   function hDrawn(S) { return n(S && S.drawn); }
   function hRar(r) { return function (S) { return n(S && S.counts && S.counts[r]); }; }
   function hCollected(S) { return countOf(S && S.collected); }
-  function hClaimed(S) { return countOf(S && S.ach) + countOf(S && S.got); }
+  function hClaimed(S) { return Object.keys(S && S.ach || {}).filter(function(id){
+    return !/^(tycoon|brawl|duel)-/.test(id);
+  }).length + countOf(S && S.got); }
   function hSkin(S, api) { return apiNum(api, 'skinCount'); }
   function hFlash(S, api) { return apiNum(api, 'flashCount'); }
   function hLevel(S, api) { var v = apiNum(api, 'level'); return v > 0 ? v : n(S && S.level); }
@@ -185,7 +187,7 @@
   LIST.push(ach('mem-first-ssr', 'first', '金光一闪', '第一次抽到 SSR 卡', 'star', 'R', { basic: 2 }, hRar('SSR'), one));
   LIST.push(ach('mem-first-ur', 'first', '粉光奇迹', '第一次抽到 UR 卡', 'crown', 'R', { basic: 2 }, hRar('UR'), one));
   LIST.push(ach('mem-first-skin', 'first', '第一次换装', '给任意模型换一次皮肤', 'palette', 'R', { basic: 2 }, hSkin, one));
-  LIST.push(ach('mem-first-claim', 'first', '第一份奖励', '领取任意一份成就或奖励', 'hand', 'R', { basic: 2 }, hClaimed, one));
+  LIST.push(ach('mem-first-claim', 'first', '第一份奖励', '领取任意一份抽卡奖励或补给', 'hand', 'R', { basic: 2 }, hClaimed, one));
   LIST.push(ach('mem-first-flash', 'first', '闪光初现', '抽到第一张 FLASH 特殊款', 'spark', 'R', { basic: 3 }, hFlash, one));
   LIST.push(ach('mem-first-level', 'first', '初次升级', '等级升到 Lv.2', 'rocket', 'R', { basic: 2 }, hLevel, need(2)));
   LIST.push(ach('mem-first-media', 'first', '第一张影像', '集齐第一张生图或生视频卡', 'image', 'R', { basic: 2 }, hMediaAny, one));

@@ -432,6 +432,7 @@
         : '<button class="btn" id="op">官网榜单</button>') +
       '<button class="btn" id="cl">关闭</button></div>';
     function mount(el) {
+      if (w.Chat) w.Chat.offerModel(el,m.name,D.closeSheet);
       el.querySelector('#fv').onclick = function () { D.toggleFav(m.name); D.closeSheet(); D.render(); D.toast(D.isFav(m.name) ? '已加入自选' : '已移出自选'); };
       el.querySelector('#op').onclick = function () {
         if (w.Viewer && w.Viewer.openDemo && aa && aa.url) { w.Viewer.openDemo(aa); return; }

@@ -5,6 +5,29 @@ from pathlib import Path
 offline = runpy.run_path(str(Path(__file__).with_name('test-offline.py')))
 
 
+def pack_achievements(page):
+    page.tap('[data-tab=game]')
+    page.tap('[data-launch=pack]')
+    page.tap('[data-seg=ach]')
+    assert page.locator('[data-take-game=pack]').count() == 1
+    assert not page.locator('.rc-dialog [data-app-game], .rc-dialog [data-rc-wall]').count()
+    assert page.inner_text('#rcTitle') == '抽卡成就'
+    page.tap('[data-tcat=milestone]')
+    page.tap('[data-tfilter=pending]')
+    assert not page.locator('.rc-dialog [data-app-game]').count()
+    page.tap('[data-achback]')
+    assert page.is_visible('#gpPack') and not page.locator('.rc-dialog').count()
+    page.tap('[data-seg=ach]')
+    page.evaluate('window.__onBack()')
+    assert page.is_visible('#gpPack') and not page.locator('.rc-dialog').count()
+    page.tap('[data-hall]')
+    page.tap('[data-launch=ach]')
+    page.tap('[data-achg=pack]')
+    page.tap('[data-app-game=pack]')
+    assert page.is_visible('[data-app-take=pack]')
+    print('Pack achievements stay in the game, global badge navigation preserved')
+
+
 def trophies(page):
     # Simulate a save created before the trophy room existed.
     page.evaluate("""() => {
@@ -36,6 +59,21 @@ def trophies(page):
     click('[data-launch=ach]')
     assert page.locator('[data-achg]').count() == 4
     assert not page.locator('[data-take-game]').count()
+    before = page.evaluate('Game.packCounts()')
+    click('[data-app-game=duel]')
+    click('[data-app-claim="duel.first"]')
+    click('[data-wear="duel.first"]')
+    click('[data-app-filter=claimed]')
+    assert page.locator('.rc-row').count()==1
+    assert page.evaluate('Game.packCounts()') == before
+    click('[data-achback]')
+    click('[data-app-game=pack]')
+    click('[data-app-take=pack]')
+    badges=page.evaluate("JSON.parse(Native.readFile('app-rewards.json'))")
+    assert set(badges['claimed'])=={'pack.first','pack.ten','duel.first'}
+    assert badges['wearing']=='duel.first'
+    assert page.evaluate('Game.packCounts()') == before
+    click('[data-achback]')
     click('[data-achg=pack]')
     click('[data-tfilter=claimed]')
     assert page.locator('.tr-item').count() == 3
@@ -53,6 +91,7 @@ def trophies(page):
     state = page.evaluate("JSON.parse(Native.readFile('game.json'))")
     assert set(state['ach']) == {'mem-first-open','open-10','duel-match','duel-win'}
     assert state['packs']['basic'] == before + 4 and state['lvGift'] == 2
+    assert page.evaluate("JSON.parse(Native.readFile('app-rewards.json'))")==badges
     click('[data-achback]')
     click('[data-achg=tycoon]')
     assert page.locator('[data-trophy=tycoon-open]').count() == 1
@@ -93,13 +132,25 @@ def trophies(page):
     assert page.locator('.tr-item').count() == 9
     assert page.evaluate('Game.packCounts().ur') == state['packs']['ur']+1
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-    click('[data-seg=reward]')
+    click('[data-rc-close]')
+    click('[data-launch=reward]')
     click('[data-savereset]')
     click('#gpDlg [data-act=ok]')
     state = page.evaluate("JSON.parse(Native.readFile('game.json'))")
     assert state['brawlStats']['rounds'] == 20 and state['ach']['brawl-platinum']
     assert state['ach']['duel-win'] and 'mem-first-open' not in state['ach']
     assert 'open-50' not in state['ach'] and state['opens'] == 0
+    app=page.evaluate("JSON.parse(Native.readFile('app-rewards.json'))")
+    assert app['claimed']==badges['claimed'] and app['progress']['pack.ten']==30
+    assert app['progress']['brawl.legend']==4
+    click('[data-tab=mine]')
+    assert '入局者' in page.inner_text('#mineRewards')
+    click('#mineRewards')
+    click('[data-app-game=duel]')
+    click('[data-wear="duel.first"]')
+    click('[data-rc-close]')
+    assert '入局者' not in page.inner_text('#mineRewards')
+    print('Separate badge claims, equipment, high water marks and profile OK')
     print('Legacy trophies, filters, per-game claims, platinum, persistence and reset OK')
 
 
@@ -162,6 +213,7 @@ def reveal(page, reduced):
     assert not page.locator('.gp-ov.out').count()
     page.wait_for_timeout(1150)
     assert not page.locator('#gpDlg').count()
+    page.evaluate('Game.grantPacks({})')  # a background redraw must keep the live level-up notice
     page.tap('#gpLvUp')
     page.wait_for_selector('#gpDlg .lu-new')
     state = page.evaluate("JSON.parse(Native.readFile('game.json'))")
@@ -174,7 +226,7 @@ def reveal(page, reduced):
 if __name__ == '__main__':
     with offline['sync_playwright']() as p:
         browser = p.chromium.launch(headless=True)
-        for case in [trophies, lambda page: reveal(page, False), lambda page: reveal(page, True)]:
+        for case in [pack_achievements, trophies, lambda page: reveal(page, False), lambda page: reveal(page, True)]:
             pg = offline['new_scene'](browser)
             pg.set_viewport_size({'width':320,'height':660})
             errors = []

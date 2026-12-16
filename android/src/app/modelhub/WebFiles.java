@@ -29,7 +29,7 @@ public final class WebFiles {
     public static final boolean ALLOW_CHAT = true;
 
     private static final Set<String> READABLE = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
-            "settings.json", "game.json", "game-sound.json", "mods.json", "tycoon.json", "duel.json",
+            "settings.json", "companion.json", "pending-update.json", "game.json", "app-rewards.json", "game-sound.json", "mods.json", "tycoon.json", "duel.json",
             "llm-state.json", "phone-agent.json", "community.json", "community-push.json", "community-sum.json",
             "custom-rss.json", "custom-plans.json", "custom-providers.json", "accounts.json",
             "usage-results.json", "news-usage.json", "workshop.json", "feed.json", "arena.json",
@@ -43,7 +43,7 @@ public final class WebFiles {
     /**
      * 网页层能不能写 / 删这个文件名。
      *
-     * 与 readable 共用同一套闸，名单 = READABLE ∪ {chat.json}（chat.json 只在 ALLOW_CHAT 时放行）。
+     * 与 readable 共用同一套闸，会话和文字草稿只在 ALLOW_CHAT 时放行。
      * 网页实际写过的名字（web/js 实测）全部落在 READABLE 里：settings / game / game-sound /
      * mods / tycoon / duel / llm-state / phone-agent / community* / custom-rss / custom-plans /
      * custom-providers / accounts / usage-results / workshop / feed / arena / aa / prices / fx /
@@ -59,7 +59,7 @@ public final class WebFiles {
         if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf("..") >= 0) return false;
         if (name.startsWith(".") || name.startsWith("secret")) return false;
         if (NATIVE_ONLY.contains(name)) return false;
-        if (ALLOW_CHAT && "chat.json".equals(name)) return true;
+        if (ALLOW_CHAT && ("chat.json".equals(name) || "chat-drafts.json".equals(name))) return true;
         // 白名单是最后一道：phone-agent.json 在名单里（网页层的手机 agent 设置要用），
         // 其余 phone-* 都不在名单里，自然读不到。
         return READABLE.contains(name);

@@ -354,6 +354,7 @@ public final class PhoneCore implements ToolHost {
         if (!d.equals("once") && !d.equals("task")) {
             return confirmReply(false, "decision 只能是 once / task / cancel。", null);
         }
+        if (tasks.needsReplan()) return confirmReply(false, interruptedPlan().out.error, null);
         // 只在同一轮普通操作的有效确认卡上接受「本轮允许」。不修改全局策略。
         if ("task".equals(d) && p.verdict != null && p.verdict.canAllowRound()) {
             tasks.allowRound(p.lifecycle);
@@ -511,6 +512,7 @@ public final class PhoneCore implements ToolHost {
             String missing = requireDriver();
             if (missing != null) return stopped(missing);
         }
+        if (tasks.needsReplan()) return interruptedPlan();
         if (name.equals(PhoneToolCatalog.APPS)) return toolApps(a);
         if (name.equals(PhoneToolCatalog.OPEN)) return toolOpen(a);
         if (name.equals(PhoneToolCatalog.INTENT)) return toolIntent(a, argsJson);
@@ -585,10 +587,10 @@ public final class PhoneCore implements ToolHost {
         String message;
         if (app != null) {
             String[] entry = resolveApp(app);
-            if (entry == null) return err("没找到应用「" + app + "」。用 apps 查一下名称或包名。");
-            if (entry.length > 2 && entry[2] != null) return err(entry[2]);
+            if (entry == null || (entry.length > 2 && entry[2] != null)) return unresolvedApp(app, entry);
             PhoneSafetyGate.Verdict v = PhoneSafetyGate.checkOpen(source, entry[1], entry[0]);
             if (v.isRefuse()) return failed(v.message);
+            if (tasks.needsReplan()) return interruptedPlan();
             boolean started = sys.openApp(entry[1], background);
             if (!started) return err("打不开「" + entry[0] + "」（" + entry[1] + "）。");
             message = "已打开「" + entry[0] + "」。启动回话不表示目标业务已经完成。";
@@ -597,6 +599,7 @@ public final class PhoneCore implements ToolHost {
         } else {
             String problem = urlProblem(url);
             if (problem != null) return err(problem);
+            if (tasks.needsReplan()) return interruptedPlan();
             boolean started = sys.openUrl(url, background);
             if (!started) return err("打不开这个链接：" + url);
             message = "已打开链接。启动回话不表示目标业务已经完成。";
@@ -614,8 +617,7 @@ public final class PhoneCore implements ToolHost {
         String app = PhoneArgs.str(a, "app");
         if (app != null) {
             String[] entry = resolveApp(app);
-            if (entry == null) return err("没找到应用「" + app + "」。用 apps 查一下名称或包名。");
-            if (entry.length > 2 && entry[2] != null) return err(entry[2]);
+            if (entry == null || (entry.length > 2 && entry[2] != null)) return unresolvedApp(app, entry);
             PhoneSafetyGate.Verdict v = PhoneSafetyGate.checkOpen(source, entry[1], entry[0]);
             if (v.isRefuse()) return failed(v.message);
         }
@@ -623,6 +625,7 @@ public final class PhoneCore implements ToolHost {
         // 不走工具层的 app 参数。这里先按会落到的目标包过一遍 checkOpen，命中「不碰」名单整条拒掉。
         String navigate = navigateProblem(kind, a);
         if (navigate != null) return failed(navigate);
+        if (tasks.needsReplan()) return interruptedPlan();
         String text = system().intent(kind, argsJson == null ? "{}" : argsJson);
         if (text == null || text.trim().isEmpty()) {
             return err("这个意图没有可用处理应用：" + kind + "。请改用界面操作或 handoff。");
@@ -744,6 +747,8 @@ public final class PhoneCore implements ToolHost {
     private Res toolTask(Map<String, Object> a) {
         String goal = PhoneArgs.str(a, "goal");
         if (goal == null) return err("task 需要 goal。");
+        // A local one-shot chat message must never become a reusable automation.
+        if (PhoneArgs.bool(a, "private_task", false)) draftedThisTask = true;
         tasks.setGoal(goal);
         tasks.say("执行中", goal);
         notifyGate();
@@ -861,6 +866,13 @@ public final class PhoneCore implements ToolHost {
         return new Res(o, r.ok ? "success" : "error");
     }
 
+    private static void preconditions(Action act, Map<String, Object> args) {
+        act.expectedApp = PhoneArgs.str(args, "expected_app");
+        act.expectedTitle = PhoneArgs.str(args, "expected_title");
+        act.expectedValue = PhoneArgs.text(args, "expected_value");
+        act.expectedPrompt = PhoneArgs.str(args, "expected_prompt");
+    }
+
     private Res toolTap(Map<String, Object> a) {
         String screen = PhoneArgs.str(a, "screen");
         Integer id = PhoneArgs.integer(a, "id");
@@ -869,6 +881,7 @@ public final class PhoneCore implements ToolHost {
         if (id == null && text == null) return err("tap 需要 id（元素编号）或 text（目标可见文字）。");
         Action act = new Action();
         act.kind = "tap";
+        preconditions(act, a);
         act.screenId = screen;
         act.elementId = id == null ? -1 : id.intValue();
         act.targetText = text;
@@ -890,6 +903,7 @@ public final class PhoneCore implements ToolHost {
         boolean submit = PhoneArgs.bool(a, "submit", false);
         Action act = new Action();
         act.kind = "type";
+        preconditions(act, a);
         act.screenId = screen;
         act.elementId = id == null ? -1 : id.intValue();
         act.targetText = targetText;
@@ -908,6 +922,7 @@ public final class PhoneCore implements ToolHost {
         Integer id = PhoneArgs.integer(a, "id");
         Action act = new Action();
         act.kind = "scroll";
+        preconditions(act, a);
         act.screenId = PhoneArgs.str(a, "screen");
         act.elementId = id == null ? -1 : id.intValue();
         act.targetText = PhoneArgs.str(a, "text");
@@ -924,6 +939,7 @@ public final class PhoneCore implements ToolHost {
         if (key == null) return err("key 需要 key：" + PhoneToolCatalog.KEYS + "。");
         Action act = new Action();
         act.kind = "key";
+        preconditions(act, a);
         act.screenId = PhoneArgs.str(a, "screen");
         act.key = key;
         return write(act, PhoneSafetyGate.WriteKind.KEY, null, null, false, null, "key");
@@ -1124,18 +1140,29 @@ public final class PhoneCore implements ToolHost {
                       final String typed, final boolean submit, final String coordinate, final String tool) {
         String pkg = actPkg(act, target);
         String appLabel = actLabel(act, target);
-        final PhoneSafetyGate.Verdict v =
+        PhoneSafetyGate.Verdict checked =
                 PhoneSafetyGate.checkWrite(source, kind, target, pkg, appLabel, typed, submit, coordinate);
-        if (v.isRefuse()) {
-            tasks.log(tool, pkg, v.rule, "refused:" + v.rule);
-            return failed(v.message, v.rule);
+        if (checked.isRefuse()) {
+            tasks.log(tool, pkg, checked.rule, "refused:" + checked.rule);
+            return failed(checked.message, checked.rule);
         }
+        if (act.expectedTitle != null && kind == PhoneSafetyGate.WriteKind.TAP && target != null
+                && "发送".equals(target.label)) {
+            if (!"com.tencent.mobileqq".equals(pkg) || !checked.needsConfirm() || checked.canAllowRound()
+                    || act.expectedValue == null || act.expectedValue.isEmpty() || act.expectedValue.length() > 240)
+                return failed("缺少单次发送确认，已保留草稿。");
+            checked = PhoneSafetyGate.Verdict.confirm(pkg, checked.reason, true, checked.title,
+                    "在 QQ 发送给 " + PhonePolicies.quoteText(act.expectedTitle, 32) + "？",
+                    PhonePolicies.quoteText(act.expectedValue, 240) + "\n只发送一次。");
+        }
+        final PhoneSafetyGate.Verdict v = checked;
         if (v.needsConfirm()) {
             // R4-P1-3：悬浮层可用时先问悬浮层；答复明确就直接执行，只有它画不出来才回落网页 confirmId。
             long owner = tasks.lifecycle();
             boolean canAllowRound = v.canAllowRound() && tasks.isConversation();
             String decision = askOverlay(v.title, v.body, v.detail, canAllowRound);
             if (owner != tasks.lifecycle() || stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE);
+            if (!"cancel".equals(decision) && tasks.needsReplan()) return interruptedPlan();
             if ("full".equals(decision)) {
                 if (!canAllowRound || !tasks.allowConversation(owner)) return stopped("会话已变更，未开启 Full。");
                 refreshApproval();
@@ -1177,6 +1204,7 @@ public final class PhoneCore implements ToolHost {
     }
 
     private Res execute(Action act, PhoneSafetyGate.WriteKind kind, String tool, String pkg, boolean confirmed) {
+        if (stopRequested || tasks.needsReplan()) return interruptedPlan();
         ActionResult r;
         try {
             if (gate() != null && "tapXY".equals(act.kind)) gate().setPassThrough(true);
@@ -1309,6 +1337,7 @@ public final class PhoneCore implements ToolHost {
             final int index = i;
             // R4-P0-1：每一步开跑前看一眼停止标记，用户叫停后不再发下一个动作。
             if (stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE + "。");
+            if (tasks.needsReplan()) return interruptedPlan();
             Res res = execStep(plan, step, st);
             if (res == null) continue;
             if (res.out.confirmId != null && !res.out.confirmId.isEmpty()) {
@@ -1395,7 +1424,7 @@ public final class PhoneCore implements ToolHost {
             long timeout = step.timeoutMs == null ? DEFAULT_WAIT_MS : step.timeoutMs.longValue();
             RuntimeConditions.Check c = waitFor(a.until, st, timeout);
             // R4-P0-1：waitFor 返回 null = 等待途中被叫停。
-            if (c == null) return stopped(PhoneTasks.STOPPED_MESSAGE + "。");
+            if (c == null) return tasks.needsReplan() ? interruptedPlan() : stopped(PhoneTasks.STOPPED_MESSAGE + "。");
             ToolOutput o = new ToolOutput();
             o.snapshot = st.screen;
             if (c.isMet()) {
@@ -1487,7 +1516,7 @@ public final class PhoneCore implements ToolHost {
         if (res.out.ok && res.out.confirmId == null && step.expect != null) {
             long timeout = step.timeoutMs == null ? DEFAULT_EXPECT_MS : step.timeoutMs.longValue();
             RuntimeConditions.Check c = waitFor(step.expect, st, timeout);
-            if (c == null) return stopped(PhoneTasks.STOPPED_MESSAGE + "。");
+            if (c == null) return tasks.needsReplan() ? interruptedPlan() : stopped(PhoneTasks.STOPPED_MESSAGE + "。");
             if (!c.isMet()) {
                 if (step.optional) return null;
                 return stepFailed(st, "这一步执行了，但期望没达成：" + c.describe(step.expect));
@@ -1515,7 +1544,7 @@ public final class PhoneCore implements ToolHost {
         final Set<String> beforeKeys = RuntimeConditions.keys(before);
         while (true) {
             // R4-P0-1：等待每轮检查停止标记，停止后立刻返回 null（调用方转成 stopped）。
-            if (stopRequested) return null;
+            if (stopRequested || tasks.needsReplan()) return null;
             RuntimeConditions.State state = new RuntimeConditions.State();
             PhoneSelector.Frame frame = new PhoneSelector.Frame();
             frame.snapshot = st.screen;
@@ -1601,9 +1630,13 @@ public final class PhoneCore implements ToolHost {
         PhoneDriver d = driver();
         long owner = tasks.lifecycle();
         if (d != null && d.available()) {
-            for (int attempt = 0; attempt < 8; attempt++) {
+            // OEM app-jump prompts (e.g. vivo) can outlive the old eight polls.
+            // Observe only. Never press the system prompt or repeat the launch.
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            int emptyTargetReads = 0;
+            for (int attempt = 0; attempt == 0 || System.nanoTime() < deadline; attempt++) {
                 if (expected != null) {
-                    try { Thread.sleep(150L); }
+                    try { Thread.sleep(attempt < 6 || emptyTargetReads > 0 ? 150L : 360L); }
                     catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                         return failed("已尝试打开应用，等待界面时被中断，请勿重复执行。");
@@ -1616,8 +1649,8 @@ public final class PhoneCore implements ToolHost {
                 if (s != null && expected.equals(s.packageName)) {
                     // The launch window can own the package before the controls are attached.
                     // Wait briefly for a usable tree. Never replay a tap or relaunch the app.
-                    if (attempt >= 3 || s.secure || (s.elements != null && !s.elements.isEmpty())) break;
-                }
+                    if (++emptyTargetReads >= 4 || s.secure || (s.elements != null && !s.elements.isEmpty())) break;
+                } else emptyTargetReads = 0;
                 s = null;
             }
             if (expected != null && s == null)
@@ -1811,7 +1844,13 @@ public final class PhoneCore implements ToolHost {
         });
     }
 
-    /** 解析应用名/包名；歧义时第三项放错误文案。 */
+    private static Res unresolvedApp(String app, String[] entry) {
+        Res unresolved = err(entry == null ? "没找到应用「" + app + "」。用 apps 查一下名称或包名。" : entry[2]);
+        unresolved.out.appUnresolved = true;
+        return unresolved;
+    }
+
+    /** 解析应用名或包名。匹配到多项时第三项放错误文案。 */
     private String[] resolveApp(String query) {
         SystemApi sys = system();
         if (sys == null) return null;
@@ -2083,6 +2122,10 @@ public final class PhoneCore implements ToolHost {
         return new Res(o, "error", code);
     }
 
+    private static Res interruptedPlan() {
+        return failed("用户暂停或补充了要求，原计划中剩余的步骤未执行。继续前先读屏核对已完成的部分。");
+    }
+
     private static Res stopped(String message) {
         ToolOutput o = new ToolOutput();
         o.ok = false;
@@ -2156,6 +2199,7 @@ public final class PhoneCore implements ToolHost {
         m.put("error", o.error == null ? "" : o.error);
         m.put("dataJson", o.dataJson == null ? "" : o.dataJson);
         m.put("isError", Boolean.valueOf(o.isError));
+        if (o.appUnresolved) m.put("appUnresolved", true);
         if (o.cancelled) m.put("cancelled", true);
         m.put("confirmId", o.confirmId == null ? "" : o.confirmId);
         m.put("confirmTitle", o.confirmTitle == null ? "" : o.confirmTitle);
@@ -2198,6 +2242,8 @@ public final class PhoneCore implements ToolHost {
                 em.put("password", Boolean.valueOf(e.password));
                 em.put("secret", Boolean.valueOf(e.secret));
                 em.put("editable", Boolean.valueOf(e.editable));
+                em.put("focused", Boolean.valueOf(e.focused));
+                em.put("enabled", Boolean.valueOf(e.enabled));
                 em.put("clickable", Boolean.valueOf(e.clickable));
                 em.put("bounds", e.bounds == null ? "" : e.bounds.toString());
                 elements.add(em);
