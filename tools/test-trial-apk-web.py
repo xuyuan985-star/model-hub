@@ -190,7 +190,7 @@ def run(path, expected, out, lab=False):
             finally:
                 browser.close()
     must = {'/web/index.html', '/web/js/chat.js', '/web/js/effort.js', '/web/js/phone-agent.js',
-            '/web/assets/tycoon/water-street.png', '/web/assets/tycoon/lantern-buildings.png',
+            '/web/assets/tycoon/town_lantern_map.jpg', '/web/assets/tycoon/shop_shrine.png',
             '/web/assets/tycoon/night-patrol.png'}
     if lab:
         must = {'/web/index.html','/web/js/private-account.js','/web/js/card-backup.js'}

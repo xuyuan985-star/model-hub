@@ -189,7 +189,8 @@
     { id: 'akiba', name: '秋叶霓虹街', sub: '二次元圣地与偶像狂欢', unlockCost: 11510, reqPrev: 5, accent: '#38bdf8', particle: 'neon' },
     { id: 'harajuku', name: '原宿潮玩大道', sub: '洛丽塔甜点与街头时尚', unlockCost: 364948, reqPrev: 5, accent: '#a855f7', particle: 'sakura' },
     { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
-    { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' }
+    { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' },
+    { id: 'citadel', name: '星钻秘境', sub: '星核星钻圣塔 · 周边晶脉共鸣', unlockCost: 0, reqPrev: 0, isCitadel: true, accent: '#38bdf8', particle: 'citadel' }
   ];
 
   // 四大商业街专属「传世伟大建筑」（比普通店铺更宏伟华丽，仅加成所在街区的 7 家商铺，进入加算池杜绝膨胀）
@@ -198,30 +199,109 @@
       id: 'w_sakura', district: 'sakura', icon: '🏯', name: '千年樱皇天守阁',
       sub: '三层朱金御殿 · 樱海灯火中枢',
       desc: '矗立于樱花通学街制高点的三层御殿天守，盛放千年神樱护佑整条通学街客流暴涨！',
-      tile: 'sakura', accent: '#f43f5e', glow: 'rgba(251, 113, 133, 0.38)',
+      tile: 'sakura', img: 'assets/tycoon/wonder_sakura.png', accent: '#f43f5e', glow: 'rgba(251, 113, 133, 0.38)',
       reqShops: 3, costs: [3200, 12000, 48000, 185000, 720000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
     },
     akiba: {
       id: 'w_akiba', district: 'akiba', icon: '🗼', name: '赛博星穹电波塔',
       sub: '全息翼冠旗舰 · 霓虹声浪中枢',
       desc: '秋叶霓虹街核心的赛博电波圣塔，悬浮全息星翼向全城广播二次元潮流信号！',
-      tile: 'akiba', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.42)',
+      tile: 'akiba', img: 'assets/tycoon/wonder_akiba.png', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.42)',
       reqShops: 3, costs: [120000, 450000, 1650000, 6200000, 24000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
     },
     harajuku: {
       id: 'w_harajuku', district: 'harajuku', icon: '🎠', name: '幻梦星光旋转宫殿',
       sub: '粉金水晶穹顶 · 游园童话地标',
       desc: '原宿潮玩大道花园正中的洛丽塔水晶旋转宫殿，每一圈流光都吸引全城潮人慕名打卡！',
-      tile: 'harajuku', accent: '#ec4899', glow: 'rgba(244, 114, 182, 0.40)',
+      tile: 'harajuku', img: 'assets/tycoon/wonder_harajuku.png', accent: '#ec4899', glow: 'rgba(244, 114, 182, 0.40)',
       reqShops: 3, costs: [4800000, 18000000, 68000000, 260000000, 980000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
     },
     skyline: {
       id: 'w_skyline', district: 'skyline', icon: '🏛️', name: '白金天穹星仪圣殿',
       sub: '云端黄金浑天仪 · 财阀帝国之冠',
       desc: '悬浮于星穹中央 CBD 云巅的黄金浑天仪圣殿，执掌跨次元商业帝国的终极荣光！',
-      tile: 'skyline', accent: '#f59e0b', glow: 'rgba(251, 191, 36, 0.44)',
+      tile: 'skyline', img: 'assets/tycoon/wonder_skyline.png', accent: '#f59e0b', glow: 'rgba(251, 191, 36, 0.44)',
       reqShops: 3, costs: [180000000, 680000000, 2600000000, 9800000000, 38000000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
     }
+  };
+
+  // ==================== 3.5 第六街区「星钻秘境」唯一星钻圣塔 + 6处周边配饰地形 + 星钻换金 ====================
+  var CITADEL_CFG = {
+    reqTowerLv: 50,          // 解锁条件①：第四街区最后一家店铺「白金龙冕商业双子塔」升至 Lv.50
+    reqWonderLv: 5,          // 解锁条件②：四大街区全部 4 座伟大建筑均升至满级 Lv.5
+    reqHardNightClear: true, // 解锁条件③：通关「🔥 困难难度 · 星樱幽巷夜巡」第 12 层首领！
+    building: {
+      id: 'citadel_spire',
+      icon: '💎',
+      name: '星核星钻圣塔',
+      sub: '浮空星矿圣殿 · 精炼星钻',
+      desc: '矗立于浮空星钻秘境中央的圣殿，分 5 阶段注资建成后持续精炼 💎 星钻。',
+      img: 'assets/tycoon/citadel_tower.png',
+      totalCost: 500000000000, // 累计投入 5000 亿金币正式落成
+      stages: [
+        { name: '星盘基座奠基', need: 20000000000,  desc: '锚定浮空秘境晶核基座' },
+        { name: '晶脉聚能柱架设', need: 80000000000,  desc: '架设四象星钻导能柱' },
+        { name: '棱镜星穹合拢', need: 200000000000, desc: '拼合折射苍穹晶体穹顶' },
+        { name: '星核能量灌注', need: 350000000000, desc: '注入高能星海源流' },
+        { name: '星核圣塔终极落成', need: 500000000000, desc: '正式激活，源源不断精炼💎星钻！' }
+      ],
+      baseDiaPerHour: 6.0,    // 基础产钻速率：6 💎/小时（每 10 分钟 1 💎）
+      baseVaultCap: 24,       // 基础储钻池上限：24 💎（4 小时满池）
+      baseOfflineEff: 0.65    // 基础离线/后台产钻效率：65%
+    },
+    ornaments: [
+      {
+        id: 'o_spring', icon: '💧', name: '苍穹晶脉涌泉',
+        img: 'assets/tycoon/orn_spring.png', slotIdx: 0, accent: '#38bdf8',
+        effect: 'rate', vals: [0.15, 0.30, 0.50],
+        costs: [80000000000, 280000000000, 900000000000],
+        desc: '晶脉涌泉滋养圣塔地基，圣塔产钻速率提升'
+      },
+      {
+        id: 'o_prism', icon: '🔮', name: '星芒折射棱镜阵',
+        img: 'assets/tycoon/orn_prism.png', slotIdx: 1, accent: '#a855f7',
+        effect: 'rate', vals: [0.15, 0.30, 0.50],
+        costs: [100000000000, 350000000000, 1100000000000],
+        desc: '三棱星晶折射星光，圣塔产钻速率提升'
+      },
+      {
+        id: 'o_vault', icon: '🏦', name: '晶穹储钻秘库',
+        img: 'assets/tycoon/orn_vault.png', slotIdx: 2, accent: '#0ea5e9',
+        effect: 'cap', vals: [12, 28, 52],
+        costs: [60000000000, 220000000000, 750000000000],
+        desc: '扩展浮空晶库容积，大幅提高圣塔储钻池上限'
+      },
+      {
+        id: 'o_halo', icon: '🌠', name: '陨星共振仪',
+        img: 'assets/tycoon/orn_halo.png', slotIdx: 3, accent: '#ec4899',
+        effect: 'crit', vals: [0.10, 0.20, 0.35],
+        costs: [120000000000, 420000000000, 1400000000000],
+        desc: '每次精炼出星钻时有概率触发「双倍晶暴」额外 +1 💎'
+      },
+      {
+        id: 'o_garden', icon: '🌺', name: '星露浮空花坛',
+        img: 'assets/tycoon/orn_garden.png', slotIdx: 4, accent: '#f472b6',
+        effect: 'offline', vals: [0.13, 0.25, 0.35],
+        costs: [70000000000, 250000000000, 850000000000],
+        desc: '星露结界稳固时空，后台/离线产钻效率最高达 100%'
+      },
+      {
+        id: 'o_obelisk', icon: '⚡', name: '天穹聚能方尖碑',
+        img: 'assets/tycoon/orn_obelisk.png', slotIdx: 5, accent: '#fbbf24',
+        effect: 'rate', vals: [0.20, 0.40, 0.65],
+        costs: [180000000000, 650000000000, 2200000000000],
+        desc: '终极聚能方尖碑林，巨幅拔高圣塔精炼星钻速率'
+      }
+    ]
+  };
+
+  var DIA_GOLD_EXCHANGE = {
+    dailyDiaCap: 600,
+    tiers: [
+      { id: 'dg_small',  icon: '💰', name: '应急流转金袋', dia: 10,  gpsSec: 720,   minGold: 12000,  badge: '12分钟产金', desc: '灵活换金周转，适合随时补齐升级差额' },
+      { id: 'dg_medium', icon: '💼', name: '商业扩建基金', dia: 50,  gpsSec: 3900,  minGold: 65000,  badge: '65分钟(+8%)', desc: '性价比进阶，加速新铺与奇观扩建' },
+      { id: 'dg_large',  icon: '👑', name: '财阀星钻注资', dia: 180, gpsSec: 15120, minGold: 260000, badge: '4.2小时(+17%)', desc: '大额财阀注资，冲刺高阶里程碑与秘境圣塔！' }
+    ]
   };
 
   // 第五街区「星光炼金茶吧」原料与隐藏配方图鉴（10种秘制特调）
@@ -266,68 +346,68 @@
   ];
 
   var SHOPS = [
-    // 第一街区：樱花通学街（7家：每家不同建筑造型与屋顶招牌）
-    { id: 's_soy', district: 'sakura', arch: 'machiya', prop: '🥛', cat: 'food', catLabel: '美食料理', name: '朝露豆乳早点屋', sub: '樱花虾烧麦 · 现磨热豆乳', buyCost: 120, upgBase: 175, upgGrow: 1.1444, slots: 2, roof: '#ff6b8b', wall: '#fff5f7', sign: '#be123c', showcasePx: 'ref-doubao',
+    // 第一街区：樱花通学街（7家一店一形定制立绘：豆乳早点/24H便利/大章鱼屋台/猫耳洋果子/大碗拉面/草莓可丽饼车/京都抹茶亭）
+    { id: 's_soy', district: 'sakura', arch: 's_soy', prop: '🥛', cat: 'food', catLabel: '美食料理', name: '朝露豆乳早点屋', sub: '樱花虾烧麦 · 现磨热豆乳', buyCost: 120, upgBase: 175, upgGrow: 1.1444, slots: 2, roof: '#ff6b8b', wall: '#fff5f7', sign: '#be123c', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '冰镇樱花豆乳', lv: 5, cost: 2398, mult: 0.3 }, { id: 'p2', name: '金丝流沙蟹黄包', lv: 15, cost: 32121, mult: 0.52 }] },
-    { id: 's_mart', district: 'sakura', arch: 'konbini', prop: '24H', cat: 'maid', catLabel: '女仆茶饮', name: '星辉24H次元便利', sub: '痛包联动饭团 · 深夜关东煮', buyCost: 202, upgBase: 227, upgGrow: 1.1444, slots: 2, roof: '#14b8a6', wall: '#f0fdfa', sign: '#0f766e', showcasePx: 'ref-deepseek',
+    { id: 's_mart', district: 'sakura', arch: 's_mart', prop: '24H', cat: 'maid', catLabel: '女仆茶饮', name: '星辉24H次元便利', sub: '痛包联动饭团 · 深夜关东煮', buyCost: 202, upgBase: 227, upgGrow: 1.1444, slots: 2, roof: '#14b8a6', wall: '#f0fdfa', sign: '#0f766e', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '限定吧唧盲袋食玩', lv: 5, cost: 3110, mult: 0.32 }, { id: 'p2', name: '爆汁芝士炸鸡串', lv: 15, cost: 41666, mult: 0.55 }] },
-    { id: 's_tako', district: 'sakura', arch: 'cart', prop: '🐙', cat: 'food', catLabel: '美食料理', name: '梦境章鱼烧屋台', sub: '脆皮流心丸子 · 舞动木鱼花', buyCost: 340, upgBase: 348, upgGrow: 1.1444, slots: 2, roof: '#fb923c', wall: '#fff7ed', sign: '#c2410c', showcasePx: 'ref-doubao',
+    { id: 's_tako', district: 'sakura', arch: 's_tako', prop: '🐙', cat: 'food', catLabel: '美食料理', name: '梦境章鱼烧屋台', sub: '脆皮流心丸子 · 舞动木鱼花', buyCost: 340, upgBase: 348, upgGrow: 1.1444, slots: 2, roof: '#fb923c', wall: '#fff7ed', sign: '#c2410c', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '明太子芝士章鱼烧', lv: 5, cost: 4768, mult: 0.34 }, { id: 'p2', name: '祭典特大铁板章鱼烧', lv: 15, cost: 63875, mult: 0.58 }] },
-    { id: 's_cafe', district: 'sakura', arch: 'patisserie', prop: '🐱', cat: 'culture', catLabel: '文创书咖', name: '猫耳手冲洋果子店', sub: '3D立体猫爪拉花 · 舒芙蕾', buyCost: 573, upgBase: 567, upgGrow: 1.1444, slots: 2, roof: '#a855f7', wall: '#faf5ff', sign: '#6b21a8', showcasePx: 'ref-claude',
+    { id: 's_cafe', district: 'sakura', arch: 's_cafe', prop: '🐱', cat: 'culture', catLabel: '文创书咖', name: '猫耳手冲洋果子店', sub: '3D立体猫爪拉花 · 舒芙蕾', buyCost: 573, upgBase: 567, upgGrow: 1.1444, slots: 2, roof: '#a855f7', wall: '#faf5ff', sign: '#6b21a8', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '肉垫棉花糖冰拿铁', lv: 5, cost: 7768, mult: 0.36 }, { id: 'p2', name: '宇治抹茶千层蛋糕', lv: 15, cost: 104073, mult: 0.6 }] },
-    { id: 's_ramen', district: 'sakura', arch: 'izakaya', prop: '🍜', cat: 'food', catLabel: '美食料理', name: '红莲炙烧豚骨拉面', sub: '十二小时浓汤 · 特盛叉烧', buyCost: 964, upgBase: 926, upgGrow: 1.1444, slots: 3, roof: '#ea580c', wall: '#fff7ed', sign: '#9a3412', showcasePx: 'ref-doubao',
+    { id: 's_ramen', district: 'sakura', arch: 's_ramen', prop: '🍜', cat: 'food', catLabel: '美食料理', name: '红莲炙烧豚骨拉面', sub: '十二小时浓汤 · 特盛叉烧', buyCost: 964, upgBase: 926, upgGrow: 1.1444, slots: 3, roof: '#ea580c', wall: '#fff7ed', sign: '#9a3412', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '黑蒜油流心溏心蛋', lv: 5, cost: 12686, mult: 0.38 }, { id: 'p2', name: '大胃王挑战地狱拉面', lv: 15, cost: 169967, mult: 0.64 }] },
-    { id: 's_crepe', district: 'sakura', arch: 'cart', prop: '🍓', cat: 'food', catLabel: '美食料理', name: '蜜糖魔法可丽饼车', sub: '北海道鲜奶油 · 草莓雪山', buyCost: 1624, upgBase: 1499, upgGrow: 1.1444, slots: 3, roof: '#ec4899', wall: '#fdf2f8', sign: '#9d174d', showcasePx: 'ref-gemini',
+    { id: 's_crepe', district: 'sakura', arch: 's_crepe', prop: '🍓', cat: 'food', catLabel: '美食料理', name: '蜜糖魔法可丽饼车', sub: '北海道鲜奶油 · 草莓雪山', buyCost: 1624, upgBase: 1499, upgGrow: 1.1444, slots: 3, roof: '#ec4899', wall: '#fdf2f8', sign: '#9d174d', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '焦糖布丁草莓可丽饼', lv: 5, cost: 20536, mult: 0.4 }, { id: 'p2', name: '闪耀金箔蜜桃芭菲', lv: 15, cost: 275141, mult: 0.68 }] },
-    { id: 's_matcha', district: 'sakura', arch: 'machiya', prop: '🍵', cat: 'maid', catLabel: '女仆茶饮', name: '和风抹茶枯山水茶寮', sub: '京都石磨抹茶 · 樱花和果子', buyCost: 2734, upgBase: 2450, upgGrow: 1.1444, slots: 3, roof: '#10b981', wall: '#ecfdf5', sign: '#065f46', showcasePx: 'ref-qwen',
+    { id: 's_matcha', district: 'sakura', arch: 's_matcha', prop: '🍵', cat: 'maid', catLabel: '女仆茶饮', name: '和风抹茶枯山水茶寮', sub: '京都石磨抹茶 · 樱花和果子', buyCost: 2734, upgBase: 2450, upgGrow: 1.1444, slots: 3, roof: '#10b981', wall: '#ecfdf5', sign: '#065f46', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '雪顶白玉抹茶拿铁', lv: 5, cost: 33565, mult: 0.42 }, { id: 'p2', name: '季节限定樱花羊羹盒', lv: 15, cost: 449698, mult: 0.7 }] },
 
-    // 第二街区：秋叶霓虹街（7家：统一适配赛博电玩/深夜24H/霓虹居酒屋/ACG精品夜景风）
-    { id: 's_gashapon', district: 'akiba', arch: 'cyber', prop: '🔮', cat: 'idol', catLabel: '潮玩演艺', name: '幻梦一番赏扭蛋城', sub: '五百台发光扭蛋 · 隐藏手办', buyCost: 4603, upgBase: 3989, upgGrow: 1.1444, slots: 3, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'ref-gemini',
+    // 第二街区：秋叶霓虹街（7家全部一店一形定制赛博建筑：扭蛋穹顶/黑胶音像/痛包工坊/爱心女仆馆/漫画圣殿/声优录音/音游电玩）
+    { id: 's_gashapon', district: 'akiba', arch: 's_gashapon', prop: '🔮', cat: 'idol', catLabel: '潮玩演艺', name: '幻梦一番赏扭蛋城', sub: '五百台发光扭蛋 · 隐藏手办', buyCost: 4603, upgBase: 3989, upgGrow: 1.1444, slots: 3, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: 'Last赏等身景品池', lv: 5, cost: 54649, mult: 0.44 }, { id: 'p2', name: '原型师亲签GK雕像', lv: 15, cost: 732181, mult: 0.72 }] },
-    { id: 's_vinyl', district: 'akiba', arch: 'cyber', prop: '💿', cat: 'fashion', catLabel: '音像高定', name: '霓裳ACG黑胶音像馆', sub: '绝版动画OST · 全息试听舱', buyCost: 7750, upgBase: 6510, upgGrow: 1.1444, slots: 3, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-qwen',
+    { id: 's_vinyl', district: 'akiba', arch: 's_vinyl', prop: '💿', cat: 'fashion', catLabel: '音像高定', name: '霓裳ACG黑胶音像馆', sub: '绝版动画OST · 全息试听舱', buyCost: 7750, upgBase: 6510, upgGrow: 1.1444, slots: 3, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '人气声优亲签特典盘', lv: 5, cost: 89187, mult: 0.46 }, { id: 'p2', name: '24K镀金纪念黑胶', lv: 15, cost: 1194911, mult: 0.75 }] },
-    { id: 's_ita', district: 'akiba', arch: 'konbini', prop: '🎀', cat: 'culture', catLabel: '文创书咖', name: '痛包吧唧手作工坊', sub: '定制闪底徽章 · 痛包扎板室', buyCost: 13049, upgBase: 10622, upgGrow: 1.1444, slots: 3, roof: '#f472b6', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-claude',
+    { id: 's_ita', district: 'akiba', arch: 's_ita', prop: '🎀', cat: 'culture', catLabel: '文创书咖', name: '痛包吧唧手作工坊', sub: '定制闪底徽章 · 痛包扎板室', buyCost: 13049, upgBase: 10622, upgGrow: 1.1444, slots: 3, roof: '#f472b6', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '镭射双闪应援吧唧', lv: 5, cost: 145521, mult: 0.48 }, { id: 'p2', name: '透明丝带限定大痛包', lv: 15, cost: 1949668, mult: 0.78 }] },
-    { id: 's_maid', district: 'akiba', arch: 'izakaya', prop: '💖', cat: 'maid', catLabel: '女仆茶饮', name: '心跳魔法女仆茶餐厅', sub: '萌萌爱心蛋包饭 · 应援Live', buyCost: 21971, upgBase: 17278, upgGrow: 1.1444, slots: 4, roof: '#f43f5e', wall: '#fff1f2', sign: '#881337', showcasePx: 'ref-deepseek',
+    { id: 's_maid', district: 'akiba', arch: 's_maid', prop: '💖', cat: 'maid', catLabel: '女仆茶饮', name: '心跳魔法女仆茶餐厅', sub: '萌萌爱心蛋包饭 · 应援Live', buyCost: 21971, upgBase: 17278, upgGrow: 1.1444, slots: 4, roof: '#f43f5e', wall: '#fff1f2', sign: '#881337', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '番茄酱现场手绘魔法', lv: 5, cost: 236709, mult: 0.5 }, { id: 'p2', name: '周末限定女仆打Call舞台', lv: 15, cost: 3171377, mult: 0.8 }] },
-    { id: 's_manga', district: 'akiba', arch: 'konbini', prop: '📚', cat: 'culture', catLabel: '文创书咖', name: '万象同人漫画圣殿', sub: '六层漫画书海 · 原画展廊', buyCost: 36993, upgBase: 28201, upgGrow: 1.1444, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-claude',
+    { id: 's_manga', district: 'akiba', arch: 's_manga', prop: '📚', cat: 'culture', catLabel: '文创书咖', name: '万象同人漫画圣殿', sub: '六层漫画书海 · 原画展廊', buyCost: 36993, upgBase: 28201, upgGrow: 1.1444, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '名家设定集豪华礼盒', lv: 5, cost: 386354, mult: 0.52 }, { id: 'p2', name: '夏Comi同人首发专柜', lv: 15, cost: 5176294, mult: 0.84 }] },
-    { id: 's_voice', district: 'akiba', arch: 'cyber', prop: '🎙️', cat: 'idol', catLabel: '潮玩演艺', name: '次元声优录音咖啡厅', sub: '透明隔音直播间 · ASMR特调', buyCost: 62285, upgBase: 45959, upgGrow: 1.1444, slots: 4, roof: '#c084fc', wall: '#faf5ff', sign: '#581c87', showcasePx: 'ref-gemini',
+    { id: 's_voice', district: 'akiba', arch: 's_voice', prop: '🎙️', cat: 'idol', catLabel: '潮玩演艺', name: '次元声优录音咖啡厅', sub: '透明隔音直播间 · ASMR特调', buyCost: 62285, upgBase: 45959, upgGrow: 1.1444, slots: 4, roof: '#c084fc', wall: '#faf5ff', sign: '#581c87', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '声优晚安语音纪念卡', lv: 5, cost: 629638, mult: 0.54 }, { id: 'p2', name: '线下广播剧公开收录票', lv: 15, cost: 8435774, mult: 0.88 }] },
-    { id: 's_arcade', district: 'akiba', arch: 'cyber', prop: '🕹️', cat: 'tech', catLabel: '科技旗舰', name: '极光全息音游电玩城', sub: '次世代体感框体 · 抓娃娃海', buyCost: 104870, upgBase: 74838, upgGrow: 1.1444, slots: 4, roof: '#06b6d4', wall: '#ecfeff', sign: '#164e63', showcasePx: 'ref-gpt',
+    { id: 's_arcade', district: 'akiba', arch: 's_arcade', prop: '🕹️', cat: 'tech', catLabel: '科技旗舰', name: '极光全息音游电玩城', sub: '次世代体感框体 · 抓娃娃海', buyCost: 104870, upgBase: 74838, upgGrow: 1.1444, slots: 4, roof: '#06b6d4', wall: '#ecfeff', sign: '#164e63', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '八键全息音游联机舱', lv: 5, cost: 1025281, mult: 0.56 }, { id: 'p2', name: '全街区格斗赏金联赛', lv: 15, cost: 13736515, mult: 0.9 }] },
 
-    // 第三街区：原宿潮玩大道（7家：统一适配晴空马卡龙花园洋房/甜品餐车/法式买手馆，无暗黑违和建筑）
-    { id: 's_lolita', district: 'harajuku', arch: 'atelier', prop: '👗', cat: 'fashion', catLabel: '音像高定', name: '洛丽塔星纱洋装屋', sub: '蕾丝茶会裙 · 定制双马尾丝带', buyCost: 176570, upgBase: 122024, upgGrow: 1.1444, slots: 4, roof: '#ec4899', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-qwen',
+    // 第三街区：原宿潮玩大道（7家全部一店一形定制马卡龙童话建筑：洛丽塔洋装/云朵舒芙蕾/拍立得照相/柴犬咖啡/星钻美甲/爵士音乐吧/星空香薰馆）
+    { id: 's_lolita', district: 'harajuku', arch: 's_lolita', prop: '👗', cat: 'fashion', catLabel: '音像高定', name: '洛丽塔星纱洋装屋', sub: '蕾丝茶会裙 · 定制双马尾丝带', buyCost: 176570, upgBase: 122024, upgGrow: 1.1444, slots: 4, roof: '#ec4899', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '星夜银河柄OP茶会裙', lv: 5, cost: 1671729, mult: 0.58 }, { id: 'p2', name: '手作珍珠蕾丝阳伞', lv: 15, cost: 22397505, mult: 0.92 }] },
-    { id: 's_souffle', district: 'harajuku', arch: 'patisserie', prop: '🥞', cat: 'food', catLabel: '美食料理', name: '棉花糖云朵舒芙蕾', sub: '现烤抖臀松饼 · 梦幻彩虹冰', buyCost: 297292, upgBase: 198825, upgGrow: 1.1444, slots: 4, roof: '#fb7185', wall: '#fff1f2', sign: '#9f1239', showcasePx: 'ref-doubao',
+    { id: 's_souffle', district: 'harajuku', arch: 's_souffle', prop: '🥞', cat: 'food', catLabel: '美食料理', name: '棉花糖云朵舒芙蕾', sub: '现烤抖臀松饼 · 梦幻彩虹冰', buyCost: 297292, upgBase: 198825, upgGrow: 1.1444, slots: 4, roof: '#fb7185', wall: '#fff1f2', sign: '#9f1239', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '白桃乌龙云朵舒芙蕾', lv: 5, cost: 2723903, mult: 0.6 }, { id: 'p2', name: '限定独角兽极光圣代', lv: 15, cost: 36494329, mult: 0.95 }] },
-    { id: 's_photo', district: 'harajuku', arch: 'cart', prop: '📸', cat: 'culture', catLabel: '文创书咖', name: '胶片拍立得照相馆', sub: '大头贴涂鸦亭 · 复古JK写真', buyCost: 500553, upgBase: 324116, upgGrow: 1.1444, slots: 4, roof: '#38bdf8', wall: '#f0f9ff', sign: '#075985', showcasePx: 'ref-claude',
+    { id: 's_photo', district: 'harajuku', arch: 's_photo', prop: '📸', cat: 'culture', catLabel: '文创书咖', name: '胶片拍立得照相馆', sub: '大头贴涂鸦亭 · 复古JK写真', buyCost: 500553, upgBase: 324116, upgGrow: 1.1444, slots: 4, roof: '#38bdf8', wall: '#f0f9ff', sign: '#075985', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '闪粉边框限定拍立得', lv: 5, cost: 4440389, mult: 0.62 }, { id: 'p2', name: '双人Coser摄影棚精修', lv: 15, cost: 59491492, mult: 0.98 }] },
-    { id: 's_shiba', district: 'harajuku', arch: 'patisserie', prop: '🐕', cat: 'maid', catLabel: '女仆茶饮', name: '柴犬软萌宠物咖啡', sub: '豆柴迎宾天团 · 宠物拉花拿铁', buyCost: 842784, upgBase: 528202, upgGrow: 1.1444, slots: 4, roof: '#f59e0b', wall: '#fffbeb', sign: '#92400e', showcasePx: 'ref-deepseek',
+    { id: 's_shiba', district: 'harajuku', arch: 's_shiba', prop: '🐕', cat: 'maid', catLabel: '女仆茶饮', name: '柴犬软萌宠物咖啡', sub: '豆柴迎宾天团 · 宠物拉花拿铁', buyCost: 842784, upgBase: 528202, upgGrow: 1.1444, slots: 4, roof: '#f59e0b', wall: '#fffbeb', sign: '#92400e', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '柴犬屁股造型奶油包', lv: 5, cost: 7236367, mult: 0.64 }, { id: 'p2', name: 'VIP撸狗包厢下午茶', lv: 15, cost: 96951477, mult: 1.02 }] },
-    { id: 's_nail', district: 'harajuku', arch: 'atelier', prop: '💅', cat: 'fashion', catLabel: '音像高定', name: '霓虹星钻美甲沙龙', sub: '二次元手绘穿戴甲 · 蝴蝶结钻饰', buyCost: 1419003, upgBase: 860781, upgGrow: 1.1444, slots: 4, roof: '#d946ef', wall: '#fdf4ff', sign: '#701a75', showcasePx: 'ref-qwen',
+    { id: 's_nail', district: 'harajuku', arch: 's_nail', prop: '💅', cat: 'fashion', catLabel: '音像高定', name: '霓虹星钻美甲沙龙', sub: '二次元手绘穿戴甲 · 蝴蝶结钻饰', buyCost: 1419003, upgBase: 860781, upgGrow: 1.1444, slots: 4, roof: '#d946ef', wall: '#fdf4ff', sign: '#701a75', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '极光猫眼手绘痛甲', lv: 5, cost: 11792700, mult: 0.66 }, { id: 'p2', name: '偶像舞台全套造型设计', lv: 15, cost: 157996353, mult: 1.05 }] },
-    { id: 's_jazz', district: 'harajuku', arch: 'cart', prop: '🎷', cat: 'idol', catLabel: '潮玩演艺', name: '黑胶爵士微醺音乐吧', sub: '夜间Live驻唱 · 无酒精星空特调', buyCost: 2389186, upgBase: 1403028, upgGrow: 1.1444, slots: 4, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-gemini',
+    { id: 's_jazz', district: 'harajuku', arch: 's_jazz', prop: '🎷', cat: 'idol', catLabel: '潮玩演艺', name: '黑胶爵士微醺音乐吧', sub: '夜间Live驻唱 · 无酒精星空特调', buyCost: 2389186, upgBase: 1403028, upgGrow: 1.1444, slots: 4, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '蓝月光气泡星空莫吉托', lv: 5, cost: 19221484, mult: 0.68 }, { id: 'p2', name: '黑胶DJ限定主题派对', lv: 15, cost: 257525789, mult: 1.08 }] },
-    { id: 's_aroma', district: 'harajuku', arch: 'atelier', prop: '🕯️', cat: 'culture', catLabel: '文创书咖', name: '星空手作香薰博物馆', sub: '角色印象香水 · 永生花蜡烛', buyCost: 4022692, upgBase: 2286741, upgGrow: 1.1444, slots: 4, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'ref-claude',
+    { id: 's_aroma', district: 'harajuku', arch: 's_aroma', prop: '🕯️', cat: 'culture', catLabel: '文创书咖', name: '星空手作香薰博物馆', sub: '角色印象香水 · 永生花蜡烛', buyCost: 4022692, upgBase: 2286741, upgGrow: 1.1444, slots: 4, roof: '#8b5cf6', wall: '#f5f3ff', sign: '#4c1d95', showcasePx: 'ref-claude',
       products: [{ id: 'p1', name: '本命角色印象调香瓶', lv: 5, cost: 31328352, mult: 0.7 }, { id: 'p2', name: '星空水晶永生花礼盒', lv: 15, cost: 419731311, mult: 1.12 }] },
 
-    // 第四街区：星穹中央CBD（7家：统一适配白金大理石殿堂/水晶尖塔/奢华高定旗舰风）
-    { id: 's_couture', district: 'skyline', arch: 'atelier', prop: '👑', cat: 'fashion', catLabel: '音像高定', name: '紫阙流云高定买手馆', sub: '新国风高定 · 洛丽塔秀场', buyCost: 6773038, upgBase: 3726956, upgGrow: 1.1444, slots: 4, roof: '#a855f7', wall: '#faf5ff', sign: '#3b0764', showcasePx: 'ref-qwen',
+    // 第四街区：星穹中央CBD（7家全部一店一形定制白金摩天殿堂：紫阙高定/云端温泉/歌姬巨蛋/VR影院/云顶怀石/翡翠电竞/白金双子塔）
+    { id: 's_couture', district: 'skyline', arch: 's_couture', prop: '👑', cat: 'fashion', catLabel: '音像高定', name: '紫阙流云高定买手馆', sub: '新国风高定 · 洛丽塔秀场', buyCost: 6773038, upgBase: 3726956, upgGrow: 1.1444, slots: 4, roof: '#a855f7', wall: '#faf5ff', sign: '#3b0764', showcasePx: 'ref-qwen',
       products: [{ id: 'p1', name: '时装周联名华服胶囊', lv: 5, cost: 51059297, mult: 0.72 }, { id: 'p2', name: '财阀千金私享试衣沙龙', lv: 15, cost: 684082774, mult: 1.15 }] },
-    { id: 's_onsen', district: 'skyline', arch: 'tower', prop: '♨️', cat: 'maid', catLabel: '女仆茶饮', name: '云端温泉星空旅馆', sub: '高空无边汤池 · 怀石早茶', buyCost: 11403819, upgBase: 6073657, upgGrow: 1.1444, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-deepseek',
+    { id: 's_onsen', district: 'skyline', arch: 's_onsen', prop: '♨️', cat: 'maid', catLabel: '女仆茶饮', name: '云端温泉星空旅馆', sub: '高空无边汤池 · 怀石早茶', buyCost: 11403819, upgBase: 6073657, upgGrow: 1.1444, slots: 4, roof: '#0ea5e9', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-deepseek',
       products: [{ id: 'p1', name: '樱花露天私汤套房', lv: 5, cost: 83209101, mult: 0.74 }, { id: 'p2', name: '顶层极光星空水疗SPA', lv: 15, cost: 1114819742, mult: 1.18 }] },
-    { id: 's_vtuber', district: 'skyline', arch: 'tower', prop: '🎤', cat: 'idol', catLabel: '潮玩演艺', name: '星耀虚拟歌姬巨蛋', sub: '裸眼全息舞台 · 万人星海', buyCost: 19200701, upgBase: 9898621, upgGrow: 1.1444, slots: 5, roof: '#ec4899', wall: '#fdf2f8', sign: '#500724', showcasePx: 'ref-gemini',
+    { id: 's_vtuber', district: 'skyline', arch: 's_vtuber', prop: '🎤', cat: 'idol', catLabel: '潮玩演艺', name: '星耀虚拟歌姬巨蛋', sub: '裸眼全息舞台 · 万人星海', buyCost: 19200701, upgBase: 9898621, upgGrow: 1.1444, slots: 5, roof: '#ec4899', wall: '#fdf2f8', sign: '#500724', showcasePx: 'ref-gemini',
       products: [{ id: 'p1', name: '1对1全息握手会通道', lv: 5, cost: 135611108, mult: 0.76 }, { id: 'p2', name: '跨年全球同步付费Live', lv: 15, cost: 1816891885, mult: 1.22 }] },
-    { id: 's_vr', district: 'skyline', arch: 'atelier', prop: '🥽', cat: 'tech', catLabel: '科技旗舰', name: '星尘虚拟实境巨幕影院', sub: '全感官沉浸放映 · 零重力座椅', buyCost: 32328374, upgBase: 16132727, upgGrow: 1.1444, slots: 5, roof: '#14b8a6', wall: '#f0fdfa', sign: '#115e59', showcasePx: 'ref-gpt',
+    { id: 's_vr', district: 'skyline', arch: 's_vr', prop: '🥽', cat: 'tech', catLabel: '科技旗舰', name: '星尘虚拟实境巨幕影院', sub: '全感官沉浸放映 · 零重力座椅', buyCost: 32328374, upgBase: 16132727, upgGrow: 1.1444, slots: 5, roof: '#14b8a6', wall: '#f0fdfa', sign: '#115e59', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '4D全息动画剧场首映厅', lv: 5, cost: 221018360, mult: 0.78 }, { id: 'p2', name: '脑机潜行番剧体验舱', lv: 15, cost: 2961162041, mult: 1.25 }] },
-    { id: 's_kaiseki', district: 'skyline', arch: 'atelier', prop: '🍣', cat: 'food', catLabel: '美食料理', name: '赤霞云顶怀石料亭', sub: '百层夜景枯山水 · Omakase', buyCost: 54431541, upgBase: 26291417, upgGrow: 1.1444, slots: 5, roof: '#ef4444', wall: '#fef2f2', sign: '#450a0a', showcasePx: 'ref-doubao',
+    { id: 's_kaiseki', district: 'skyline', arch: 's_kaiseki', prop: '🍣', cat: 'food', catLabel: '美食料理', name: '赤霞云顶怀石料亭', sub: '百层夜景枯山水 · Omakase', buyCost: 54431541, upgBase: 26291417, upgGrow: 1.1444, slots: 5, roof: '#ef4444', wall: '#fef2f2', sign: '#450a0a', showcasePx: 'ref-doubao',
       products: [{ id: 'p1', name: '蓝鳍大腹黑松露寿司', lv: 5, cost: 360192413, mult: 0.8 }, { id: 'p2', name: '云端天守阁主厨私宴', lv: 15, cost: 4825789590, mult: 1.28 }] },
-    { id: 's_arena', district: 'skyline', arch: 'tower', prop: '🏆', cat: 'tech', catLabel: '科技旗舰', name: '翡翠天工全息电竞中心', sub: '世界赛总主场 · 悬浮巨幕', buyCost: 91646821, upgBase: 42848456, upgGrow: 1.1444, slots: 5, roof: '#10b981', wall: '#ecfdf5', sign: '#022c22', showcasePx: 'ref-gpt',
+    { id: 's_arena', district: 'skyline', arch: 's_arena', prop: '🏆', cat: 'tech', catLabel: '科技旗舰', name: '翡翠天工全息电竞中心', sub: '世界赛总主场 · 悬浮巨幕', buyCost: 91646821, upgBase: 42848456, upgGrow: 1.1444, slots: 5, roof: '#10b981', wall: '#ecfdf5', sign: '#022c22', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '冠军战队联名神经外设', lv: 5, cost: 587023847, mult: 0.82 }, { id: 'p2', name: '全球总决赛独家转播席', lv: 15, cost: 7864834099, mult: 1.32 }] },
-    { id: 's_tower', district: 'skyline', arch: 'tower', prop: '✦', cat: 'tech', catLabel: '科技旗舰', name: '白金龙冕商业双子塔', sub: '跨次元商业帝国最高中枢', buyCost: 154306486, upgBase: 69831444, upgGrow: 1.1444, slots: 5, roof: '#f59e0b', wall: '#fffbeb', sign: '#451a03', showcasePx: 'ref-gpt',
+    { id: 's_tower', district: 'skyline', arch: 's_tower', prop: '✦', cat: 'tech', catLabel: '科技旗舰', name: '白金龙冕商业双子塔', sub: '跨次元商业帝国最高中枢', buyCost: 154306486, upgBase: 69831444, upgGrow: 1.1444, slots: 5, roof: '#f59e0b', wall: '#fffbeb', sign: '#451a03', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '空中浮岛免税名品长廊', lv: 5, cost: 956690783, mult: 0.86 }, { id: 'p2', name: '次元商业联合交易所总部', lv: 15, cost: 12817561546, mult: 1.4 }] }
   ];
 
@@ -492,49 +572,48 @@
   ];
 
   // ==================== 9. 商会委托与街区随机二选一剧情 ====================
-  // ★ 商会委托阶梯：q1~q10 为原有条目（奖励按旧经济标定，【interim】留待 econ 终稿一并重锚），
-  //   q11~q37 为本轮扩充，覆盖 Lv10~Lv250，全程只用 questProg() 已支持的六种 type
-  //   （shops / assigned / max_lv / exp_done / fest_win / sec_lv），无需改动 tycoon.js。
-  //   gold 锚定公式：0.005 × 末店（s_tower）升到「等效等级」的累计升级费（2 位有效数字），
-  //   与原 q10（8.5e7 ≈ 末店 Lv25 累计费的 0.9%）同口径；等效等级与道具数量为占位值。
+  // ★ 反跳关平衡修订（彻底杜绝「只升1号店白嫖天价末店奖金」与「前期远征/秘书暴富跳街」）：
+  //   1) 开店类（shops）：赏金严控在当档新店买入价 30%~50%，绝不跳街；
+  //   2) 中后期等级类：改用 shop_lv（指定街区末店旗舰）与 count_lv（全街达标家数），赏金严控在实际升级成本 20%~32%；
+  //   3) 活动/编队类（assigned/exp_done/fest_win/sec_lv）与超高阶里程碑：采用 goldSec（按当前全街基准秒产动态折算 N 秒）+ 温和保底。
   var QUESTS = [
-    { id: 'q1', title: '星樱商店街开张！', desc: '盘下并开业第 1 家商铺', type: 'shops', need: 1, gold: 240, voucher: 1, relicBox: 1, fever: 30 },
-    { id: 'q2', title: '看板娘上岗执勤', desc: '指派至少 1 位抽卡角色入驻商铺打工', type: 'assigned', need: 1, gold: 1500, voucher: 1, giftId: 'g_daifuku', fever: 35 },
-    { id: 'q3', title: '首款招牌爆品出炉', desc: '任意商铺升至 Lv.5 并研发招牌品', type: 'max_lv', need: 5, gold: 4800, intel: 1, relicBox: 1, fever: 40 },
-    { id: 'q4', title: '萌系店面扩建突破', desc: '任意商铺达到 Lv.10（激活第 1 档里程碑）', type: 'max_lv', need: 10, gold: 22000, voucher: 2, giftId: 'g_ribbon', fever: 60 },
-    { id: 'q5', title: '首次次元远征归来', desc: '派遣闲置看板娘完成 1 次远征探索', type: 'exp_done', need: 1, gold: 45000, relicBox: 2, voucher: 1, fever: 50 },
-    { id: 'q6', title: '樱花通学街制霸', desc: '累计开业满 4 家商铺，筹备进军秋叶霓虹街', type: 'shops', need: 4, gold: 120000, voucher: 2, intel: 2, fever: 100 },
-    { id: 'q7', title: '祭典企划主理人', desc: '成功举办并拿下 1 次主题商业祭典评委金奖', type: 'fest_win', need: 1, gold: 380000, relicBox: 2, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q8', title: '秘书心动羁绊', desc: '将首席秘书娘好感度提升至 Lv.3', type: 'sec_lv', need: 3, gold: 1200000, voucher: 3, relicBox: 2, fever: 100 },
-    { id: 'q9', title: '秋叶原霓虹大亨', desc: '累计开业满 8 家二次元商铺', type: 'shops', need: 8, gold: 15000000, voucher: 3, intel: 3, relicBox: 3, fever: 100 },
-    { id: 'q10', title: '圣地巡礼网红名店', desc: '任意商铺达到 Lv.25（激活第 2 档里程碑）', type: 'max_lv', need: 25, gold: 85000000, voucher: 4, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q11', title: '看板娘扩编令', desc: '累计指派 10 位抽卡角色入驻商铺打工', type: 'assigned', need: 10, gold: 94000000, voucher: 2, relicBox: 1, fever: 100 },
-    { id: 'q12', title: '都市传说旗舰名店', desc: '任意商铺达到 Lv.50（激活第 3 档里程碑）', type: 'max_lv', need: 50, gold: 1400000000, voucher: 2, relicBox: 1, giftId: 'g_daifuku', fever: 100 },
-    { id: 'q13', title: '秋叶原全街贯通', desc: '累计开业满 12 家二次元商铺', type: 'shops', need: 12, gold: 5500000000, voucher: 3, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q14', title: '远征团常备化', desc: '累计完成 5 次次元远征探索', type: 'exp_done', need: 5, gold: 11000000000, voucher: 3, intel: 1, relicBox: 2, fever: 100 },
-    { id: 'q15', title: '祭典常客主理人', desc: '累计拿下 3 次主题商业祭典评委金奖', type: 'fest_win', need: 3, gold: 21000000000, voucher: 3, intel: 2, relicBox: 2, giftId: 'g_ribbon', fever: 100 },
-    { id: 'q16', title: '秘书默契升温', desc: '将首席秘书娘好感度提升至 Lv.5', type: 'sec_lv', need: 5, gold: 28000000000, voucher: 4, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q17', title: '次元商业奇迹', desc: '任意商铺达到 Lv.75（激活第 4 档里程碑）', type: 'max_lv', need: 75, gold: 42000000000, voucher: 4, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q18', title: '原宿潮玩大道制霸', desc: '累计开业满 16 家二次元商铺', type: 'shops', need: 16, gold: 310000000000, voucher: 4, intel: 3, relicBox: 3, fever: 100 },
-    { id: 'q19', title: '王牌店员满编', desc: '累计指派 30 位抽卡角色入驻商铺打工', type: 'assigned', need: 30, gold: 620000000000, voucher: 4, intel: 2, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q20', title: '星樱百年老铺', desc: '任意商铺达到 Lv.100（激活第 5 档里程碑）', type: 'max_lv', need: 100, gold: 1200000000000, voucher: 5, intel: 3, relicBox: 3, fever: 100 },
-    { id: 'q21', title: '远征老手', desc: '累计完成 15 次次元远征探索', type: 'exp_done', need: 15, gold: 4700000000000, voucher: 5, intel: 3, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q22', title: '星穹 CBD 半数入驻', desc: '累计开业满 20 家二次元商铺', type: 'shops', need: 20, gold: 9200000000000, voucher: 5, intel: 4, relicBox: 3, fever: 100 },
-    { id: 'q23', title: '祭典金牌操盘手', desc: '累计拿下 10 次主题商业祭典评委金奖', type: 'fest_win', need: 10, gold: 18000000000000, voucher: 5, intel: 3, relicBox: 4, fever: 100 },
-    { id: 'q24', title: '秘书知己羁绊', desc: '将首席秘书娘好感度提升至 Lv.8', type: 'sec_lv', need: 8, gold: 24000000000000, voucher: 6, intel: 4, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q25', title: '秋叶原圣域', desc: '任意商铺达到 Lv.125（激活第 6 档里程碑）', type: 'max_lv', need: 125, gold: 35000000000000, voucher: 6, intel: 4, relicBox: 4, fever: 100 },
-    { id: 'q26', title: '百席阵容', desc: '累计指派 60 位抽卡角色入驻商铺打工', type: 'assigned', need: 60, gold: 270000000000000, voucher: 6, intel: 4, relicBox: 4, fever: 100 },
-    { id: 'q27', title: '二十八店大满贯前夜', desc: '累计开业满 24 家二次元商铺', type: 'shops', need: 24, gold: 520000000000000, voucher: 6, intel: 5, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q28', title: '原宿潮流地标', desc: '任意商铺达到 Lv.150（激活第 7 档里程碑）', type: 'max_lv', need: 150, gold: 1000000000000000, voucher: 7, intel: 5, relicBox: 5, fever: 100 },
-    { id: 'q29', title: '远征传奇', desc: '累计完成 40 次次元远征探索', type: 'exp_done', need: 40, gold: 4000000000000000, voucher: 7, intel: 5, relicBox: 5, fever: 100 },
-    { id: 'q30', title: '云端旗舰中心', desc: '任意商铺达到 Lv.175（激活第 8 档里程碑）', type: 'max_lv', need: 175, gold: 30000000000000000, voucher: 7, intel: 5, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q31', title: '秘书满级羁绊', desc: '将首席秘书娘好感度提升至 Lv.10（满级）', type: 'sec_lv', need: 10, gold: 59000000000000000, voucher: 8, intel: 6, relicBox: 6, fever: 100 },
-    { id: 'q32', title: '二十八店全街开业', desc: '累计开业满 28 家二次元商铺（四大街区全开）', type: 'shops', need: 28, gold: 120000000000000000, voucher: 8, intel: 6, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q33', title: '祭典传奇主理人', desc: '累计拿下 30 次主题商业祭典评委金奖', type: 'fest_win', need: 30, gold: 230000000000000000, voucher: 8, intel: 6, relicBox: 6, fever: 100 },
-    { id: 'q34', title: '百席全员上岗', desc: '累计指派 103 位抽卡角色入驻商铺打工（全部工位满编）', type: 'assigned', need: 103, gold: 450000000000000000, voucher: 8, intel: 6, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q35', title: '星穹商业帝国', desc: '任意商铺达到 Lv.200（激活第 9 档里程碑）', type: 'max_lv', need: 200, gold: 870000000000000000, voucher: 9, intel: 7, relicBox: 7, fever: 100 },
-    { id: 'q36', title: '次元经济共同体', desc: '任意商铺达到 Lv.225（激活第 10 档里程碑）', type: 'max_lv', need: 225, gold: 25000000000000000000, voucher: 10, intel: 8, relicBox: 8, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q37', title: '白金龙冕之巅', desc: '任意商铺达到 Lv.250（激活最终里程碑）', type: 'max_lv', need: 250, gold: 740000000000000000000, voucher: 10, intel: 8, relicBox: 8, giftId: 'g_vinyl', fever: 100 }
+    { id: 'q1',  title: '星樱商店街开张！', desc: '盘下并开业第 1 家商铺', type: 'shops', need: 1, gold: 80, voucher: 1, relicBox: 1, fever: 30 },
+    { id: 'q2',  title: '看板娘上岗执勤', desc: '指派至少 1 位抽卡角色入驻商铺打工', type: 'assigned', need: 1, gold: 200, goldSec: 45, voucher: 1, giftId: 'g_daifuku', fever: 35 },
+    { id: 'q3',  title: '首款招牌爆品出炉', desc: '任意商铺升至 Lv.5 并研发招牌品', type: 'max_lv', need: 5, gold: 350, intel: 1, relicBox: 1, fever: 40 },
+    { id: 'q4',  title: '萌系店面扩建突破', desc: '任意商铺达到 Lv.10（激活第 1 档里程碑）', type: 'max_lv', need: 10, gold: 1200, voucher: 2, giftId: 'g_ribbon', fever: 50 },
+    { id: 'q5',  title: '首次次元远征归来', desc: '派遣闲置看板娘完成 1 次远征探索', type: 'exp_done', need: 1, gold: 600, goldSec: 90, relicBox: 1, voucher: 1, fever: 50 },
+    { id: 'q6',  title: '樱花通学街制霸', desc: '累计开业满 4 家商铺，筹备进军秋叶霓虹街', type: 'shops', need: 4, gold: 350, voucher: 2, intel: 1, fever: 60 },
+    { id: 'q7',  title: '祭典企划主理人', desc: '成功举办并拿下 1 次主题商业祭典评委金奖', type: 'fest_win', need: 1, gold: 1500, goldSec: 120, relicBox: 2, giftId: 'g_vinyl', fever: 75 },
+    { id: 'q8',  title: '秘书心动羁绊', desc: '将首席秘书娘好感度提升至 Lv.3', type: 'sec_lv', need: 3, gold: 2500, goldSec: 150, voucher: 2, relicBox: 1, fever: 80 },
+    { id: 'q9',  title: '秋叶原霓虹大亨', desc: '累计开业满 8 家二次元商铺', type: 'shops', need: 8, gold: 4500, voucher: 2, intel: 2, relicBox: 2, fever: 85 },
+    { id: 'q10', title: '圣地巡礼网红名店', desc: '任意商铺达到 Lv.25（激活第 2 档里程碑）', type: 'max_lv', need: 25, gold: 12000, voucher: 3, relicBox: 2, giftId: 'g_vinyl', fever: 90 },
+    { id: 'q11', title: '看板娘扩编令', desc: '累计指派 10 位抽卡角色入驻商铺打工', type: 'assigned', need: 10, gold: 6000, goldSec: 180, voucher: 2, relicBox: 1, fever: 90 },
+    { id: 'q12', title: '樱花末店名匠', desc: '将一街末店【和风抹茶枯山水茶寮】升至 Lv.25', type: 'shop_lv', shopId: 's_matcha', need: 25, gold: 150000, voucher: 2, relicBox: 1, giftId: 'g_daifuku', fever: 95 },
+    { id: 'q13', title: '秋叶原全街贯通', desc: '累计开业满 12 家二次元商铺', type: 'shops', need: 12, gold: 18000, voucher: 3, intel: 2, relicBox: 2, fever: 100 },
+    { id: 'q14', title: '远征团常备化', desc: '累计完成 5 次次元远征探索', type: 'exp_done', need: 5, gold: 12000, goldSec: 210, voucher: 3, intel: 1, relicBox: 2, fever: 100 },
+    { id: 'q15', title: '祭典常客主理人', desc: '累计拿下 3 次主题商业祭典评委金奖', type: 'fest_win', need: 3, gold: 25000, goldSec: 240, voucher: 3, intel: 2, relicBox: 2, giftId: 'g_ribbon', fever: 100 },
+    { id: 'q16', title: '秘书默契升温', desc: '将首席秘书娘好感度提升至 Lv.5', type: 'sec_lv', need: 5, gold: 40000, goldSec: 270, voucher: 3, intel: 2, relicBox: 2, fever: 100 },
+    { id: 'q17', title: '秋叶原旗舰传奇', desc: '将二街末店【极光全息音游电玩城】升至 Lv.25', type: 'shop_lv', shopId: 's_arcade', need: 25, gold: 4000000, voucher: 4, intel: 2, relicBox: 2, fever: 100 },
+    { id: 'q18', title: '原宿潮玩大道制霸', desc: '累计开业满 16 家二次元商铺', type: 'shops', need: 16, gold: 150000, voucher: 4, intel: 2, relicBox: 2, fever: 100 },
+    { id: 'q19', title: '王牌店员满编', desc: '累计指派 30 位抽卡角色入驻商铺打工', type: 'assigned', need: 30, gold: 150000, goldSec: 360, voucher: 4, intel: 2, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q20', title: '原宿潮流地标', desc: '将三街末店【星空手作香薰博物馆】升至 Lv.25', type: 'shop_lv', shopId: 's_aroma', need: 25, gold: 110000000, voucher: 4, intel: 3, relicBox: 3, fever: 100 },
+    { id: 'q21', title: '远征老手', desc: '累计完成 15 次次元远征探索', type: 'exp_done', need: 15, gold: 300000, goldSec: 420, voucher: 4, intel: 3, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q22', title: '星穹 CBD 半数入驻', desc: '累计开业满 20 家二次元商铺', type: 'shops', need: 20, gold: 1200000, voucher: 4, intel: 3, relicBox: 3, fever: 100 },
+    { id: 'q23', title: '祭典金牌操盘手', desc: '累计拿下 10 次主题商业祭典评委金奖', type: 'fest_win', need: 10, gold: 600000, goldSec: 480, voucher: 5, intel: 3, relicBox: 3, fever: 100 },
+    { id: 'q24', title: '秘书知己羁绊', desc: '将首席秘书娘好感度提升至 Lv.8', type: 'sec_lv', need: 8, gold: 1000000, goldSec: 540, voucher: 5, intel: 3, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q25', title: '星穹双子初成', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.25', type: 'shop_lv', shopId: 's_tower', need: 25, gold: 3200000000, voucher: 5, intel: 4, relicBox: 4, fever: 100 },
+    { id: 'q26', title: '百席阵容', desc: '累计指派 60 位抽卡角色入驻商铺打工', type: 'assigned', need: 60, gold: 3000000, goldSec: 660, voucher: 5, intel: 4, relicBox: 4, fever: 100 },
+    { id: 'q27', title: '二十八店大满贯前夜', desc: '累计开业满 24 家二次元商铺', type: 'shops', need: 24, gold: 9000000, voucher: 5, intel: 4, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q28', title: '双子塔云巅扩建', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.50', type: 'shop_lv', shopId: 's_tower', need: 50, gold: 85000000000, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
+    { id: 'q29', title: '远征传奇', desc: '累计完成 40 次次元远征探索', type: 'exp_done', need: 40, gold: 8000000, goldSec: 780, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
+    { id: 'q30', title: '半街精锐达标', desc: '全商业街至少 14 家商铺均达到 Lv.75', type: 'count_lv', targetLv: 75, need: 14, gold: 150000000000, goldSec: 1800, voucher: 7, intel: 5, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q31', title: '秘书满级羁绊', desc: '将首席秘书娘好感度提升至 Lv.10（满级）', type: 'sec_lv', need: 10, gold: 15000000, goldSec: 900, voucher: 7, intel: 5, relicBox: 5, fever: 100 },
+    { id: 'q32', title: '二十八店全街开业', desc: '累计开业满 28 家二次元商铺（四大街区全开）', type: 'shops', need: 28, gold: 75000000, voucher: 7, intel: 5, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q33', title: '祭典传奇主理人', desc: '累计拿下 30 次主题商业祭典评委金奖', type: 'fest_win', need: 30, gold: 30000000, goldSec: 1080, voucher: 7, intel: 6, relicBox: 6, fever: 100 },
+    { id: 'q34', title: '百席全员上岗', desc: '累计指派 103 位抽卡角色入驻商铺打工（全部工位满编）', type: 'assigned', need: 103, gold: 50000000, goldSec: 1200, voucher: 8, intel: 6, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q35', title: '星穹百年双子塔', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.100', type: 'shop_lv', shopId: 's_tower', need: 100, gold: 5000000000000, goldSec: 2700, voucher: 8, intel: 7, relicBox: 7, fever: 100 },
+    { id: 'q36', title: '次元经济共同体', desc: '全商业街全部 28 家商铺均达到 Lv.100', type: 'count_lv', targetLv: 100, need: 28, gold: 8000000000000, goldSec: 3600, voucher: 9, intel: 8, relicBox: 8, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q37', title: '白金龙冕之巅', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.150（终极巅峰）', type: 'shop_lv', shopId: 's_tower', need: 150, gold: 30000000000000, goldSec: 5400, voucher: 10, intel: 8, relicBox: 8, giftId: 'g_vinyl', fever: 100 }
   ];
 
   var STREET_EVENTS = [
@@ -591,6 +670,8 @@
     PAYBACK_BASE_SEC: PAYBACK_BASE_SEC,
     PAYBACK_GROW: PAYBACK_GROW,
     LANTERN_INGS: LANTERN_INGS,
-    LANTERN_RECIPES: LANTERN_RECIPES
+    LANTERN_RECIPES: LANTERN_RECIPES,
+    CITADEL_CFG: CITADEL_CFG,
+    DIA_GOLD_EXCHANGE: DIA_GOLD_EXCHANGE
   };
 })(window);

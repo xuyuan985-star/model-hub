@@ -7,20 +7,306 @@
       "height": 887,
       "sha256": "e5b96833f37afc0b9093d73debdeae09cd854643f52303684660fd6f883301f5",
       "prompt": "Use case: stylized-concept. One production transparent sprite atlas asset for an original offline fantasy street-festival game. Wide landscape canvas, aspect ratio 2:1. EXACT 4 columns × 2 rows of equal square cells, eight full-body chibi pixel sprites. Transparent background in every cell. This single atlas will be displayed with CSS background-position and cropped at precise quarter-width and half-height intervals. Center each sprite in its own cell, same scale and same foot baseline within each row, blank safe margin about 12% per side within each cell, no overlap, no visible grid or line, all tips fully contained. Each cell only one iconic subject.\nTop row, left to right: (1) a cute small violet floating lantern specter with two fox ears and a gold tassel, peach eyes; (2) a stout chestnut tanuki raccoon wearing a straw hat and carrying a little bronze bell; (3) a turquoise turtle river imp with a lotus leaf beret, yellow beak and dark green hood; (4) an indigo crow spirit dancer with red face mask and short spread wings.\nBottom row, left to right: (5) a stern full-grown moon court guardian with white bobbed hair and red eyes in full red and black formal robes with a folded silver fan; (6) a chunky blue and orange mountain ogre drummer with tiny horns, round taiko and purple festival scarf; (7) a majestic full-grown white fox enchantress in a complete ivory and magenta ceremonial kimono, with tall fox ears, moon crown, and three fluffy tails curling around her; (8) a solitary auspicious hanging red and gold festival lantern with a five-petal blossom emblem and a dangling gold tassel, for the game entry.\nBeautiful traditional 16-bit Japanese sprite art for all eight, crisp hard-edged square pixel clusters like 48-by-48 logical sprites enlarged by nearest neighbor, chunky dark aubergine 1–2 logical pixel contours, simple hand-placed cel shading, bold clean silhouettes with luminous eyes and highlights that read at 48 pixels, lively three-quarter-front poses facing slightly left. Distinct saturated accent colors, limited palette. No text, letters, numbers, logo, signature, background, shadows underneath, no framed boxes, no checkerboard, no blur, no outside sparks, no gradients, no weapons. Entirely original characters."
-    },
-    {
-      "path": "web/assets/tycoon/water-street.png",
-      "width": 1254,
-      "height": 1254,
-      "sha256": "04937c2c3f13de6d732f6c7af3d56e661dd47804892a038f52b0fdc217db5e2a",
-      "prompt": "Use case: stylized-concept. A single square 1:1 original illustrated, EMPTY, playable 2.5D background map for a mobile town management game. No characters. Nighttime cherry blossom lantern river festival town. Crisp delicate anime game background, elegant structure and believable light, high view angled downward, horizon at the top fifth. Deep indigo and muted teal blue sky and water, warm amber paper lanterns and tiny warm window lights, a distant pale crescent moon between indigo clouds, a few airborne wish lanterns, some pink petals, charming Japanese and East Asian festival architecture in the far distance. Calm moonlit reflections, dark enough for game sprites to read clearly. Hand-painted shadow shapes, subtle highlights.\nImportant level layout: an expansive empty stone plaza with a shallow blue canal entering the bottom center of the square then heading slightly right, ONE small red wooden arched pedestrian bridge crossing left to right in the very center, deck center located about (50% width, 50% height), spanning the central 30% of canvas width. Broad warm stone paths on both sides. Keep THREE large buildable areas of uncluttered flat paving with no objects: upper center centered at (52% width, 33% height), lower left at (17%,62%), and lower right at (78%,64%). These are for shops to overlay in game, do not draw shops, tiles or markers on them. Narrow winding paving between the three areas. Blooming cherry trees, low ornamental rails and warm lantern strings frame the FAR EDGES and upper skyline only. Distant hill temples and tiled roof silhouettes above a low river wall at the upper quarter. Foreground bottom with water reflecting gold and pink lanterns in the canal, fading darker at the bottom edge for overlaid game controls. Keep center stage quiet, minimum clutter. No people, humans, mascots, game pieces, labels, text, writing, watermarks, signs, arrows, symbols, or UI. Edge to edge, square game map."
-    },
-    {
-      "path": "web/assets/tycoon/lantern-buildings.png",
-      "width": 1774,
-      "height": 887,
-      "sha256": "fb0c6a7509264c353276c886c2e49a165a4f36ec35c36afd607340815d448d64",
-      "prompt": "Use case: stylized-concept. One game environment sprite sheet with a transparent background. A single extra-wide horizontal image, exact 2:1 aspect ratio. An original 4 columns by 2 rows uniform atlas with EIGHT centered single miniature buildings. Each building MUST fit its exact square tile; leave fully transparent 10 percent padding on all four sides INSIDE each tile. Equal cell centers horizontally 12.5%, 37.5%, 62.5%, 87.5%, vertically 25% and 75%. Do not overlap. All eight in consistent 2.5D anime city-builder asset style: miniature 3/4 isometric angle looking down slightly, delicate hand inked dark edges, readable silhouettes, tiny bright golden windows, distinct color schemes. Quality illustrated miniature dioramas that remain legible at 96 pixels. All free standing with no backdrop, no ground plane, no cast shadows. \nTOP ROW from LEFT to RIGHT:\n1 a special three-tiered Japanese castle with red, black and gold roofs, a single pink cherry tree on its side.\n2 a futuristic slender broadcast tower with cyan holographic wing forms on a dark blue base, cyan linear accents on a spire.\n3 an ornate fairyground pink pastel and gold carousel palace with a striped candy roof and crystal ornaments.\n4 a white marble neoclassical sky temple of columns with a large golden armillary sphere on top.\nBOTTOM ROW from LEFT to RIGHT:\n5 a miniature scarlet wood and gold wish shrine with a vermilion torii gate and warm hanging red lanterns.\n6 a teal roof timber alchemy tea house with copper kettles and two luminous blue glass flasks outside.\n7 a stately curio auction pavilion with purple glazed curved tiled roofs, amber lanterns and golden carved details.\n8 a deep blue traditional moon festival night market gateway with red paper lanterns and a golden crescent ornament.\nNo characters or people, no other items anywhere, no text letters numbers signs logos or watermark, no grid lines, no panel frames, no pieces bleeding into adjacent tile. Transparent background through the margins and gutters."
     }
-  ]
+  ],
+  "team": {
+    "source": "dev.1",
+    "commit": "3c6970e2455bccae1b46fe68c78aa94fb78b5520",
+    "assets": [
+      {
+        "path": "web/assets/tycoon/citadel_tower.png",
+        "width": 520,
+        "height": 520,
+        "sha256": "09ae52ab25baa8564895e478550211a67fa8be320cbd88cf54724f9c55af4643"
+      },
+      {
+        "path": "web/assets/tycoon/night_alley_bg.jpg",
+        "width": 756,
+        "height": 1344,
+        "sha256": "f81e30dbbb11239da5c8831be93348487f0d265187595291994fe59ed023bb3a"
+      },
+      {
+        "path": "web/assets/tycoon/orn_garden.png",
+        "width": 320,
+        "height": 280,
+        "sha256": "7c5f1b6fa6467162e1c2f47a7d1f9c54bde4eb9550cc4ebd7a15d374f9b93c55"
+      },
+      {
+        "path": "web/assets/tycoon/orn_halo.png",
+        "width": 320,
+        "height": 280,
+        "sha256": "e3a9824c9e5ec00532ff3ccedafe12d17c8d4bbe02ac445d1c45bd4d12045080"
+      },
+      {
+        "path": "web/assets/tycoon/orn_obelisk.png",
+        "width": 320,
+        "height": 280,
+        "sha256": "7d6f9220156112e459d06341599e6008bc4be32adf677ccdec0b53e4ac9c99b2"
+      },
+      {
+        "path": "web/assets/tycoon/orn_prism.png",
+        "width": 320,
+        "height": 280,
+        "sha256": "63d7aaffbf8673d4630452c1cd366536d9ee7e2aed01a80a2560b3ea2e318d48"
+      },
+      {
+        "path": "web/assets/tycoon/orn_spring.png",
+        "width": 320,
+        "height": 280,
+        "sha256": "ff83aa1b164411470ec396af12e81519d0490ac64ab67dc328ad29df3d603059"
+      },
+      {
+        "path": "web/assets/tycoon/orn_vault.png",
+        "width": 320,
+        "height": 280,
+        "sha256": "e9f966a1eacf15815eb501346005cc87684cdc11661a8df3b57c6b8d77fcd3a3"
+      },
+      {
+        "path": "web/assets/tycoon/shop_alchemy.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "bf9dcbb1f7ed56c8d65f105dbf1763d78ce685ae7b31ed4ce1744f9a036e3870"
+      },
+      {
+        "path": "web/assets/tycoon/shop_pavilion.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "f4b164b40bf3794957f0e2c0b9ef8bbe6fc1b2e248af44d91ddf2e87b6f178b7"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_arcade.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "64ee93cc82b16130ef7dc40e6529025893e9e1dca0d30da9efa096f6b35f2351"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_arena.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "d70301d7984e0c0a06077ff9266b632c5d5224684e8fd4eb3ebcf808beb4ea0a"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_aroma.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "3a82c5656742ef48649fd0366eefc596aa379e0b749b871bd90c24066ecd738f"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_cafe.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "420e3054217909d72adfbc30780e68abc8f12f1b20cdeb7c794e900acbbcc3d1"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_couture.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "b748158d165bbe894c1954da403792a4655c280dbc5356b21f3eb70675602e42"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_crepe.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "6f391230ecc1e68edbd20398628e7c5b7ebe81c6203c9a454744a2108bf1675f"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_gashapon.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "a23bef514bb3a76f461633785990ffdfe06092fad3d5c66da33d93eeabb9099d"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_ita.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "3f5d7e0b3358a160904a18740715b3322855bbc2f135eb6139ee37245a74d4c2"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_jazz.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "17d0cf05435bccf2a8b3a42a87bb81603246f60926d79bd051fe77cc7059b05c"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_kaiseki.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "078bde46177f0a693c894b5c2c76fe480a51db4ab3ab292c04e4fe09ba53d11d"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_lolita.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "db083efb4c5c27a7e4107a8f24d876a7a5f5e19727e0db4dd0e12d596811d5d5"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_maid.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "0b3f7bd108917280d4965b694827b0eab604593c9f17807e5a2526bb95a9c741"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_manga.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "302a6dc90b3c8d30e25c11bbd82818933e7c46abc46941095f7c234a64f8731b"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_mart.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "cbccf3b56d0c97cf44e81a44b503af6bed6a7b303e89b5db7255858af92e8bcc"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_matcha.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "9f61686fd4d736f49ee368a067c38c2940f3b203b3302e9abfe46a5e95cf88b2"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_nail.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "30083b383d121a690a04f59779059d9568fb22e4a808645c016ab078d9f5de80"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_onsen.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "a2937737ff4f035dab0b714a85369b184f5138004a1a126bd7e15143de15d2b1"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_photo.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "32994cb7f322bf45c2f356b3423a48f1c9683947b846e10afc179f3d7f4f2241"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_ramen.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "3203c8dc717f3d1ec682dd6992ea5751442ee22392e2137050116341be462601"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_shiba.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "fbff137b474fb72f14044fbc59922dc77df9d474be732be92820117ba945a352"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_souffle.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "054f9645e663f8b486c032d6863f991fa521f011aeb918e2aed7534389587323"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_soy.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "cd7f61086cb8e6e06511ae1b963846af5c0423ba31bb2b346d74ac5b631e0c59"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_tako.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "7db9e7a75dffd4c874edbb6bb986bbd8a049c7fb9bd16904380309dfc822f4e9"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_tower.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "aeb52722a8efb9cb63d8a1ddf6e1ef794f5ce148db8ff84dceb44722965ce6a6"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_vinyl.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "9cbdb7e4a79d424de4e4f7cbb387336ca75d12092487d89623ff198fc31f8e86"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_voice.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "e49204839dd13ff16ec2c1c35002274c72f5e66c6f8e03e4a0dae53081c01d69"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_vr.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "72957d314953f7e1471ccc6e557e7a8f0543dd1da9000d4775ad7d358634d374"
+      },
+      {
+        "path": "web/assets/tycoon/shop_s_vtuber.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "b65898f51414cba26250c7684b64ca5e36fe1358f47c5ba110aabb8db246d07f"
+      },
+      {
+        "path": "web/assets/tycoon/shop_shrine.png",
+        "width": 420,
+        "height": 360,
+        "sha256": "aaad710b2465c23c8d7166449aac5c142b8c874aaedfaa23eddff4e8edfb26ff"
+      },
+      {
+        "path": "web/assets/tycoon/town_akiba_map.jpg",
+        "width": 1024,
+        "height": 1024,
+        "sha256": "45b7b7a8775da4a871faea65e0b554c42c3cdd89fba167b18cf6c3c56a2197f1"
+      },
+      {
+        "path": "web/assets/tycoon/town_citadel_map.jpg",
+        "width": 1024,
+        "height": 1024,
+        "sha256": "9a174782ee756f4d974d564b1bc7fa247c9e91ec6ce97220f42c99bff384c7ab"
+      },
+      {
+        "path": "web/assets/tycoon/town_harajuku_map.jpg",
+        "width": 1024,
+        "height": 1024,
+        "sha256": "53cc30498f78324b16c64627bbb6ae0d96ef817eecb7d41b2e39356354961a75"
+      },
+      {
+        "path": "web/assets/tycoon/town_lantern_map.jpg",
+        "width": 1024,
+        "height": 1024,
+        "sha256": "d6351b6497ebaac3666c56cee831ed0726cdefe1f2ad014ab331840e08793c0e"
+      },
+      {
+        "path": "web/assets/tycoon/town_sakura_map.jpg",
+        "width": 1024,
+        "height": 1024,
+        "sha256": "bfca12685efd8f67c5f26b082d2ba7dff487401a263ae0576ee3686f0e45dfb9"
+      },
+      {
+        "path": "web/assets/tycoon/town_skyline_map.jpg",
+        "width": 1024,
+        "height": 1024,
+        "sha256": "5ba4a0bb33860bd1bf978569a1e6a68039a95ecb58160f24b1fe4e96edc7fd63"
+      },
+      {
+        "path": "web/assets/tycoon/wonder_akiba.png",
+        "width": 520,
+        "height": 520,
+        "sha256": "9ea780792730ebf12f56c29ec7a7c65bfafa110201404b5a6d58d363b54abcf1"
+      },
+      {
+        "path": "web/assets/tycoon/wonder_harajuku.png",
+        "width": 520,
+        "height": 520,
+        "sha256": "156c06cf235edc2b5676ed935f05527c3a7faa0441c1c7dc18efb4c4b9f9088b"
+      },
+      {
+        "path": "web/assets/tycoon/wonder_sakura.png",
+        "width": 520,
+        "height": 520,
+        "sha256": "c258311dbd7d82986fe1a0fd90d10f125787dbb66cbdaade51eff71454f96982"
+      },
+      {
+        "path": "web/assets/tycoon/wonder_skyline.png",
+        "width": 520,
+        "height": 520,
+        "sha256": "d4ddfc8fb6cac07641cccdc65386558e3e2d0f14489ad45f56481cc31d4f6fe3"
+      }
+    ]
+  }
 }

@@ -255,7 +255,9 @@ def upgrade(browser):
 
 
 def unknown(browser):
-    for raw in ['{"ver":9,"keep":1}', '{"ver":3,"shops":null}', '{"ver":3,']:
+    for raw in ['{"ver":9,"keep":1}', '{"ver":3,"shops":null}', '{"ver":3,',
+                '{"ver":3,"shops":{},"gold":100,"citadel":{"invested":"broken"}}',
+                '{"ver":3,"shops":{},"gold":100,"diaGoldEx":{"used":-200}}']:
         h = Handset(browser, 340, 688, files={'tycoon.json': raw})
         h.launch(blocked=True)
         h.pg.reload(wait_until='networkidle')
