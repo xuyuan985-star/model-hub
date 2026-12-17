@@ -50,11 +50,15 @@
     var file=C.audio[kind];
     if(file && /^[a-z0-9_-]+\.(mp3|ogg|wav)$/i.test(file)){
       audio=new Audio(dir+'audio/'+file);audio.play().catch(function(){});
-    }else if((kind==='knock'||kind==='look'||kind==='listen'||kind==='echo') && w.AudioContext){
+    }else if((kind==='knock'||kind==='look'||kind==='listen'||kind==='echo'||kind==='croak') && w.AudioContext){
       try{
         context=new AudioContext();
         if(context.state==='suspended')context.resume().catch(function(){});
-        if(kind==='knock'||kind==='look'){
+        if(kind==='croak'){
+          [0,.32,.75].forEach(function(t,i){
+            tone(i===2?285:326,t,.19,.065);tone(156,t+.045,.22,.085);
+          });
+        }else if(kind==='knock'||kind==='look'){
           tone(83,0,5,.07);tone(86,0,4,.04);
           if(kind==='knock')[.06,.34,.81].forEach(function(t){tone(181,t,.28,.38);tone(536,t,.075,.13);});
         }else{
@@ -176,6 +180,9 @@
       }).join('')+'</details>'+button('back','合上值班本','fy-query'));
   }
   function tune(){
+    if(canReply() && Math.abs(dial-999)<=2)dial=999;
+    var reply=layer.querySelector('[data-fish-action="nw:reply"]');
+    if(reply)reply.hidden=dial!==999;
     if(dial===963 && state.day<=13 && state.plot.listens.indexOf(state.day)<0)commit('plot:radio');
     layer.querySelector('#fyMHz').textContent=(dial/10).toFixed(1)+' MHz';
     layer.querySelector('#fySignal').textContent=radioText();
@@ -186,8 +193,9 @@
   }
   function day(){
     var news=state.tv<Math.min(F.traits.length,state.day);
+    var friend=frogOnSill();
     return '<div class="fy-room">'+stats()+
-      button('go:window',options('window').length?'窗边有动静':'窗户','fy-spot fy-at-window'+(options('window').length?' fy-news':''))+
+      button('go:window',options('window').length?'窗边有动静':friend?'窗边 · 奶蛙':'窗户','fy-spot fy-at-window'+(options('window').length||friend?' fy-news':''))+
       button('go:phone','电话','fy-spot fy-at-phone')+
       button('go:tv',news?'电视 · 新播报':missed()?'电视 · 可补看':'电视','fy-spot fy-at-tv'+(news?' fy-news':''))+
       button('go:rooms','走廊','fy-spot fy-at-hall')+
@@ -354,11 +362,33 @@
     if(['neutral','angry','masking','sly','joy','proud'].indexOf(custom.mood)>=0)mood=custom.mood;
     return {mood:mood,line:line};
   }
+  function frogAtDoor(){
+    return w.GamePacks.naiwa && state.phase==='night' && (state.naiwa==='signal'||state.naiwa==='asked');
+  }
+  function frogView(){
+    var asked=state.naiwa==='asked';
+    return '<div class="fy-scope nw-scope"><div class="fy-image"><img src="assets/naiwa/side.png" alt="抱着肚皮的黄色来客"></div>'+
+      '<div class="fy-dialogue"><b>'+(asked?'奶蛙':'99.9 MHz')+'</b>'+
+      tip(asked?'“我叫奶蛙。能借你家窗沿躲躲雨吗？我保证不笑。”':'“呱，呱，呱。白天叫我的，是你吧？”')+'</div>'+
+      '<div class="fy-decide">'+(asked?button('nw:keep','让它在窗沿避雨')+button('nw:leave','请它离开'):button('nw:ask','你到底是谁？'))+
+      '</div>'+button('back','退出 <kbd>Q</kbd>','fy-exit')+'</div>';
+  }
+  function frogOnSill(){
+    return w.GamePacks.naiwa && (state.naiwa==='sill'||state.naiwa==='laugh');
+  }
+  function frogWindow(){
+    if(!frogOnSill())return '';
+    var laughing=state.naiwa==='laugh';
+    return '<div class="nw-window"><img src="assets/naiwa/'+(laughing?'glow':'side')+'.png" alt="奶蛙"><div><b>奶蛙　·　'+
+      (laughing?'捧腹大笑':'惊鸿一瞥')+'</b>'+tip(laughing?'窗沿空了半秒。它笑得飘了起来，收音机也跟着笑出了声。':'它侧着脸，把圆肚皮贴在玻璃上，拼命憋着笑。')+
+      (laughing?'':button('nw:tap','轻敲三下玻璃','fy-query'))+'</div></div>';
+  }
   function night(){
     var g=state.queue[state.next],r=C.roles[g.id];
     if(!looking && !g.asked){
       return '<div class="fy-entrance"><div class="fy-label"><i></i> 门外有敲门声</div>'+
         button('look','<span></span>查看猫眼','fy-peep')+
+        (frogAtDoor()?button('go:naiwa','门下传来三声蛙叫','nw-knock'):'')+
         '<div class="fy-rain">'+(options('entry').length?button('go:entry',esc(options('entry')[0].heading)+'　›','fy-visitor'):'')+
         '<p>'+esc(C.night[state.day])+'</p><small>第 '+(state.day===1?state.next+1:1)+' 位访客　／　共 '+(state.day===1?3:1)+' 位</small></div></div>';
     }
@@ -453,7 +483,13 @@
           '<span>'+(watched?t[1]:'未收看')+'</span></li>';
       }).reverse().join('')+'</ol>'+button('back','关掉电视','fy-primary')+'</section>';
   }
+  function canReply(){return w.GamePacks.naiwa && !state.naiwa && state.day<14;}
   function radioText(){
+    if(dial===999 && w.GamePacks.naiwa){
+      if(canReply())return '……呱。呱。呱。\n听见的话，请学我叫三声。';
+      if(state.naiwa==='signal')return '……天黑以后，听听门底下。';
+      if(state.naiwa==='laugh')return '……哈哈哈哈哈……';
+    }
     var delta=Math.abs(dial-963);
     var text=C.radio[state.day] || (state.tv?'识别特征　'+F.traits[state.tv-1][1]:'打开电视查看识别特征');
     if([1,5,6,7,8,10].includes(state.day)&&!F.known(state,state.day-1))
@@ -467,7 +503,9 @@
   function radio(){
     return panel('收音机','<div class="fy-receiver"><div class="fy-scale"></div><strong id="fyMHz">'+(dial/10).toFixed(1)+' MHz</strong>'+
       '<input type="range" id="fyDial" min="875" max="1080" value="'+dial+'" aria-label="收音机频率">'+
-      '<output id="fySignal">'+esc(radioText())+'</output></div>'+tip('滑动调频　·　96.3 MHz')+
+      '<output id="fySignal">'+esc(radioText())+'</output></div>'+
+      (canReply()?'<button class="nw-reply" data-fish-action="nw:reply"'+(dial===999?'':' hidden')+'>对着收音机学三声蛙叫</button>':'')+
+      tip('滑动调频　·　96.3 MHz'+(canReply()?'　／　刻度盘上有人刻了三个 9':''))+
       button('tune','调至 96.3 MHz','fy-query')+button('back','返回','fy-primary'));
   }
   function supplies(phone){
@@ -499,6 +537,7 @@
     var id=screen();
     if(id==='home')return home();
     if(id==='main')return state.phase==='end'?result():state.phase==='night'?night():state.phase==='dawn'?dawn():day();
+    if(id==='naiwa')return frogView();
     if(id==='rooms')return rooms();
     if(id.indexOf('room-')===0)return room(Number(id.slice(5)));
     if(id.indexOf('detail-')===0){var pair=id.split('-');return detail(+pair[1],+pair[2]);}
@@ -511,11 +550,12 @@
     if(id==='tv')return broadcast();
     if(id==='radio')return radio();
     if(id==='fridge'||id==='phone')return supplies(id==='phone');
-    if(id==='window')return scene('window','窗外','第 '+state.day+' 天　／　白昼')+
+    if(id==='window')return scene('window','窗外','第 '+state.day+' 天　／　白昼')+frogWindow()+
       encounter('window')+(state.day===4?tip('街口的高音喇叭反复喊着“禁止私自收留”。最后一个字被雨冲得听不清了。'):'')+
       tip(state.plot.inspection?'抽检队仍在楼梯口。':state.day===14?'今日查验完毕后结算。':state.day>=12?'本局应急检查已结束。':'下一次应急中心检查在第 '+(state.day+3-state.day%3)+' 天。')+
       button('back','返回','fy-primary');
     if(id==='credits')return panel('素材来源',
+      (w.GamePacks.naiwa?tip('隐藏来客形象来自《奶蛙图片图鉴》，收录自 milkyfrog.com、naiwa.meme。'):'')+
       tip('角色立绘与三视图来自所附《AI 大模型娘化形象图鉴》，整理来源 GenderSwapAI。')+
       tip('DeepSeek 原角色为上善无形创作。除豆包外的角色立绘由 ZipZipPipe 创作，图鉴标注 CC BY-NC-SA 4.0。豆包形象由 GenderSwapAI 据官方头像补全。')+
       tip('公寓、门厅、雨夜庭院、全身动作和查验图为本作生成。夜视、扫描线和声音由本机合成。')+
@@ -538,9 +578,11 @@
     layer.classList.toggle('fy-dark',screen()==='home'||state&&state.phase==='night');
     var scope=screen()==='main' && state.phase==='night' && (looking||state.queue[state.next].asked);
     layer.dataset.view=screen()==='main'?state.phase:screen().split('-')[0];
-    layer.classList.toggle('fy-viewing',scope);
+    var frog=screen()==='naiwa';
+    layer.classList.toggle('nw-sill',screen()==='window' && frogOnSill());
+    layer.classList.toggle('fy-viewing',scope||frog);
     var placing=pending && pending.cmd==='allow';
-    var html=(scope?'':top())+'<div class="fy-body">'+view()+'</div>'+
+    var html=(scope||frog?'':top())+'<div class="fy-body">'+view()+'</div>'+
       (message?'<div class="fy-msg" role="status">'+esc(message)+'</div>':'');
     layer.innerHTML=html;
     var body=layer.querySelector('.fy-body');
@@ -698,6 +740,15 @@
       return;
     }
     if(cmd==='tune'){dial=963;layer.querySelector('#fyDial').value='963';tune();return;}
+    if(kind==='nw'){
+      if(!w.GamePacks.naiwa || (cmd==='nw:reply' && (screen()!=='radio'||dial!==999)) ||
+          (cmd==='nw:tap' && screen()!=='window') || (state.phase==='night' && screen()!=='naiwa'))return;
+      if(commit(cmd)){
+        if(cmd==='nw:keep'||cmd==='nw:leave'){history.pop();message=state.log[0];}
+        sound(cmd==='nw:tap'?'knock':'croak');
+      }
+      paint();return;
+    }
     if(cmd==='look'){looking=true;choices=false;}
     else if(cmd==='choices')choices=true;
     else if(cmd==='sound'){
@@ -711,6 +762,7 @@
     else if(cmd==='resume'){history=['main'];looking=false;if(state.phase==='night'&&!state.queue[state.next].asked)kind='knock';}
     else if(kind==='go'){
       var dest=cmd.slice(3);
+      if(dest==='naiwa' && (!frogAtDoor()||screen()!=='main'))return;
       if(dest.indexOf('room-')===0){
         if(screen()!=='rooms'||!/^room-[0-4]$/.test(dest)||walk(Number(dest.slice(5)),false))return;
       }

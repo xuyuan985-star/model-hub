@@ -10,6 +10,7 @@
   var ids='deepseek qwen claude gpt gemini grok kimi glm seed doubao minimax mistral llama perplexity wenxin';
   var portraits=has('fish/roles',ids,'.jpg');
   var art=w.GamePacks={
+    naiwa:has('naiwa','bubble laugh','.jpg') && has('naiwa','side hop glow','.png'),
     album:files.has('covers/last-token.jpg'),
     audio:files.has('duel/cues.js'),
     duel:portraits && has('duel','actions harbor','.png') && files.has('duel/chart.svg'),

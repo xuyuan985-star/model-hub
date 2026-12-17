@@ -4,6 +4,21 @@ const assert=require('node:assert/strict');
 global.window=global;
 for (const file of ['content','story','engine']) require('../web/js/fish-'+file+'.js');
 const F=FishRules,C=FishContent;
+{
+  const replay=moves=>F.replay({v:5,seed:80,moves});
+  const visit=['nw:reply','sleep','nw:ask'];
+  const ask=replay(visit);
+  assert(!F.apply(ask,'nw:ask') && !F.apply(ask,'nw:tap'));
+  const regular=['allow:0','allow:1','allow:2','wake','tv'];
+  const baseline=replay(['sleep',...regular]);
+  for(const action of ['nw:keep','nw:leave']){
+    const guest=replay([...visit,action,...regular]);
+    assert.equal(F.apply(guest,'nw:tap'),action==='nw:keep');
+    assert(!F.apply(guest,'nw:tap') && !F.apply(guest,'nw:reply'));
+    for(const k of Object.keys(baseline))if(k!=='log')assert.deepEqual(guest[k],baseline[k],k);
+  }
+  console.log('PASS extra visitor, both decisions and unchanged simulation');
+}
 for(const [id] of C.roles){
   for(const table of ['door','answer','talk','clue'])assert.ok(C[table][id],table+id);
   for(const step of ['press','allow','deny'])assert.ok(C.reactions[id][step].line);

@@ -2,13 +2,19 @@
   'use strict';
   var root,canvas,c,cfg,match,frame,prev,carry,mode=0,speed=1,paused=false,loop=false,nextAt=0;
   var lineup=null,series=null,draft,draftMode,slot,preview,replay=false;
+  var rolls=0;
+  var side;
   var Engine=w.BrawlEngine,images={},colors=['#44e7cd','#ff9882','#e0afff','#ffda72'],esc=w.Core.esc;
   function $(s){return root.querySelector(s);}
   function time(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');}
   function color(a){return colors[a.team-1];}
   function portrait(a){
     var key=a.spec.model,asset=w.PX_MODELS[key];
-    if(!images[key]){var img=images[key]=new Image();img.src=w.Game.pxUrl(asset[1]);img.onload=function(){if(match)paint();};}
+    if(!images[key]){
+      var img=images[key]=new Image();
+      img.onload=function(){if(match)paint();};
+      img.src=key==='naiwa'?'assets/naiwa/hop.png':w.Game.pxUrl(asset[1]);
+    }
     return images[key];
   }
   function line(x,y,u,v,ink,width){
@@ -127,7 +133,7 @@
       if(a.boss)label('擂主',x,Math.max(14,y-39),'#ffca70',11);
       if(img.complete&&img.naturalWidth){
         if(motion.matches)c.drawImage(img,x-r,y+19-2*r,2*r,2*r);
-        else actions.fighter(c,match,a,img);
+        else actions.fighter(c,match,a,img,side);
       }else label(a.name,x,y,ink,11);
       if(a.flash>now)ring(x,y,r,'#fff',1.6);
       if(motion.matches&&a.stun>now)label('✦',x,y-15,'#ffd779',15);
@@ -286,6 +292,7 @@
     }
     schedule();
     draftMode=mode;
+    rolls=0;
     draft=lineup?lineup.slice():Array(cfg.modes[mode].teams.length).fill(null);
     slot=0;preview=draft[0];
     $('.bf-wrap').hidden=true;
@@ -297,6 +304,16 @@
     if(shuffle)randomize();
     else renderDraft();
   }
+  function addNaiwa(){
+    var id=cfg.fighters.length;
+    cfg.fighters.push(cfg.naiwa);
+    if(!side){side=new Image();side.src='assets/naiwa/side.png';}
+    $('.bf-draft').classList.add('nw-unlocked');
+    $('.bf-options').insertAdjacentHTML('beforeend','<button class="bf-pick nw-fighter" data-pick="'+id+
+      '" aria-label="奶蛙 · 捧腹大笑"><i></i><img alt="" src="'+portrait({spec:cfg.naiwa}).src+
+      '"><b>奶蛙　·　捧腹大笑</b><small>隐藏</small></button>');
+    return id;
+  }
   function randomize(){
     var fill=draft.includes(null),previous=draft;
     var bag=cfg.fighters.map(function(_,i){return i;}).filter(function(id){
@@ -306,6 +323,11 @@
       return fill && id!=null?id:bag.splice(Math.floor(Math.random()*bag.length),1)[0];
     });
     if(!fill && draft.every(function(id,i){return id===previous[i];}))draft.push(draft.shift());
+    if(rolls===3 && w.GamePacks.naiwa && cfg.naiwa && !cfg.fighters.includes(cfg.naiwa)){
+      if(w.Game.discoverBrawlNaiwa())draft[0]=addNaiwa();
+      else w.Native.toast('未能保存隐藏选手，重新随机组队可再试');
+      rolls=0;
+    }
     slot=0;preview=draft[0];renderDraft();
   }
   function selectFighter(id){
@@ -443,6 +465,7 @@
   }
   function click(e){
     var b=e.target.closest('button');if(!b)return;
+    rolls=b.dataset.bf==='random'?rolls+1:0;
     if(b.hasAttribute('data-mode')){
       draftMode=Number(b.dataset.mode);
       draft=cfg.modes[draftMode].teams.map(function(_,i){return draft[i]==null?null:draft[i];});
@@ -481,6 +504,8 @@
     if(!cfg||!Engine||!actions||!cfg.fighters.every(function(f){return !!w.PX_MODELS[f.model];})){
       w.Native.toast('暂时无法载入参赛角色');return;
     }
+    // Draft-only unlocks must never mutate the shared six-fighter seed.
+    cfg=Object.assign({},cfg,{fighters:cfg.fighters.slice()});
     root=d.createElement('section');root.id='bfArena';root.setAttribute('aria-label','电子斗蛐蛐');
     root.innerHTML='<section class="bf-draft" aria-label="赛前选人">'+
       '<header><button data-bf="back">‹</button><b></b><button data-bf="rewards">奖励</button><button data-bf="random"></button></header>'+
@@ -500,6 +525,7 @@
       '<div class="bf-feed"></div><footer><button class="bf-pause" data-bf="pause">暂停</button><button data-bf="speed">'+speed+'×</button><button data-bf="loop" aria-pressed="'+loop+'">'+(loop?'连赛中':'自动连赛')+'</button><button data-bf="next">换一组</button></footer>'+
       '<div class="bf-note"></div></div><div class="bf-report" hidden></div>';
     d.body.appendChild(root);root.onclick=click;
+    if(w.GamePacks.naiwa && cfg.naiwa && w.Game.brawlStats().naiwa===true)addNaiwa();
     choose();
   }
   d.addEventListener('visibilitychange',function(){if(root){prev=0;schedule();}});

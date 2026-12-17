@@ -5,6 +5,7 @@
   var PI=Math.PI,TAU=PI*2;
   // 250 格原画上的头部中心与剪裁范围，以及衣装、镶边、技能配色。
   var rigs={
+    laugh:{fx:'#ffe072'},
     pulse:{face:[159,77,121,109],dress:'#443e8e',trim:'#ffe39d',fx:'#c6a0ff',hair:'#d9d1f1'},
     drift:{face:[150,79,126,117],dress:'#244a93',trim:'#ffffee',fx:'#50edff',hair:'#3558a2'},
     orbit:{face:[122,76,123,109],dress:'#ce536c',trim:'#ffecbc',fx:'#ffb351',hair:'#e8794c'},
@@ -58,6 +59,9 @@
     var p={x:0,y:-Math.abs(step)*2,turn:.09*a.vx/100*face,face:face,look:0,
       hand:[11,4],off:[-10,5],step:step,kick:0,power:f,wind:wind};
     switch(key){
+      case 'laugh':
+        p.y+=3*wind-7*f-4*s;p.turn+=.24*wind+.15*s-.32*f+.12*Math.sin(now*36)*f;
+        break;
       case 'pulse': // 托起星盘，腾空展开双臂
         p.y-=2+1.4*Math.sin(now*4)+9*f+3*wind;p.turn-=.13*f;
         p.hand=[12+6*s+3*f,-1-12*wind-14*f-6*s];p.off=[-11-6*f,4-10*f];
@@ -90,7 +94,7 @@
     if(hit){
       var t=(now-hit.at)/(hit.skill ? .5 : .24),r=ease(Math.pow(t,.67));
       var dir=(hit.from[0]<hit.to[0]?1:-1)*face;
-      var stagger={pulse:.21,drift:.42,orbit:.26,echo:.33,nova:.48,flare:.17}[key];
+      var stagger={pulse:.21,drift:.42,orbit:.26,echo:.33,nova:.48,flare:.17,laugh:.38}[key];
       p.x+=dir*face*r*(hit.absorbed?1.5:3);p.turn+=dir*r*stagger;p.look+=dir*r*.23;
       p.off[1]-=r*7;p.kick+=dir*r*4;
       if(hit.absorbed){p.hand=[8,-3];p.y+=r*3;}
@@ -172,11 +176,18 @@
       star(c,0,2,3,r.trim);
     }
   }
-  function fighter(c,m,a,img){
+  function fighter(c,m,a,img,side){
     var key=a.spec.skills[0],r=rigs[key],p=pose(m,a,key);
     var size=a.boss?1.27:1,tail=Math.sin(m.time*5+a.i)*2;
     c.save();c.lineJoin=c.lineCap='round';
     c.translate(a.x+p.x,a.y+p.y);c.scale(p.face*size,size);
+    if(key==='laugh'){
+      c.rotate(p.turn);
+      c.scale(-1,1);
+      if(p.wind && side && side.naturalWidth)c.drawImage(side,-13,-32,26,52);
+      else c.drawImage(img,-23,-28,46,46);
+      c.restore();return;
+    }
     [-1,1].forEach(function(side){
       var x=side*(4+4*p.step+p.kick*.6),y=16-Math.max(0,p.step*side)*4;
       stroke(c,side*3,6,x,y,edge,5.7);stroke(c,side*3,6,x,y-1,r.trim,3.5);
@@ -215,6 +226,18 @@
     var i,a,r;
     c.save();c.lineCap='round';c.globalAlpha=Math.min(1,1.65*(1-u));
     switch(e.skill){
+      case 'laugh':
+        c.translate(tx,ty);
+        for(i=0;i<3;i++){
+          a=(u-i*.14)/.72;
+          if(a<=0||a>=1)continue;
+          r=8+80*a;
+          c.globalAlpha=1-a;
+          arc(c,0,0,r,ink,2.5);
+          c.fillStyle='#fff0ac';c.textAlign='center';c.font='bold 13px sans-serif';
+          c.fillText('哈',(i-1)*r*.8,-r*.75);
+        }
+        break;
       case 'pulse':
         c.translate(tx,ty);
         r=12+88*(1-Math.pow(1-u,3));

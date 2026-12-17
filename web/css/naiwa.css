@@ -1,0 +1,88 @@
+/* The illustrations stay in the optional asset pack. These selectors only
+   apply once a player discovers this character. */
+#gpDetail.nw-detail {
+  background:radial-gradient(ellipse at 50% 40%,#414356ee,#080d20fa 78%);
+  padding:14px;align-items:center;overscroll-behavior:contain
+}
+.nw-card {
+  width:min(92vw,370px);margin:auto;flex:none;text-align:center;color:#ffefca;
+  padding:6px 6px 16px;border:1px solid #ffdea6;border-radius:24px;
+  background:linear-gradient(160deg,#493f66,#1c2039 62%,#231c37);
+  box-shadow:0 0 0 3px #655879,0 20px 68px #030617ab
+}
+#gpDetail .nw-card .nw-print {
+  display:block;width:100%;padding:0;margin:0;border:0;color:#ffefca;
+  height:clamp(200px,57vh,482px);position:relative;overflow:hidden;border-radius:19px;
+  background:linear-gradient(#27386c77,transparent 25%,transparent 56%,#181d37 100%),
+    url(../assets/naiwa/bubble.jpg) center/cover;
+  box-shadow:inset 0 0 0 1px #ffe4b987
+}
+.nw-print small,.nw-card>small{font:600 11px/1.55 var(--sans);letter-spacing:.12em}
+.nw-print small{position:absolute;left:12px;top:12px;padding:5px 10px;border-radius:8px;background:#222842c9}
+#gpDetail .nw-card .nw-print[aria-pressed=true]{
+  background:linear-gradient(transparent 55%,#282040e0),url(../assets/naiwa/laugh.jpg) center/contain no-repeat #f8ffff
+}
+.nw-print>span{position:absolute;left:0;bottom:6%;width:100%;text-shadow:0 2px 7px #422149}
+.nw-print b{display:block;font:900 clamp(26px,5vh,38px)/1.5 serif;letter-spacing:.25em;padding-left:.25em}
+.nw-print em{font:600 11px/1.55 var(--sans);letter-spacing:.22em}
+.nw-card>p{font-size:16px;line-height:1.4;margin:16px 0 6px;color:#fff9ef}
+.nw-card>small{color:#cec0d4}
+#gpDetail .nw-card button:last-child{
+  display:block;margin:16px auto 0;width:88%;min-height:44px;color:#302138;
+  font:750 15px var(--sans);border-radius:12px;border:none;background:linear-gradient(120deg,#ffe6a4,#ffcba8)
+}
+.nw-shelf{
+  box-sizing:border-box;display:flex;align-items:center;gap:14px;overflow:hidden;width:100%;margin:12px 0;
+  height:78px;padding:0 17px;text-align:left;border:1px solid #d2b270;border-radius:14px;color:#fff4d3;
+  background:radial-gradient(circle at 15% 90%,#aa7856,transparent 32%),linear-gradient(126deg,#423769,#191d32)
+}
+.nw-shelf img{width:49px;height:90px;object-fit:contain;align-self:flex-start;margin-top:6px;transform:rotate(10deg)}
+.nw-shelf small,.nw-shelf b{display:block}
+.nw-shelf small{font:600 10px/2 var(--sans);color:#e6c38d;letter-spacing:.13em}
+.nw-shelf b{font:750 16px/1.7 var(--sans)}
+.nw-shelf i{margin-left:auto;font:400 26px/1 serif;color:#f4d598}
+#bfArena .bf-draft .nw-fighter{
+  grid-column:1/-1;height:49px;border-color:#e5ae62;
+  background:repeating-linear-gradient(116deg,#ffd57d13 0 7px,transparent 7px 16px),linear-gradient(100deg,#97602f,#34233e 65%)
+}
+#bfArena .nw-fighter img {height:115%;width:23%;top:3px;left:3%;image-rendering:auto;transform:none}
+#bfArena .nw-fighter b{inset:0;display:grid;place-items:center;padding:0 0 0 9%;background:none;color:#fff4b5;font-size:14px}
+#bfArena .nw-fighter small{top:50%;right:6px;transform:translateY(-50%);color:#ffdf8b}
+#bfArena .nw-unlocked .bf-pick:not(.nw-fighter){height:clamp(52px,calc(17vh - 65px),110px)}
+#bfArena .nw-unlocked .bf-slots span{min-height:clamp(50px,9vh,100px)}
+#bfArena .nw-unlocked .bf-detail{line-height:17px;padding:5px 9px;min-height:63px}
+@media(max-height:690px){
+  #bfArena .nw-unlocked .bf-submit{position:static}
+  #bfArena .nw-unlocked .bf-select>strong{display:none}
+  #bfArena .nw-unlocked .bf-select{padding-top:7px}
+}
+#fishGame button.nw-reply[hidden]{display:none}
+#fishGame button.nw-reply,#fishGame button.nw-knock{
+  border:1px solid #a9945d8a;background:#12231df0;color:#f1d595;margin:0 auto;min-height:42px
+}
+#fishGame button.nw-knock{position:absolute;top:25%;left:4%;width:26%;font-size:clamp(12px,3.6vmin,18px)}
+.nw-scope .fy-image img{
+  position:absolute;top:8%;left:30%;transform:translateX(-50%) scaleX(-1);height:108%;
+  filter:grayscale(1) sepia(1) hue-rotate(119deg) saturate(4) brightness(.64) contrast(1.4);
+}
+.nw-scope .fy-image:after{background:repeating-linear-gradient(#00140b21 0 1px,transparent 1px 3px),
+  radial-gradient(ellipse 57% 76% at 50% 47%,transparent 46%,#0009 75%,#000 100%)}
+#fishGame.nw-sill .fy-body>.fy-window:first-child{position:relative;top:0;margin-bottom:10px;height:34vmin}
+.nw-window{
+  display:flex;gap:4vmin;align-items:center;background:linear-gradient(105deg,#5a4130aa,#161d19);
+  border:1px solid #ffc87548;padding:10px 4%;border-radius:6px
+}
+.nw-window img{width:26%;height:36vmin;object-fit:contain;filter:drop-shadow(0 4px 7px #080b09)}
+.nw-window b{color:#ffdda1}
+#fishGame .nw-window p{margin:5px 0;line-height:1.5}
+@media(max-height:410px){
+  #gpDetail.nw-detail{padding:8px}
+  .nw-card{width:min(540px,95vw);padding:6px;display:grid;grid-template-columns:48% 52%;align-items:center}
+  #gpDetail .nw-card .nw-print{grid-row:1/4;height:82vh}
+  .nw-card>p{padding:0 12px}
+  #gpDetail .nw-card button:last-child{margin:0 auto}
+}
+@media(prefers-reduced-motion:no-preference){
+  .nw-card{animation:nw-unfold .42s cubic-bezier(.2,.75,.3,1) both}
+  @keyframes nw-unfold{from{opacity:0;transform:translateY(18px) rotate(-3deg) scale(.94)}}
+}

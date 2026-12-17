@@ -718,7 +718,7 @@ public class MainActivity extends Activity {
         /** Only APK resources. Optional local artwork must never be confused with a user file. */
         @JavascriptInterface public String gameAssets() {
             org.json.JSONArray names = new org.json.JSONArray();
-            for (String dir : new String[]{"fish", "fish/roles", "duel", "covers"}) {
+            for (String dir : new String[]{"fish", "fish/roles", "duel", "covers", "naiwa"}) {
                 try {
                     String[] entries = getAssets().list("web/assets/" + dir);
                     if (entries != null) for (String name : entries) names.put(dir + "/" + name);

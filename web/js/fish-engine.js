@@ -148,9 +148,26 @@
     return true;
   }
   function known(s,j){return Number.isInteger(j) && j>=0 && j<traits.length && !!(s.watched & (1<<j));}
+  // An optional visitor outside the apartment. Never reshuffle the 15 residents,
+  // consume a bed, advance the night or call the main story's generator.
+  function naiwa(s,action){
+    var stage=s.naiwa;
+    if(action==='nw:reply' && s.phase==='day' && s.day<14 && !stage){
+      s.naiwa='signal';log(s,'99.9 MHz · 我学了三声蛙叫。门外约好入夜见。');
+    }else if(s.phase==='night' && action==='nw:ask' && stage==='signal'){
+      s.naiwa='asked';log(s,'隐藏来客 · 奶蛙。它说自己是被收音机叫醒的。');
+    }else if(s.phase==='night' && stage==='asked' && (action==='nw:keep'||action==='nw:leave')){
+      s.naiwa=action==='nw:keep'?'sill':'gone';
+      log(s,s.naiwa==='sill'?'奶蛙留在窗外避雨。天亮去窗边看看。':'奶蛙挥了挥手，消失在雨里。');
+    }else if(action==='nw:tap' && s.phase==='day' && stage==='sill'){
+      s.naiwa='laugh';log(s,'窗沿留下一枚圆肚皮的雾印。收音机里再也藏不住笑声了。');
+    }else return false;
+    return true;
+  }
   function apply(s,action){return step(s,action,false);}
   function step(s,action,oldRules,oldPlan){
     if(s.phase==='end'||typeof action!=='string'||action.length>26)return false;
+    if(action.indexOf('nw:')===0)return naiwa(s,action);
     if(action.indexOf('plot:')===0)return Story.act(s,action.slice(5),log,residents);
     if(s.phase==='night')return decide(s,action,false,oldPlan);
     if(s.phase==='dawn'){

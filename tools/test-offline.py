@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlparse
 from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-GAME_FILES = [p.relative_to(WEB/'assets').as_posix() for folder in ('duel','fish','fish/roles','covers')
+GAME_FILES = [p.relative_to(WEB/'assets').as_posix() for folder in ('duel','fish','fish/roles','covers','naiwa')
               for p in (WEB/'assets'/folder).glob('*') if p.is_file()]
 HAS_FISH = 'fish/apartment.png' in GAME_FILES and 'fish/roles/deepseek.jpg' in GAME_FILES
 SHIM = """

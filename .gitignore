@@ -61,6 +61,7 @@ remote/.dart_tool/
 
 # Optional local game artwork and audio. Keep licensed material out of source-only pushes.
 /web/assets/fish/
+/web/assets/naiwa/
 /web/assets/covers/last-token.jpg
 /web/assets/duel/actions.png
 /web/assets/duel/chart.svg
