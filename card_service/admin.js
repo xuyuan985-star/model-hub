@@ -55,7 +55,7 @@ function draw(d){
   $('#enabled').textContent=d.enabled;
   $('#disabled').textContent=d.disabled;
   $('#online').textContent=d.online==null?'—':d.online;
-  $('#scope').textContent=d.online==null?'暂无可统计数据':'已同意统计 '+d.optedIn+' 人';
+  $('#scope').textContent=d.accounts?'同账号多端去重':d.online==null?'暂无可统计数据':'已同意统计 '+d.optedIn+' 人';
   $('#matches').textContent=d.matched;
   const rows=$('tbody');
   rows.replaceChildren();
@@ -79,7 +79,7 @@ function draw(d){
     if(u.lastActive!=null){
       cell('在线','active','最近活跃').append(node('small',date(u.lastActive,true)));
     }else{
-      cell(u.status==='not_opted_in'?'未统计':'离线','muted','最近活跃');
+      cell(u.status==='not_opted_in'?(d.accounts?'仅汇总':'未统计'):'离线','muted','最近活跃');
     }
     if(d.manage||d.grants||d.bindings)cell().append(d.manage?button('管理',()=>manage(u),'manage'):
       d.grants?button('积分',()=>ledger(u),'manage'):button('直连',()=>bindings(u),'manage'));

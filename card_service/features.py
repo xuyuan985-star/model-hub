@@ -176,9 +176,13 @@ class Features:
             db.execute('INSERT INTO admin_audit VALUES(?,?,?)', (now, action, status))
 
     @staticmethod
-    def _presence(db, now):
-        # Count one owner even with several active sessions. Use the same snapshot
-        # for the web dashboard, the aggregate-only CLI and the paginated rows.
+    def _presence_count(db, now, active, args):
+        return db.execute(active + 'SELECT count(*) FROM active', args).fetchone()[0]
+
+    @classmethod
+    def _presence(cls, db, now):
+        # The named rows are limited to individually opted-in sessions. The
+        # account service also counts foreground sessions in its total only.
         active = '''WITH active AS (
             SELECT s.owner,MAX(p.seen) AS seen FROM stats_sessions p
             JOIN sessions s ON s.key=p.key JOIN account_info i ON s.owner=i.owner
@@ -186,7 +190,7 @@ class Features:
                 AND i.stats_version=? AND i.enabled=1
             GROUP BY s.owner) '''
         args = (now, now-WINDOW, now, STATS_VERSION)
-        return active, args, db.execute(active + 'SELECT count(*) FROM active', args).fetchone()[0]
+        return active, args, cls._presence_count(db, now, active, args)
 
     def online_count(self):
         with self.connection() as db:
@@ -233,7 +237,7 @@ class Features:
             if dashboard:
                 result.update(enabled=summary['enabled'], disabled=total-summary['enabled'],
                               optedIn=summary['opted'], today=summary['today'], matched=matches)
-                if not summary['opted']:
+                if not summary['opted'] and not getattr(self, 'account_console', False):
                     result['online'] = None
             return result
 

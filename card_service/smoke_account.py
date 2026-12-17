@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import secrets
 import time
 
-from account_server import AccountVault, running_accounts, PORT, CAPABILITIES
+from account_server import AccountVault, running_accounts, PORT, CAPABILITIES, PRESENCE
 from admin import account_console, Console
 from features import STATS_VERSION, WINDOW
 from storage import Vault
@@ -92,9 +92,86 @@ def online_test(path):
         print('PASS private account dashboard, opt-in, strict body, session isolation, dedup, 300/301s, revoke, disable, expiry')
 
 
+def foreground_test(path):
+    now = [int(time.time())]
+    vault = AccountVault(path, ttl=1000, clock=lambda: now[0])
+    vault.init()
+    with running_accounts(vault) as port:
+        def call(method, route, key=None, data=None, status=200):
+            return expect(request(port, method, route, token=key, data=data), status)
+
+        def pulse(key, status=200, **extra):
+            return call('POST', '/v1/heartbeat', key, dict(body, **extra), status)
+
+        def count(expected):
+            assert vault.online_count()['online'] == expected
+            view = vault.users(dashboard=True, search='missing')
+            assert view['online'] == expected and not view['users']
+            assert all(u['lastActive'] is None for u in vault.users()['users'])
+
+        creds = dict(account='test-one', password=secrets.token_urlsafe(18))
+        reg = dict(creds, nickname='本机', termsVersion='account-v1')
+        a = call('POST', '/v1/register', data=reg)['token']
+        b = call('POST', '/v1/session', data=creds)['token']
+        c = call('POST', '/v1/register', data=dict(reg, account='test-two'))['token']
+        info = call('GET', '/v1/stats', a)
+        assert info['presence'] == PRESENCE and not info['granted'] and not info['here']
+        body = dict(version=PRESENCE, revision=info['revision'])
+        count(0)
+        pulse(None, 401)
+        pulse(a, 403, timestamp=0)
+        pulse(a, 403, revision=True)
+        pulse(a, 403, revision=2)
+        call('PUT', '/v1/stats', a, body, 403)
+        count(0)
+        with ThreadPoolExecutor(4) as pool:
+            assert all(x == dict(ok=True, window=WINDOW) for x in pool.map(pulse, [a, b, b, c]))
+        count(2)
+        assert vault.users(dashboard=True)['optedIn'] == 0
+        with vault.connection() as db:
+            assert db.execute('SELECT count(*) FROM session_presence').fetchone()[0] == 3
+            assert not db.execute('SELECT 1 FROM stats_sessions').fetchone()
+        vault.init()
+        now[0] += 299
+        count(2)
+        now[0] += 1
+        vault.purge()
+        count(2)
+        pulse(a)
+        now[0] += 1
+        count(1)
+        vault.purge()
+        with vault.connection() as db:
+            assert db.execute('SELECT count(*) FROM session_presence').fetchone()[0] == 1
+        call('DELETE', '/v1/session', a)
+        count(0)
+        pulse(a, 401)
+        pulse(b)
+        call('DELETE', '/v1/stats', b)
+        count(0)
+        pulse(b, 403)
+        pulse(b, 403, revision=2)
+        fresh = call('POST', '/v1/session', data=creds)['token']
+        assert 'presence' not in call('GET','/v1/stats', fresh)
+        pulse(fresh, 403, revision=2)
+        pulse(c)
+        count(1)
+        legacy = dict(version=STATS_VERSION, revision=1)
+        call('PUT', '/v1/stats', c, legacy)
+        call('POST', '/v1/heartbeat', c, legacy)
+        assert vault.online_count()['online'] == 1
+        vault.operator_change(2,0,'enabled',False)
+        count(0)
+        pulse(c, 401)
+        with vault.connection() as db:
+            assert not db.execute('SELECT 1 FROM session_presence').fetchone()
+        print('PASS aggregate-only foreground presence, no implied opt-in, multi-device, legacy withdrawal, 299/300/301 s, logout and disable')
+
+
 def smoke():
     with TemporaryDirectory() as work:
         online_test(Path(work) / 'presence.db')
+        foreground_test(Path(work) / 'foreground.db')
         now = [int(time.time())]
         path = Path(work) / 'accounts.db'
         vault = AccountVault(path, ttl=60, clock=lambda: now[0])
@@ -202,7 +279,7 @@ def smoke():
                 assert not db.execute('SELECT 1 FROM sessions').fetchone()
                 assert db.execute("SELECT DISTINCT terms_version FROM account_info").fetchall()[0][0]=='account-v1'
             print('PASS separate databases, invite race, registration, login, isolation, logout, revocation, disable, expiry')
-            print('PASS consent off by default, no lab, cloud, billing or admin routes')
+            print('PASS no fabricated legacy opt-in, no lab, cloud, billing or admin routes')
 
 
 if __name__ == '__main__':

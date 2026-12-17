@@ -46,7 +46,8 @@ def html(nonce, data=None, error=''):
     body = LOGIN.replace('%%ERROR%%', error)
     if data is not None:
         safe = json.dumps(data, ensure_ascii=True, separators=(',', ':')).replace('<', '\\u003c')
-        body = (FILES/'admin.html').read_text('utf8').replace('%%TITLE%%', TITLE)
+        title = '近 5 分钟内处于前台的有效登录账号' if data.get('accounts') else TITLE
+        body = (FILES/'admin.html').read_text('utf8').replace('%%TITLE%%', title)
         body += '<script nonce="'+nonce+'">(()=>{"use strict";const initial='+safe+';\n'
         body += (FILES/'admin.js').read_text('utf8')+'\n})();</script>'
     css = (FILES/'admin.css').read_text('utf8')
@@ -146,8 +147,6 @@ class Console(LocalServer):
     def dashboard(self, page=1, limit=20, search='', *, basic=False):
         data = self.vault.users(page, limit, search=search, dashboard=True)
         data['accounts'] = self.accounts
-        if self.accounts and not data['optedIn']:
-            data['online'] = 0
         data.update(bindings=self.assignments is not None and not basic,
                     grants=self.rewards is not None and not basic, manage=self.manage and not basic, demo=self.demo, basic=basic,
                     expiresIn=max(0, min(DEFAULT_TTL, int(self.deadline-time.monotonic()))))

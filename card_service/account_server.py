@@ -17,10 +17,11 @@ import threading
 from archive import Problem, decode
 from server import API, LocalServer, running
 from storage import Vault
-from features import consent_state, invite_key
+from features import WINDOW, cleanup, consent_state, invite_key
 
 PORT = 38119
 TERMS = 'account-v1'
+PRESENCE = 'session-v1'
 CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True)
 
 
@@ -50,6 +51,62 @@ class AccountVault(Vault):
             db.execute('''CREATE TABLE IF NOT EXISTS invite_access(
                 owner INTEGER PRIMARY KEY REFERENCES accounts(id),
                 binding TEXT NOT NULL UNIQUE, claimed INTEGER NOT NULL)''')
+            # Operational liveness is aggregate-only. Do not create legacy
+            # opt-in records or expose timestamps on individual user rows.
+            db.execute('''CREATE TABLE IF NOT EXISTS session_presence(
+                key BLOB PRIMARY KEY NOT NULL REFERENCES sessions(key) ON DELETE CASCADE,
+                seen INTEGER NOT NULL)''')
+            db.execute('''CREATE TRIGGER IF NOT EXISTS forget_presence
+                AFTER UPDATE OF epoch ON account_info WHEN NEW.epoch != OLD.epoch
+                BEGIN DELETE FROM session_presence
+                WHERE key IN (SELECT key FROM sessions WHERE owner=NEW.owner); END''')
+            self._clear_presence(db, int(self.clock()))
+
+    @staticmethod
+    def _clear_presence(db, now):
+        db.execute('DELETE FROM session_presence WHERE seen<? OR seen>?', (now-WINDOW, now))
+
+    def purge(self):
+        with self.connection(write=True) as db:
+            now = int(self.clock())
+            cleanup(db, now)
+            self._clear_presence(db, now)
+
+    @staticmethod
+    def _presence_count(db, now, active, args):
+        # The read-only console can also be pointed at a pre-upgrade database.
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_presence'").fetchone():
+            return Vault._presence_count(db, now, active, args)
+        return db.execute(active + '''SELECT COUNT(*) FROM (
+            SELECT owner FROM active UNION
+            SELECT s.owner FROM session_presence p JOIN sessions s ON s.key=p.key
+            JOIN account_info i ON i.owner=s.owner
+            WHERE s.expires>? AND i.enabled=1 AND p.seen BETWEEN ? AND ?)''',
+            args + (now, now-WINDOW, now)).fetchone()[0]
+
+    @staticmethod
+    def _allowed(state):
+        # A legacy withdrawal increments the account epoch. Never undo it
+        # through a login, upgrade, second device or a late request.
+        return state['revision'] == 1 or state['granted']
+
+    def stats(self, token, action='read', params=None):
+        if action == 'read':
+            state = super().stats(token)
+            if self._allowed(state):
+                state['presence'] = PRESENCE
+            return state
+        if action != 'pulse' or type(params) is not dict or params.get('version') != PRESENCE:
+            return super().stats(token, action, params)
+        with self.connection(write=True) as db:
+            owner, key = self.owner(db, token), self.key(token)
+            state = consent_state(db, owner, key)
+            if (set(params) != {'version', 'revision'} or type(params['revision']) is not int or
+                    params['revision'] != state['revision'] or not self._allowed(state)):
+                raise Problem(403, 'stats_inactive')
+            db.execute('''INSERT INTO session_presence(key,seen) VALUES(?,?)
+                          ON CONFLICT(key) DO UPDATE SET seen=excluded.seen''', (key, int(self.clock())))
+            return dict(ok=True, window=WINDOW)
 
     @property
     def provider_file(self):
@@ -184,8 +241,7 @@ class AccountAPI(API):
                 raise Problem(401, 'session_expired')
             token = auth[0][7:]
             if self.path == '/v1/heartbeat':
-                # Independent of login/registration limits. Only an already joined session
-                # can update its own timestamp, with the current server-issued revision.
+                # The session key and time are always resolved on the server.
                 self.server.limit('heartbeat', 2400)
                 return vault.stats(token, 'pulse', decode(raw))
             if self.path == '/v1/stats':
