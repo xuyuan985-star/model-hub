@@ -6,6 +6,11 @@
 .lib-hall h1{font:700 24px var(--sans);margin:0}
 .lib-hall header span{font-size:12px;color:#c3cee7}
 .lib-hall header em{margin-left:auto;font:600 13px var(--num);letter-spacing:2px;color:#d9e4fb}
+.lib-hall [data-lib-sound]{align-self:center;display:flex;align-items:center;gap:4px;
+  min-height:42px;margin:-6px -5px;padding:0 5px;color:#dce5ff;font-size:12px}
+.lib-hall [data-lib-sound] .ld-icon{width:16px;height:16px}
+.lib-hall [data-lib-sound][aria-pressed=false]{color:#a1aec9;text-decoration:line-through}
+@media(max-width:340px){.lib-hall header{padding:0 16px;gap:8px}.lib-hall header em{letter-spacing:1px}}
 .lib-track{display:flex;gap:12px;position:relative;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;padding:clamp(16px,3vh,28px) 0 19px;scrollbar-width:none}
 .lib-track::-webkit-scrollbar{display:none}
 .lib-track::before,.lib-track::after{content:"";flex:0 0 calc((100% - var(--cover)) / 2 - 12px)}
@@ -35,6 +40,10 @@
 .lib-extra{max-width:386px;margin:auto;padding:0 14px}
 .lib-extra button{flex:1;display:grid;justify-items:center;gap:6px;font-size:13px;min-height:58px;padding:9px 0;color:#dce4ff}
 .lib-extra .ld-icon{color:#c3d1fc;width:22px;height:22px}
+.lib-extra .lib-rewards-ready{position:relative}
+.lib-rewards-ready::after{content:attr(data-ready);position:absolute;top:2px;left:calc(50% + 6px);
+  min-width:17px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:#f24657;
+  color:white;font-size:10px;font-weight:700;line-height:17px;font-variant-numeric:tabular-nums}
 .lib-hall button:not(.lib-cover):active{opacity:.8}
 @media(prefers-reduced-motion:no-preference){
  .lib-art{transition:transform .2s cubic-bezier(.2,.72,.2,1),opacity .17s}

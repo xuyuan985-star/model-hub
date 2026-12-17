@@ -29,6 +29,7 @@
   }
 
   function playSfx(kind, tier) {
+    if(!opened)return;
     try { if (w.GameSound && w.GameSound.sfx) w.GameSound.sfx(kind, tier); } catch (e) {}
   }
 
@@ -4703,6 +4704,7 @@
   // ==================== 打开 / 关闭 / 离线收益 / 安卓返回键 ====================
   function open() {
     if (saveBlocked) {
+      if(w.GameSound)w.GameSound.sfx('mistake');
       toast('商业街存档格式无法识别。已保留原文件，请检查版本后再试。');
       return;
     }
@@ -4710,6 +4712,7 @@
     if (opened) return;
     var now = Date.now();
     opened = true;
+    playSfx('enter');
     clearTimeout(openT); openT = 0;
     clearTimeout(closeT); closeT = 0;
     clearTimeout(enterT); enterT = 0;
@@ -4781,6 +4784,7 @@
     if (w.TycoonPlay) w.TycoonPlay.close();
     cancelBatch();
     opened = false;
+    if(w.GameSound)w.GameSound.hush();
     // 第 6 条：open() 里 16ms 的定时器必须在这里取消，否则会把刚加上的 'out' 抹掉
     clearTimeout(openT); openT = 0;
     clearTimeout(enterT); enterT = 0;

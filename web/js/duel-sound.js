@@ -26,7 +26,7 @@
         if(!promise){fail();return;}
         promise.then(function(b){
           buffer=b;loading=false;
-          if(latest&&latest.session===session&&performance.now()-latest.at<320)play.apply(null,latest.args);
+          if(latest&&latest.session===session&&performance.now()-latest.at<320)sample.apply(null,latest.args);
           latest=null;
         },fail);
       }catch(e){fail();}
@@ -38,8 +38,14 @@
   }
   function play(name,gain,pan,pitch){
     if(!enabled()||document.hidden)return;
+    if(name==='win'||name==='loss')w.GameSound.sfx(name==='win'?'winner':'loss');
+    else if(name==='heavy')w.GameSound.sfx('knockout');
+    sample(name,gain,pan,pitch);
+  }
+  function sample(name,gain,pan,pitch){
+    if(!enabled()||document.hidden)return;
     if(!w.GamePacks.audio){
-      w.GameSound.sfx(name.indexOf('roll')===0?'cell':name==='win'?'sheet':'nav');
+      if(/^(tap|select|paper|place|turn|tune|sweep|ready|block)$/.test(name))w.GameSound.sfx(name==='block'?'mistake':'cell');
       return;
     }
     if(!buffer){
@@ -56,18 +62,26 @@
     if(!count||!enabled()||document.hidden||now-lastThrow<150)return;
     lastThrow=now;
     var name=count===1?'rollOne':count<5?'rollFew':rollTake++%2?'rollAlt':'roll';
+    w.GameSound.sfx('dice',count===1?1:2);
     play(name,.61);
   }
   function ui(key){
     // These actions play a single recording when the dice reach the table.
     if(key==='practice'||key==='all'||key==='reroll')return;
-    if(key==='sound'&&!enabled())return;
+    if(!enabled()||document.hidden)return;
+    if(key==='back'||key==='subback')w.GameSound.sfx('cancel');
+    else if(/^(start|again|resume|begin|saveDeck|keep)$/.test(key))w.GameSound.sfx('confirm');
     var name=keys[key]||'tap';
     var level=key==='begin' ? .23 : (key==='die'||key==='suggest') ? .15 : 1;
     play(name,level,0,name==='tap'||name==='select'? .94+Math.random()*.12 : 1);
   }
-  function close(){
+  function reset(){
     session++;latest=null;lastThrow=-Infinity;
+  }
+  w.addEventListener('game-sound-change',reset);
+  document.addEventListener('visibilitychange',function(){if(document.hidden)reset();});
+  function close(){
+    reset();
     if(w.GameSound&&w.GameSound.hush)w.GameSound.hush();
   }
   w.DuelSound={prepare:prepare,enabled:enabled,ui:ui,play:play,throwDice:throwDice,close:close};

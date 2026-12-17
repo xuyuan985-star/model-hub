@@ -29,9 +29,18 @@
   if(!art.fish)games.pop();
   var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','寻找伪鱼'];
   var themes=['#374a82','#873d39','#692e75','#135753','#155147'];
+  function labelSound(){
+    var button=document.querySelector('.lib-hall [data-lib-sound]');
+    if(!button)return;
+    var on=!!(w.GameSound&&w.GameSound.isEnabled());
+    button.setAttribute('aria-pressed',String(on));
+    button.innerHTML=w.LingdaIcon('speak')+(on?'有声':'静音');
+  }
+  w.addEventListener('game-sound-change',labelSound);
   function show(page, launch){
     if(page.querySelector('.lib-hall'))return;
-    page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span><em></em></header>'+
+    page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span><em></em>'+
+      '<button type="button" aria-label="游戏音效" data-lib-sound></button></header>'+
       '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g,i){
         var src=g[0]==='fish'?'assets/fish/roles/deepseek.jpg':'assets/covers/hall/'+g[0]+'.webp';
         var cards='';
@@ -48,10 +57,13 @@
       [['book','抽卡图鉴','game'],['ach','成就','rank'],['reward','抽卡补给','plugin']].map(function(p){
         return '<button data-launch="'+p[0]+'">'+w.LingdaIcon(p[2])+p[1]+'</button>';
       }).join('')+'</section></section>';
+    labelSound();
+    if(w.RewardCenter)w.RewardCenter.sync();
     var box=page.firstElementChild, track=box.querySelector('.lib-track');
     var cards=Array.from(track.children), dots=box.querySelector('.lib-dots').children;
     var start=box.querySelector('[data-start]'), pending=0, touching=false;
     function paint(i){
+      if(selected!==i&&start.textContent&&box.isConnected&&w.GameSound)w.GameSound.sfx('cell',i);
       selected=i;
       cards.forEach(function(c,n){
         c.setAttribute('aria-current',String(i===n));
@@ -109,13 +121,21 @@
     };
     box.onclick=function(e){
       var b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-lib-sound')){
+        if(w.GameSound){
+          w.GameSound.setEnabled(!w.GameSound.isEnabled());
+          if(w.GameSound.isEnabled())w.GameSound.sfx('confirm');
+        }
+        return;
+      }
       if(b.hasAttribute('data-move')){center(selected+Number(b.dataset.move));return;}
       var id=b.dataset.launch||games[selected][0];
       var i=games.findIndex(function(g){return g[0]===id;});
       if(i>=0)center(i,true);
+      if(w.GameSound&&['pack','reward','book','ach'].includes(id))w.GameSound.sfx(id==='pack'?'enter':'sheet');
       launch(id);
     };
     center(selected,true);
   }
-  w.GameLibrary={show:show};
+  w.GameLibrary={show:show,ids:games.map(function(g){return g[0];})};
 })(window);

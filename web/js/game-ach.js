@@ -129,7 +129,7 @@
   function hRar(r) { return function (S) { return n(S && S.counts && S.counts[r]); }; }
   function hCollected(S) { return countOf(S && S.collected); }
   function hClaimed(S) { return Object.keys(S && S.ach || {}).filter(function(id){
-    return !/^(tycoon|brawl|duel)-/.test(id);
+    return !/^(tycoon|brawl|duel|fish)-/.test(id);
   }).length + countOf(S && S.got); }
   function hSkin(S, api) { return apiNum(api, 'skinCount'); }
   function hFlash(S, api) { return apiNum(api, 'flashCount'); }

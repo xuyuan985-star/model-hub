@@ -289,6 +289,7 @@
       }
       later(at,function(){
         var blocked=fx.kind==='shield'||(attack&&fx.dmg===0);
+        if(attack&&!blocked&&!minor&&!fx.burst&&w.GameSound)w.GameSound.sfx('clash');
         if(blocked)sound('block',minor?.42:.73,pan,.84);
         else sound(attack?fx.el||'phys':fx.kind==='heal'?'heal':'cryo',minor?.5:.98,pan,minor?1.08:1);
         if(fx.burst&&!blocked)sound('heavy',.97,pan);

@@ -2366,7 +2366,8 @@
       }));
     } else {
       var stats = game.id === 'brawl' ? S.brawlStats : game.id === 'duel' ? w.Duel && w.Duel.stats() :
-        w.Tycoon && w.Tycoon.state();
+        game.id === 'fish' ? w.RewardCenter && w.RewardCenter.fishStats() :
+        game.id === 'tycoon' && w.Tycoon && w.Tycoon.state();
       rows = T.goals(game.id, stats || {});
     }
     return T.build(game, rows, S.ach, S.earned);
@@ -2475,7 +2476,7 @@
     var P = w.GamePolish;
     if (!it || !P) return;
     var bal = S.stardust || 0;
-    if (bal < it.price) { sfx('tick'); toastFn('星辰不够，再抽几张重复卡'); return; }
+    if (bal < it.price) { sfx('mistake'); toastFn('星辰不够，再抽几张重复卡'); return; }
     S.stardust = bal - it.price;
     if (it.give.v) {
       var v = VENDORS[(Math.random() * VENDORS.length) | 0];
@@ -2694,10 +2695,10 @@
     ['ach','earned'].concat(extra || []).forEach(function(field){
       if (!target[field]) target[field] = {};
       Object.keys(target[field]).forEach(function(id){
-        if (/^(tycoon|brawl|duel)-/.test(id)) delete target[field][id];
+        if (/^(tycoon|brawl|duel|fish)-/.test(id)) delete target[field][id];
       });
       Object.keys(S[field]).forEach(function(id){
-        if (/^(tycoon|brawl|duel)-/.test(id)) target[field][id] = S[field][id];
+        if (/^(tycoon|brawl|duel|fish)-/.test(id)) target[field][id] = S[field][id];
       });
     });
   }
@@ -3232,6 +3233,7 @@
       return true;
     }
     if (seg === 'book' || (fromLibrary && seg !== 'library')) {
+      if(w.GameSound)w.GameSound.hush();
       deps.go('game','library');
       if (!w.PageMotion.running(page)) w.PageMotion.enter(page,-1,true);
       return true;
@@ -3240,6 +3242,7 @@
   }
   /** 离开游戏时清除本次图鉴的返回目标。 */
   function leave() {
+    if(w.GameSound)w.GameSound.hush();
     if (w.CardBackup) w.CardBackup.close();
     if(w.Brawl)w.Brawl.close();
     bookReturn = '';

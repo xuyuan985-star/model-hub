@@ -16,7 +16,7 @@
       ['start','初代店长','开设第一家店铺','seed','shops',1],
       ['lane','街角掌柜','同时经营 3 家店铺','flag','shops',3],
       ['voyage','远行商人','完成 3 次远征','rocket','expDoneCount',3],
-      ['city','四方领主','解锁全部 4 个街区','globe','districts',4],
+      ['city','四方领主','解锁全部 4 个经营街区','globe','districts',4],
       ['capital','星樱大亨']
     ],
     brawl:[
@@ -32,13 +32,21 @@
       ['guard','守阵人','全队存活时获胜一次','shield','flawless',1],
       ['victory','十胜谋士','累计赢得 10 场对决','crown','win',10],
       ['peak','星盘执棋者']
+    ],
+    fish:[
+      ['air','守在电视前','首次收看电视播报','eye','broadcasts',1],
+      ['light','一盏灯','接纳第一位来客','shield','admitted',1],
+      ['verify','细心查验','单局完成 3 次住客查验','book','checks',3],
+      ['dawn','见证者','达成任一结局','star','ending',1],
+      ['watch','长夜守望者']
     ]
   };
   var data=C.store.get(file,null)||{};
-  var state={version:1,progress:data.progress||{},claimed:data.claimed||{},wearing:data.wearing||''};
+  var state={version:1,progress:data.progress||{},claimed:data.claimed||{},wearing:data.wearing||'',fishBest:data.fishBest||{}};
   var dialog,body,trail=[],current,afterClose,timer;
   function stats(id){
     if(id==='pack')return w.Game.status();
+    if(id==='fish')return w.FishGame?w.FishGame.stats():{};
     if(id==='brawl'){
       var b=w.Game.brawlStats();
       return {rounds:b.rounds,cast:Object.keys(b.picks||{}).length,series:b.series};
@@ -46,8 +54,9 @@
     if(id==='tycoon'){
       var t=w.Tycoon.state();
       return {shops:Object.values(t.shops||{}).filter(function(v){return v.owned;}).length,
-        districts:Object.values(t.unlockedDist||{}).filter(Boolean).length,expDoneCount:t.expDoneCount};
+        districts:T.districts(t),expDoneCount:t.expDoneCount};
     }
+    if(id!=='duel')return {};
     var a=w.Duel.stats();
     a.rounds=(a.win||0)+(a.lose||0)+(a.draw||0);
     return a;
@@ -58,10 +67,13 @@
   }
   // 各项记录历史最佳值。重置、覆盖游戏存档不会撤回已经达成的 App 目标。
   function sync(only){
-    var progress=Object.assign({},state.progress),dirty=false;
+    var progress=Object.assign({},state.progress),fishBest=Object.assign({},state.fishBest),dirty=false;
     T.games.forEach(function(g){
       if(only&&g.id!==only)return;
       var raw=stats(g.id),done=0;
+      if(g.id==='fish')Object.keys(raw).forEach(function(k){
+        if(raw[k]>(fishBest[k]||0)){fishBest[k]=raw[k];dirty=true;}
+      });
       sets[g.id].forEach(function(def){
         var key=g.id+'.'+def[0],need=def[5]||sets[g.id].length-1;
         var value=def[4]?Number(raw[def[4]])||0:done;
@@ -70,7 +82,9 @@
         if(have>(progress[key]||0)){progress[key]=have;dirty=true;}
       });
     });
-    return !dirty||commit(Object.assign({},state,{progress:progress}));
+    var saved=!dirty||commit(Object.assign({},state,{progress:progress,fishBest:fishBest}));
+    if(saved&&(dirty||!only))hall();
+    return saved;
   }
   function book(g){
     var b={game:g,done:0,ready:0,owned:0,xp:0};
@@ -97,6 +111,16 @@
     var icon=r?r.icon:'trophy',rank=r?[0,1,1,2,3][r.rank]:2;
     return '<span aria-hidden="true" class="rc-medal tr-r'+rank+'"><i>'+w.GAME_ACH.icons[icon]+'</i></span>';
   }
+  function hall(){
+    var btn=d.querySelector('.lib-extra [data-launch=ach]');
+    if(!btn)return;
+    var count=summary().ready;
+    btn.classList.toggle('lib-rewards-ready',count>0);
+    btn.setAttribute('aria-label',count?'成就，'+count+' 枚徽章可领取':'成就');
+    if(count)btn.dataset.ready=String(count);
+    else delete btn.dataset.ready;
+  }
+  function cover(g){return g.cover||'assets/covers/'+g.id+'.webp';}
   function profile(){
     var btn=d.getElementById('mineRewards');
     if(!btn)return;
@@ -118,15 +142,15 @@
     return hero(s)+wallet+'<div class="rc-line"><b>按游戏查看</b><small>'+(s.ready?s.ready+' 枚待领取':'玩游戏解锁徽章和称号')+'</small></div>'+
       s.books.map(function(b){
         var g=b.game;
-        return '<section class="rc-entry"><button data-app-game="'+g.id+'"><img alt="" src="assets/covers/'+g.id+'.webp">'+
-          '<span><b>'+g.name+'</b><small>徽章 '+b.owned+' / '+b.rows.length+(b.ready?'　<em>'+b.ready+' 可领</em>':'')+'</small></span>'+
+        return '<section class="rc-entry"><button data-app-game="'+g.id+'"><img alt="" src="'+cover(g)+'">'+
+          '<span><b>'+g.name+'</b><small>已达成 '+b.done+' / '+b.rows.length+(b.ready?'　<em>'+b.ready+' 可领</em>':'')+'</small></span>'+
           '<i>›</i></button><button data-achg="'+g.id+'" aria-label="'+g.name+'游戏奖励">游戏奖励</button></section>';
       }).join('');
   }
   function appDetail(g){
     var b=book(g),tabs={all:'全部',ready:'可领取',pending:'进行中',claimed:'已领取'};
     var rows=b.rows.filter(function(r){return current.filter==='all'||current.filter===r.status;});
-    return '<section class="rc-scene" style="background-image:linear-gradient(90deg,#101a34 2%,#11192b88 66%,transparent),url(assets/covers/'+g.id+'.webp)">'+
+    return '<section class="rc-scene" style="background-image:linear-gradient(90deg,#101a34 2%,#11192b88 66%,transparent),url('+cover(g)+')">'+
       '<small>徽章与称号　·　'+b.xp+' XP</small><strong>'+g.name+'</strong><p>已达成 '+b.done+' / '+b.rows.length+'　已领取 '+b.owned+'</p></section>'+
       '<button class="rc-jump" data-achg="'+g.id+'">查看本游戏的卡包奖励 <span>›</span></button>'+
       '<div class="rc-line"><b>成就徽章</b><button class="rc-take" data-app-take="'+g.id+'" '+(b.ready?'':'disabled')+'>一键领取'+(b.ready?' · '+b.ready:'')+'</button></div>'+
@@ -180,6 +204,7 @@
   }
   function close(){
     if(!dialog)return;
+    if(w.GameSound)w.GameSound.hush();
     clearTimeout(timer);
     dialog.close();dialog.remove();
     dialog=body=current=null;trail=[];
@@ -192,6 +217,8 @@
     var b=e.target.closest('button');
     if(!b||b.disabled)return;
     var a=b.dataset,g=current.game;
+    if(w.GameSound&&!(a.trophy||a.takeGame||a.appClaim||a.appTake))
+      w.GameSound.sfx('achback' in a?'cancel':'nav');
     if('achback' in a)return back();
     if('rcClose' in a)return close();
     if('rcWall' in a)return go('app');
@@ -226,8 +253,9 @@
       pending.forEach(function(r){next.claimed[r.id]=Date.now();});
       message='已获得 '+pending.length+' 组徽章与称号';
     }
-    if(!commit(next))return notify('成就保存失败，请重试');
-    render();notify(message);
+    if(!commit(next)){if(w.GameSound)w.GameSound.sfx('mistake');return notify('成就保存失败，请重试');}
+    if(!a.wear&&w.GameSound)w.GameSound.sfx('claim');
+    hall();render();notify(message);
     if(!w.matchMedia('(prefers-reduced-motion: reduce)').matches){
       body.querySelectorAll('.rc-row.claimed').forEach(function(row){
         if(a.wear?row.dataset.badge===a.wear:pending.some(function(r){return r.id===row.dataset.badge;}))
@@ -253,6 +281,7 @@
   w.addEventListener('keydown',function(e){
     if(dialog&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back();}
   },true);
-  w.RewardCenter={sync:sync,profile:profile,open:function(){open();},openGame:open};
+  w.RewardCenter={sync:sync,profile:profile,open:function(){open();},openGame:open,
+    fishStats:function(){return Object.assign({},state.fishBest);}};
   sync();profile();
 })(window,document);

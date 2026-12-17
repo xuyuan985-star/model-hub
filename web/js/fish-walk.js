@@ -122,7 +122,7 @@
       observer.observe(el);
     }
   }
-  function start(layer,k,out,prepare,done){
+  function start(layer,k,out,prepare,done,cue){
     if(active||!plan[k]||matchMedia('(prefers-reduced-motion: reduce)').matches||
       !CSS.supports('transform-style','preserve-3d'))return false;
     // Keep the actual room mounted behind the open doorway. On WebView 91 a
@@ -141,6 +141,11 @@
       '<button type="button" data-fish-action="skip">跳过</button>');
     var side=plan[k].side,dist=plan[k].z,startAt=0,frame=0,clock=0;
     var duration=(out?720:950)+dist*.72;
+    // Trigger by camera travel, never with independent timers. Skip dropped
+    // frames instead of playing a backlog after a pause or a slow render.
+    var beats=out?[[.09,'hallStep',1],[.22,'doorHinge'],[.47,'hallStep',0],[.56,'doorLatch'],[.81,'hallStep',1]]:
+      [[.06,'hallStep',0],[.34,'hallStep',1],[.46,'doorHinge'],[.68,'hallStep',0],[.94,'doorLatch']];
+    var beat=0;
     function clamp(t){return Math.max(0,Math.min(t,1));}
     function smooth(t){t=clamp(t);return t*t*(3-2*t);}
     function pose(t){
@@ -154,8 +159,9 @@
       room.style.transform='translateX('+(-side*7*(1-approach))+'%) scale('+(.84+.16*approach)+')';
       world.style.transform='translateZ('+f+'px) rotateZ('+(step*.34)+'deg) rotateY('+(90*side*turn)+'deg) translate3d('+(-x)+'px,'+(step*2.1)+'px,'+forward+'px)';
     }
-    function finish(commit){
+    function finish(commit,completed){
       if(active!==finish)return;
+      if(!completed&&cue)cue('stop');
       cancelAnimationFrame(frame);clearTimeout(clock);active=null;
       body.classList.remove('fw-crossing');
       if(out===commit){
@@ -176,7 +182,11 @@
       if(now<startAt){frame=requestAnimationFrame(tick);return;}
       el.style.opacity='.999';
       var t=clamp((now-startAt)/duration);
-      if(t>=1)return finish(true);
+      if(t>=1)return finish(true,true);
+      while(beat<beats.length&&beats[beat][0]<=t){
+        var b=beats[beat++];
+        if(cue&&t-b[0]<.15)cue(b[1],b[2]);
+      }
       pose(out?1-t:t);
       frame=requestAnimationFrame(tick);
     }

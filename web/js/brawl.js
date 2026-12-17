@@ -3,6 +3,19 @@
   var root,canvas,c,cfg,match,frame,prev,carry,mode=0,speed=1,paused=false,loop=false,nextAt=0;
   var lineup=null,series=null,draft,draftMode,slot,preview,replay=false;
   var rolls=0;
+  var lastHit=0,lastBeat=-1;
+  function sound(kind){if(root&&w.GameSound)w.GameSound.sfx(kind);}
+  function strikes(){
+    var now=performance.now(),cue='';
+    match.events.forEach(function(e){
+      if(e.at<=lastBeat)return;
+      if(e.kind==='out'||e.kind==='crit')cue='knockout';
+      else if(!cue&&e.kind==='hit')cue='clash';
+    });
+    lastBeat=match.time;
+    if(!cue||now-lastHit<(cue==='knockout'?95:165))return;
+    sound(cue);lastHit=now;
+  }
   var side;
   var Engine=w.BrawlEngine,images={},colors=['#44e7cd','#ff9882','#e0afff','#ffda72'],esc=w.Core.esc;
   function $(s){return root.querySelector(s);}
@@ -197,6 +210,7 @@
       background=stage();c=canvas.getContext('2d');c.scale(2,2);
     }
     replay=seed!=null;
+    lastHit=0;lastBeat=-1;sound('confirm');
     nextAt=0;paused=false;carry=0;prev=0;
     match=Engine.create(cfg,mode,seed==null?Math.floor(Math.random()*4294967295):seed,lineup);
     $('.bf-note').innerHTML=(replay?'回放 · ':'')+(series?'第 '+series.round+' / 3 局　'+score():
@@ -221,6 +235,7 @@
     }
   }
   function finish(){
+    sound(match.result.team?'winner':'loss');
     $('.bf-pause').disabled=true;
     var box=$('.bf-result');box.hidden=false;box.scrollTop=0;
     if(!replay && w.Game && w.Game.recordBrawl){
@@ -254,7 +269,7 @@
     if(prev)carry+=Math.min(.18,(now-prev)/1000)*speed;prev=now;
     if(carry>=Engine.dt){
       while(carry>=Engine.dt&&!match.result){match.step();carry-=Engine.dt;}
-      paint();if(match.result)finish();
+      paint();if(match.result)finish();else strikes();
     }
     schedule();
   }
@@ -454,6 +469,7 @@
   }
   function close(){
     if(!root)return;
+    if(w.GameSound)w.GameSound.hush();
     cancelAnimationFrame(frame);root.remove();root=canvas=c=match=series=lineup=background=draft=null;
     loop=false;nextAt=0;
   }
@@ -465,6 +481,9 @@
   }
   function click(e){
     var b=e.target.closest('button');if(!b)return;
+    if(b.disabled)return;
+    if(b.dataset.bf!=='back'&&!/^(single|series|replay)$/.test(b.dataset.bf||''))
+      sound(/^(clear|dismiss|pause)$/.test(b.dataset.bf)?'cancel':b.hasAttribute('data-pick')?'cell':'nav');
     rolls=b.dataset.bf==='random'?rolls+1:0;
     if(b.hasAttribute('data-mode')){
       draftMode=Number(b.dataset.mode);
@@ -502,11 +521,13 @@
     if(root)return;
     cfg=w.Core.store.asset('web/seed/brawl.json');
     if(!cfg||!Engine||!actions||!cfg.fighters.every(function(f){return !!w.PX_MODELS[f.model];})){
+      if(w.GameSound)w.GameSound.sfx('mistake');
       w.Native.toast('暂时无法载入参赛角色');return;
     }
     // Draft-only unlocks must never mutate the shared six-fighter seed.
     cfg=Object.assign({},cfg,{fighters:cfg.fighters.slice()});
     root=d.createElement('section');root.id='bfArena';root.setAttribute('aria-label','电子斗蛐蛐');
+    sound('enter');
     root.innerHTML='<section class="bf-draft" aria-label="赛前选人">'+
       '<header><button data-bf="back">‹</button><b></b><button data-bf="rewards">奖励</button><button data-bf="random"></button></header>'+
       '<nav class="bf-modes" aria-label="比赛模式">'+cfg.modes.map(function(m,i){return '<button data-mode="'+i+'">'+esc(m.name)+'</button>';}).join('')+'</nav>'+

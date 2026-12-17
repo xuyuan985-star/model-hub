@@ -31,45 +31,27 @@
     return typeof t==='string'&&t?'<p class="fy-story">'+esc(t)+'</p>':'';
   }
   function num(n){return String(n).padStart(2,'0');}
-  var context=null;
+  var cues={knock:'doorKnock',look:'fishLook',listen:'listen',echo:'echo',croak:'croak',
+    tv:'broadcast',radio:'broadcast',inspect:'fishCheck',cancel:'cancel',mistake:'mistake',select:'cell',
+    new:'enter',resume:'enter',restore:'enter',wake:'confirm',allow:'doorHinge',deny:'doorLatch',
+    supply:'claim',use:'confirm',remove:'doorLatch',send:'doorLatch',rooms:'doorHinge',
+    hallStep:'hallStep',doorHinge:'doorHinge',doorLatch:'doorLatch',end:'fishEnd',clear:'winner'};
   function stopSound(){
     if(audio){audio.pause();audio=null;}
-    if(context){context.close().catch(function(){});context=null;}
+    if(w.GameSound)w.GameSound.hush();
   }
-  function tone(hz,delay,length,level){
-    var o=context.createOscillator(),a=context.createGain(),t=context.currentTime+delay;
-    o.type='triangle';o.frequency.setValueAtTime(hz,t);
-    o.frequency.exponentialRampToValueAtTime(hz*.82,t+length);
-    a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(level,t+.008);
-    a.gain.exponentialRampToValueAtTime(.0001,t+length);
-    o.connect(a);a.connect(context.destination);o.start(t);o.stop(t+length);
-  }
-  function sound(kind){
-    stopSound();
-    if(!slot.sound || d.hidden)return;
+  function sound(kind,tier){
+    var g=w.GameSound;
+    if(!slot||!slot.sound||!layer||d.hidden||!g||!g.isEnabled())return;
     var file=C.audio[kind];
     if(file && /^[a-z0-9_-]+\.(mp3|ogg|wav)$/i.test(file)){
+      if(audio)audio.pause();
       audio=new Audio(dir+'audio/'+file);audio.play().catch(function(){});
-    }else if((kind==='knock'||kind==='look'||kind==='listen'||kind==='echo'||kind==='croak') && w.AudioContext){
-      try{
-        context=new AudioContext();
-        if(context.state==='suspended')context.resume().catch(function(){});
-        if(kind==='croak'){
-          [0,.32,.75].forEach(function(t,i){
-            tone(i===2?285:326,t,.19,.065);tone(156,t+.045,.22,.085);
-          });
-        }else if(kind==='knock'||kind==='look'){
-          tone(83,0,5,.07);tone(86,0,4,.04);
-          if(kind==='knock')[.06,.34,.81].forEach(function(t){tone(181,t,.28,.38);tone(536,t,.075,.13);});
-        }else{
-          tone(354,0,.26,.1);tone(kind==='echo'?354:660,.32,.15,.08);
-        }
-      }catch(e){stopSound();}
-    }else if(w.GameSound && w.GameSound.isEnabled()){
-      w.GameSound.unlock();
-      w.GameSound.sfx(kind==='knock'?'cell':kind==='tv'?'sheet':'nav');
-    }
+    }else g.sfx(cues[kind]||'nav',tier);
   }
+  w.addEventListener('game-sound-change',function(){
+    if(layer&&!w.GameSound.isEnabled()&&audio){audio.pause();audio=null;}
+  });
   function load(){
     slot={v:1,current:null,tea:null,sound:true};blocked=false;state=null;
     try{
@@ -84,9 +66,32 @@
   }
   function write(next,s){
     if(blocked || !w.Core.store.set(FILE,next)){
+      sound('mistake');
       message='进度未能写入，本次操作没有生效。';return false;
     }
-    slot=next;state=s;return true;
+    slot=next;state=s;
+    if(w.RewardCenter)w.RewardCenter.sync('fish');
+    return true;
+  }
+  // Only count accepted, replayable moves. A replay or a tea restore is never
+  // an extra event. Do not expose hidden identities or future story flags.
+  function achievementStats(){
+    var best={};
+    try{
+      var saved=layer&&slot&&!blocked?slot:w.Core.store.get(FILE,null);
+      if(!saved||saved.v!==1||!saved.current)return best;
+      [saved.current,saved.tea].forEach(function(record){
+        if(!record)return;
+        var run=layer&&saved===slot&&record===slot.current?state:F.replay(record);
+        var values={broadcasts:F.traits.filter(function(_,i){return F.known(run,i);}).length,
+          asked:run.queue.filter(function(g){return g.asked;}).length,
+          admitted:run.queue.filter(function(g){return g.joined>0;}).length,
+          checks:record.moves.filter(function(cmd){return /^inspect:/.test(cmd);}).length,
+          day:run.day,ending:run.result?1:0};
+        Object.keys(values).forEach(function(k){best[k]=Math.max(best[k]||0,values[k]);});
+      });
+    }catch(_){/* Leave unreadable local saves untouched. */}
+    return best;
   }
   function begin(record){
     var next={v:1,current:record,tea:slot.tea,sound:slot.sound};
@@ -128,8 +133,9 @@
     }else if(screen()==='rooms'){title='值班室';heading='走廊';}
     return '<header>'+button('back',icon('arrow')+title,'fy-back')+
       '<b>'+heading+'</b>'+
-      button('sound',icon('speak')+(slot.sound?'有声':'静音'),slot.sound?'':'fy-off')+'</header>';
+      button('sound',icon('speak')+(audible()?'有声':w.GameSound&&!w.GameSound.isEnabled()?'总静音':'静音'),audible()?'':'fy-off')+'</header>';
   }
+  function audible(){return !!(slot.sound&&w.GameSound&&w.GameSound.isEnabled());}
   function screen(){return history[history.length-1];}
   function home(){
     return '<div class="fy-home"><div class="fy-key">'+portrait(0,'fy-hero')+'</div>'+
@@ -633,19 +639,19 @@
       if(out)history.pop();else history.push('room-'+k);
       layer.dataset.view=out?'rooms':'room';
       layer.querySelector('header').outerHTML=top();
-    });
+    },function(cue,side){if(cue==='stop')stopSound();else sound(cue,side);});
   }
   function back(){
     if(!layer)return false;
     if(w.FishWalk && w.FishWalk.stop(screen()!=='rooms'))return true;
-    if(preview){preview=null;paint();return true;}
-    if(pending){pending=null;paint(true);return true;}
+    if(preview){preview=null;sound('cancel');paint();return true;}
+    if(pending){pending=null;sound('cancel');paint(true);return true;}
+    if(history.length===1&&screen()==='home'){close();return true;}
     stopSound();
     if(/^room-[0-4]$/.test(screen()) && walk(Number(screen().slice(5)),true))return true;
     if(history.length>1)history.pop();
-    else if(screen()==='home'){close();return true;}
     else history=['home'];
-    paint();return true;
+    sound('cancel');paint();return true;
   }
   function prompt(cmd){
     if(cmd==='new' && state && !state.result)return '开始新游戏将替换当前进度，保留茶存档。';
@@ -674,7 +680,7 @@
       if(cmd==='arrange-ok'){
         var k=Number(screen().slice(5));
         var layout=F.residents(state).map(function(g){return preview.includes(g)?k:g.room;}).join('');
-        if(commit('rooms:'+layout))preview=null;
+        if(commit('rooms:'+layout)){preview=null;sound('confirm');}
         paint();
       }
       return;
@@ -684,7 +690,7 @@
       layer.querySelector('[data-fish-action="compare"]').textContent=ref.hidden?'对照图鉴':'查看现场';return;
     }
     if(pending){
-      if(cmd==='cancel'){pending=null;paint(true);return;}
+      if(cmd==='cancel'){pending=null;sound('cancel');paint(true);return;}
       if(pending.cmd==='arrange'){
         var selected=pending.selected;
         if(cmd==='ok' && selected.length){
@@ -707,7 +713,7 @@
       if(pending.cmd==='allow' && /^place:[0-4]$/.test(cmd)){
         var roomId=Number(cmd.slice(6));
         if(F.inRoom(state,roomId).length>=F.seats)return;
-        pending.room=roomId;
+        pending.room=roomId;sound('select');
         layer.querySelector('.fy-allot [data-fish-action="ok"]').textContent='入住'+F.rooms[roomId];
         layer.querySelectorAll('.fy-allot .fw-target').forEach(function(b){
           b.setAttribute('aria-pressed',String(b.dataset.fishAction===cmd));
@@ -724,6 +730,7 @@
       }
       var label=prompt(cmd);
       if(label){
+        sound('select');
         pending={cmd:cmd,label:label};
         if(cmd==='allow'){
           var suggested=state.queue[state.next].room;
@@ -739,7 +746,7 @@
       if(F.known(state,episode-1)||commit('tv:'+episode)){channel=episode;paint(false);sound('tv');}
       return;
     }
-    if(cmd==='tune'){dial=963;layer.querySelector('#fyDial').value='963';tune();return;}
+    if(cmd==='tune'){dial=963;layer.querySelector('#fyDial').value='963';tune();sound('radio');return;}
     if(kind==='nw'){
       if(!w.GamePacks.naiwa || (cmd==='nw:reply' && (screen()!=='radio'||dial!==999)) ||
           (cmd==='nw:tap' && screen()!=='window') || (state.phase==='night' && screen()!=='naiwa'))return;
@@ -752,9 +759,11 @@
     if(cmd==='look'){looking=true;choices=false;}
     else if(cmd==='choices')choices=true;
     else if(cmd==='sound'){
-      var enabled=!slot.sound;
+      var enabled=!audible();
+      if(enabled&&w.GameSound&&!w.GameSound.isEnabled())w.GameSound.setEnabled(true);
       if(slot.current)write(Object.assign({},slot,{sound:enabled}),state);
       else slot.sound=enabled;
+      if(!enabled)stopSound();
       keep=true;
     }else if(cmd==='new'){
       begin({v:5,seed:Math.floor(Math.random()*4294967296),moves:[]});
@@ -777,7 +786,7 @@
       }
       history.push(dest);kind=dest;
     }else{
-      var prev=state.phase;
+      var prev=state.phase, sanity=state.sanity;
       if(commit(cmd)){
         keep=true;
         if(kind==='inspect'){
@@ -794,7 +803,9 @@
           history.push('receipt');looking=false;keep=false;
         }
         if(kind==='remove'||kind==='send'||kind==='supply'||kind==='use')message=state.log[0];
-      }
+        if(state.result)kind=/^(clear|signal|reunion)$/.test(state.result)?'clear':'end';
+        else if(state.sanity<sanity)kind='mistake';
+      }else{sound('mistake');paint(true);return;}
     }
     if(screen().indexOf('detail-')===0){
       var part=screen().split('-'),j=+part[2];
@@ -826,7 +837,7 @@
         e.preventDefault();back();
       }
     };
-    paint();layer.showModal();
+    paint();layer.showModal();sound('look');
     if(w.Native && w.Native.fishDisplay)w.Native.fishDisplay(true);
   }
   function close(){
@@ -841,6 +852,6 @@
   }
   var oldBack=w.__onBack;
   w.__onBack=function(){return back()||!!(oldBack&&oldBack.apply(w,arguments));};
-  d.addEventListener('visibilitychange',function(){if(d.hidden)stopSound();});
-  w.FishGame={open:open,close:close,isOpen:function(){return !!layer;}};
+  d.addEventListener('visibilitychange',function(){if(d.hidden&&audio){audio.pause();audio=null;}});
+  w.FishGame={open:open,close:close,stats:achievementStats,isOpen:function(){return !!layer;}};
 })(window,document);

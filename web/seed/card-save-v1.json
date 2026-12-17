@@ -10,6 +10,6 @@
   "flags": ["illOff", "artIll", "ach", "earned", "got", "skinsUsed", "memSeen", "favorites"],
   "maps": ["skin", "firstAt", "opensByDay", "dupe"],
   "objects": ["packs", "counts", "collected", "week", "month", "days", "bookArt", "pity"],
-  "localPrefixes": ["tycoon-", "brawl-", "duel-"],
+  "localPrefixes": ["tycoon-", "brawl-", "duel-", "fish-"],
   "blockedKeys": ["__proto__", "constructor", "prototype", "toString", "hasOwnProperty", "valueOf"]
 }

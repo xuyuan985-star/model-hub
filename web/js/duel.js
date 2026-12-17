@@ -1779,6 +1779,7 @@
     doc.body.classList.add('duel-open');
     displayGame(true);
     w.DuelSound.prepare();
+    if(w.GameSound)w.GameSound.sfx('enter');
     loadStat();
     resumeGame();
     render();

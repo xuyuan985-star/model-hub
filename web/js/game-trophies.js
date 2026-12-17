@@ -5,9 +5,14 @@
     {id:'pack',name:'抽卡',color:'#6852b8',art:'pack',title:'典藏大师'},
     {id:'tycoon',name:'商业街',color:'#b24e6d',art:3,title:'不夜城'},
     {id:'brawl',name:'电子斗蛐蛐',color:'#147673',art:4,title:'擂台传奇'},
-    {id:'duel',name:'对决',color:'#375dac',art:7,title:'巅峰战术家'}
+    {id:'duel',name:'对决',color:'#375dac',art:7,title:'巅峰战术家'},
+    {id:'fish',name:'寻找伪鱼',color:'#147367',cover:'assets/fish/roles/deepseek.jpg',title:'守夜人'}
   ];
   var icons=w.GAME_ACH.icons;
+  function districts(s){
+    // 灯会免费开放。秘境有独立解锁条件，不占原有的四条经营街。
+    return ['sakura','akiba','harajuku','skyline'].filter(function(k){return s.unlockedDist&&s.unlockedDist[k];}).length;
+  }
   function goals(game,s){
     var rows=[];
     function goal(key,name,desc,icon,rank,value,need){
@@ -17,15 +22,25 @@
     if(game==='tycoon'){
       var shops=Object.values(s.shops||{}).filter(function(shop){return shop.owned;});
       var levels=shops.map(function(shop){return shop.level||1;});
-      var districts=Object.values(s.unlockedDist||{}).filter(Boolean).length;
+      var count=districts(s);
       goal('open','开张大吉','开设第一家店铺','flag',0,shops.length);
       goal('street','比邻而居','同时经营 3 家店铺','seed',0,shops.length,3);
       goal('star','招牌老店','任意店铺升到 10 级','star',0,Math.max.apply(null,[0].concat(levels)),10);
       goal('trip','满载而归','完成 3 次远征','rocket',1,s.expDoneCount,3);
       goal('festival','祭典之星','通过 1 次祭典考核','crown',1,s.festWinCount);
-      goal('district','开疆拓土','解锁第 2 个街区','globe',1,districts,2);
+      goal('district','开疆拓土','解锁第 2 个经营街区','globe',1,count,2);
       goal('levels','百级街市','所有店铺等级之和达到 100','medal',2,levels.reduce(function(n,l){return n+l;},0),100);
-      goal('city','满城灯火','解锁全部 4 个街区','trophy',2,districts,4);
+      goal('city','满城灯火','解锁全部 4 个经营街区','trophy',2,count,4);
+      goal('citadel','星钻之巅','解锁星钻秘境','gem',2,s.unlockedDist&&s.unlockedDist.citadel);
+    }else if(game==='fish'){
+      goal('watch','调准频道','首次收看电视播报','eye',0,s.broadcasts);
+      goal('ask','门后之声','追问一位夜访者','flag',0,s.asked);
+      goal('guest','为你留灯','接纳第一位来客','shield',0,s.admitted);
+      goal('trial','亲自核实','在房间内完成一次查验','book',1,s.checks);
+      goal('signal','信号清晰','单局收看 5 期不同的电视播报','bolt',1,s.broadcasts,5);
+      goal('week','长夜将明','到达第 7 天','star',1,s.day,7);
+      goal('end','落幕时分','达成任一结局','medal',2,s.ending);
+      goal('last','第十四天','坚持到第 14 天','trophy',2,s.day,14);
     }else if(game==='duel'){
       var rounds=(s.win||0)+(s.lose||0)+(s.draw||0);
       goal('match','初临战场','完成一场对决','flag',0,rounds);
@@ -165,5 +180,11 @@
       });
     }
   }
-  w.GameTrophies={games:games,goals:goals,build:build,detail:detail,motion:motion};
+  w.GameTrophies={
+    get games(){
+      var ids=w.GameLibrary&&w.GameLibrary.ids;
+      return games.filter(function(g){return ids?ids.indexOf(g.id)>=0:g.id!=='fish';});
+    },
+    districts:districts,goals:goals,build:build,detail:detail,motion:motion
+  };
 })(window);

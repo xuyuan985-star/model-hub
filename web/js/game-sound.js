@@ -14,6 +14,7 @@
   var voiceList = [];         // [start, end]：预算用
   var liveVoices = [];        // [source, end]：hush 时用来掐掉
   var gestured = false, bound = false, rebuildAfterReturn = false;
+  var impulse = null, suspendTimer;
 
   var MASTER_LEVEL = 0.8, TRIM_LEVEL = 0.9, VERB_WET = 0.3;
   var MAX_SFX_VOICES = 72;    // 已有这么多声在响时，本次 sfx 整个跳过
@@ -111,6 +112,8 @@
 
   function resetAudioContext() {
     var previous = AC;
+    w.clearTimeout(suspendTimer);
+    impulse = null;
     if (tear) { killTear(tear); tear = null; }
     AC = null; master = null; duck = null; verbIn = null; verbOut = null; noiseBuf = null; glassWave = null;
     voiceList.length = 0; liveVoices.length = 0;
@@ -149,10 +152,8 @@
         d[i] = (Math.random() * 2 - 1) * Math.exp(-k / (rate * 0.2)) * (k < 220 ? k / 220 : 1);
       }
     }
-    var room = AC.createConvolver(); room.buffer = ir;
-    verbIn = AC.createBiquadFilter(); verbIn.type = 'highpass'; verbIn.frequency.value = 320;
-    verbOut = AC.createGain(); verbOut.gain.value = VERB_WET;
-    verbIn.connect(room); room.connect(verbOut); verbOut.connect(master);
+    impulse = ir;
+    attachRoom();
 
     var n = AC.sampleRate * 2;
     noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
@@ -164,6 +165,13 @@
     if (AC.createPeriodicWave) {
       try { glassWave = AC.createPeriodicWave(new Float32Array(6), new Float32Array([0, 0, 1, 0.42, 0.17, 0.07])); } catch (e) { glassWave = null; }
     }
+  }
+
+  function attachRoom() {
+    var room = AC.createConvolver(); room.buffer = impulse;
+    verbIn = AC.createBiquadFilter(); verbIn.type = 'highpass'; verbIn.frequency.value = 320;
+    verbOut = AC.createGain(); verbOut.gain.value = VERB_WET;
+    verbIn.connect(room); room.connect(verbOut); verbOut.connect(master);
   }
 
   function gestureSeen() {
@@ -437,15 +445,17 @@
       fresh.gain.value = MASTER_LEVEL;
       fresh.connect(duck);
       master = fresh;
-      try { verbOut.disconnect(); } catch (e) { /* 忽略 */ }
-      verbOut.connect(fresh);
+      // Keep the old reverb on the fading bus. A quick unmute must not bring it back.
+      attachRoom();
+      duck.gain.cancelScheduledValues(now);
+      duck.gain.setValueAtTime(1, now);
       hold(p, now);
       p.setValueAtTime(p.value, now);
       p.linearRampToValueAtTime(0, end);
       var list = liveVoices.splice(0);
       for (i = 0; i < list.length; i++) {
         v = list[i];
-        if (v[1] > now) { try { v[0].stop(end + 0.01); } catch (e2) { /* 忽略 */ } }
+        if (v[1] > end) { try { v[0].stop(end); } catch (e2) { /* 忽略 */ } }
       }
       voiceList.length = 0;
       retire(old, Math.ceil(((seconds || 0.2) + 0.3) * 1000) + 60);
@@ -484,6 +494,111 @@
     var i, n, at, notes, step, home, chord, wave, grand, chordAt, list, up;
 
     switch (kind) {
+      // Short, dry interface gestures. Longer tails are reserved for a result.
+      case 'enter':
+        hiss(t,.24,.043,{f0:480,f1:3400,attack:.04});
+        ep(62,t,.29,.073,.18);
+        harp(69,t+.062,.28,.055,.2);
+        ping(78,t+.129,.32,.037,.26);
+        break;
+      case 'confirm':
+        thump(t,295,126,.067,.047);
+        ping(74,t,.1,.046,.09);
+        ep(81,t+.05,.148,.06,.14);
+        break;
+      case 'cancel':
+        hiss(t,.075,.03,{f0:2800,f1:650});
+        ep(73,t,.095,.046,.1);
+        ep(66,t+.049,.145,.052,.1);
+        break;
+      case 'mistake':
+        tone('triangle',226,166,t,.095,.086,.055,.004);
+        tone('triangle',172,125,t+.11,.15,.09,.055,.004);
+        hiss(t+.11,.083,.045,{f0:990,f1:490});
+        break;
+      // A wooden door, with separate contact, hollow panel and room resonance.
+      case 'doorKnock':
+        [0,.236,.73].forEach(function(delta,k){
+          var at=t+delta, gain=[1,.76,1.06][k];
+          hiss(at,.041,.11*gain,{f0:1650+k*120,f1:650,attack:.002,q:.75,wet:.16});
+          thump(at,211-k*8,82,.19,.2*gain);
+          tone('triangle',376-k*11,306,at+.003,.104,.086*gain,.35,.003);
+          tone('sine',135,118,at+.028,.257,.069*gain,.5);
+        });
+        break;
+      case 'hallStep':
+        thump(t,lv?117:129,59,.16,.125);
+        hiss(t,.085,.066,{f0:680,f1:370,q:.6,attack:.004,pan:lv?.29:-.29});
+        hiss(t+.073,.103,.033,{f0:1520,f1:890,q:.75,pan:lv?.23:-.23});
+        break;
+      case 'doorHinge':
+        thump(t,370,161,.078,.108);
+        hiss(t,.064,.055,{f0:2600,f1:700,q:1.2,attack:.003});
+        tone('triangle',291,441,t+.048,.238,.041,.3,.042);
+        tone('sine',596,803,t+.09,.216,.022,.21,.058);
+        break;
+      case 'doorLatch':
+        thump(t,186,68,.24,.18);
+        hiss(t,.084,.074,{f0:1120,f1:465});
+        tone('triangle',640,448,t+.067,.063,.058,.22,.002);
+        break;
+      case 'fishLook':
+        tone('sine',95,75,t,1.45,.074,.21,.15);
+        tone('sine',101,78,t,1.28,.057,.26,.19);
+        hiss(t,.41,.035,{f0:1600,f1:300,attack:.09,wet:.25});
+        break;
+      case 'broadcast':
+        hiss(t,.225,.08,{type:'highpass',f0:1250,f1:3700,attack:.005});
+        tone('sine',882,882,t+.132,.115,.051,.1,.003);
+        hiss(t+.212,.105,.036,{f0:2970,f1:880});
+        break;
+      case 'fishCheck':
+        hiss(t,.135,.063,{f0:670,f1:3150,attack:.024});
+        tone('sine',650,415,t+.088,.142,.05,.27);
+        break;
+      case 'croak':
+        [0,.31,.73].forEach(function(dt,i){
+          tone('triangle',i===2?285:326,222,t+dt,.19,.065,.18);
+          tone('triangle',156,124,t+dt+.045,.22,.085,.22);
+        });
+        break;
+      case 'echo':
+      case 'listen':
+        tone('triangle',354,320,t,.26,.076,.21);
+        tone('triangle',kind==='echo'?354:660,kind==='echo'?316:560,t+.32,.17,.067,.32);
+        break;
+      case 'fishEnd':
+        thump(t,111,47,.55,.19);
+        tone('sine',188,135,t+.07,1.42,.085,.38,.16);
+        tone('triangle',197,127,t+.09,1.1,.065,.45,.25);
+        hiss(t+.26,.79,.045,{f0:990,f1:310,attack:.13});
+        break;
+      // Dice hit the board in an uneven cascade, with faster, quieter rebounds.
+      case 'dice':
+        [0,.043,.091,.145,.225,.313].slice(0,lv===1?3:6).forEach(function(dt,i){
+          var weight=(1-i*.116)*(i===1?.7:1);
+          hiss(t+dt,.036,.081*weight,{f0:3550-i*180,f1:1430,attack:.001,pan:(i%2?.31:-.31)});
+          thump(t+dt,625+i*26,187,.048,.078*weight);
+        });
+        break;
+      case 'clash':
+      case 'knockout':
+        var heavy=kind==='knockout';
+        hiss(t,heavy?.155:.078,heavy?.094:.064,{f0:heavy?1600:2550,f1:480,q:.58,attack:.002});
+        thump(t,heavy?224:315,heavy?48:105,heavy?.29:.124,heavy?.177:.102);
+        if(heavy)tone('triangle',158,65,t+.04,.27,.068,.18);
+        break;
+      case 'winner':
+        bass(50,t,.69,.115);
+        [62,69,74,78,81].forEach(function(note,j){
+          harp(note,t+j*.079,.46,.068,.235);
+        });
+        ping(86,t+.38,.63,.06,.38);
+        break;
+      case 'loss':
+        [65,62,57].forEach(function(note,j){ep(note,t+j*.144,.51,.08,.28);});
+        bass(45,t+.27,.69,.096);
+        break;
       case 'tick':
         ping(93, t, 0.05, 0.045, 0.12);
         hiss(t, 0.015, 0.025, { type: 'highpass', f0: 5000 });
@@ -857,7 +972,7 @@
 
   function onVisibility() {
     if (doc.hidden) {
-      tearStop();
+      hush();
       if (AC && AC.state === 'interrupted') rebuildAfterReturn = true;   // 被打断的上下文，下一次手势时换一个新的
       return;
     }
@@ -884,13 +999,20 @@
 
   function setEnabled(on) {
     var next = !!on;
+    if (enabled === next) return;
+    w.clearTimeout(suspendTimer);
     enabled = next;
     saveFlag();
+    try { w.dispatchEvent(new Event('game-sound-change')); } catch (err) {}
     try {
       if (!enabled) {
         tearStop();
-        fadeAll(0.12);
-        if (AC && AC.state !== 'closed') { var p = AC.suspend(); if (p && p.catch) p.catch(function () {}); }
+        fadeAll(0.035);
+        // Let stopped sources deliver 'ended' before suspending the shared context.
+        if (AC) suspendTimer = w.setTimeout(function () {
+          if (enabled || !AC || AC.state !== 'running') return;
+          try { var p = AC.suspend(); if (p && p.catch) p.catch(function () {}); } catch (err) {}
+        }, 160);
       } else if (AC && AC.state !== 'closed' && !(doc && doc.hidden)) {
         var q = AC.resume(); if (q && q.catch) q.catch(function () {});
       }
