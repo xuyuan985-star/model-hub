@@ -705,7 +705,7 @@
   w.__prepareUpdate=function(){
     try{
       var agent=w.PhoneAgent&&w.PhoneAgent.state&&w.PhoneAgent.state();
-      if((agent&&(agent.busy||agent.running||agent.stopping))||document.querySelector('.registration-page,#cardBackup')){
+      if((agent&&(agent.busy||agent.running||agent.stopping))||document.querySelector('.registration-page,#accessGuide,#cardBackup')){
         toast('请先完成当前操作再更新');return false;
       }
       if(w.Chat && w.Chat.prepareUpdate && !w.Chat.prepareUpdate())return false;
@@ -719,7 +719,7 @@
     clearTimeout(pendingUpdate);
     var u=w.Update,l=u.latest;
     if(!l||!l.newer||!u.needsPrompt())return;
-    if(anyLayerOpen()||document.querySelector('.registration-page,#cardBackup,dialog[open],video:fullscreen')||
+    if(anyLayerOpen()||document.querySelector('.registration-page,#accessGuide,#cardBackup,dialog[open],video:fullscreen')||
        ['INPUT','TEXTAREA'].indexOf(document.activeElement.tagName)>=0){
       pendingUpdate=setTimeout(showUpdateWhenFree,1800);
       return;

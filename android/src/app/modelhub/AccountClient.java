@@ -2,6 +2,9 @@ package app.modelhub;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLException;
 import okhttp3.MediaType;
@@ -17,11 +20,16 @@ final class AccountClient {
     interface Session {
         String read();
         boolean write(String value);
+        default long onlineRevision() { return 0; }
+        default boolean saveOnlineRevision(long value) { return false; }
+        default void onlineStopped() {}
     }
 
     private static final String NAME = "[a-z][a-z0-9_-]{3,23}";
     private static final String TOKEN = "[A-Za-z0-9_-]{43}";
     private static final String TERMS = "account-v1";
+    private static final String STATS = "online-v1";
+    private static final long BEAT_NS = TimeUnit.SECONDS.toNanos(90);
     private final Session session;
     private final String origin;
     private final OkHttpClient http = new OkHttpClient.Builder()
@@ -30,6 +38,13 @@ final class AccountClient {
     private boolean checked;
     private boolean openRegistration;
     private boolean closed;
+    private final ScheduledExecutorService beats = Executors.newSingleThreadScheduledExecutor();
+    private ScheduledFuture<?> scheduled;
+    private okhttp3.Call heartbeat;
+    private boolean visible, verifyConsent = true;
+    private long generationId, due = System.nanoTime();
+    private String profileAccount;
+    private long profileRevision;
 
     AccountClient(String origin, Session session) {
         if (origin == null || origin.length() > 270 ||
@@ -41,13 +56,95 @@ final class AccountClient {
 
     synchronized void close() {
         closed = true;
+        unschedule();
+        beats.shutdownNow();
         direct=null;
         cancelText();
         http.dispatcher().cancelAll();
     }
 
     private synchronized boolean persist(String token) {
-        return !closed && session.write(token == null ? null : origin + "\n" + token);
+        if (closed) return false;
+        unschedule();
+        profileAccount = null;
+        profileRevision = 0;
+        verifyConsent = true;
+        due = System.nanoTime();
+        return session.write(token == null ? null : origin + "\n" + token);
+    }
+
+    synchronized void foreground(boolean active) {
+        if (closed || visible == active) return;
+        visible = active;
+        if (active) schedule(); else unschedule();
+    }
+
+    // Lifecycle, consent and session changes all invalidate queued work. No WebView
+    // timer, foreground service or account/model request slot is needed for a pulse.
+    private synchronized void unschedule() {
+        generationId++;
+        if (scheduled != null) scheduled.cancel(false);
+        scheduled = null;
+        if (heartbeat != null) heartbeat.cancel();
+        heartbeat = null;
+    }
+
+    private synchronized void schedule() {
+        if (closed || !visible || scheduled != null || session.onlineRevision() <= 0) return;
+        long ticket = generationId;
+        scheduled = beats.schedule(() -> beat(ticket), Math.max(0L, due - System.nanoTime()), TimeUnit.NANOSECONDS);
+    }
+
+    private synchronized void stopOnline(boolean notify) {
+        unschedule();
+        if (closed) return;
+        verifyConsent = true;
+        due = System.nanoTime();
+        if (session.onlineRevision() != 0) session.saveOnlineRevision(0);
+        if (notify) session.onlineStopped();
+    }
+
+    private void beat(long ticket) {
+        boolean inactive = false;
+        try {
+            final long revision;
+            final boolean verify;
+            synchronized (this) {
+                if (closed || !visible || ticket != generationId) return;
+                revision = session.onlineRevision();
+                verify = verifyConsent;
+                due = System.nanoTime() + BEAT_NS;
+            }
+            String saved = token();
+            if (revision <= 0 || saved == null) { inactive = true; return; }
+            // A persisted local revision is only a hint. Recheck the session after
+            // process restart before sending anything that can mark it online.
+            if (verify) {
+                JSONObject state = statsState(send("GET", "/v1/stats", saved, null, ticket));
+                if (state == null || !state.getBoolean("here") || revision != state.getLong("revision")) {
+                    inactive = true;
+                    return;
+                }
+                synchronized (this) {
+                    if (ticket != generationId) return;
+                    verifyConsent = false;
+                }
+            }
+            JSONObject result = send("POST", "/v1/heartbeat", saved, statsRequest(revision), ticket);
+            inactive = !Boolean.TRUE.equals(result.opt("ok")) || result.optInt("window") != 300;
+        } catch (Failure e) {
+            inactive = e.code.matches("stats_inactive|session_expired|incompatible|unavailable");
+        } catch (Exception transientError) {
+            // Never replay a missed beat or change login/model state on network errors.
+        } finally {
+            synchronized (this) {
+                if (ticket == generationId) {
+                    heartbeat = null;
+                    scheduled = null;
+                    if (inactive) stopOnline(true); else schedule();
+                }
+            }
+        }
     }
 
     private String token() throws Failure {
@@ -65,16 +162,24 @@ final class AccountClient {
     }
 
     private JSONObject send(String method, String path, String token, JSONObject data) throws Exception {
+        return send(method, path, token, data, -1);
+    }
+
+    private JSONObject send(String method, String path, String token, JSONObject data, long ticket) throws Exception {
         Request.Builder req = new Request.Builder().url(origin + path)
                 .header("Accept", "application/json").header("Cache-Control","no-store");
         if (token != null) req.header("Authorization", "Bearer " + token);
-        if ("GET".equals(method) && token!=null) req.header("X-Lingda-Direct","1");
+        if ("GET".equals(method) && "/v1/session".equals(path) && token!=null) req.header("X-Lingda-Direct","1");
         RequestBody body = data == null ? null : RequestBody.create(
                 data.toString().getBytes(StandardCharsets.UTF_8), MediaType.get("application/json"));
         req.method(method, body);
         okhttp3.Call call = http.newCall(req.build());
         synchronized (this) {
             if (closed) throw new Failure("offline");
+            if (ticket >= 0) {
+                if (!visible || ticket != generationId || session.onlineRevision() <= 0) throw new Failure("offline");
+                heartbeat = call;
+            }
         }
         try (Response response = call.execute()) {
             int status = response.code();
@@ -89,7 +194,7 @@ final class AccountClient {
             JSONObject obj = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             if (status != 200) {
                 String code = obj.optString("error");
-                if (!code.matches("invalid_(account|nickname|password|invite|registration)|account_exists|already_bound|terms_required"))
+                if (!code.matches("invalid_(account|nickname|password|invite|registration)|account_exists|already_bound|terms_required|stats_inactive|stats_changed"))
                     code = "unavailable";
                 throw new Failure(code);
             }
@@ -106,6 +211,68 @@ final class AccountClient {
         checked = true;
     }
 
+    private static JSONObject statsRequest(long revision) throws Exception {
+        return new JSONObject().put("version", STATS).put("revision", revision);
+    }
+
+    // The optional extension must not prevent login to an older account service.
+    private static JSONObject statsState(JSONObject data) throws Exception {
+        if (data == null || !STATS.equals(data.opt("version")) ||
+                !(data.opt("granted") instanceof Boolean) || !(data.opt("here") instanceof Boolean) ||
+                !(data.opt("revision") instanceof Number)) return null;
+        long revision = data.getLong("revision");
+        boolean granted = data.getBoolean("granted"), here = data.getBoolean("here");
+        if (revision <= 0 || revision >= (1L << 53) || revision != data.getDouble("revision") || (here && !granted))
+            return null;
+        return statsRequest(revision).put("granted", granted).put("here", here);
+    }
+
+    private synchronized JSONObject profileStats(String name, JSONObject raw) throws Exception {
+        JSONObject state = statsState(raw);
+        if (closed) throw new Failure("offline");
+        profileAccount = name;
+        profileRevision = state == null ? 0 : state.getLong("revision");
+        boolean here = state != null && state.getBoolean("here") && session.onlineRevision() == profileRevision;
+        // A server response alone cannot enable the local timer.
+        if (!here && session.onlineRevision() > 0) stopOnline(false);
+        return state == null ? null : state.put("here", here);
+    }
+
+    private JSONObject changeOnline(boolean join, JSONObject input) throws Exception {
+        JSONObject result = new JSONObject().put("ok", true);
+        if (!join) {
+            if (input.length() != 0) throw new Failure("refresh");
+            // Withdrawing must stop this installation even when the network or
+            // the Android credential store is temporarily unavailable.
+            stopOnline(false);
+            try {
+                String saved = token();
+                if (saved == null) throw new Failure("session_expired");
+                JSONObject state = profileStats(profileAccount, send("DELETE", "/v1/stats", saved, null));
+                if (state != null && !state.getBoolean("granted")) return result.put("stats", state);
+            } catch (Failure e) {
+                if ("session_expired".equals(e.code)) throw e;
+            } catch (Exception ignored) {}
+            return result.put("localOnly", true);
+        }
+        String saved = token();
+        if (saved == null) throw new Failure("session_expired");
+        long revision = profileRevision;
+        if (input.length() != 3 || revision <= 0 || !STATS.equals(input.opt("version")) ||
+                !input.getString("account").equals(profileAccount) || input.optLong("revision") != revision)
+            throw new Failure("stats_changed");
+        JSONObject state = statsState(send("PUT", "/v1/stats", saved, statsRequest(revision)));
+        if (state == null || !state.getBoolean("here") || state.getLong("revision") != revision)
+            throw new Failure("stats_changed");
+        synchronized (this) {
+            if (closed) throw new Failure("offline");
+            if (!session.saveOnlineRevision(revision)) throw new Failure("storage");
+            verifyConsent = false;
+            schedule();
+        }
+        return result.put("stats", state);
+    }
+
     private JSONObject identity(JSONObject reply, String requested) throws Exception {
         String name = reply.getString("account"), nick = reply.getString("nickname");
         long until = reply.getLong("expiresAt");
@@ -113,6 +280,7 @@ final class AccountClient {
                 nick.isEmpty() || nick.codePointCount(0,nick.length()) > 24 || until <= 0)
             throw new Failure("incompatible");
         return new JSONObject().put("ok",true).put("account",name).put("nickname",nick).put("expiresAt",until)
+                .put("stats", profileStats(name, reply.optJSONObject("stats")))
                 .put("openRegistration",openRegistration);
     }
 
@@ -120,8 +288,13 @@ final class AccountClient {
     // generation so switching accounts, editing a provider or revoking access takes effect.
     private static final class Direct {
         final String binding, model, base, key;
+        final boolean phoneTools, newsTranslation;
+        final long deadline;
         Direct(JSONObject a) throws Exception {
             binding=a.getString("binding"); model=a.getString("model");
+            phoneTools=Boolean.TRUE.equals(a.opt("phoneTools"));
+            newsTranslation=!a.has("newsTranslation") || Boolean.TRUE.equals(a.opt("newsTranslation"));
+            deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(a.getLong("expires")-a.getLong("now"));
             base=a.getString("base"); key=a.getString("credential");
             if (!binding.matches("[a-f0-9]{32}") || !model.matches("[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}") ||
                 !base.matches("https://[a-z0-9][a-z0-9.-]+[a-z0-9](:[0-9]{1,5})?(/[a-zA-Z0-9_-]+)*") ||
@@ -155,6 +328,7 @@ final class AccountClient {
             direct=next;
         }
         return safe.put("active",true).put("binding",next.binding).put("host",a.getString("host"))
+            .put("phoneTools",next.phoneTools).put("newsTranslation",next.newsTranslation)
             .put("models",new JSONObject().put("text",next.model)).put("now",now).put("expires",end);
     }
 
@@ -176,22 +350,29 @@ final class AccountClient {
     }
 
     private JSONObject assignedText(String saved, JSONObject input) throws Exception {
-        if (input.length()!=6 || !"text".equals(input.opt("kind")) || !"".equals(input.opt("tool")) ||
+        boolean phone="phone".equals(input.opt("tool")), news="news".equals(input.opt("tool"));
+        if (input.length()!=(phone?7:6) || !"text".equals(input.opt("kind")) ||
+                (!phone && !news && !"".equals(input.opt("tool"))) ||
                 !input.getString("requestId").matches("[A-Za-z0-9_-]{8,96}"))
             throw new Failure("incompatible");
         current(saved,null);
         Direct route=direct;
         if (route==null || !route.binding.equals(input.opt("binding")) || !route.model.equals(input.opt("model")))
             throw new Failure("assignment_expired");
+        if ((phone && !route.phoneTools) || (news && !route.newsTranslation))
+            throw new Failure("unsupported_feature");
         JSONArray list=input.getJSONArray("messages");
-        if (list.length()<1 || list.length()>20) throw new Failure("incompatible");
-        for (int i=0;i<list.length();i++) {
+        if (list.length()<1 || list.length()>(phone?48:news?1:20)) throw new Failure("incompatible");
+        for (int i=0;!phone && i<list.length();i++) {
             JSONObject m=list.getJSONObject(i);
             if (m.length()!=2 || !(m.opt("content") instanceof String) ||
                     !m.getString("role").matches(i==list.length()-1?"user":"user|assistant"))
                 throw new Failure("incompatible");
         }
         JSONObject body=new JSONObject().put("model",route.model).put("messages",list).put("stream",false);
+        AssignedPhone tools=phone?new AssignedPhone(input.getJSONArray("tools")):null;
+        if (phone) tools.prepare(body,list);
+        if (news) body.put("max_tokens",4096);
         Request req=new Request.Builder().url(route.base+"/chat/completions")
             .header("Authorization","Bearer "+route.key).header("Cache-Control","no-store")
             .header("Idempotency-Key",input.getString("requestId"))
@@ -202,22 +383,75 @@ final class AccountClient {
         try {
             if (cancelled || direct!=route || !saved.equals(token())) throw new Failure("cancelled");
             try (Response res=call.execute()) {
-                if (!res.isSuccessful() || res.body()==null) throw new Failure("provider_failed");
+                if (!res.isSuccessful()) throw new Failure(providerError(res,phone));
+                if (res.body()==null) throw new Failure("provider_failed");
                 byte[] bytes=res.peekBody(524289).bytes();
                 if (bytes.length>524288) throw new Failure("provider_failed");
-                JSONObject msg=new JSONObject(new String(bytes,StandardCharsets.UTF_8)).getJSONArray("choices")
-                        .getJSONObject(0).getJSONObject("message");
-                if (!(msg.opt("content") instanceof String)) throw new Failure("provider_failed");
-                String text=msg.getString("content");
+                JSONObject response=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+                if (!response.isNull("error"))
+                    throw new Failure(providerError(res.code(),response.optJSONObject("error"),phone));
+                JSONObject choice=response.getJSONArray("choices").getJSONObject(0);
+                JSONObject msg=choice.getJSONObject("message");
                 if (cancelled || direct!=route || !saved.equals(token())) throw new Failure("cancelled");
-                if (text.contains(route.key) || text.contains(saved)) throw new Failure("provider_failed");
-                return new JSONObject().put("ok",true).put("text",text);
+                if (System.nanoTime()-route.deadline>=0) throw new Failure("assignment_expired");
+                if (containsSecret(msg,route.key,saved)) throw new Failure("provider_failed");
+                JSONObject result=new JSONObject().put("ok",true);
+                if (phone && (!msg.isNull("function_call") || !msg.isNull("tool_calls") && msg.optJSONArray("tool_calls")==null))
+                    throw new Failure("invalid_tool");
+                if (phone && msg.optJSONArray("tool_calls")!=null && msg.getJSONArray("tool_calls").length()>0) {
+                    try {
+                        tools.accept(choice,result);
+                    } catch (Exception invalid) { throw new Failure("invalid_tool"); }
+                    // Decode the nested JSON string as well, before passing any action to WebView.
+                    String args=result.getJSONArray("calls").getJSONObject(0)
+                            .getJSONObject("function").getString("arguments");
+                    if (containsSecret(new JSONObject(args),route.key,saved)) throw new Failure("provider_failed");
+                } else if (phone && "tool_calls".equals(choice.opt("finish_reason"))) {
+                    throw new Failure("invalid_tool");
+                } else if (!(msg.opt("content") instanceof String)) throw new Failure("provider_failed");
+                return result.put("text",msg.isNull("content")?"":msg.getString("content"));
             }
         } finally { generation=null; }
     }
 
+    private static boolean containsSecret(Object value,String key,String token) throws Exception {
+        if (value instanceof JSONObject) {
+            JSONObject o=(JSONObject)value;
+            java.util.Iterator<String> keys=o.keys();
+            while (keys.hasNext()) if (containsSecret(o.get(keys.next()),key,token)) return true;
+        } else if (value instanceof JSONArray) {
+            JSONArray a=(JSONArray)value;
+            for (int i=0;i<a.length();i++) if (containsSecret(a.get(i),key,token)) return true;
+        } else if (value instanceof String) {
+            String s=(String)value;
+            return s.contains(key) || s.contains(token);
+        }
+        return false;
+    }
+
+    // Never forward upstream error bodies, which may include credentials or input.
+    private static String providerError(Response res,boolean phone) {
+        JSONObject error=null;
+        try {
+            error=new JSONObject(res.peekBody(4096).string()).optJSONObject("error");
+        } catch (Exception ignored) {}
+        return providerError(res.code(),error,phone);
+    }
+    private static String providerError(int status,JSONObject error,boolean phone) {
+        String code=error==null?"":(error.optString("code","")+" "+error.optString("type","")).toLowerCase(java.util.Locale.ROOT);
+        if (status==402 || code.matches(".*(insufficient_quota|insufficient_balance|balance_not_enough|quota_exceeded).*"))
+            return "quota_exhausted";
+        if (status==429) return "provider_busy";
+        if (phone && code.matches(".*(unsupported_tools|tools_not_supported|unsupported_parameter|function_call_not_supported).*"))
+            return "unsupported_feature";
+        if (status==401 || status==403) return "provider_denied";
+        return "provider_failed";
+    }
+
     private JSONObject perform(String op, String raw) throws Exception {
         if ("logout".equals(op) || "status".equals(op)) direct=null;
+        if ("onlineJoin".equals(op) || "onlineWithdraw".equals(op))
+            return changeOnline("onlineJoin".equals(op), new JSONObject(raw));
         JSONObject ok = new JSONObject().put("ok",true);
         String saved;
         try {

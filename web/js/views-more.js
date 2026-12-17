@@ -526,6 +526,7 @@
         '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : w.RegistrationPage.label()) + '</button></section>' +
         '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
+        action('minePet','pet','桌宠') +
         (w.CardBackup&&w.CardBackup.openPoints?action('minePoints','rank','积分与用量'):'')+
         action('mineUsage','rank',w.CardBackup&&w.CardBackup.openPoints?'API 用量统计':'用量统计') + action('phoneOpen','phone','手机助手') +
         action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
@@ -538,6 +539,7 @@
       };
       if($('#minePoints'))$('#minePoints').onclick=w.CardBackup.openPoints;
       $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
+      $('#minePet').onclick = function () { w.Chat.open({panel:'pet'}); };
       bindUsage(page);
       $('#phoneOpen').onclick = function () { if (w.PhoneAgent) w.PhoneAgent.open(); };
       $('#wsOpen').onclick = function () { go('workshop'); };

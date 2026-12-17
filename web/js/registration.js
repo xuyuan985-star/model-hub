@@ -227,6 +227,8 @@
       '<h2>账号数据</h2><p>账号服务在中国香港处理注册和登录请求，保存账号名、昵称、注册时间、条款版本、加盐的密码验证值和会话验证信息。密码和邀请码通过 HTTPS 传输，不保存明文。</p>'+
       '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
       '<h2>隐私</h2><p>账号登录不会上传聊天、模型密钥或游戏存档，也不会开启在线统计。不同账号在同一安装中共用本机内容。退出账号不会清除这些内容。</p>'+
+      '<h2>在线统计（可选）</h2><p>在「我的账号」单独开启后，灵搭会在前台每 90 秒通过当前登录会话发送统计版本和同意版本号。账号服务仅保留每个参与会话最近一次上报时间，授权管理员可查看在线人数、账号和最近在线时间。超过 5 分钟未上报即离线，过期时间记录随例行清理移除。不会采集设备指纹、聊天、密钥或私人文件。</p>'+
+      '<p>每次新登录都需单独选择。关闭后本机立即停止上报，服务器收到撤回请求后清除该账号所有设备的统计授权和在线记录。不参加也能正常使用灵搭。</p>'+
       '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
   }
   var reasons={
@@ -264,21 +266,22 @@
         pending=false;
         if(!r.ok)return reject(Error(r.error||'offline'));
         if(action==='assignedList'&&!r.account)return reject(Error('session_expired'));
-        resolve(action==='assignedList'?(r.access||{active:false}):{text:r.text});
+        resolve(action==='assignedList'?(r.access||{active:false}):{text:r.text,calls:r.calls,reasoning:r.reasoning});
       });
     });
     q.cancel=function(){if(pending&&action==='assignedText')w.Native.cancelAccountText();};
     return q;
   }
-  function showAccount() {
+  function showAccount(afterFirst) {
     if (leaveAccount) return;
+    var first=typeof afterFirst==='function';
     var root=document.getElementById('app'), signup=null, enabled=configured(), busy=false, checking=false, closed=false;
     var allowOpen=false;
     var hidden=root.getAttribute('aria-hidden'), wasInert=root.hasAttribute('inert');
     var view=page('login','登录灵搭',
       '<div class="rg-login">'+
         '<p class="rg-status" role="status">账号服务尚未接入，可继续离线使用</p>'+
-        '<form autocomplete="off" novalidate><div class="rg-fields">'+field(['account','账号名','text','next'])+field(passwordField)+'</div>'+
+        '<form autocomplete="off" novalidate><div class="rg-fields">'+field(['account','账号','text','next'])+field(passwordField)+'</div>'+
         '<div class="rg-actions"><button class="rg-submit" type="submit" disabled>登录</button></div></form>'+
         '<button class="rg-invite" type="button" data-card-op="signUp">注册账号</button>'+
         '<div class="rg-profile" hidden><b></b><span></span></div>'+
@@ -287,23 +290,76 @@
           '<input id="rg-code" name="code" placeholder=" " maxlength="35" autocapitalize="off" spellcheck="false">'+
           fieldIcon('invite')+'<label for="rg-code">填写邀请码</label></div>'+
           '<button class="rg-invite" type="submit">绑定专属 API</button></form></section>'+
+        '<section class="rg-online" hidden aria-labelledby="rg-online-title">'+
+          '<div><h2 id="rg-online-title">在线统计<span>可选</span></h2>'+
+          '<button type="button" data-online role="switch" aria-checked="false" aria-label="同意参与在线统计" aria-describedby="rg-online-info rg-online-state"><i></i></button></div>'+
+          '<p id="rg-online-info">开启后，仅在前台每 90 秒上报一次。管理员可见在线人数及账号最近上报时间。超过 5 分钟未上报即离线。同一账号只计一人。</p>'+
+          '<p id="rg-online-state" role="status"></p>'+
+          '<button class="rg-invite" type="button" data-withdraw-all hidden>撤回所有设备的同意</button>'+
+        '</section>'+
         '<button type="button" class="rg-invite" data-retry hidden>重新连接</button>'+
         '<button type="button" class="rg-submit" data-logout hidden>退出登录</button>'+
       '</div>');
     var form=view.querySelector('form'), login=form.querySelector('button'), refs=form.elements;
+    var topButton=view.querySelector('[data-rg-back]');
+    if(first){
+      topButton.className='rg-guest';
+      topButton.textContent='跳过登录';
+      topButton.setAttribute('aria-label','跳过登录，以游客身份继续');
+      topButton.setAttribute('data-rg-guest','');
+    }
     var status=view.querySelector('.rg-status'), register=view.querySelector('[data-card-op=signUp]');
     var profile=view.querySelector('.rg-profile'), logout=view.querySelector('[data-logout]'), retry=view.querySelector('[data-retry]');
     var access=view.querySelector('.rg-access'), detail=access.querySelector('p'), redeem=access.querySelector('form');
     var code=redeem.elements.code;
+    var online=view.querySelector('.rg-online'), toggle=online.querySelector('[data-online]');
+    var withdraw=online.querySelector('[data-withdraw-all]'), feedback=online.querySelector('[role=status]');
+    var consent=null, username='';
     access.remove();
+    function localConsent(){
+      try{return w.Native.accountOnlineEnabled()===true;}catch(_){return false;}
+    }
+    function showStats(state,note){
+      consent=state&&state.version==='online-v1'&&Number.isSafeInteger(state.revision)&&state.revision>0?state:null;
+      var on=consent?consent.here===true:localConsent();
+      online.hidden=!consent&&!on&&!note;
+      toggle.setAttribute('aria-checked',String(on));
+      toggle.disabled=busy||(!consent&&!on);
+      withdraw.hidden=on||!(consent&&consent.granted);
+      feedback.textContent=note||(on?'本机已开启。关闭将撤回该账号所有设备的同意。':
+        consent&&consent.granted?'本机已关闭。此账号仍有统计授权，可在此撤回。':'默认关闭。开启只对本机本次登录有效。');
+    }
+    function changeStats(e){
+      if(!e.isTrusted||busy||closed||online.hidden)return;
+      var join=e.currentTarget===toggle&&toggle.getAttribute('aria-checked')!=='true';
+      if(join&&(!username||!consent||profile.hidden))return;
+      var data=join?{account:username,version:consent.version,revision:consent.revision}:{};
+      lock(true);
+      feedback.textContent=join?'正在开启…':'正在撤回…';
+      request(join?'onlineJoin':'onlineWithdraw',data,function(r){
+        if(closed)return;
+        lock(false);
+        if(r.ok&&r.stats)return showStats(r.stats);
+        if(r.localOnly)return showStats(null,'本机已停止。未能确认其他设备的撤回，请联网后重新进入账号页核对。');
+        if(r.error==='session_expired'||r.error==='stats_changed'||r.error==='stats_inactive')return refresh();
+        feedback.textContent=reasons[r.error]||'设置未确认，请重新进入账号页核对。';
+      });
+    }
+    toggle.onclick=withdraw.onclick=changeStats;
+    w.__accountOnlineStopped=function(){
+      if(!closed&&!busy&&!online.hidden)showStats(null,'本机已停止上报。登录或统计授权已变化，请重新进入账号页核对。');
+    };
     function message(text,error) {
       status.textContent=text;
       status.toggleAttribute('data-error',!!error);
     }
     function lock(value) {
       busy=value;
+      if(first)topButton.disabled=value&&!checking;
       login.disabled=refs.account.disabled=refs.password.disabled=value||!enabled;
       register.disabled=logout.disabled=retry.disabled=code.disabled=redeem.querySelector('button').disabled=value;
+      withdraw.disabled=value;
+      toggle.disabled=value||(!consent&&toggle.getAttribute('aria-checked')!=='true');
       view.setAttribute('aria-busy',String(value));
     }
     function render(result) {
@@ -314,6 +370,8 @@
       register.textContent=enabled && !allowOpen?'邀请码注册':'注册账号';
       form.hidden=register.hidden=!!active || failed;
       profile.hidden=!active;
+      username=active?result.account:'';
+      showStats(active?result.stats:null);
       code.value='';
       var route=result.access||{};
       access.hidden=!active || !allowOpen;
@@ -341,6 +399,7 @@
       else message(result.signedOut?'已退出登录':'使用灵搭账号登录');
       var trigger=document.getElementById('mineAccount');
       if (trigger) trigger.textContent=label();
+      if(first&&active)advance();
     }
     function refresh(){
       if (!enabled || busy || closed) return;
@@ -353,6 +412,8 @@
       if (signup && signup.active()) signup.finish();
       refs.account.value=refs.password.value=code.value='';
       leaveAccount=null;
+      w.__accountOnlineStopped=null;
+      username='';consent=null;
       view.remove();
       if (!wasInert) root.removeAttribute('inert');
       if (hidden==null) root.removeAttribute('aria-hidden'); else root.setAttribute('aria-hidden',hidden);
@@ -365,9 +426,14 @@
     function resume(){
       if (!document.hidden && !profile.hidden) refresh();
     }
+    function advance(){
+      if(closed)return;
+      close();
+      afterFirst();
+    }
     function back() {
       if (signup && signup.active()) return signup.back();
-      if (!busy || checking) close();
+      if (!busy || checking) { if(first)advance();else close(); }
       return true;
     }
     function keys(e) {
@@ -399,7 +465,7 @@
           if (closed || !signup.active()) return;
           if (!r.ok || !r.account) return signup.rejected(r.error||'offline');
           signup.finish(); render(r);
-          focus(view.querySelector('h1'));
+          if(!closed)focus(view.querySelector('h1'));
         });
       }:null,enabled,allowOpen);
     };

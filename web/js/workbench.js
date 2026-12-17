@@ -222,7 +222,7 @@
     var s=state();
     var h='<div class="wk-line wk-identity">'+(ctx.avatar?'<img class="wk-avatar" src="'+esc(ctx.avatar)+'" alt="">':'<img width="40" height="40" src="assets/lingda.svg" alt="">')+
       '<b>'+esc(ctx.persona||'灵搭')+'<small>'+esc(ctx.model||'未选择模型')+'</small></b><button data-chact="personas" class="wk-link">人格卡</button></div>'+
-      '<p class="wk-hint">'+(ctx.tools?'当前模型可调用工具。任务开始前可查看操作内容。':'可手动使用下方工具。对话调用需在 API 设置里开启工具能力。')+'</p>'+
+      '<p class="wk-hint">'+(ctx.phoneHint?esc(ctx.phoneHint):ctx.tools?'当前模型可调用工具。任务开始前可查看操作内容。':'可手动使用下方工具。对话调用需在 API 设置里开启工具能力。')+'</p>'+
       '<div class="wk-handset"><button class="wk-option" data-chact="phone">'+w.LingdaIcon('phone')+'<span><b>手机助手</b><small>操作权限、技能与任务记录</small></span>'+w.LingdaIcon('arrow')+'</button>'+
       (w.PhoneAgent ? w.PhoneAgent.approvalButton() : '') + '</div>' +
       header('linux','本机 Linux',s.phase||(s.ready?'已就绪 · 统计、去重和校验':s.bundled?'首次使用需展开运行环境':'当前安装包未包含运行环境'));
@@ -252,13 +252,20 @@
     }
     h+='<button class="wk-option" data-work="workshop">'+w.LingdaIcon('plugin')+'<span><b>插件工坊</b><small>'+
       (s.plugins?actions.length+' 个动作可用 · 管理工作与 App 插件':'AI 工作插件与 App 插件')+'</small></span>'+w.LingdaIcon('arrow')+'</button>';
+    h+=header('pet','桌宠','动作预览、应用内桌宠与桌面悬浮');
     h+=header('voice','语音陪伴',ctx.auto()?'当前对话自动朗读':'跟随当前人格卡 · 中文朗读');
     if(section==='voice'){
       h='<div class="wk-group bd-voice">'+w.Companion.profile(ctx)+(ctx.pane===0?'<p class="wk-hint">'+(s.offlineVoice?'中英离线识别，连续对话只把识别文字发给当前模型。':s.voice?'使用系统语音识别，识别后可编辑再发送。':'本机未提供语音识别服务，可用输入法语音输入。')+'自动朗读使用本机离线中文语音。</p>'+
       '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入') :'<button disabled>本机暂不支持语音输入</button>'):'')+'</div>';
     }
     var body=ctx.el.querySelector('.wk-work');
-    if(!body||section==='voice'&&!body.querySelector('.bd-room'))ctx.panel(section==='voice'?'语音陪伴':'工作工具','<div class="wk-work">'+h+'</div>');else body.innerHTML=h;
+    var title=section==='voice'?(ctx.pane===2?'桌宠':'语音陪伴'):'工作工具';
+    if(!body||section==='voice'&&!body.querySelector('.bd-room'))ctx.panel(title,'<div class="wk-work">'+h+'</div>');
+    else {
+      body.innerHTML=h;
+      var heading=ctx.el.querySelector('.ch-page-hd h2');
+      if(heading)heading.textContent=title;
+    }
     var input=ctx.el.querySelector('#wkText'),mode=ctx.el.querySelector('#wkMode');
     if(input)input.oninput=mode.onchange=function(){
       text.input=input.value;text.mode=mode.value;text.result='';
@@ -280,7 +287,9 @@
     var key=b.dataset.work, data={}, s=state(), c=ctx;
     if(!c||!c.el.contains(b))return;
     if(key.indexOf('tab-')===0){
-      section=section===key.slice(4)?'':key.slice(4);
+      if(key==='tab-pet'||key==='tab-voice'){
+        section='voice';c.pane=key==='tab-pet'?2:0;
+      }else section=section===key.slice(4)?'':key.slice(4);
       draw();
       if (section) w.PageMotion.enter(c.el.querySelector('.wk-option[aria-expanded=true] + .wk-group'),0,true);
       return;

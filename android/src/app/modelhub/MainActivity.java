@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
     private Store store;
     private CardSaveNative cardSave;
     private volatile AccountClient accountClient;
+    private volatile boolean accountForeground;
     private final java.util.concurrent.atomic.AtomicBoolean accountBusy = new java.util.concurrent.atomic.AtomicBoolean();
 
     private AccountClient accountService() {
@@ -126,6 +127,11 @@ public class MainActivity extends Activity {
             return new AccountClient(origin, new AccountClient.Session() {
                 public String read() { return store.loadAccountSession(); }
                 public boolean write(String value) { return store.saveAccountSession(value); }
+                public long onlineRevision() { return store.onlineRevision(); }
+                public boolean saveOnlineRevision(long value) { return store.saveOnlineRevision(value); }
+                public void onlineStopped() {
+                    js("window.__accountOnlineStopped&&window.__accountOnlineStopped()");
+                }
             });
         } catch (java.io.IOException | IllegalArgumentException missing) {
             return null;
@@ -140,10 +146,25 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1002;
     private static final int REQ_OVERLAY = 1003;
     private static final int REQ_NOTIFY = 1004;
+    // Decide before Store or the WebView can create files on the first launch.
+    // Upgrades and restored data keep their existing onboarding choices.
+    private android.content.SharedPreferences setup;
+    private void initSetup() {
+        setup=getSharedPreferences("first-run",MODE_PRIVATE);
+        if (setup.contains("step")) return;
+        String step="done";
+        try {
+            android.content.pm.PackageInfo app=getPackageManager().getPackageInfo(getPackageName(),0);
+            if (app.firstInstallTime>0 && app.firstInstallTime==app.lastUpdateTime &&
+                    !new java.io.File(getFilesDir(),"data").exists()) step="account";
+        } catch (Exception ignored) {}
+        setup.edit().putString("step",step).commit();
+    }
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        initSetup();
         CompanionPet.clearNotice(this);
         petRequested = b == null && CompanionPet.OPEN.equals(getIntent().getAction());
         updateRequested = b == null && ApkTransfer.OPEN_UPDATE.equals(getIntent().getAction());
@@ -425,6 +446,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        accountForeground = false;
+        if (accountClient != null) accountClient.foreground(false);
         if (cardSave != null) cardSave.foreground(false);
         super.onPause();
         UpdateInstall.visible(this,false);
@@ -544,6 +567,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        accountForeground = true;
+        if (accountClient != null) accountClient.foreground(true);
         if (cardSave != null) cardSave.foreground(true);
         CompanionPet.showApp(true);
         ApkTransfer.foreground = true;
@@ -687,6 +712,9 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
         @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
+        @JavascriptInterface public boolean accountOnlineEnabled() {
+            return accountClient != null && store.onlineRevision() > 0;
+        }
 
         @JavascriptInterface public void cancelAccountText() {
             AccountClient client=accountClient;
@@ -696,7 +724,8 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText") ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|onlineJoin|onlineWithdraw") ||
+                    (op.startsWith("online") && (!accountForeground || !touchWithin(5000L))) ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {
@@ -806,6 +835,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean guideAvailable(){return true;}
+        @JavascriptInterface
+        public String setupStep(){return setup.getString("step","done");}
+        @JavascriptInterface
+        public void advanceSetup(String next){
+            if (("permissions".equals(next)&&"account".equals(setupStep())) || "done".equals(next))
+                setup.edit().putString("step",next).commit();
+        }
         @JavascriptInterface
         public void permissionSettings(final String kind){
             runOnUiThread(()->{
@@ -1550,6 +1586,7 @@ public class MainActivity extends Activity {
             if (accountClient != null) accountClient.close();
             store.clearAll();
             accountClient = accountService();
+            if (accountClient != null) accountClient.foreground(accountForeground);
             return true;
         }
 

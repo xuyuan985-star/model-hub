@@ -932,6 +932,84 @@ def check_effort(browser):
     print('Flash 1214 migration, reasoning requests, touch, keyboard, persistence, reduced motion OK')
 
 
+def check_first_run(browser, out=None):
+    for mode in ['offline','login','register','upgrade','resumed','saved']:
+        page=browser.new_page(viewport={'width':320,'height':640},is_mobile=True,has_touch=True,reduced_motion='reduce')
+        page.set_default_timeout(6500)
+        errors=[]
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        page.route('**/*',local_only)
+        page.add_init_script(SHIM+'const mode='+json.dumps(mode)+';'+r"""
+            const store=localStorage;
+            if(mode==='upgrade'&&!store.getItem('setup')){
+              store.setItem('setup','done');store.setItem('previous-save','preserved');
+            }
+            Native.setupStep=()=>store.getItem('setup')||(mode==='resumed'?'permissions':'account');
+            Native.advanceSetup=value=>store.setItem('setup',value);
+            Native.guideAvailable=Native.accountConfigured=()=>true;
+            Native.accountSaved=()=>mode==='saved'||store.getItem('logged')==='yes';
+            Native.hasPermission=Native.canNotify=()=>false;
+            window.asked=[];window.ops=[];
+            Native.permissionSettings=Native.requestPermission=id=>{
+              asked.push(id);setTimeout(()=>__permResult(id,false),10)
+            };
+            Native.accountRequest=(id,op,raw)=>{
+              ops.push(op);
+              const response=mode==='offline'?{error:'offline'}:{ok:true,openRegistration:true};
+              if(op==='login'||op==='register'){
+                store.setItem('logged','yes');
+                Object.assign(response,{account:'sample77',nickname:'样例',expiresAt:2000000000});
+              }
+              setTimeout(()=>__accountDone(id,JSON.stringify(response)),15);return true;
+            };
+        """)
+        page.goto('https://app.test/web/index.html',wait_until='networkidle')
+        if mode=='upgrade':
+            assert page.evaluate("localStorage.getItem('previous-save')==='preserved' && !ops.length")
+        else:
+            if mode not in ('resumed','saved'):
+                assert not page.is_visible('#accessGuide') and page.is_visible('[data-rg-guest]')
+                assert page.locator('[data-rg-guest]').inner_text()=='跳过登录'
+                if mode=='offline':
+                    page.tap('[data-rg-guest]')
+                    assert not page.evaluate('Native.accountSaved()')
+                else:
+                    if out:page.screenshot(path=out/('first-'+mode+'.png'))
+                    if mode=='register':
+                        page.tap('[data-card-op=signUp]')
+                        page.fill('#rg-nickname','样例')
+                        assert not page.is_checked('[name=terms]')
+                        page.check('[name=terms]')
+                    page.fill('main:visible [name=account]','sample77')
+                    page.fill('main:visible [name=password]','sample-170')
+                    page.tap('[data-register]' if mode=='register' else '.rg-login .rg-submit')
+                    page.wait_for_function('Native.accountSaved()')
+            page.wait_for_selector('#accessGuide')
+            assert not page.locator('.registration-page,.ws-welcome').count()
+            assert page.locator('[data-guide=select]').count()==5
+            assert not page.locator('[data-guide=select][aria-pressed=true]').count()
+            assert not page.evaluate('asked.length')
+            if mode=='offline':
+                if out:page.screenshot(path=out/'first-permissions.png')
+                page.tap('[data-name=camera][data-guide=select]')
+                page.tap('[data-name=record_audio][data-guide=select]')
+                page.tap('[data-guide=continue]')
+                page.tap('[data-guide=next]')
+                assert not page.evaluate('asked.length')
+                page.eval_on_selector('[data-guide=allow]','b=>b.click()')
+                assert not page.evaluate('asked.length')
+                page.tap('[data-guide=allow]')
+                page.wait_for_selector('[data-guide=allow]:enabled')
+                assert page.evaluate('asked.join()')=='record_audio'
+                page.tap('[data-guide=next]')
+            page.tap('[data-guide=done]')
+        page.reload(wait_until='networkidle')
+        assert not page.locator('.registration-page,#accessGuide,.ws-welcome').count()
+        assert page.evaluate('!asked.length && !ops.length') and not errors,errors
+        page.close()
+    print('Fresh guest, login, register, upgrade, interrupted guide, saved login and one deliberate permission request OK')
+
+
 def check_starter(browser):
     page=browser.new_page(viewport={'width':320,'height':640},is_mobile=True,has_touch=True,reduced_motion='reduce')
     page.set_default_timeout(6000)
@@ -1237,6 +1315,9 @@ def check_remote(browser):
     page.wait_for_selector('#accessGuide')
     assert not page.evaluate("asked.length")
     assert page.evaluate("document.querySelector('#accessGuide main').scrollWidth<=innerWidth")
+    assert not page.locator('[data-guide=select][aria-pressed=true]').count()
+    for option in page.locator('[data-guide=select]').all():
+        option.click()
     page.click('[data-guide=continue]')
     assert not page.evaluate("asked.length")
     page.click('[data-guide=allow]')
@@ -2702,7 +2783,7 @@ def check_library(browser):
         pg.click('[data-launch='+k+']')
         if k=='ach':
             pg.wait_for_selector('.rc-dialog .rc-entry')
-            assert pg.locator('[data-app-game]').count()==4
+            assert pg.locator('[data-app-game]').count()==pg.evaluate('GameLibrary.ids.length')
         elif k=='book':
             pg.wait_for_selector('.gp-album-nav [data-book-back][aria-label="返回游戏"]')
             assert not pg.locator('.gp-sections').count()
@@ -2842,6 +2923,7 @@ if __name__ == '__main__':
             check_creation(chromium)
             check_calls(chromium)
             check_starter(chromium)
+            check_first_run(chromium)
             check_player(chromium)
             print('offline smoke OK')
         finally:

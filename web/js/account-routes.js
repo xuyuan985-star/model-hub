@@ -6,10 +6,19 @@
   var auth=w.RegistrationPage, liveAccount=!!(auth && auth.configured && auth.configured());
   if(!liveAccount && (!N||!N.assignedAvailable||!N.assignedAvailable()))return;
   var esc=w.Core.esc, labels={text:'对话',image:'生图',video:'视频'};
-  var session=null, assignment=null, selected='', invalid=false, timer, choiceTurn=0, fetchSeq=0;
+  var session=null, assignment=null, selected='', invalid=false, timer, choiceTurn=0, fetchSeq=0, loginSeq=0;
   var outstanding=new Set(), textCall=null, notify=function(){};
   var changed='专属模型已更新或失效，请重新选择。';
   var failed='未能完成专属请求。请检查连接和模型分配，未重复提交。';
+  var problems={
+    unsupported_feature:'当前账号或专属模型未开通此功能，请检查模型授权。',
+    invalid_tool:'专属模型返回了不合规的工具调用，本轮已停止。',
+    provider_denied:'专属接口拒绝访问，请联系管理员核对模型授权。',
+    quota_exhausted:'专属模型额度已用尽，请联系管理员。灵搭积分与专属额度分开计算。',
+    provider_busy:'专属接口请求过于频繁，请稍后再试。',
+    slow_down:'已有请求正在处理，请稍后再试。',
+    offline:'无法连接账号或专属模型服务，请检查网络。'
+  };
   function expired(){return !assignment || Date.now()>=assignment.until || performance.now()>=assignment.tick;}
   function valid(){return !!session&&!expired();}
   function active(){return !!selected||invalid;}
@@ -34,7 +43,7 @@
   }
   function connect(call,expiresAt,logout){
     reset();
-    if(Number.isSafeInteger(expiresAt))session={call:call,expires:expiresAt,logout:logout};
+    if(Number.isSafeInteger(expiresAt))session={call:call,expires:expiresAt,logout:logout,seq:++loginSeq};
   }
   function run(action,payload){
     var owner=session;
@@ -49,7 +58,7 @@
       if(e.message==='session_expired'){owner.logout();throw Error('登录已过期，请重新登录。');}
       if(e.message==='assignment_expired'){invalidate();throw Error(changed);}
       if(e.message==='cancelled')throw Error('已停止等待，不会自动重发。');
-      throw Error(failed);
+      throw Error(Object.prototype.hasOwnProperty.call(problems,e.message)?problems[e.message]:failed);
     }).finally(function(){outstanding.delete(q);});
     promise.cancel=q.cancel;
     return promise;
@@ -66,6 +75,10 @@
       session.name=result.account;
     }
     if(assignment&&assignment.binding!==(result.access||{}).binding)invalidate();
+    if(session){
+      session.expires=result.expiresAt;
+      try{update(session,result.access||{},performance.now(),Date.now());}catch(_){invalidate();}
+    }
   }
   function paint(slot,error){
     if(!slot||!slot.isConnected)return;
@@ -78,39 +91,46 @@
       if(!name)return;
       html+='<button type="button" data-chpick="assigned" data-chpv="'+kind+'" aria-pressed="'+on+
         '" class="wk-option'+(on?' selected':'')+'"><span>'+esc(name)+'<small>'+labels[kind]+
-        (liveAccount?' · 已锁定 · '+esc(assignment.host):' · 仅本次登录')+'</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
+        (liveAccount?' · 已锁定 · '+esc(assignment.host)+(assignment.phone?' · 手机助手':''):' · 仅本次登录')+'</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
     });
     if(active())html+='<button class="wk-link" data-chpick="assignedOwn">切回我的设置</button>';
     slot.innerHTML=html;
   }
-  async function refresh(slot){
-    if(!slot||!session)return;
-    var seq=++fetchSeq, owner=session;
-    var button=slot.querySelector('button[data-chpick=assignedRefresh]');
-    if(button){button.disabled=true;button.textContent='读取中…';}
-    try{
-      var t=performance.now(),wall=Date.now(),r=await run('assignedList');
-      if(owner!==session||seq!==fetchSeq)return;
+  function update(owner,r,t,wall,slot){
       owner.state=r.state;
       if(!r.active){
         invalidate();
-        if(liveAccount&&!r.state&&!active()){slot.remove();return;}
-        paint(slot);return;
+        return;
       }
       var span=(Math.min(r.expires,owner.expires)-r.now)*1000;
       if(!/^[a-f0-9]{32}$/.test(r.binding)||!(span>0&&span<=86400000)||!r.models||
           !Object.keys(r.models).length||Object.keys(r.models).some(function(k){
             return !Object.prototype.hasOwnProperty.call(labels,k)||!(liveAccount?/^[a-zA-Z0-9][a-zA-Z0-9_.\/:-]{0,127}$/:/^[a-zA-Z0-9_.-]{1,100}$/).test(r.models[k]);
           }))throw Error();
-      if(assignment&&assignment.binding!==r.binding)invalidate();
+      var phone=liveAccount&&r.phoneTools===true;
+      var news=liveAccount&&(r.newsTranslation===undefined||r.newsTranslation===true);
+      if(assignment&&(assignment.binding!==r.binding||assignment.phone!==phone||assignment.news!==news))invalidate();
       clearTimeout(timer);
-      assignment={binding:r.binding,models:r.models,host:r.host||'',until:wall+span,tick:t+span};
-      timer=setTimeout(function(){invalidate();paint(slot,changed);},Math.max(0,span-(performance.now()-t)));
+      assignment={binding:r.binding,models:r.models,host:r.host||'',until:wall+span,tick:t+span,phone:phone,news:news};
+      timer=setTimeout(function(){owner.state='expired';invalidate();paint(slot,changed);},Math.max(0,span-(performance.now()-t)));
+  }
+  async function refresh(slot){
+    if(!session)return;
+    var seq=++fetchSeq, owner=session;
+    var button=slot&&slot.querySelector('button[data-chpick=assignedRefresh]');
+    if(button){button.disabled=true;button.textContent='读取中…';}
+    try{
+      var t=performance.now(),wall=Date.now(),r=await run('assignedList');
+      if(owner!==session||seq!==fetchSeq)return;
+      update(owner,r,t,wall,slot);
+      if(slot&&liveAccount&&!r.active&&!r.state&&!active()){slot.remove();return;}
       paint(slot);
     }catch(e){
-      if(!session){slot.remove();return;}
+      if(!session){if(slot)slot.remove();else throw e;return;}
       if(owner!==session||seq!==fetchSeq)return;
-      invalidate();paint(slot,'暂时无法读取，请检查连接后刷新。');
+      invalidate();
+      if(!slot)throw e;
+      paint(slot,'暂时无法读取，请检查连接后刷新。');
     }
   }
   function pick(kind){
@@ -133,6 +153,65 @@
     if(!chosen)return null;
     var turn=choiceTurn;
     return {kind:selected,model:chosen.model,id:chosen.id,current:function(){return turn===choiceTurn&&same(chosen);}};
+  }
+  function unavailable(){
+    if(!session)return '请先登录或选择个人模型。';
+    if(session.state==='expired')return '专属模型已到期，请重新确认分配。';
+    if(session.state==='pending')return '邀请码已绑定，管理员还未配置专属模型。';
+    if(invalid||assignment&&expired())return changed;
+    return '当前账号未绑定专属模型。普通邀请码或积分不能代替模型授权。';
+  }
+  // Feature calls never use the chat context, fetch a different service, or retry.
+  function feature(kind){
+    if(!liveAccount||!valid())return {error:unavailable()};
+    if(!assignment.models.text||!assignment[kind]||selected&&selected!=='text')
+      return {error:kind==='phone'?'当前专属模型未开通手机工具，请选择支持工具调用的模型。':'当前专属模型未开通快讯翻译。'};
+    var owner=session,binding=assignment.binding,turn=choiceTurn,model=assignment.models.text,request;
+    function current(){
+      return session===owner&&turn===choiceTurn&&valid()&&!invalid&&assignment.binding===binding&&
+        assignment.models.text===model&&assignment[kind]===true;
+    }
+    async function completeMessages(messages,opt){
+      var start=performance.now(), q;
+      try{
+        if(!current())throw Error(changed);
+        if(textCall)throw Error(problems.slow_down);
+        var data={binding:binding,kind:'text',model:model,tool:kind,messages:messages,requestId:w.WorkServices.requestId()};
+        if(kind==='phone')data.tools=opt.tools.map(function(t){return t.function.name;});
+        if(JSON.stringify(data).length>65536)throw Error('本轮内容过长，已停止。请缩短任务后再试。');
+        request=textCall=q=run('assignedText',data);
+        var r=await q;
+        if(!current())throw Error(changed);
+        var message={role:'assistant',content:r.text||''};
+        if(kind==='phone'&&Array.isArray(r.calls)&&r.calls.length){
+          message.tool_calls=r.calls;
+          if(typeof r.reasoning==='string')message.reasoning_content=r.reasoning;
+        }
+        return {ok:true,message:message,text:message.content,trustedTool:!!message.tool_calls,
+          ms:Math.round(performance.now()-start)};
+      }catch(e){return {ok:false,error:e.message||failed};}
+      finally{if(textCall===q)textCall=null;if(request===q)request=null;}
+    }
+    async function recheck(){
+      if(!current())return false;
+      var t=performance.now(),wall=Date.now(),r=await run('assignedList');
+      if(!current())return false;
+      update(owner,r,t,wall);
+      return current();
+    }
+    return {id:'assigned_'+owner.seq+'_'+binding,model:model,provider:'assigned',current:current,recheck:recheck,
+      completeMessages:completeMessages,stop:function(){if(request&&request.cancel)request.cancel();}};
+  }
+  function phone(){
+    if(!active())return null;
+    if(!selected||!valid())return {error:unavailable()};
+    return feature('phone');
+  }
+  async function news(){
+    if(!session||!liveAccount)return {error:unavailable()};
+    if(!active()&&!valid())await refresh(null);
+    if(invalid)return {error:unavailable()};
+    return feature('news');
   }
   // Only include messages typed under this binding during this login. Other
   // account turns, device screen contents and personal context never cross over.
@@ -189,7 +268,7 @@
   }
   if(liveAccount && auth.saved())connect(auth.direct,Number.MAX_SAFE_INTEGER,reset);
   w.AccountRoutes={connect:connect,reset:reset,slot:slot,refresh:refresh,pick:pick,own:own,
-    sync:sync,liveAccount:liveAccount,
+    sync:sync,liveAccount:liveAccount,phone:phone,news:news,connected:function(){return liveAccount&&!!session;},
     active:active,label:label,route:route,capture:capture,same:same,remember:remember,converse:converse,
     media:media,stop:function(){if(textCall&&textCall.cancel)textCall.cancel();},watch:function(f){notify=f;}};
 })(window);

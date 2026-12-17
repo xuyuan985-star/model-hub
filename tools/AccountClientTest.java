@@ -9,9 +9,12 @@ import org.json.JSONObject;
 /** Desktop only. Temporary trust anchor and in-memory substitute for Android encrypted storage. */
 public final class AccountClientTest {
     static class Memory implements AccountClient.Session {
-        String saved;
+        volatile String saved;
+        volatile long revision;
         public String read() { return saved; }
-        public boolean write(String value) { saved = value; return true; }
+        public boolean write(String value) { revision = 0; saved = value; return true; }
+        public long onlineRevision() { return revision; }
+        public boolean saveOnlineRevision(long value) { revision = value; return true; }
     }
     public static void main(String[] args) throws Exception {
         String origin = "https://127.0.0.1:" + Integer.parseInt(args[0]);
@@ -30,16 +33,23 @@ public final class AccountClientTest {
         }
         Memory session = new Memory();
         AccountClient client = new AccountClient(origin, session);
+        client.foreground(true);
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         PrintWriter output = new PrintWriter(new OutputStreamWriter(System.out, StandardCharsets.UTF_8), true);
         String line;
         while ((line=input.readLine()) != null) {
             JSONObject req = new JSONObject(line);
             String op = req.getString("op");
-            if ("restart".equals(op)) {
+            if ("restart".equals(op) || "coldStart".equals(op)) {
                 client.close();
                 client = new AccountClient(origin,session);
-                op = "status";
+                client.foreground(true);
+                op = "restart".equals(op) ? "status" : "localState";
+            }
+            if ("background".equals(op) || "foreground".equals(op) || "localState".equals(op)) {
+                if (!"localState".equals(op)) client.foreground("foreground".equals(op));
+                output.println(new JSONObject().put("saved",session.saved!=null).put("online",session.revision>0));
+                continue;
             }
             String reply = client.run(op, req.getString("raw"));
             if (reply.contains("\"token\"") || (session.saved!=null &&

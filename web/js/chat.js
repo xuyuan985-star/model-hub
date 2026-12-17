@@ -638,6 +638,7 @@
       subEl = null, maskEl = null, sideEl = null, shadeEl = null, toEndBtn = null,
       popEl = null, fileEl = null, pageEl = null;
   function quickTasks() {
+    if(accountMode())return [{t:'手机助手',icon:'phone',d:'操作权限与任务',act:'phone'}].concat(QUICK.slice(0,5));
     if(cfg.localId || !features().tools || !w.Workbench)return QUICK;
     var ws=w.Workbench.state(), items=[
       {t:'电脑任务',icon:'pc',d:ws.remote?'已连接 · 发任务':'配对 DSH 电脑端',tab:'pc'},
@@ -1410,6 +1411,7 @@
         if (subKind === 'manageAct') showSessions(archiveView);
         else if (subKind) { dismissSub(); }
         else if (personaEditOpen) { showPersonas(); }
+        else if (fromMinePet && personaOpen) { close(); }
         else if (personaOpen) { hidePersonas(); if (returnToSettings) { returnToSettings = false; showSettings(); } }
         else if (settingsOpen) { hideSettings(); }
         else { hideSub(); }
@@ -1739,7 +1741,8 @@
     w.Companion.bind(persona,personaPicture(persona),openCompanion);
     sm.textContent = accountMode()?assigned.label():st ? (cfg.localId ? '本机 · ' : '') + modelLabel() + (persona ? ' · ' + persona.name.split(' · ')[0] : '') : '选择模型';
     ttlEl.setAttribute('aria-label', '切换模型，' + sm.textContent);
-    var phone = $('.ch-top [data-chact=workspace]',layer), enabled = !accountMode() && st && !cfg.localId && features().tools;
+    var phone = $('.ch-top [data-chact=workspace]',layer), enabled = accountMode() ?
+      !assigned.phone().error : st && !cfg.localId && features().tools;
     phone.textContent = '工具';
     phone.classList.toggle('enabled', !!enabled);
     phone.setAttribute('aria-label',enabled ? '工作工具，当前模型可提出工具请求' : '工作工具');
@@ -1747,7 +1750,7 @@
     if(trial)updateModes();
     if(accountMode()){
       var selected=assigned.capture();
-      inputEl.placeholder=!selected?'请先重新选择模型':selected.kind==='text'?'发消息…':selected.kind==='image'?'描述要生成的图片…':'描述要生成的视频…';
+      inputEl.placeholder=!selected?'请先重新选择模型':selected.kind==='text'?(enabled?'发消息或交代手机任务…':'发消息…'):selected.kind==='image'?'描述要生成的图片…':'描述要生成的视频…';
     }
     if(exampleThread&&exampleThread!==s)closeExample();
     showDraft();
@@ -1902,6 +1905,12 @@
       refreshActivity();
     };
   }
+  // Only a new, user-entered device instruction can start the assigned phone path.
+  // No attached media, past messages, generated suggestions or news content.
+  function phoneGoal(text){
+    return /^\/手机(?:\s|$)/.test(text)||!!(w.PhoneScenes&&w.PhoneScenes.parse(text))||
+      /^(?:(?:请|帮我|请你|麻烦你|能不能|能否|现在|用手机助手|在(?:我的)?手机上|把手机上的)\s*)*(?:打开|启动|点开|点击|点一下|滑动|滑一下|上滑|下滑|左滑|右滑|滚动|读屏|读取(?:当前|手机)?(?:屏幕|界面)|查看(?:当前|手机)?屏幕|操作(?:我的)?手机|控制(?:我的)?手机|看看(?:我的)?手机(?:里|上)|查一下(?:手机)?(?:有没有|是否安装)|检查(?:手机)?是否安装|返回桌面|切回桌面|open\s|tap\s|read (?:my |the )?screen)/i.test(text);
+  }
   function submit(forceInject, phoneEdit) {
     cancelVoiceInput();
     if (exampleThread) { toast('请先生成清单或取消本机整理'); return; }
@@ -1940,10 +1949,13 @@
     var accountChoice=accountMode()?assigned.capture():null;
     if(accountMode()){
       if(!accountChoice)return showModels();
-      if(!typed||picture||callThread||busy)return toast('请在当前对话手动输入并发送文字');
+      if((!typed&&!phoneEdit)||picture||callThread||busy)return toast('请在当前对话手动输入并发送文字');
       if(accountChoice.kind!=='text'&&text.length>3500)return toast('描述太长，请缩短后再发');
     }
-    var kind=accountChoice?(accountChoice.kind==='text'?w.WorkServices.intent(text):accountChoice.kind):
+    var device=accountChoice&&(phoneEdit||accountChoice.kind==='text'&&phoneGoal(text))?assigned.phone():null;
+    if(device&&device.error)return toast(device.error);
+    if(device&&!w.PhoneAgent)return toast('手机助手尚未加载，本轮未发送');
+    var kind=device?'':accountChoice?(accountChoice.kind==='text'?w.WorkServices.intent(text):accountChoice.kind):
       typed&&!picture&&!callThread&&!cfg.localId&&features().tools&&w.WorkServices.intent(text);
     var route=kind&&(accountChoice?assigned.route(kind):services.resolve(kind));
     if(accountChoice&&kind&&!route)return toast('当前分配没有这个创作模型，请手动切换服务');
@@ -1980,7 +1992,8 @@
       toast('已注入新指令并继续生成');
     }
     var outgoing={role:'user',content:text,at:Date.now()};
-    if(accountChoice)assigned.remember(outgoing,accountChoice);
+    if(device)outgoing.accountDirect=true;
+    else if(accountChoice)assigned.remember(outgoing,accountChoice);
     if(picture){photos.set(outgoing,picture);outgoing.withPhoto=true;drafts.delete(s);showDraft();}
     s.msgs.push(outgoing);
     freshFrom = s.msgs.length - 1;          // 这条用户气泡走进场 stagger
@@ -1998,7 +2011,7 @@
     // A typed phone-panel command may reuse a phone receipt only. It cannot
     // stand in for direct chat input for account services or media generation.
     var control=!accountChoice&&(typed||phoneEdit)&&!picture&&!callThread&&!cfg.localId&&features().tools?capabilityKey():'';
-    runTurn(s,ticket,control,accountChoice);
+    runTurn(s,ticket,control,accountChoice,device);
   }
   function livePaint() {
     if (liveT) return;
@@ -2168,7 +2181,7 @@
     if (w.PhoneAgent && w.PhoneAgent.conversationActive()) w.PhoneAgent.stop();
     agentCard = null;
   }
-  function runTurn(s,mediaTicket,control,accountChoice) {
+  function runTurn(s,mediaTicket,control,accountChoice,device) {
     var my = ++genSeq;
     var local = !accountChoice&&!!cfg.localId, model = accountChoice?accountChoice.model:modelLabel(), pid = accountChoice?'assigned':local ? 'local' : cfg.provider;
     var pLabel = accountChoice?'账号专属':local ? '本机' : preset(pid).name;
@@ -2215,15 +2228,16 @@
     }
     var live = null;
     var go = local ? sendLocal : cfg.stream ? sendStream : send;
-    if(accountChoice){
+    if(accountChoice&&!device){
       go=function(){return assigned.converse(accountChoice,s,question,mediaTicket,function(){
         return genSeq===my&&cur()===s&&busy;
       });};
-    }else if (!local && features().tools && w.PhoneAgent) {
+    }else if (device || !local && features().tools && w.PhoneAgent) {
       go = function(history) {
-        return w.PhoneAgent.converse(history,{
+        return w.PhoneAgent.converse(device?[{role:'user',content:question.content}]:history,{
+          route:device,
           thread:s.id, goal:String(question.content || ''),attachment:!!photo,
-          control:control,controlCurrent:function(){return control===capabilityKey()&&features().tools&&!cfg.localId;},
+          control:device?device.id:control,controlCurrent:device?device.current:function(){return control===capabilityKey()&&features().tools&&!cfg.localId;},
           mediaTicket:mediaTicket,
           mediaCurrent:function(){return question===s.msgs[s.msgs.length-1]&&!question.untrusted&&
             mediaTicket&&mediaTicket.service===capabilityKey()&&features().tools&&services.same(mediaTicket.route);},
@@ -2250,7 +2264,8 @@
       var fin = r.ok
         ? { role: 'assistant', content: r.text, reason: r.reason || '', at: Date.now(), ms: r.ms, ttftMs: r.ttftMs || r.ms, model: model, local:local, providerId:pid, provider: pLabel, use: r.usage || null }
         : { role: 'assistant', content: '', err: r.error || '请求失败', at: Date.now(), model: model, local:local, providerId:pid, provider: pLabel };
-      if(accountChoice)assigned.remember(fin,accountChoice);
+      if(device)fin.accountDirect=true;
+      else if(accountChoice)assigned.remember(fin,accountChoice);
       if (r.ok) {
         if (refs) fin.modelRefs = refs;
         if (r.task) fin.task = r.task;
@@ -2570,7 +2585,7 @@
     toast(field === 'pinned' ? (s.pinned ? '已置顶' : '已取消置顶') :
       (s.archived ? '已归档，可在会话管理中恢复' : '已恢复到最近会话'));
   }
-  var personaEditOpen = false, returnToSettings = false, confirmCb = null;
+  var personaEditOpen = false, returnToSettings = false, fromMinePet = false, confirmCb = null;
   function confirmSub(title, desc, okText, onOk) {
     confirmCb = onOk;
     showSub('confirm', '<h2>' + esc(title) + '</h2>' +
@@ -3098,11 +3113,11 @@
   function showWorkspace(section, pane, draft) {
     cancelVoiceInput();
     hideSub(); settingsOpen = false; personaOpen = true; personaEditOpen = false;
-    var s=cur(), p=sessionPersona(s);
+    var s=cur(), p=sessionPersona(s), device=accountMode()?assigned.phone():null;
     if(!localText.has(s))localText.set(s,{input:'',result:'',mode:'count'});
     w.Workbench.show({section:section,localText:localText.get(s),panel:function(title,h){
-      panel(title,(title==='语音陪伴'||title==='插件工坊'?'':coach.hint('work','在对话里写清目标和范围，例如“查一下手机有没有计算器”。执行前看清请求对象，操作屏幕才需要无障碍，可随时停止。'))+h);
-    }, el:pageEl, toast:toast, esc:esc, thread:s.id, model:isReady()?modelLabel():'未选择模型',
+      panel(title,(title==='语音陪伴'||title==='桌宠'||title==='插件工坊'?'':coach.hint('work','在对话里写清目标和范围，例如“查一下手机有没有计算器”。执行前看清请求对象，操作屏幕才需要无障碍，可随时停止。'))+h);
+    }, el:pageEl, toast:toast, esc:esc, thread:s.id, model:device?assigned.label():isReady()?modelLabel():'未选择模型',
       card:p,pane:pane||0,draft:draft||'',edit:'',
       choose:function(){showPersonas();},
       overlay:function(cb){
@@ -3118,7 +3133,8 @@
       });},
       preview:function(line){speakText(line);},
       quiet:function(){if(callThread)endCall();else stopReading();},
-      persona:p && p.name, avatar:p && personaPicture(p), tools:features().tools && !cfg.localId,
+      persona:p && p.name, avatar:p && personaPicture(p), tools:device?!device.error:features().tools && !cfg.localId,
+      phoneHint:device&&(device.error||'当前专属模型可使用手机助手。发送任务会使用专属额度，允许执行后才会回传界面文字。'),
       sendPC:function(text){return sendComputer(s,text);},
       lastPC:function(){return s.msgs.slice().reverse().find(function(m){return m.computer;});},
       camera:function(){return new Promise(function(resolve){withPerm('camera',resolve);});},
@@ -3285,11 +3301,13 @@
       } catch (e) {}
     }
     if (opts.panel === 'usage') showUsagePage(false);
+    if (opts.panel === 'pet') { fromMinePet=true;showWorkspace('voice',2); }
     return Chat;
   }
   function close(switchingTab) {
     endCall();
     if (!layer || !opened) return false;
+    fromMinePet=false;
     textDrafts.flush();
     clearMatches();
     if(w.RemoteUI)w.RemoteUI.leave();
@@ -3329,6 +3347,7 @@
     if (subKind) { dismissSub(); return true; }
     if (matchList.length && !personaOpen && !settingsOpen) { clearMatches(); return true; }
     if (personaEditOpen) { showPersonas(); return true; }
+    if (fromMinePet && personaOpen) { close(); return true; }
     if (personaOpen) {
       hidePersonas();
       if (returnToSettings) { returnToSettings = false; showSettings(); }
@@ -3448,12 +3467,17 @@
     open();
     if(conflict){offerText('goal',goal);return false;}
     if(draft!==goal.trim())fillInput(goal);
-    if (!isReady() || cfg.localId || !features().tools) {
+    if (accountMode()) {
+      var device=assigned.phone();
+      if(device.error){toast(device.error);showModels();return false;}
+    } else if (!isReady() || cfg.localId || !features().tools) {
+      if(!isReady()&&assigned&&assigned.connected()){showModels();return false;}
       if (cfg.localId) showModels(); else showSettings();
       return false;
     }
     var phoneEdit=phoneClick instanceof Event && phoneClick.isTrusted && phoneClick.type==='click' &&
       phoneClick.target.closest('[data-pa="act:start"]') && cur()===s && inputEl.value.trim()===goal.trim();
+    if(accountMode()&&!phoneEdit){toast('请编辑任务后再发送，或在对话中输入 /手机 和任务');return false;}
     submit(false,phoneEdit);
     return true;
   };

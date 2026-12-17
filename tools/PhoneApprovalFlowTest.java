@@ -22,6 +22,7 @@ public final class PhoneApprovalFlowTest implements PhoneDriver, UserGate {
         s.id="s"+(++reads);
         s.appLabel="示例";
         s.packageName="example.demo";
+        s.text=label;
         Element next=new Element();
         next.id=1; next.clickable=true; next.label=label; next.packageName=s.packageName;
         s.elements.add(next);
@@ -35,6 +36,7 @@ public final class PhoneApprovalFlowTest implements PhoneDriver, UserGate {
     public ActionResult perform(Action act){
         check(act.owner==core.tasks().taskId() && act.live.allowed(),"stale write");
         writes++;
+        if("LAB_BUTTON_READY".equals(label))label="LAB_BUTTON_DONE";
         ActionResult r=new ActionResult();r.ok=true;r.screen=snapshot(false,false);
         return r;
     }
@@ -132,6 +134,20 @@ public final class PhoneApprovalFlowTest implements PhoneDriver, UserGate {
         check(!((String)call("tap",TAP).get("confirmId")).isEmpty() && writes==19,"task grant leaked");
         check(dialogs==2,"unexpected overlay");
         System.out.println("PASS Full, repeated taps and scrolls, live picker, task turnover and mandatory confirmations.");
+        core.stopTask("done");
+        label="LAB_BUTTON_READY";
+        begin("cButton",false);
+        String tap="{\"text\":\"LAB_BUTTON_READY\"}";
+        pending=(String)call("tap",tap).get("confirmId");
+        check(!pending.isEmpty() && writes==19,"button acted before confirmation");
+        check(!confirm(pending,"cancel") && writes==19,"button acted after refusal");
+        core.stopTask("done");
+        begin("cButton",false);
+        pending=(String)call("tap",tap).get("confirmId");
+        check(confirm(pending,"once") && writes==20,"single allowed click");
+        check(!confirm(pending,"once") && writes==20,"duplicate click");
+        check(PhoneJson.write(call("screen","{}")).contains("LAB_BUTTON_DONE"),"missing result");
+        System.out.println("PASS synthetic local button, text selector, refusal, one approval, read-back and replay guard.");
     }
     public static void main(String[] args){
         try{new PhoneApprovalFlowTest().exercise();}

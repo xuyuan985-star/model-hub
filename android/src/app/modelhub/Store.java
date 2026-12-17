@@ -209,6 +209,8 @@ public class Store implements CardRestore.Files {
 
     // Separate namespace from all WebView service keys and HTTP template substitutions.
     synchronized boolean saveAccountSession(String value) {
+        // A new login always starts without local consent, even for the same account.
+        if (prefs.contains("account_online_v1") && !saveOnlineRevision(0)) return false;
         return encryptPreference("account_session_v1", value);
     }
 
@@ -219,6 +221,15 @@ public class Store implements CardRestore.Files {
     }
 
     boolean hasAccountSession() { return prefs.contains("account_session_v1"); }
+
+    synchronized long onlineRevision() {
+        return hasAccountSession() ? prefs.getLong("account_online_v1", 0L) : 0L;
+    }
+
+    synchronized boolean saveOnlineRevision(long revision) {
+        if (revision == 0) return prefs.edit().remove("account_online_v1").commit();
+        return hasAccountSession() && prefs.edit().putLong("account_online_v1", revision).commit();
+    }
 
     private boolean encryptPreference(String name, String value) {
         try {

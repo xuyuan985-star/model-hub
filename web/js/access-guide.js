@@ -1,7 +1,8 @@
 /* First-run permission choices. Re-read Android state after every system screen. */
 (function(w,d){
   'use strict';
-  var n=w.Native, key='lingda.access.v1', stage,root,awaiting='',err='',last,focus;
+  var n=w.Native, key='lingda.access.v1', stage,root,awaiting='',err='',last,focus,initial;
+  try{initial=n.setupStep();}catch(_){}
   var items=[
     ['camera','扫码连接电脑','识别 DSH Remote 配对码','使用后置相机读取电脑上的配对二维码。相机只在扫码时打开，画面在本机识别。','相机','也可粘贴配对链接或选择二维码截图。'],
     ['record_audio','语音陪伴','语音输入与连续对话','开启语音后，灵搭会使用麦克风。连续对话会把识别文字发给当前对话模型。','麦克风','不授权仍可打字和朗读回复。'],
@@ -17,6 +18,7 @@
   function selected(){return items.filter(function(row){return stage.ids.includes(row[0]);});}
   function finish(){
     stage={done:true};save();awaiting='';root.remove();root=null;
+    if(initial==='permissions'){initial='done';try{n.advanceSetup('done');}catch(_){}}
     if(focus&&focus.isConnected)focus.focus();
   }
   function next(){
@@ -41,7 +43,7 @@
       sub='选择想用的功能，稍后逐项确认权限。只想聊天或看榜单，可以直接跳过。';
       main='<div class="ag-choices">'+items.map(function(a){
         var on=enabled(a[0]);
-        return '<button data-guide="select" data-name="'+a[0]+'" aria-pressed="'+(on||stage.ids.includes(a[0]))+'" '+(on?'disabled':'')+'><span><b>'+a[1]+'</b><small>'+a[2]+'</small></span>'+(on?'<em>已开启</em>':'<i>'+tick()+'</i>')+'</button>';
+        return '<button data-guide="select" data-name="'+a[0]+'" aria-pressed="'+(!on&&stage.ids.includes(a[0]))+'" '+(on?'disabled':'')+'><span><b>'+a[1]+'</b><small>'+a[2]+'</small></span>'+(on?'<em>已开启</em>':'<i>'+tick()+'</i>')+'</button>';
       }).join('')+'</div>';
       foot=button('continue',rows.length?'逐项设置 · '+rows.length:'直接进入灵搭');
     }else if(summary){
@@ -62,7 +64,7 @@
     var key = stage.view + (choose || summary ? '' : stage.index);
     var previous = root.dataset.step, old = root.querySelector('main'), top = old && old.scrollTop;
     root.dataset.step = key;
-    root.innerHTML='<header><div><img src="assets/lingda.svg" alt="">灵搭</div>'+(summary?'':button('done',choose?'跳过':'稍后再设'))+'</header>'+
+    root.innerHTML='<header><div><img src="assets/lingda.svg" alt="">灵搭</div>'+(summary?'':button('done',choose?'全部跳过':'稍后再设'))+'</header>'+
       '<main><div class="ag-step">'+(choose?'欢迎使用':summary?'授权概览':'设置权限　'+(stage.index+1)+' / '+rows.length)+'</div>'+
       '<h1 tabindex="-1">'+heading+'</h1><p>'+sub+'</p>'+main+'</main><footer>'+foot+'</footer>';
     var content = root.querySelector('main');
@@ -97,7 +99,7 @@
       case 'continue':
         if(!stage.ids.length){finish();return;}
         stage.index=-1;next();break;
-      case 'allow':authorize();break;
+      case 'allow':if(e.isTrusted&&!awaiting)authorize();break;
       case 'next':awaiting='';next();break;
       case 'review':stage.ids=[id];stage.index=0;stage.view='ask';save();paint();break;
     }
@@ -105,7 +107,7 @@
   function open(resume){
     if(root)return;
     focus=d.activeElement;
-    stage=resume||{view:'choose',ids:items.filter(function(a){return !enabled(a[0]);}).map(function(a){return a[0];}),tried:[],index:0};
+    stage=resume||{view:'choose',ids:[],tried:[],index:0};
     err='';awaiting='';save();
     root=d.createElement('section');root.id='accessGuide';root.setAttribute('role','dialog');
     root.setAttribute('aria-modal','true');root.setAttribute('aria-label','权限引导');
@@ -122,6 +124,7 @@
   var prior=w.__permResult;
   w.__permResult=function(id,ok){if(root&&awaiting===id)result(id);else if(prior)prior(id,ok);};
   function offer(page){
+    if(initial)return;
     try{if(!n.guideAvailable()||root||(read()||{}).done||!page||page.querySelector('.ws-welcome'))return;}catch(_){return;}
     var box=d.createElement('aside');
     box.className='ws-welcome';
@@ -141,5 +144,16 @@
     };
   }
   w.AccessGuide={open:function(){open();},offer:offer};
-  offer(d.querySelector('#page'));
+  function permissions(){
+    initial='permissions';
+    try{n.advanceSetup(initial);}catch(_){}
+    open();
+  }
+  if((read()||{}).done&&initial&&initial!=='done'){
+    initial='done';try{n.advanceSetup('done');}catch(_){}
+  }
+  if(initial==='account'&&w.RegistrationPage&&!w.RegistrationPage.saved()){
+    w.RegistrationPage.showAccount(permissions);
+  }else if(initial==='permissions'||initial==='account')permissions();
+  else offer(d.querySelector('#page'));
 })(window,document);
