@@ -3,7 +3,9 @@
 (function(w){
   'use strict';
   var roles=w.FishContent.roles, Story=w.FishStory;
-  var rooms=['客厅','卧室','厨房','走廊','储藏间','浴室'];
+  var rooms=['客厅','卧室','厨房','储藏间','浴室'];
+  // V1–4 counted the corridor as room 3. Only the replay of those moves uses six slots.
+  var oldRooms=[0,1,2,-1,3,4];
   var traits=[
     ['看脸','面部朝向与图鉴相反'],['角色标志','标志与图鉴不符'],['专属提问','回答不符合角色习惯'],
     ['随身特征','特征与图鉴不符'],['脚','鞋履与图鉴不符'],['舌头','舌面有蓝色菱形'],
@@ -29,7 +31,7 @@
   function log(s,line){s.log.unshift('第 '+s.day+(s.phase==='night'?' 夜':' 天')+'　'+line);}
   function name(g){return roles[g.id][1];}
   function end(s,reason){s.phase='end';s.result=reason;}
-  function create(seed,legacy){
+  function create(seed,legacy,oldPlan){
     var r=seed;
     function pick(n){r=(Math.imul(r,1664525)+1013904223)>>>0;return Math.floor(r/4294967296*n);}
     function shuffle(a){
@@ -41,6 +43,7 @@
     var order=shuffle(roles.map(function(row,i){return i;}));
     // Suggested rooms only. Keep the original shuffle for old save files.
     var positions=shuffle([0,1,2,3,4,5]),firstFake=pick(3);
+    if(!oldPlan)positions=positions.map(function(k){return oldRooms[k];}).filter(function(k){return k>=0;});
     var rest=shuffle([1,1,1,1,0,0,0,0,0,0,0,0]);
     var queue=order.map(function(id,i){
       var fake=i<3?i===firstFake:!!rest[i-3];
@@ -55,7 +58,7 @@
         checked:0,asked:false,status:'waiting',joined:0};
     });
     return {day:1,phase:'day',next:0,energy:3,boost:0,rest:-3,sanity:4,stock:[1,1,1,1,1,0,0],
-      fed:false,delivery:1,tv:0,queue:queue,log:[],removed:0,streak:0,result:'',
+      fed:false,delivery:1,tv:0,watched:0,queue:queue,log:[],removed:0,streak:0,result:'',
       legacy:legacy,pending:[],morning:[],plot:Story.create(seed)};
   }
   function resolveRemoval(s,g){
@@ -103,7 +106,20 @@
       s.phase='night';
     }
   }
-  function decide(s,action,oldSave){
+  function moveFromHall(s){
+    var counts=rooms.map(function(){return 0;});
+    s.queue.forEach(function(g){
+      g.room=oldRooms[g.room];
+      if(g.room>=0 && g.status==='in')counts[g.room]++;
+    });
+    // Reserve real beds first. There are at most 15 visitors and exactly 15 beds.
+    s.queue.forEach(function(g){
+      if(g.room>=0)return;
+      g.room=counts.indexOf(Math.min.apply(null,counts));
+      if(g.status==='in')counts[g.room]++;
+    });
+  }
+  function decide(s,action,oldSave,oldPlan){
     var g=s.queue[s.next];
     if(action==='press' && g.asked && !g.pressed){
       g.pressed=true;return true;
@@ -118,22 +134,25 @@
       g.status='denied';log(s,'拒绝 '+name(g));
     }else if(action==='allow'||/^allow:[0-5]$/.test(action)||(oldSave&&action==='swap')){
       var k=action.indexOf(':')<0?g.room:Number(action.slice(6)),people=inRoom(s,k);
-      if(people.length>=seats)return false;
+      if(k>=(oldPlan?oldRooms:rooms).length || people.length>=seats)return false;
       if(action==='swap'){
         if(people.length!==1)return false;
         people[0].status='out';log(s,name(people[0])+' 已离开');
       }
       g.room=k;
-      g.status='in';g.joined=s.day;log(s,'接纳 '+name(g)+' · '+rooms[g.room]);
+      var room=rooms[oldPlan?oldRooms[k]:k];
+      g.status='in';g.joined=s.day;log(s,'接纳 '+name(g)+(room?' · '+room:''));
     }else return false;
     s.next++;
     if(s.next>=s.day+2)settle(s);
     return true;
   }
-  function apply(s,action){
+  function known(s,j){return Number.isInteger(j) && j>=0 && j<traits.length && !!(s.watched & (1<<j));}
+  function apply(s,action){return step(s,action,false);}
+  function step(s,action,oldRules,oldPlan){
     if(s.phase==='end'||typeof action!=='string'||action.length>26)return false;
     if(action.indexOf('plot:')===0)return Story.act(s,action.slice(5),log,residents);
-    if(s.phase==='night')return decide(s,action);
+    if(s.phase==='night')return decide(s,action,false,oldPlan);
     if(s.phase==='dawn'){
       if(action!=='wake')return false;
       s.phase='day';return true;
@@ -143,8 +162,8 @@
     if(/^rooms:[0-5]+$/.test(action)){
       var inside=residents(s),layout=action.slice(6);
       if(layout.length!==inside.length)return false;
-      var counts=rooms.map(function(){return 0;});
-      for(var n=0;n<layout.length;n++)if(++counts[layout[n]]>seats)return false;
+      var counts=(oldPlan?oldRooms:rooms).map(function(){return 0;});
+      for(var n=0;n<layout.length;n++)if(+layout[n]>=counts.length || ++counts[layout[n]]>seats)return false;
       inside.forEach(function(g,index){g.room=Number(layout[index]);});
       return true;
     }
@@ -152,7 +171,14 @@
       if(s.plot.inspection)Story.inspect(s,log,residents);
       advance(s);return true;
     }
-    if(action==='tv' && s.tv<Math.min(10,s.day)){s.tv=Math.min(10,s.day);return true;}
+    if(action==='tv' || /^tv:([1-9]|10)$/.test(action)){
+      var latest=Math.min(traits.length,s.day),episode=action==='tv'?latest:Number(action.slice(3));
+      if(episode>latest || known(s,episode-1))return false;
+      s.tv=Math.max(s.tv,episode);
+      // Old broadcasts included the complete archive on one screen.
+      s.watched|=oldRules?(1<<episode)-1:1<<(episode-1);
+      return true;
+    }
     var m=/^(supply|use|remove|send|inspect|talk):(\d{1,2})(?::(\d))?$/.exec(action);
     if(!m)return false;
     var verb=m[1],i=Number(m[2]),j=Number(m[3]);
@@ -170,7 +196,7 @@
     }
     var g=s.queue[i];
     if(!g||g.status!=='in')return false;
-    if(verb==='inspect' && s.tv && j<traits.length && !(g.checked & (1<<j)) && (s.energy>0 || Story.free(s,j))){
+    if(verb==='inspect' && (known(s,j)||(oldRules&&s.tv&&j<traits.length)) && !(g.checked & (1<<j)) && (s.energy>0 || Story.free(s,j))){
       g.checked|=1<<j;if(!Story.free(s,j))s.energy--;
       log(s,name(g)+' · '+traits[j][0]+' 已记录');
       return true;
@@ -190,23 +216,28 @@
     return false;
   }
   function replay(record){
-    if(!record || ![1,2,3].includes(record.v) || !Number.isInteger(record.seed) || record.seed<0 ||
+    if(!record || ![1,2,3,4,5].includes(record.v) || !Number.isInteger(record.seed) || record.seed<0 ||
        record.seed>4294967295 || !Array.isArray(record.moves) || record.moves.length>400)throw Error('save');
     // Reproduce legacy flags and all old moves before enabling the new dawn step.
     var cutoff=record.v===1?record.moves.length:record.legacyMoves;
     if(cutoff!=null && (!Number.isInteger(cutoff)||cutoff<0||cutoff>record.moves.length))throw Error('cutoff');
-    var s=create(record.seed,cutoff!=null),assigned=false;
+    var previous=record.v<4?record.moves.length:record.tvLegacy;
+    if(previous!=null&&(!Number.isInteger(previous)||previous<0||previous>record.moves.length))throw Error('tvLegacy');
+    var boundary=record.v<5?record.moves.length:record.roomLegacy;
+    if(boundary!=null&&(!Number.isInteger(boundary)||boundary<0||boundary>record.moves.length))throw Error('roomLegacy');
+    var s=create(record.seed,cutoff!=null,!!boundary),assigned=false;
     record.moves.forEach(function(move,k){
       if(k===cutoff)s.legacy=false;
       // Migrated records can contain old replacements before the first room choice.
       if(typeof move==='string' && /^(allow|rooms):/.test(move))assigned=true;
-      if(move==='swap' && !assigned && s.phase==='night'){
-        if(!decide(s,move,true))throw Error('swap');
-      }else if(!apply(s,move))throw Error('move');
+      if(k<boundary && move==='swap' && !assigned && s.phase==='night'){
+        if(!decide(s,move,true,true))throw Error('swap');
+      }else if(!step(s,move,k<previous,k<boundary))throw Error('move');
+      if(k+1===boundary)moveFromHall(s);
     });
     s.legacy=false;
     return s;
   }
   w.FishRules={rooms:rooms,traits:traits,items:items,capacity:capacity,signals:signals,
-    population:population,residents:residents,inRoom:inRoom,seats:seats,apply:apply,replay:replay};
+    known:known,population:population,residents:residents,inRoom:inRoom,seats:seats,apply:apply,replay:replay};
 })(window);

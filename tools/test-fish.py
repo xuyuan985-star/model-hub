@@ -10,7 +10,7 @@ def simulate(page):
     page.evaluate("""() => {
         const F=FishRules
         function ok(v,what){if(!v)throw Error(what)}
-        const initial=seed=>({v:3,seed,moves:[]})
+        const initial=seed=>({v:5,seed,moves:[]})
         for(let seed=0;seed<256;seed++){
             const record=initial(seed),s=F.replay(record)
             function play(cmd){ok(F.apply(s,cmd),cmd); record.moves.push(cmd)}
@@ -50,12 +50,12 @@ def simulate(page):
         ok(migrated.queue[2].status==='out'&&migrated.queue[9].room===2,'migration')
         for(let k=0;k<F.rooms.length;k++){
             const moves=['sleep','allow:'+k,'allow:'+k,'allow:'+k,'wake','sleep']
-            const s=F.replay({v:3,seed:80,moves})
+            const s=F.replay({v:5,seed:80,moves})
             ok(F.inRoom(s,k).length===3,'shared room')
             const before=JSON.stringify(s)
             for(const cmd of ['allow:'+k,'allow:6','allow:-1','swap'])
                 ok(!F.apply(s,cmd)&&JSON.stringify(s)===before,'must not evict '+cmd)
-            ok(F.apply(s,'allow:'+((k+1)%6)),'alternative room')
+            ok(F.apply(s,'allow:'+((k+1)%F.rooms.length)),'alternative room')
         }
         const old=F.replay({v:1,seed:80,moves:['tv','sleep','ask','allow','allow','allow','tv','inspect:0:1']})
         ok(old.phase==='day'&&old.day===2&&old.energy===2&&old.queue[0].checked===3,'old save')
@@ -181,7 +181,7 @@ def seated_cast(pg):
     seen=set()
     for room,seed in enumerate([0,1,19,53,1141]):
         expected=pg.evaluate("""([room,seed])=>{
-            const current={v:3,seed,moves:['sleep',...Array(3).fill('allow:'+room),'wake']}
+            const current={v:5,seed,moves:['sleep',...Array(3).fill('allow:'+room),'wake']}
             Native.writeFile('fish.json',JSON.stringify({v:1,current,tea:null,sound:false}))
             return FishRules.inRoom(FishRules.replay(current),room).map(g=>FishContent.roles[g.id][1])
         }""",[room,seed])
@@ -206,9 +206,9 @@ def seated_cast(pg):
 def indoor_scenes(pg):
     # Exercise real room markup and hit targets, without modifying a device save.
     for seed in (333, 5557, 844):
-        for k in range(6):
+        for k in range(5):
             pg.evaluate("""([seed,k])=>{
-                const current={v:3,seed,moves:['sleep',...Array(3).fill('allow:'+k),'wake']}
+                const current={v:5,seed,moves:['sleep',...Array(3).fill('allow:'+k),'wake']}
                 Native.writeFile('fish.json',JSON.stringify({v:1,current,tea:null,sound:false}))
             }""",[seed,k])
             before=pg.evaluate("Native.readFile('fish.json')")
@@ -220,7 +220,7 @@ def indoor_scenes(pg):
                 return all.length===3 && all.every(b=>b.querySelector('img')?.naturalWidth||b.querySelector('canvas'))
             }""")
             assert pg.locator('.fy-resting').count()==int(k==1)
-            assert pg.locator('.fy-seated').count()==[2,1,0,0,0,0][k]
+            assert pg.locator('.fy-seated').count()==[2,1,0,0,0][k]
             assert pg.locator('.fy-wheel').count()==int(seed==844)
             assert pg.evaluate("""() => [...document.querySelectorAll('.fy-sitter')].every(b=>{
                 const r=b.getBoundingClientRect(),l=b.querySelector('b').getBoundingClientRect()
@@ -237,12 +237,134 @@ def indoor_scenes(pg):
                 pg.tap('.fy-resting')
                 assert pg.inner_text('.fy-person h2')==who
                 assert pg.evaluate('window.__onBack()')
-            if k==5:
+            if k==4:
                 assert not pg.locator('.fy-sitter img[src$="favorites.png"]').count()
             for _ in range(4):
                 assert pg.evaluate('window.__onBack()')
             assert before==pg.evaluate("Native.readFile('fish.json')")
     print('PASS · indoor placement, sofa, bed, wheelchair, activities and unchanged saves')
+
+
+def legacy_room_change(pg):
+    # The last move of an older record may itself be an arrangement. A new
+    # layout must not replace that move across the five-room migration boundary.
+    pg.set_viewport_size(dict(width=720,height=360))
+    original=pg.evaluate("""() => {
+        const slot={v:1,sound:false,current:{v:4,seed:80,moves:[
+            'tv','sleep','allow:3','allow:4','allow:5','wake','inspect:0:0','rooms:345'
+        ]}}
+        slot.tea=slot.current
+        Native.writeFile('fish.json',JSON.stringify(slot))
+        return slot
+    }""")
+
+    def tap(key):
+        pg.tap('[data-fish-action="'+key+'"]')
+
+    def reopen():
+        pg.tap('[data-tab=game]')
+        pg.tap('[data-move="-1"]')
+        pg.wait_for_function("document.querySelector('[data-launch=fish]').ariaCurrent==='true'")
+        pg.tap('[data-start]')
+        tap('resume')
+        tap('go:rooms')
+        tap('go:room-0')
+
+    def saved():
+        return pg.evaluate("JSON.parse(Native.readFile('fish.json'))")
+
+    reopen()
+    assert saved()==original and pg.locator('.fy-sitter').count()==1
+    tap('arrange')
+    tap('guest:1')
+    tap('ok')
+    tap('arrange-ok')
+    changed=saved()
+    assert changed['current']['v']==5 and changed['current']['roomLegacy']==8
+    assert changed['current']['moves']==original['current']['moves']+['rooms:004']
+    assert changed['tea']==original['tea']
+    pg.reload(wait_until='networkidle')
+    reopen()
+    assert pg.locator('.fy-sitter').count()==2 and saved()==changed
+    tap('go:person-0')
+    assert pg.is_visible('[data-fish-action="go:detail-0-0"]')
+    print('PASS · old hallway residents, first rearrangement, tea, evidence and reload')
+
+
+def television(pg, out=None):
+    """A fresh profile on day nine cannot collect earlier broadcasts by opening the TV."""
+    def tap(action):
+        pg.tap('[data-fish-action="'+action+'"]')
+
+    def launch():
+        pg.tap('[data-tab=game]')
+        pg.tap('[data-move="-1"]')
+        pg.wait_for_function("document.querySelector('[data-launch=fish]').ariaCurrent==='true'")
+        pg.tap('[data-start]')
+
+    def photo(name):
+        if out:
+            pg.wait_for_timeout(400)
+            pg.screenshot(path=out/(name+'-'+str(pg.viewport_size['width'])+'.png'))
+
+    def enter():
+        tap('resume')
+        tap('go:rooms')
+        tap('go:room-'+str(room))
+        tap('go:person-'+str(index))
+
+    def checks():
+        return sorted(pg.locator('.fy-checks button').evaluate_all(
+            "buttons=>buttons.map(b=>Number(b.dataset.fishAction.split(':').pop()))"))
+
+    launch()
+    tap('new')
+    tap('go:tv')
+    assert '看脸' in pg.inner_text('.fy-list') and pg.locator('.fy-list li').count()==1
+    photo('tv-first')
+    index,room=pg.evaluate("""() => {
+        const F=FishRules, slot=JSON.parse(Native.readFile('fish.json'))
+        slot.current={v:5,seed:0,moves:['tv']}
+        const s=F.replay(slot.current)
+        function play(cmd){
+            if(!F.apply(s,cmd))throw Error(cmd)
+            slot.current.moves.push(cmd)
+        }
+        while(s.day<9){
+            play('sleep')
+            while(s.phase==='night'){
+                const g=s.queue[s.next]
+                play(g.fake?'deny':'allow:'+g.room)
+            }
+            play('wake')
+        }
+        const i=s.queue.findIndex(g=>g.status==='in')
+        Native.writeFile('fish.json',JSON.stringify(slot))
+        return [i,s.queue[i].room]
+    }""")
+    pg.reload(wait_until='networkidle')
+    launch()
+    enter()
+    assert checks()==[0] and '通用查验' not in pg.inner_text('.fy-tests')
+    photo('before-tv')
+    tap('go:tv')
+    assert '指甲' in pg.inner_text('.fy-list') and pg.inner_text('.fy-list').count('未收看')==7
+    assert not pg.locator('[data-fish-action="replay:10"]').count()
+    photo('tv-ninth')
+    assert pg.evaluate('window.__onBack()')
+    assert checks()==[0,8]
+    tap('go:tv')
+    tap('replay:5')
+    assert '脚' in pg.inner_text('.fy-list') and pg.inner_text('.fy-list').count('未收看')==6
+    photo('tv-replay')
+    assert pg.evaluate('window.__onBack()')
+    assert checks()==[0,4,8]
+    pg.reload(wait_until='networkidle')
+    launch()
+    enter()
+    assert checks()==[0,4,8]
+    photo('after-tv')
+    print('PASS · day 1, missed broadcasts, day 9, replay of day 5 and reload',pg.viewport_size)
 
 
 def controls(pg,width=360,height=760):
@@ -353,7 +475,8 @@ def controls(pg,width=360,height=760):
         before=save()
         tap('allow')
         assert pose() in ['joy','proud']
-        assert pg.locator('.fy-pick button').count()==6
+        assert pg.locator('.fy-allot .fw-target').count()==5
+        assert not pg.locator('.fy-pick,[data-fish-action="place:5"]').count()
         tap('place:0')
         assert pg.get_attribute('[data-fish-action="place:0"]','aria-pressed')=='true'
         assert before==save()
@@ -369,9 +492,9 @@ def controls(pg,width=360,height=760):
     tap('go:tv')
     back()
     tap('go:rooms')
-    assert pg.locator('.fy-roster button').count()==6
+    assert pg.locator('.fw-scene .fw-target').count()==5
     assert '3 / 3' in pg.inner_text('[data-fish-action="go:room-0"]')
-    for k in range(5,0,-1):
+    for k in range(4,0,-1):
         tap('go:room-'+str(k))
         pg.wait_for_selector('.fy-vacant')
         assert not pg.locator('.fy-sitter').count()
@@ -414,9 +537,10 @@ def controls(pg,width=360,height=760):
     tap('go:person-0')
     pg.wait_for_selector('.fy-standing canvas')
     assert pg.evaluate("document.querySelector('.fy-standing canvas').getBoundingClientRect().bottom<=innerHeight")
-    assert pg.locator('.fy-tests .fy-checks button').count()==10
-    for label in ['脚','舌头','肚子','口腔','指甲']:
-        assert label in pg.inner_text('.fy-tests')
+    assert pg.locator('.fy-tests .fy-checks button').count()==2
+    assert '通用查验' not in pg.inner_text('.fy-tests')
+    for j in range(2,10):
+        assert not pg.locator('[data-fish-action="inspect:0:'+str(j)+'"]').count()
     tap('inspect:0:1')
     assert pg.evaluate("""() => new Set([...document.querySelectorAll('.fy-specimen .fy-crop img')]
                                   .map(image=>image.src)).size===1""")
@@ -492,9 +616,16 @@ if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
         hd_door(browser)
+        migrated=offline['new_scene'](browser)
+        legacy_room_change(migrated)
+        migrated.close()
         for w,h in [(320,568),(390,844)]:
             page=offline['new_scene'](browser)
             controls(page,w,h)
+            page.close()
+            page=offline['new_scene'](browser)
+            page.set_viewport_size({'width':h,'height':w})
+            television(page)
             print('PASS · two nights, morning consequences and isolation ending',w,h)
             page.close()
         browser.close()

@@ -67,7 +67,7 @@
     if(id==='radio'){
       if(s.phase!=='day'||n>13||p.listens.indexOf(n)>=0)return false;
       if(n===8&&p.listens.length>=3){p.heard=true;log(s,'失真女声 · 96.3 频道已经被水淹透了。');}
-      if(n===11&&p.verified){p.signal=true;log(s,'锁定废弃深海声呐中继站。第 11 至 13 天腹部查验不耗精力。');}
+      if(n===11&&p.verified){p.signal=true;log(s,'锁定废弃深海声呐中继站。第 11 至 13 天，第 8 期通告的查验不耗精力。');}
       p.listens.push(n);return true;
     }
     var event=choices(s).find(function(x){return x.id===id;});

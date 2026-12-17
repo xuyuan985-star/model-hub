@@ -4,6 +4,7 @@
   var F=w.FishRules, C=w.FishContent, esc=w.Core.esc, ico=w.LingdaIcon;
   var FILE='fish.json', dir='assets/fish/';
   var layer=null, opener=null, history=[], state=null, slot=null, blocked=false;
+  var channel=0;
   var pending=null, preview=null, message='', audio=null, dial=885, looking=false, choices=false;
   var outcomes={signal:'真相广播',reunion:'名册重逢',seized:'被征用的门厅',tide:'化入潮声',alone:'孤立无援',clear:'平安度过十四天',remaining:'仍有伪鱼',overrun:'住客失守',sanity:'清醒耗尽',mistakes:'连续误判'};
   var statuses={in:'在屋内',denied:'拒绝',lost:'遇害',out:'离开',sent:'送检',taken:'被带走',removed:'清退'};
@@ -18,8 +19,15 @@
     return '<button type="button" data-fish-action="'+cmd+'" class="'+(cls||'')+'"'+(off?' disabled':'')+'>'+html+'</button>';
   }
   function tip(t){return '<p class="fy-tip">'+esc(t)+'</p>';}
+  function dayText(day){
+    if(day>=4&&day<=10&&!F.known(state,day-1)){
+      var mornings=['主持人换了身干爽的制服，低头翻找今天的通告。','玄关的门垫洇出一圈半干的水渍。','昨晚又没睡好。应急中心的人正在楼道里徘徊。','走廊尽头的空水管传来一声闷响。','客厅的电视机断断续续地响着。','应急中心的敲门声比前几次更急促。','电视信号又开始飘雪花了。'];
+      return mornings[day-4]+'第 '+day+' 天的应急通告还没看。';
+    }
+    return C.day[day];
+  }
   function story(table,key){
-    var t=C[table][key];
+    var t=table==='day'?dayText(+key):C[table][key];
     return typeof t==='string'&&t?'<p class="fy-story">'+esc(t)+'</p>':'';
   }
   function num(n){return String(n).padStart(2,'0');}
@@ -84,9 +92,13 @@
     var s=JSON.parse(JSON.stringify(state));
     if(!F.apply(s,cmd))return false;
     var moves=slot.current.moves;
+    var boundary=slot.current.v<5?moves.length:slot.current.roomLegacy;
     // Consecutive room edits describe the same group; keep only the final plan.
-    if(cmd.indexOf('rooms:')===0 && /^rooms:/.test(moves[moves.length-1]))moves=moves.slice(0,-1);
-    var rec={v:3,seed:slot.current.seed,moves:moves.concat(cmd)};
+    if(cmd.indexOf('rooms:')===0 && moves.length>(boundary||0) && /^rooms:/.test(moves[moves.length-1]))moves=moves.slice(0,-1);
+    var rec={v:5,seed:slot.current.seed,moves:moves.concat(cmd)};
+    if(boundary)rec.roomLegacy=boundary;
+    var previous=slot.current.v<4?slot.current.moves.length:slot.current.tvLegacy;
+    if(previous)rec.tvLegacy=Math.min(previous,moves.length);
     if(slot.current.v===1)rec.legacyMoves=slot.current.moves.length;
     else if(slot.current.legacyMoves!=null)rec.legacyMoves=slot.current.legacyMoves;
     return write({v:1,current:rec,tea:cmd==='use:3'?rec:slot.tea,sound:slot.sound},s);
@@ -104,11 +116,12 @@
       var n=F.inRoom(state,k).length;
       if(preview)return '<header>'+button('back','取消')+'<b>'+F.rooms[k]+'　·　预览</b>'+
         button('arrange-ok','确认入住','fy-accept')+'</header>';
+      title='走廊';
       heading=F.rooms[k]+'　<i>'+n+' / '+F.seats+'</i>';
       if(n<F.seats && F.residents(state).length>n){
         heading+=button('arrange','安排住客','fy-arrange');
       }
-    }else if(screen()==='rooms')heading='走廊　·　选择房间';
+    }else if(screen()==='rooms'){title='值班室';heading='走廊';}
     return '<header>'+button('back',icon('arrow')+title,'fy-back')+
       '<b>'+heading+'</b>'+
       button('sound',icon('speak')+(slot.sound?'有声':'静音'),slot.sound?'':'fy-off')+'</header>';
@@ -147,7 +160,7 @@
   }
   function journal(){
     var p=state.plot,leads=[];
-    if(p.signal)leads.push('坐标已锁定。第 11 至 13 天查验肚子不耗精力。');
+    if(p.signal)leads.push(F.known(state,7)?'坐标已锁定。第 11 至 13 天查验肚子不耗精力。':'坐标已锁定。请补看第 8 天的电视通告。');
     else if(p.verified)leads.push('第 11 天回到 96.3 MHz 收听最后一次报时。');
     else if(p.heard&&state.day<=11)leads.push('找 MiniMax 或 Perplexity 交谈，核对那句失真的警告。');
     else if(state.day<=7)leads.push('收音机刻度上有人刻了三道划痕。已在 '+p.listens.length+' 天收听 96.3 MHz。');
@@ -167,23 +180,27 @@
     layer.querySelector('#fyMHz').textContent=(dial/10).toFixed(1)+' MHz';
     layer.querySelector('#fySignal').textContent=radioText();
   }
+  function missed(){
+    var released=Math.min(F.traits.length,state.day);
+    return state.watched!==(1<<released)-1;
+  }
   function day(){
-    var news=state.tv<Math.min(10,state.day),count=F.residents(state).length;
+    var news=state.tv<Math.min(F.traits.length,state.day);
     return '<div class="fy-room">'+stats()+
       button('go:window',options('window').length?'窗边有动静':'窗户','fy-spot fy-at-window'+(options('window').length?' fy-news':''))+
       button('go:phone','电话','fy-spot fy-at-phone')+
-      button('go:tv',news?'电视 · 新播报':'电视','fy-spot fy-at-tv'+(news?' fy-news':''))+
-      button('go:rooms','走廊 · 住客 '+count,'fy-spot fy-at-hall')+
+      button('go:tv',news?'电视 · 新播报':missed()?'电视 · 可补看':'电视','fy-spot fy-at-tv'+(news?' fy-news':''))+
+      button('go:rooms','走廊','fy-spot fy-at-hall')+
       button('go:fridge','冰箱','fy-spot fy-at-fridge')+
       button('go:radio','收音机','fy-spot fy-at-radio')+
       button('sleep',icon('bed')+(state.day===14?'结束查验':'入夜'),'fy-spot fy-at-bed')+
       button('go:log',icon('list')+'记录','fy-spot fy-at-log')+
-      button('go:journal','<b>值班本</b>　'+esc(C.day[state.day].slice(0,13))+'…','fy-journal')+'</div>';
+      button('go:journal','<b>值班本</b>　'+esc(dayText(state.day).slice(0,13))+'…','fy-journal')+'</div>';
   }
   // Room props are kept separate from the residents.
   var furniture=[
     [10,71,505,443],[598,2,345,509],[1033,60,475,459],
-    [7,563,497,433],[514,570,489,422],[1034,544,478,456]
+    [514,570,489,422],[1034,544,478,456]
   ];
   function cutout(file,w,h,x,y,width,height,clip){
     return '<span class="fy-cut" style="aspect-ratio:'+width+'/'+height+(clip?';clip-path:polygon('+clip+')':'')+'">'+
@@ -192,15 +209,21 @@
   }
   function backdrop(k){
     if(k===1)return '<div class="fy-interior fy-bedroom"></div>';
-    var image=['lounge','kitchen','storage'][Math.floor(k/2)];
-    return '<div class="fy-interior" style="background-image:url('+dir+image+'.png);background-position:center '+(k%2?'bottom':'top')+'"></div>';
+    var image=k===0?'lounge':k===2?'kitchen':'storage';
+    return '<div class="fy-interior" style="background-image:url('+dir+image+'.png);background-position:center '+(k===4?'bottom':'top')+'"></div>';
   }
-  function rooms(){
-    return stats()+'<div class="fy-roster">'+F.rooms.map(function(room,k){
-      var people=F.inRoom(state,k),names=people.map(function(g){return esc(C.roles[g.id][1]);});
-      return button('go:room-'+k,backdrop(k)+'<span><b>'+room+'</b><i>'+people.length+' / '+F.seats+
-        '</i><small>'+(names.join(' · ')||'空房')+'</small></span>');
-    }).join('')+'</div>';
+  function rooms(placing){
+    var doors=F.rooms.map(function(room,k){
+      var names=F.inRoom(state,k).map(function(g){return esc(C.roles[g.id][1]);});
+      var full=placing && names.length>=F.seats;
+      var status=full?'已满':names.length?names.length+' / '+F.seats:'空房';
+      return '<button type="button" class="fw-target" data-fish-action="'+(placing?'place:':'go:room-')+k+
+        '" aria-label="'+room+'　'+status+'　'+names.join('、')+'"'+
+        (placing?' aria-pressed="'+(pending.room===k)+'"':'')+(full?' disabled':'')+'>'+
+        '<span><b>'+room+'</b><small>'+status+'</small></span>'+
+        (names.length?'<em>'+names.join('<br>')+'</em>':'')+'</button>';
+    }).join('');
+    return '<div class="fw-scene">'+doors+'</div>';
   }
   // Contact point in the painted room, height and illumination (back to front).
   // Keep the open floor available to Wenxin and her equipment.
@@ -208,7 +231,6 @@
     {spots:[[47.6,64.3,43,.88],[62.5,64.3,43,.79],[28,85,74,.94]], seats:2, prop:[55,114,39]},
     {spots:[[68,58,0,.89],[22.5,59.6,43,.92],[41,87,77,.85]], seats:2},
     {spots:[[56,81,71,.89],[35,87,80,.97],[79,88,81,.82]], seats:0, prop:[17,106,53]},
-    {spots:[[35,84,73,.95],[63,74,61,.77],[82,87,81,.81]], seats:0, prop:[16,90,35]},
     {spots:[[56,82,70,.84],[36,78,64,.79],[77,88,79,.76]], seats:0, prop:[19,96,40]},
     {spots:[[68,84,74,.84],[46,80,69,.85],[24,88,80,.79]], seats:0, prop:[85,95,46]}
   ];
@@ -256,15 +278,14 @@
   function activity(id,k,slot){
     var sheet='abcde'[Math.floor(id/3)],wheel=id===14;
     if(k===1&&slot===0)return ['resting',resting[id],lying(id),100];
-    if(slot<roomsArt[k].seats || (wheel && (k===0||k===1||k===5))){
+    if(slot<roomsArt[k].seats || (wheel && (k===0||k===1||k===4))){
       return [wheel?'wheel':'seated',relaxing[id],strip(id,id<3?'cushion':'sofa-'+sheet,sofaBounds),sofaBounds[id][2]];
     }
     if(id<3 && (k===0||k===2))return ['busy',relaxing[id],strip(id,'favorites',meals),99];
     // Keep refreshments and photography out of the bathroom. A change of
     // room can also change the task without advancing time or using the RNG.
-    var quiet=k===5 ? ![0,1,5,12].includes(id) : (k!==2&&k!==0&&[3,9,11].includes(id));
-    if(k===4 && [1,4,6,8,13].includes(id))quiet=true;
-    if(k===3 && [0,7,12].includes(id))quiet=true;
+    var quiet=k===4 ? ![0,1,5,12].includes(id) : (k!==2&&k!==0&&[3,9,11].includes(id));
+    if(k===3 && [1,4,6,8,13].includes(id))quiet=true;
     if(quiet){
       var feet=[95.8,94.9,96.1,95.1,92.9,91.7,95.6,92.5,93.3,93.9,94.4,95.6,95.7,94.4];
       return ['upright','站立','<span class="fy-standing" data-key="'+C.roles[id][0]+'"></span>',feet[id]];
@@ -296,13 +317,6 @@
       cutout('props',1536,1024,p[0],p[1],p[2],p[3])+'</div>':'')+
       (people.length?'':'<p class="fy-vacant">还没有住客</p>')+'</div>';
   }
-  function roomPicker(){
-    return '<div class="fy-pick">'+F.rooms.map(function(room,k){
-      var count=F.inRoom(state,k).length,full=count>=F.seats;
-      return '<button type="button" data-fish-action="place:'+k+'" aria-pressed="'+(pending.room===k)+'"'+(full?' disabled':'')+'>'+
-        room+'<small>'+(full?'已满':count+'/'+F.seats)+'</small></button>';
-    }).join('')+'</div>';
-  }
   function guestsPicker(){
     return '<div class="fy-invite">'+F.residents(state).map(function(g){
       if(g.room===pending.room)return '';
@@ -312,7 +326,7 @@
   }
   function dawn(){
     return '<div class="fy-dawn"><div class="fy-label">第 '+num(state.day)+' 天　／　黎明</div><h2>天亮了</h2>'+
-      story('day',state.day)+state.morning.map(tip).join('')+stats()+button('wake','走进客厅','fy-primary')+'</div>';
+      story('day',state.day)+state.morning.map(tip).join('')+stats()+button('wake','回到值班室','fy-primary')+'</div>';
   }
   function profile(g){
     var role=C.roles[g.id];
@@ -350,7 +364,8 @@
     }
     var cue=reaction(g),line=story('door',r[0])||story('night',state.day);
     var caption=line||esc(C.request[(g.id+state.day)%C.request.length]);
-    var j=state.tv?state.next%Math.min(3,state.tv):-1;
+    var visible=[0,1,2].filter(function(k){return F.known(state,k);});
+    var j=visible.length?visible[state.next%visible.length]:-1;
     var sign=j<0?'':C.glimpse[j][g.flags&(1<<j)?1:0];
     var reveal=!g.asked&&!pending&&!choices?' fy-arrive':'';
     return '<div class="fy-scope"><div class="fy-image'+reveal+'" data-mood="'+cue.mood+'"></div>'+
@@ -374,6 +389,8 @@
   function person(i){
     var g=state.queue[i],r=C.roles[g.id];
     function tests(title,ids){
+      ids=ids.filter(function(j){return F.known(state,j)||(g.checked&(1<<j));});
+      if(!ids.length)return '';
       return '<div class="fy-group"><h3>'+title+'</h3><div class="fy-checks">'+ids.map(function(j){
         var done=g.checked&(1<<j);
         var free=w.FishStory.free(state,j);
@@ -386,8 +403,8 @@
       '<div><h2>'+esc(r[1])+'</h2><p>'+F.rooms[g.room]+'　·　第 '+g.joined+' 夜入住</p></div>'+
       (g.talked?'':button('talk:'+i,'交谈　−1 精力','',!state.energy))+'</div>'+
       (g.talked?'<div'+(r[0]==='wenxin'?' class="fy-paper"':'')+'>'+story('talk',r[0])+'</div>'+encounter('person-'+i)+profile(g):'')+
-      '<div class="fy-tests">'+(state.tv?tests('角色查验',[0,1,3,2,9])+tests('通用查验',[5,6,7,4,8]):'')+
-      (state.tv<Math.min(10,state.day)?button('go:tv',state.tv?'查看新播报':'打开电视解锁查验','fy-alert fy-query'):'')+
+      '<div class="fy-tests">'+(state.tv?tests('角色查验',[0,1,3,2,9])+tests('通用查验',[4,5,6,7,8]):'')+
+      (missed()?button('go:tv',!state.tv?'打开电视解锁查验':state.tv<Math.min(state.day,F.traits.length)?'查看新播报':'补看往日通告','fy-alert fy-query'):'')+
       tip('常规查验消耗 1 精力，回看免费。')+'</div>'+
       '<div class="fy-row">'+button('send:'+i,'送检　×'+state.stock[4],'',!state.stock[4])+button('remove:'+i,'清退住客','fy-danger')+'</div></section>';
   }
@@ -422,20 +439,25 @@
   }
   function storyReply(t){return '<p class="fy-story">「'+esc(t)+'」</p>';}
   function broadcast(){
-    var j=state.tv-1;
-    if(j<0)return panel('无信号',button('back','返回'));
+    var j=channel-1;
+    if(!F.known(state,j))return panel('无信号',button('back','返回'));
     var subject=[1,0,2,3,12,0,0,0,0,4][j];
     var title=['千问 · 对照面容','DeepSeek · 鲸鱼耳鳍','Claude · 专属提问','GPT · 白龙尾','Llama · 毛绒拖鞋'][j]||F.traits[j][0];
-    return '<div class="fy-monitor"><div class="fy-antenna">CH　'+num(state.tv)+'　／　住客辨识</div>'+
-      '<div class="fy-specimen fy-kind-'+j+'">'+sample(subject,j,j>=5&&j<=8)+'</div><strong>'+title+'</strong></div><section><h3>今日提示　·　'+F.traits[j][0]+'</h3>'+
+    return '<div class="fy-monitor"><div class="fy-antenna">CH　'+num(channel)+'　／　住客辨识</div>'+
+      '<div class="fy-specimen fy-kind-'+j+'">'+sample(subject,j,j>=5&&j<=8)+'</div><strong>'+title+'</strong></div><section><h3>第 '+channel+' 天　·　'+F.traits[j][0]+'</h3>'+
+      tip(F.traits[j][1])+
       tip(j===2?'本局暗号　·　Claude 得知对方是中国人后，若态度格外友好，就是伪鱼。':'走进走廊，点住客查验。普通住客也可能有异常。')+
-      '<ol class="fy-list">'+F.traits.slice(0,state.tv).map(function(t,i){
-        return '<li><b>'+num(i+1)+'　'+t[0]+'</b><span>'+t[1]+'</span></li>';
+      '<ol class="fy-list">'+F.traits.slice(0,Math.min(state.day,F.traits.length)).map(function(t,i){
+        var watched=F.known(state,i);
+        return '<li>'+button('replay:'+(i+1),num(i+1)+'　'+(watched?t[0]:'补看播报'),i===j?'fy-read':'',i===j)+
+          '<span>'+(watched?t[1]:'未收看')+'</span></li>';
       }).reverse().join('')+'</ol>'+button('back','关掉电视','fy-primary')+'</section>';
   }
   function radioText(){
     var delta=Math.abs(dial-963);
     var text=C.radio[state.day] || (state.tv?'识别特征　'+F.traits[state.tv-1][1]:'打开电视查看识别特征');
+    if([1,5,6,7,8,10].includes(state.day)&&!F.known(state,state.day-1))
+      text='……各位住户，请留意客厅电视的应急通告。错过播出时间，可调回往日频道……';
     if(state.day===8&&state.plot.heard)text+='\n〔信号中断〕……别信刚才那条，96.3 频道已经被水淹透了……';
     if(state.day===11&&state.plot.signal)text+='\n〔录音还原〕废弃深海声呐中继站，坐标已锁定。';
     return Array.from(text).map(function(c,i){
@@ -499,12 +521,17 @@
       tip('公寓、门厅、雨夜庭院、全身动作和查验图为本作生成。夜视、扫描线和声音由本机合成。')+
       tip('门外动作立绘使用 Anime4K 的离线放大技术。© 2019–2021 bloc97，MIT 许可。')+
       button('back','返回','fy-primary'));
-    return panel('玩法说明','<h3>白天</h3>'+tip('先看电视，解锁角色和通用查验。每天播报一条提示，共十条。进入走廊选房间，点住客查验，每次消耗一点精力。点房间上方的「安排住客」可以调房，预览后确认，不消耗精力。普通住客也可能出现一两项异常。Claude 有专属暗号，详见提问。')+
+    return panel('玩法说明','<h3>白天</h3>'+tip('前十天每天有一期电视通告。收看后才能使用对应查验，错过的节目可在电视里逐期补看。走进走廊，点房门进入房间，再点住客查验，每次消耗一点精力。点房间上方的「安排住客」可以调房，预览后确认，不消耗精力。普通住客也可能出现一两项异常。Claude 有专属暗号，详见提问。')+
       tip('电话每三天可订购一件补给。冰箱里的茶能另存进度。猫罐头可防止今晚有住客遇害。')+
       '<h3>夜里</h3>'+tip('点猫眼，再点画面追问来意，再决定是否开门。开门时选择房间，每间最多住三人。首夜三人来访，之后每晚一人。')+
       tip('整夜结束时若屋内没有真实住客，或伪鱼多于真实住客，就会失守。两条以上伪鱼可能导致住客遇害。')+
       '<h3>查验</h3>'+tip('清退后在次日黎明或终局确认身份。误判或住客遇害会扣除清醒。每三天应急中心会在多人入住时带走一位住客。第十四天完成最后查验。')+
       tip('每次决定自动保存。左上角返回菜单，再次返回退出游戏。')+button('back','返回','fy-primary'));
+  }
+  function drawStanding(body){
+    body.querySelectorAll('.fy-standing').forEach(function(standing){
+      w.FishLens.mount(standing,standing.dataset.key,'neutral');
+    });
   }
   function paint(keep){
     var old=layer.querySelector('.fy-guest')||layer.querySelector('.fy-body'),y=keep&&old?old.scrollTop:0;
@@ -512,18 +539,13 @@
     var scope=screen()==='main' && state.phase==='night' && (looking||state.queue[state.next].asked);
     layer.dataset.view=screen()==='main'?state.phase:screen().split('-')[0];
     layer.classList.toggle('fy-viewing',scope);
-    layer.classList.toggle('fy-placing',!!pending && pending.cmd==='allow');
+    var placing=pending && pending.cmd==='allow';
     var html=(scope?'':top())+'<div class="fy-body">'+view()+'</div>'+
       (message?'<div class="fy-msg" role="status">'+esc(message)+'</div>':'');
-    var passage=layer.querySelector('.fy-passage');
-    if(passage){
-      Array.from(layer.children).forEach(function(node){if(node!==passage)node.remove();});
-      layer.insertAdjacentHTML('afterbegin',html);
-    }else layer.innerHTML=html;
+    layer.innerHTML=html;
     var body=layer.querySelector('.fy-body');
-    body.querySelectorAll('.fy-standing').forEach(function(standing){
-      w.FishLens.mount(standing,standing.dataset.key,'neutral');
-    });
+    drawStanding(body);
+    if(screen()==='rooms')w.FishWalk.mount(body.querySelector('.fw-scene'));
     if(scope){
       var stage=body.querySelector('.fy-image');
       w.FishLens.mount(stage,C.roles[state.queue[state.next].id][0],stage.dataset.mood);
@@ -533,11 +555,23 @@
       var note=layer.querySelector('.fy-msg');message='';
       setTimeout(function(){note.remove();},2600);
     }
-    if(pending){
+    if(placing){
+      var pick=d.createElement('div');
+      pick.className='fy-allot';
+      pick.setAttribute('role','dialog');pick.setAttribute('aria-modal','true');
+      pick.setAttribute('aria-label',pending.label);
+      pick.innerHTML='<header>'+button('cancel','取消')+'<b>'+esc(pending.label)+'</b>'+
+        button('ok','入住'+F.rooms[pending.room],'fy-accept')+'</header>'+rooms(true);
+      layer.appendChild(pick);
+      body.setAttribute('aria-hidden','true');
+      body.querySelectorAll('button').forEach(function(b){b.disabled=true;});
+      w.FishWalk.mount(pick.querySelector('.fw-scene'));
+      pick.querySelector('[data-fish-action="cancel"]').focus({preventScroll:true});
+    }else if(pending){
       var confirm=d.createElement('div');confirm.className='fy-confirm';
       var arranging=pending.cmd==='arrange';
       confirm.innerHTML='<div role="alertdialog" aria-modal="true" aria-label="确认操作"><h3>'+esc(pending.label)+'</h3>'+
-        (arranging?guestsPicker():pending.cmd==='allow'?roomPicker():'')+
+        (arranging?guestsPicker():'')+
         '<div class="fy-row">'+button('cancel','取消')+button('ok',arranging?'预览':'确认','fy-primary',arranging)+'</div></div>';
       layer.appendChild(confirm);
       confirm.querySelector('[data-fish-action="cancel"]').focus({preventScroll:true});
@@ -545,9 +579,18 @@
   }
   function walk(k,out){
     if(!w.FishWalk)return false;
-    return w.FishWalk.start(layer,k,out,F.rooms,backdrop,function(){
+    return w.FishWalk.start(layer,k,out,function(body){
+      if(out){
+        body.insertAdjacentHTML('beforeend',rooms());
+        w.FishWalk.mount(body.lastElementChild);
+      }else{
+        body.insertAdjacentHTML('afterbegin',room(k));
+        drawStanding(body.firstElementChild);
+      }
+    },function(){
       if(out)history.pop();else history.push('room-'+k);
-      paint();
+      layer.dataset.view=out?'rooms':'room';
+      layer.querySelector('header').outerHTML=top();
     });
   }
   function back(){
@@ -556,7 +599,7 @@
     if(preview){preview=null;paint();return true;}
     if(pending){pending=null;paint(true);return true;}
     stopSound();
-    if(/^room-[0-5]$/.test(screen()) && walk(Number(screen().slice(5)),true))return true;
+    if(/^room-[0-4]$/.test(screen()) && walk(Number(screen().slice(5)),true))return true;
     if(history.length>1)history.pop();
     else if(screen()==='home'){close();return true;}
     else history=['home'];
@@ -581,6 +624,7 @@
   function act(cmd){
     if(w.FishWalk && w.FishWalk.busy()){
       if(cmd==='skip')w.FishWalk.stop(true);
+      else if(cmd==='back')back();
       return;
     }
     if(cmd==='back'){back();return;}
@@ -618,11 +662,12 @@
         }
         return;
       }
-      if(pending.cmd==='allow' && /^place:[0-5]$/.test(cmd)){
+      if(pending.cmd==='allow' && /^place:[0-4]$/.test(cmd)){
         var roomId=Number(cmd.slice(6));
         if(F.inRoom(state,roomId).length>=F.seats)return;
         pending.room=roomId;
-        layer.querySelectorAll('.fy-pick button').forEach(function(b){
+        layer.querySelector('.fy-allot [data-fish-action="ok"]').textContent='入住'+F.rooms[roomId];
+        layer.querySelectorAll('.fy-allot .fw-target').forEach(function(b){
           b.setAttribute('aria-pressed',String(b.dataset.fishAction===cmd));
         });
         return;
@@ -647,6 +692,11 @@
       }
     }
     var kind=cmd.split(':')[0], keep=false;
+    if(kind==='replay'&&screen()==='tv'){
+      var episode=Number(cmd.slice(7));
+      if(F.known(state,episode-1)||commit('tv:'+episode)){channel=episode;paint(false);sound('tv');}
+      return;
+    }
     if(cmd==='tune'){dial=963;layer.querySelector('#fyDial').value='963';tune();return;}
     if(cmd==='look'){looking=true;choices=false;}
     else if(cmd==='choices')choices=true;
@@ -656,14 +706,23 @@
       else slot.sound=enabled;
       keep=true;
     }else if(cmd==='new'){
-      begin({v:3,seed:Math.floor(Math.random()*4294967296),moves:[]});
+      begin({v:5,seed:Math.floor(Math.random()*4294967296),moves:[]});
     }else if(cmd==='restore')begin(slot.tea);
     else if(cmd==='resume'){history=['main'];looking=false;if(state.phase==='night'&&!state.queue[state.next].asked)kind='knock';}
     else if(kind==='go'){
       var dest=cmd.slice(3);
-      if(screen()==='rooms' && /^room-[0-5]$/.test(dest) && walk(Number(dest.slice(5)),false))return;
+      if(dest.indexOf('room-')===0){
+        if(screen()!=='rooms'||!/^room-[0-4]$/.test(dest)||walk(Number(dest.slice(5)),false))return;
+      }
       if(dest==='radio'&&dial===963&&state.day<=13&&state.plot.listens.indexOf(state.day)<0)commit('plot:radio');
-      if(dest==='tv' && state.tv<Math.min(state.day,10))commit('tv');
+      if(dest==='tv'){
+        channel=Math.min(state.day,F.traits.length);
+        if(!F.known(state,channel-1)&&!commit('tv'))return;
+      }
+      if(dest.indexOf('detail-')===0){
+        var fields=dest.split('-'),guest=state.queue[Number(fields[1])];
+        if(!/^detail-\d{1,2}-\d$/.test(dest)||!guest||!(guest.checked&(1<<Number(fields[2]))))return;
+      }
       history.push(dest);kind=dest;
     }else{
       var prev=state.phase;
@@ -690,6 +749,7 @@
       if((j===6||j===7) && (state.queue[+part[1]].flags&(1<<j)))kind=j===6?'echo':'listen';
     }
     sound(kind);paint(keep);
+    if(cmd==='go:rooms')layer.querySelector('.fw-scene').classList.add('fw-arrive');
   }
   function open(){
     if(layer)return;

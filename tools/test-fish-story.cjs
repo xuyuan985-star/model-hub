@@ -10,8 +10,45 @@ for(const [id] of C.roles){
 }
 for(const k of ['day','night','phone','radio'])assert.equal(Object.keys(C[k]).length,k==='day'||k==='phone'?14:13);
 for(const line of Object.values(C.result))assert.ok(!/^[+/]/.test(line)&&line.length>50);
+{
+  const moves=['sleep','allow','allow','allow','wake','tv'];
+  const s=F.replay({v:4,seed:80,moves});
+  assert.ok(!F.known(s,0)&&F.known(s,1)&&!F.known(s,2));
+  assert.ok(!F.apply(s,'tv:3')&&!F.apply(s,'inspect:0:0'));
+  assert.ok(F.apply(s,'tv:1')&&F.apply(s,'inspect:0:0')&&!F.apply(s,'tv:1'));
+  const old=moves.concat('inspect:0:8');
+  const migrated=F.replay({v:4,seed:80,moves:old,tvLegacy:old.length});
+  assert.deepEqual(migrated,F.replay({v:3,seed:80,moves:old}));
+  assert.ok((migrated.queue[0].checked&256)&&!F.apply(migrated,'inspect:1:8'));
+  assert.throws(()=>F.replay({v:4,seed:80,moves:old}));
+  console.log('PASS TV gates, missed episodes, archived clues and legacy saves');
+}
+{
+  assert.deepEqual(F.rooms,['客厅','卧室','厨房','储藏间','浴室']);
+  const moves=['tv','sleep','allow:3','allow:4','allow:5','wake','inspect:0:0','rooms:345'];
+  const old=F.replay({v:4,seed:80,moves});
+  const places=s=>F.residents(s).map(g=>F.rooms[g.room]);
+  assert.deepEqual(places(old),['客厅','储藏间','浴室']);
+  assert.equal(old.energy,2);
+  assert.ok(old.queue[0].checked);
+  assert.ok(!F.apply(old,'rooms:555'));
+  const updated={v:5,seed:80,roomLegacy:moves.length,moves:moves.concat('rooms:332')};
+  assert.ok(F.apply(old,'rooms:332'));
+  assert.deepEqual(F.replay(updated),old);
+  assert.throws(()=>F.replay({...updated,roomLegacy:99}));
+  assert.throws(()=>F.replay({v:5,seed:0,moves:['sleep','allow:5']}));
+  for(let seed=0;seed<256;seed++){
+    const load=(v,moves)=>F.replay({v,seed,moves});
+    const identity=s=>s.queue.map(g=>[g.id,g.fake,g.flags]);
+    const guests=load(4,['sleep','allow:3','allow:3','allow:3','wake']);
+    assert.equal(new Set(places(guests)).size,3);
+    assert.deepEqual(identity(guests),identity(load(5,[])));
+    assert.deepEqual(load(5,[]).queue.reduce((counts,g)=>{counts[g.room]++;return counts;},[0,0,0,0,0]),[3,3,3,3,3]);
+  }
+  console.log('PASS five rooms, 256 legacy corridor migrations, evidence, assignments and RNG');
+}
 function run(seed,path){
-  const rec={v:3,seed,moves:[]},s=F.replay(rec);
+  const rec={v:5,seed,moves:[]},s=F.replay(rec);
   function play(cmd){
     assert.ok(F.apply(s,cmd),[path,seed,s.day,cmd].join('/'));
     rec.moves.push(cmd);
@@ -25,7 +62,16 @@ function run(seed,path){
   let saved=false,free=false;
   while(!s.result){
     const d=s.day;
-    if(d<=10)play('tv');
+    if(d<=10){
+      assert.equal(F.known(s,d-1),false);
+      if(F.residents(s).length){
+        const i=s.queue.indexOf(F.residents(s)[0]),before=JSON.stringify(s);
+        assert.equal(F.apply(s,'inspect:'+i+':'+(d-1)),false);
+        assert.equal(JSON.stringify(s),before);
+      }
+      play('tv');
+      for(let j=0;j<10;j++)assert.equal(F.known(s,j),j<d);
+    }
     if(path==='signal'&&[1,4,7,8,11].includes(d)){
       play('plot:radio');
       assert.equal(F.apply(s,'plot:radio'),false);
