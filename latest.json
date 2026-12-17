@@ -1,25 +1,25 @@
 {
   "packageName": "app.modelhub",
   "version": "1.1.8",
-  "versionCode": 10111,
+  "versionCode": 10112,
   "signerSha256": "4d2e03687796019adbf5c152f7c753b2f9bb10d8c3bdb92d6fa0116d73cbff52",
-  "size": 749480333,
-  "sha256": "b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23",
-  "notes": "[下载灵搭 1.1.8 公测版（APK，约 715 MiB）](https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.8/modelhub.apk)\n\n适用于 ARM64 Android 7.0 及以上设备。建议使用 Wi-Fi 下载。\n\n- **1.1.7 公测版**可直接覆盖安装，也可以在「我的 → 设置 → 版本更新」检查新版。\n- **GitHub 版 1.1.6** 与新版签名不同，无法直接覆盖。请先保留旧版。卸载会删除本机数据，配置导出无法完整备份聊天记录和游戏存档。\n\n### 今晚，你会给谁开门？\n\n在「游戏」里找到《寻找伪鱼》，走进潮声公寓。13 个夜晚，15 位来客。透过猫眼听她们讲述来意，决定谁能留下。天亮后打开电视，学会新的查验方法，再沿走廊推门，找住客核对说法。错过的节目可以补看。\n\n每局的来客顺序和身份都会变化。看起来反常的人，也可能只是在害怕。\n\n### 还有这些变化\n\n- **商业街与图鉴**　开放第六地区「星钻秘境」和困难夜巡，战斗中可以手动释放大招。图鉴有了独立页面，从游戏厅左下角或抽卡页右下角都能进入。\n- **账号**　在「我的」里即可注册，邀请码选填。已注册用户也能补填邀请码。获分配专属文字模型后，可以在「AI 工作」里选用，原有的个人 API 配置会保留。\n- **AI 工作**　文字、生图、视频可分别选择服务。在当前对话跟踪创作进度，完成后可放大图片或全屏看视频。\n- **手机助手**　Full 授权按会话保存，任务中途修改即可生效。支付、发送、删除等敏感操作仍需确认。\n\n### 文件校验\n\nversionCode 10111  \nSHA256 b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23",
-  "tag": "v1.1.8",
+  "size": 751627683,
+  "sha256": "d8a1d59a9d6f2b252ad6999d7ef073652fea8bc599b88033017e82b86595822f",
+  "notes": "[下载灵搭 1.1.8（10112）公测版 APK，约 717 MiB](https://github.com/xuyuan985-star/model-hub/releases/download/1.1.8/modelhub.apk)\n\n**如果 1.1.7 或 1.1.8（10111）仍显示「已是最新」，请点上方链接下载，保留原应用直接覆盖安装。** 安装后在「我的 → 设置 → 版本更新」确认版本码为 10112。\n\n- 修复了镜像缓存导致的漏更新。新版会同时检查多条线路，比较版本号和版本码，选出可用的最新版本。\n- 奶蛙悄悄来到了抽卡、《寻找伪鱼》和电子斗蛐蛐。三个地方都能独立发现它。\n- 补齐商业街夜巡的七位敌人立绘、招式提示和稀有开包特效。\n\n适用于 ARM64 Android 7.0 及以上设备。GitHub 版 1.1.6 签名不同，无法直接覆盖，请保留原应用。卸载会删除本机聊天和游戏存档。\n\n### 文件校验\n\nversionCode 10112\n\nSHA256 d8a1d59a9d6f2b252ad6999d7ef073652fea8bc599b88033017e82b86595822f",
+  "tag": "1.1.8",
   "patches": [
     {
       "format": "ld-apk-v1",
-      "name": "delta-10110-0ffbac81c5af95f5-b5cbed32a8fd3149.ldp",
-      "size": 131701284,
-      "sha256": "e987a52485d10ba2a88a3e8362c145b985fec1fa512b01cf19af26d4e5d66f0b",
-      "fromVersion": "1.1.7",
-      "fromVersionCode": 10110,
-      "fromSize": 624494099,
-      "fromSha256": "0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5"
+      "name": "delta-10111-b5cbed32a8fd3149-d8a1d59a9d6f2b25.ldp",
+      "size": 3384867,
+      "sha256": "c4480305ef1227002583497ae4c0a5ec002aac31750f9a8d9f1cc130167ddd22",
+      "fromVersion": "1.1.8",
+      "fromVersionCode": 10111,
+      "fromSize": 749480333,
+      "fromSha256": "b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23"
     }
   ],
-  "publishedAt": "2026-12-17T02:27:16Z",
+  "publishedAt": "2026-12-17T03:36:52Z",
   "apkName": "modelhub.apk",
-  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.8/modelhub.apk"
+  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/1.1.8/modelhub.apk"
 }
