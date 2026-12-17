@@ -1,9 +1,9 @@
 # 生成 latest.json（仅发版时由 build-apk.sh 在 RELEASE=1 下调用）。
 # 用法：python tools/sync-latest.py <apk路径> <版本号> <仓库根>
-# 版本号、大小、sha256 都取自本次构建产物；发布说明沿用旧文件里同版本的内容，换版本时写占位，发版前补。
-import json, os, sys, datetime, zipfile
+# 仅在同一个包上沿用原有发布说明，以免同名版本沿用旧的下载地址及文件校验值。
+import json, os, sys, datetime
 from pathlib import Path
-from apk_delta import digest, generate, PUBLIC
+from apk_delta import digest, generate, identify, public_tag, PUBLIC, REPO
 
 apk, ver, root = sys.argv[1], sys.argv[2], sys.argv[3]
 path = os.path.join(root, 'latest.json')
@@ -15,7 +15,7 @@ if os.path.exists(path):
             old = json.load(f)
         if not isinstance(old, dict):
             old = {}
-        if old.get('version') == ver and old.get('notes'):
+        if old.get('version') == ver and old.get('notes') and old.get('sha256') == digest(Path(apk)):
             notes = old['notes']
     except Exception:
         pass
@@ -23,27 +23,20 @@ if os.path.exists(path):
 target = Path(apk)
 if target.name != 'modelhub.apk':
     raise SystemExit('Expected a public modelhub.apk')
-with zipfile.ZipFile(target) as signed:
-    if 'assets/trial.bin' in signed.namelist():
-        raise SystemExit('Refusing trial assets in public metadata')
 bases = [Path(s) for s in os.environ.get('APK_DELTA_BASE', '').split(os.pathsep) if s]
-doc = {
-    'version': ver,
-    'tag': 'v' + ver,
-    'apkName': 'modelhub.apk',
-    'apkUrl': 'https://github.com/xuyuan985-star/model-hub/releases/download/v%s/modelhub.apk' % ver,
-    'size': target.stat().st_size,
-    'sha256': digest(target),
-    'publishedAt': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-    'notes': notes,
-}
+tools = os.environ.get('ANDROID_BUILD_TOOLS')
 if bases:
-    doc = generate(bases, target, target.parent / 'delta', os.environ.get('ANDROID_BUILD_TOOLS'),
-                   notes=notes, channel=PUBLIC)
-    if doc['version'] != ver:
-        raise SystemExit('VERSION does not match the signed target')
-elif old.get('sha256') == doc['sha256'] and old.get('version') == ver and old.get('patches'):
-    doc = old
+    doc = generate(bases, target, target.parent / 'delta', tools, notes=notes, channel=PUBLIC)
+else:
+    doc = identify(target, tools)
+    tag = public_tag(doc['version'], doc['versionCode'])
+    doc.update(tag=tag, apkName='modelhub.apk', apkUrl=REPO + tag + '/modelhub.apk',
+               publishedAt=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+               notes=notes)
+    if old.get('sha256') == doc['sha256'] and old.get('tag') == tag and old.get('patches'):
+        doc['patches'] = old['patches']
+if doc['packageName'] != PUBLIC or doc['version'] != ver:
+    raise SystemExit('Expected a public APK matching VERSION')
 with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
     json.dump(doc, f, ensure_ascii=False, indent=2)
     f.write('\n')

@@ -35,7 +35,8 @@ VER="${VERSION:-1.0.0}"
 IFS=. read -r V1 V2 V3 <<< "$VER"
 VCODE=$(( ${V1:-1} * 10000 + ${V2:-0} * 100 + ${V3:-0} ))
 # 同 Windows 构建。之前的 1.1.7 测试包已用到 10109。
-if (( VCODE >= 10107 )); then VCODE=$((VCODE + 3)); fi
+if (( VCODE >= 10108 )); then VCODE=$((VCODE + 4))
+elif (( VCODE >= 10107 )); then VCODE=$((VCODE + 3)); fi
 echo "[版本] $VER (code $VCODE)"
 # 版本一致性提示：未发版时 latest.json 落后是正常的，只做提醒，不阻止构建
 if [ -f latest.json ]; then

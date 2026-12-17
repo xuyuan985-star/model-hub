@@ -134,45 +134,69 @@
     };
   }
 
-  /** 按用户所选线路偏好决定检查顺序：选「直连」时优先 GitHub API，默认「国内镜像」先查免梯实时镜像。 */
+  // Queue both origins in the first batch, even when the native HTTP pool is busy.
+  // A mirror returning the installed build cannot establish that no upgrade exists.
   function metaOrder() {
-    var pref = C.settings.updateMirror || 'auto';
-    if (pref === 'direct') return [{name:'GitHub 版本清单',url:RAW_LATEST},META_URLS[4],META_URLS[0],META_URLS[1],META_URLS[2],META_URLS[3]];
-    return META_URLS;
+    var raw = {name:'GitHub 版本清单', url:RAW_LATEST};
+    return C.settings.updateMirror === 'direct'
+      ? [raw, META_URLS[4]].concat(META_URLS.slice(0,4))
+      : [META_URLS[0], raw, META_URLS[4]].concat(META_URLS.slice(1,4));
   }
 
-  /** 检查最新版本：依次尝试国内 CDN 与 GitHub API，任一成功即返回。 */
+  function readMeta(item) {
+    var url = item.isApi ? item.url : item.url + '?t=' + Math.floor(Date.now() / 60000);
+    var headers = {Accept:item.isApi ? 'application/vnd.github+json' : 'application/json', 'User-Agent':'ModelHub-Android'};
+    var task = Promise.resolve().then(function () {
+      return C.net(url, {headers:headers, timeoutMs:7000});
+    }).then(function (r) {
+      if (!r || r.status !== 200) return null;
+      var j = JSON.parse(r.body);
+      if (!j || j.draft || j.prerelease || j.benchmarkOnly) return null;
+      var info = normalizeMeta(j, item.isApi, item.name);
+      if (!info || !/^\d{1,9}(\.\d{1,9}){1,3}$/.test(info.tag) ||
+          (info.rawTag !== info.tag && info.rawTag !== 'v'+info.tag) ||
+          !Number.isSafeInteger(info.versionCode) || info.versionCode < 1 || info.versionCode > 2147483647 ||
+          !info.apk || info.apk.url !== 'https://github.com/'+REPO+'/releases/download/'+info.rawTag+'/modelhub.apk' ||
+          !/^[a-f0-9]{64}$/.test(info.sha256)) return null;
+      if ((!item.isApi || info.apk.size != null) && (!Number.isSafeInteger(info.apk.size) ||
+          info.apk.size <= 0 || info.apk.size > 900*1048576)) return null;
+      var here = C.info || {}, order = cmp(info.tag,U.current());
+      if (order < 0 || (here.versionCode && info.versionCode < Number(here.versionCode)) ||
+          (order > 0 && info.versionCode === Number(here.versionCode))) return null;
+      if (info.signerSha256 && here.updateSigner && String(info.signerSha256).toLowerCase() !== here.updateSigner) return null;
+      return {info:info, official:!!item.isApi || item.url===RAW_LATEST};
+    }).catch(function () { return null; });
+    // Bound the whole check even if a queued native callback never arrives.
+    var timer;
+    var deadline = new Promise(function (resolve) { timer=setTimeout(function(){resolve(null);},8500); });
+    return Promise.race([task,deadline]).then(function (v) { clearTimeout(timer); return v; });
+  }
+
+  function chooseMeta(results) {
+    var valid = results.filter(Boolean);
+    if (!valid.length) throw Error('未能获取有效的更新信息，请稍后重试');
+    valid.sort(function(a,b){
+      return cmp(b.info.tag,a.info.tag) || b.info.versionCode-a.info.versionCode ||
+        Number(b.official)-Number(a.official);
+    });
+    var best=valid[0];
+    if (!best.info.newer && !best.official) throw Error('仅收到镜像缓存，暂时无法确认最新版');
+    // For identical releases prefer a matching manifest with a patch. Never
+    // graft mirror data onto a different build or digest from an origin.
+    var same=valid.find(function(row){
+      var x=row.info, y=best.info;
+      return x.tag===y.tag && x.versionCode===y.versionCode && x.sha256===y.sha256 &&
+        (!y.apk.size || x.apk.size===y.apk.size) && x.patches && x.patches.length;
+    });
+    return (same || best).info;
+  }
+
   U.check = function () {
     if (U.privateOnly) return Promise.resolve(null);
     if (U.checking) return U.promise;
     U.checking = true; U.error = null;
     restore();
-    var list = metaOrder(), idx = 0, lastErr = '检查更新失败';
-    function step() {
-      if (idx >= list.length) return Promise.reject(new Error(lastErr));
-      var item = list[idx++];
-      var hdr = item.isApi
-        ? { Accept: 'application/vnd.github+json', 'User-Agent': 'ModelHub-Android' }
-        : { Accept: 'application/json', 'User-Agent': 'ModelHub-Android' };
-      // 加时间戳参数绕开代理缓存
-      var u = item.isApi ? item.url : (item.url + '?t=' + Math.floor(Date.now() / 60000));
-      return C.net(u, { headers: hdr, timeoutMs: 10000 }).then(function (r) {
-        if (!r.status) { lastErr = r.error || '网络不通'; return step(); }
-        if (r.status === 404) { lastErr = '尚未发布版本信息'; return step(); }
-        if (r.status === 403 || r.status === 429) { lastErr = '请求过于频繁'; return step(); }
-        if (r.status >= 400) { lastErr = '服务器返回 ' + r.status; return step(); }
-        var j;
-        try { j = JSON.parse(r.body); } catch (e) { lastErr = '版本信息格式异常'; return step(); }
-        var info = normalizeMeta(j, item.isApi, item.name);
-        if (!info || !/^\d+(\.\d+){1,3}$/.test(info.tag) || !info.apk ||
-            !/^[a-f0-9]{64}$/.test(info.sha256) || info.apk.url!=='https://github.com/'+REPO+'/releases/download/'+info.rawTag+'/modelhub.apk') {
-          lastErr = '版本信息不完整'; return step();
-        }
-        if (cmp(info.tag,U.current())<0 && idx < list.length) return step();
-        return info;
-      });
-    }
-    U.promise = step().then(function (info) {
+    U.promise = Promise.all(metaOrder().map(readMeta)).then(chooseMeta).then(function (info) {
       U.lastAt = Date.now();
       U.error = null;
       if(U.latest&&U.latest.newer&&(cmp(U.latest.tag,info.tag)>0||

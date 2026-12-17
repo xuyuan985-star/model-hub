@@ -350,12 +350,12 @@
       var statusTag = Up.checking ? '<span class="tag">检查中…</span>'
         : Up.ready ? '<span class="tag good">已下载 '+esc(l.tag)+'</span>'
         : l && l.newer ? '<span class="tag zhu">有新版 ' + esc(l.tag) + '</span>'
-        : l ? '<span class="tag good">已是最新</span>' : '';
-      var h = '<div class="kv"><span>当前版本</span><span>' + esc(v) + (statusTag ? ' ' + statusTag : '') + '</span></div>' +
+        : l && !Up.error ? '<span class="tag good">已是最新</span>' : '';
+      var h = '<div class="kv"><span>当前版本</span><span>' + esc(v) + (C.info && C.info.versionCode ? ' (' + esc(String(C.info.versionCode)) + ')' : '') + (statusTag ? ' ' + statusTag : '') + '</span></div>' +
         '<div class="kv"><span>更新线路</span><span>' + esc(prefName) + (l && l.via ? ' · ' + esc(l.via) : '') + '</span></div>';
       h+='<p class="sp-note">发现匹配的增量包时自动下载，Wi-Fi 和移动网络均可用。下载完整包前会先确认。</p>';
       h += updateProgress(Up);
-      if (!Up.checking && !l && Up.error) h += '<p class="mut" style="margin-top:6px">' + esc(Up.error.message) + '</p>';
+      if (!Up.checking && Up.error && !(l && l.newer)) h += '<p class="mut" style="margin-top:6px">' + esc(Up.error.message) + '</p>';
       h += '<div class="btns">' +
         (l && l.newer
           ? downloadAction(Up)

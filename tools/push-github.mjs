@@ -14,7 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { checksum, deltaAssets } from './delta-assets.mjs';
+import { checksum, deltaAssets, publicTag } from './delta-assets.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -91,11 +91,18 @@ const RELEASE_NOTES = `### 模型行情 v1.1.6 · 星樱商业街全屏 2.5D 小
 
 async function main() {
   const ver = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
-  const tag = `v${ver}`;
   const apkPath = path.join(ROOT, 'dist', 'modelhub.apk');
   const hasApk = fs.existsSync(apkPath);
   const latestPath = path.join(ROOT, 'latest.json');
   const prepared = fs.existsSync(latestPath) ? JSON.parse(fs.readFileSync(latestPath, 'utf8')) : {};
+  const tag = publicTag(ver, prepared.versionCode);
+  const ready = hasApk && prepared.version === ver && prepared.tag === tag &&
+    prepared.packageName === 'app.modelhub' && Number.isSafeInteger(prepared.versionCode) &&
+    !prepared.benchmarkOnly && prepared.size === fs.statSync(apkPath).size &&
+    prepared.sha256 === await checksum(apkPath);
+  if (hasApk && ver === '1.1.8' && (!ready || prepared.versionCode !== 10112)) {
+    throw Error('请先生成 1.1.8（10112）公测清单，保留原 v1.1.8 发布文件');
+  }
   let patches = [];
   if (prepared.version === ver && prepared.patches?.length) {
     if (!hasApk) throw Error('增量发布缺少 dist/modelhub.apk');
@@ -103,11 +110,12 @@ async function main() {
       fs.statSync(apkPath).size, await checksum(apkPath));
     console.log(`公测增量资产已核验，共 ${patches.length} 份`);
   }
-  const releaseNotes = patches.length ? prepared.notes : RELEASE_NOTES;
+  const releaseNotes = ready || patches.length ? prepared.notes : RELEASE_NOTES;
+  const title = tag === '1.1.8' ? '灵搭 1.1.8（10112）· 更新检测修复与隐藏来客' : `模型行情 ${tag} · 星樱商业街整合版`;
 
   if (hasApk && DRY) {
     console.log('ℹ️ --dry：跳过 latest.json 改写，保持工作区原样（清单按当前工作区状态统计）');
-  } else if (hasApk && !patches.length) {
+  } else if (hasApk && !patches.length && !ready) {
     const sha256 = await checksum(apkPath);
     const latestDoc = {
       version: ver,
@@ -384,7 +392,7 @@ async function main() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: `模型行情 ${tag} · 星樱商业街整合版`,
+          name: title,
           body: releaseNotes,
           draft: false,
           prerelease: false,
@@ -398,7 +406,7 @@ async function main() {
           body: JSON.stringify({
             tag_name: tag,
             target_commitish: BRANCH,
-            name: `模型行情 ${tag} · 星樱商业街整合版`,
+            name: title,
             body: releaseNotes,
             draft: false,
             prerelease: false,

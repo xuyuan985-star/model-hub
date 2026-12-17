@@ -53,9 +53,9 @@ $AJAR = "$pfDir\android.jar"
 
 $VER = (Get-Content "$ROOT\VERSION" -Raw).Trim()
 $parts = $VER.Split('.')
-# 1.1.7 测试包已使用到 10109。后续版本保持同一偏移，1.1.7 → 10110、1.1.8 → 10111。
+# Reserve 10112 for the second public 1.1.8 build.
 $VCODE = ([int]$parts[0]) * 10000 + ([int]$parts[1]) * 100 + ([int]$parts[2])
-if ($VCODE -ge 10107) { $VCODE += 3 }
+if ($VCODE -ge 10108) { $VCODE += 4 } elseif ($VCODE -ge 10107) { $VCODE += 3 }
 # 真机装过更高版本码时，保留该设备的版本码并隔离输出。正常分发包始终使用 VERSION 换算值。
 if ($InstalledCode -lt 0) { throw "Invalid installed version code" }
 $deviceBuild = $InstalledCode -gt $VCODE

@@ -10,9 +10,14 @@ export async function checksum(file) {
   return hash.digest('hex');
 }
 
+export function publicTag(version, code) {
+  return version === '1.1.8' && code === 10112 ? version : 'v' + version;
+}
+
 export async function deltaAssets(folder, meta, version, apkSize, apkSha) {
   if (!meta?.patches?.length || meta.version !== version) return [];
-  if (meta.packageName !== 'app.modelhub' || meta.benchmarkOnly || meta.tag !== 'v' + version ||
+  const tag = publicTag(version, meta.versionCode);
+  if (meta.packageName !== 'app.modelhub' || meta.benchmarkOnly || meta.tag !== tag ||
       meta.apkName !== 'modelhub.apk' || meta.size !== apkSize || meta.sha256 !== apkSha ||
       !Array.isArray(meta.patches) || meta.patches.length > 12 || !Number.isSafeInteger(meta.versionCode)) {
     throw Error('增量清单与当前公测包不一致，请重新生成');

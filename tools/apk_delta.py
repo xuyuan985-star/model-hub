@@ -23,6 +23,12 @@ REPO = 'https://github.com/xuyuan985-star/model-hub/releases/download/'
 BLOCK = 1024 * 1024
 
 
+def public_tag(version, code):
+    # Retain v1.1.8 (10111). The legacy updater strips an optional v and then
+    # compares the rest of the tag verbatim with the APK version name.
+    return version if (version, code) == ('1.1.8', 10112) else 'v' + version
+
+
 def digest(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -145,7 +151,7 @@ def generate(bases, target, out, tools, *, benchmark=False, notes='', channel=No
     if channel and meta['packageName'] != channel:
         raise ValueError('Wrong release channel')
     public = meta['packageName'] == PUBLIC
-    tag = 'v' + meta['version']
+    tag = public_tag(meta['version'], meta['versionCode']) if public else 'v' + meta['version']
     meta.update(notes=notes, tag=tag, patches=[],
                 publishedAt=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if public:

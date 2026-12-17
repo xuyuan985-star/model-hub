@@ -1772,8 +1772,8 @@ def check_update_channels(browser):
             pg.click('#downloadYes')
             pg.evaluate("""() => {
               Core.settings.updateMirror='direct';window.wifi=false;
-              fixture={tag_name:'v1.1.9',body:'versionCode 10112',published_at:'2099-01-01T00:00:00Z',
-                assets:[{name:'different.apk'},{name:'modelhub.apk',digest:'sha256:'+'b'.repeat(64),
+              fixture={tag_name:'v1.1.9',body:'versionCode 10113',published_at:'2099-01-01T00:00:00Z',
+                assets:[{name:'different.apk'},{name:'modelhub.apk',size:613000000,digest:'sha256:'+'b'.repeat(64),
                 browser_download_url:'https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.9/modelhub.apk'}]};
               return Update.check();
             }""")
