@@ -30,7 +30,7 @@ def smoke():
             def call(method, path, code=200, **kw):
                 return expect(request(port, method, path, **kw), code)
             meta = call('GET', '/v1/capabilities')
-            assert meta == dict(service='lingda-account', api=1, termsVersion='account-v1')
+            assert meta == dict(service='lingda-account', api=1, termsVersion='account-v1', openRegistration=True)
             assert call('GET', '/health')['ok']
             creds = dict(account='moon-33', password=secrets.token_urlsafe(20))
             reg = dict(creds, nickname='月亮🌒', invite=vault.issue(), termsVersion='account-v1')
@@ -39,7 +39,8 @@ def smoke():
             assert register(termsVersion='test-terms-v1')['error']=='terms_required'
             assert register(account='abc')['error']=='invalid_account'
             assert register(invite=None)['error']=='invalid_invite'
-            assert register(password='short')['error']=='invalid_password'
+            for invalid in ('1'*5, ' '*6, 'x'*129):
+                assert register(password=invalid)['error']=='invalid_password'
             assert register(stats=True)['error']=='invalid_registration'
             with ThreadPoolExecutor(2) as pool:
                 raced = list(pool.map(lambda _: request(port, 'POST','/v1/register',data=reg), range(2)))
@@ -48,10 +49,44 @@ def smoke():
             signed = next(v for k,v in raced if k==200)
             a = signed['token']
             assert signed['nickname']==reg['nickname'] and 'stats' not in signed
+            assert signed['access']==dict(active=False,state='pending')
+            plain = {k:v for k,v in reg.items() if k!='invite'}
+            minimum = dict(account='plain1',password=f'{secrets.randbelow(1000000):06d}')
+            ordinary = call('POST','/v1/register',data={**plain,**minimum})
+            assert call('POST','/v1/session',data=minimum)['account']==minimum['account']
+            other = register(200,account='plain2',invite='',password='x'*128)
+            print('PASS password bounds, six-digit signup and re-login')
+            assert ordinary['access']==other['access']=={'active':False}
+            register(400,account='plain3',invite=45)
+            assert register(400,account='plain4',invite='bad')['error']=='invalid_invite'
+            assert register(400,account='plain5',invite='',model='free')['error']=='invalid_registration'
+            def redeem(tok, code, status):
+                return call('POST','/v1/session',status,token=tok,data={'redeemInvite':code})
+            one = vault.issue()
+            assert redeem(a, one, 409)['error']=='already_bound'
+            redeem('x'*43, one, 401)
+            with ThreadPoolExecutor(2) as pool:
+                responses=list(pool.map(lambda who: request(port,'POST','/v1/session',token=who['token'],
+                    data={'redeemInvite':one}),[ordinary,other]))
+            assert sorted(r[0] for r in responses)==[200,400]
+            assert sum(vault.current(x['token'])['access'].get('state')=='pending' for x in (ordinary,other))==1
+            mock = secrets.token_urlsafe(22)
+            vault.configure('https://example.invalid/v1','vendor/chat-model',mock,1)
+            direct = vault.current(a,True)['access']
+            assert direct['credential']==mock and direct['model']=='vendor/chat-model'
+            assert mock not in str(call('GET','/v1/session',token=a))
+            assert vault.current(a)['access']['binding']==direct['binding']
+            vault.configure('https://example.invalid/v1','next-model',secrets.token_urlsafe(24),1)
+            assert vault.current(a)['access']['binding']!=direct['binding']
+            assert mock.encode() not in path.read_bytes()
+            print('PASS open registration, optional invite, pending assignment, single-use binding, credential isolation, rotation')
             second = vault.issue()
             register(409,invite=second)
             b = register(200,account='other22',invite=second)['token']
             assert vault.users()['online']==0
+            with vault.connection() as db:
+                assert db.execute('SELECT count(*) FROM invite_access').fetchone()[0]==3
+                assert not db.execute("SELECT 1 FROM account_info WHERE terms_version IS NULL").fetchone()
             for url in ('/v1/cards','/v1/profile','/v1/stats','/v1/catalog','/admin','/v2/points','/v2/assigned'):
                 call('GET',url,404,token=a)
             def me(token, code=200):

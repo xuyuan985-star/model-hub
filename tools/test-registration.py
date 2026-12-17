@@ -30,18 +30,20 @@ def check(browser,vault,port,now,target,narrow):
         main=pg.locator('main[data-route=register]')
         assert pg.locator('#cardBackup,.registration-page [role=dialog],#app .registration-page').count()==0
         assert not pg.locator('[name=stats],.registration-page details,.registration-page p').count()
-        assert main.locator('input').evaluate_all("els=>els.map(x=>x.name)")==['account','nickname','password','invite','terms']
+        assert main.locator('input').evaluate_all("els=>els.map(x=>x.name)")==['nickname','account','password','invite','terms']
         assert not pg.is_checked('[name=terms]')
         assert main.evaluate('e=>e.parentElement===document.body && e.scrollWidth<=e.clientWidth && e.clientHeight===innerHeight')
         c.photo('01-narrow-dark' if narrow else '01-light')
         pg.tap('[data-register]')
-        assert pg.inner_text('#rg-err-account') and not c.calls
-        pg.fill('[name=account]',user['account'])
+        assert pg.inner_text('#rg-err-nickname') and not c.calls
         pg.fill('[name=nickname]','  ')
         pg.tap('[data-register]')
         assert pg.inner_text('#rg-err-nickname')
         pg.fill('[name=nickname]','林间风')
-        pg.fill('[name=password]','tiny')
+        pg.tap('[data-register]')
+        assert pg.inner_text('#rg-err-account')=='请输入账号' and not c.calls
+        pg.fill('[name=account]',user['account'])
+        pg.fill('[name=password]','x'*6)
         pg.tap('[data-register]')
         assert '12' in pg.inner_text('#rg-err-password') and not c.calls
         pg.fill('[name=password]',user['password'])

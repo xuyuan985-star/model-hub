@@ -30,7 +30,7 @@ public final class AccountEndpointTest {
         });
         try {
             JSONObject status = new JSONObject(client.run("status", "{}"));
-            if (!status.optBoolean("ok") || status.length() != 1) {
+            if (!status.optBoolean("ok") || !(status.opt("openRegistration") instanceof Boolean) || status.length() != 2) {
                 throw new AssertionError("Account service unavailable: " + status.optString("error"));
             }
             System.out.println("PASS approved APK origin, trusted HTTPS and AccountClient protocol check");

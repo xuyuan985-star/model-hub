@@ -67,3 +67,4 @@ remote/.dart_tool/
 /web/assets/duel/harbor.png
 /web/assets/duel/cues.js
 /tools/duel-samples/*.ogg
+invite-provider.json

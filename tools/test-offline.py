@@ -213,7 +213,7 @@ def check_public_account(browser, out=None):
             page.tap('[data-card-op=signUp]')
             active('register')
             assert page.locator('.registration-page input').evaluate_all(
-                'xs=>xs.map(x=>x.name)') == ['account','nickname','password','invite','terms']
+                'xs=>xs.map(x=>x.name)') == ['nickname','account','password','invite','terms']
             assert not page.is_checked('[name=terms]')
             assert page.locator('.registration-page input:enabled').count() == 0
             assert page.is_disabled('[data-register]')

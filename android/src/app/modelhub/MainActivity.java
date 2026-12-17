@@ -688,11 +688,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
         @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
 
+        @JavascriptInterface public void cancelAccountText() {
+            AccountClient client=accountClient;
+            if (client!=null) client.cancelText();
+        }
         @JavascriptInterface public boolean accountRequest(final int id, final String op, final String raw) {
             final AccountClient client = accountClient;
-            if (client == null || webDead || id <= 0 || raw == null || raw.length() > 2048 ||
-                    op == null || !op.matches("status|register|login|logout") ||
+            if (client == null || webDead || id <= 0 || raw == null ||
+                    raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText") ||
                     !accountBusy.compareAndSet(false,true)) return false;
+            if ("assignedText".equals(op)) client.prepareText();
             try {
                 pool.execute(() -> {
                     String result;

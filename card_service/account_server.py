@@ -1,6 +1,12 @@
-"""Invitation-only account API, bound only to loopback behind an HTTPS reverse proxy."""
+"""Public registration and authenticated account API, bound only to loopback behind an HTTPS reverse proxy."""
 import argparse
+import getpass
+import hashlib
+import json
 import logging
+import secrets
+import tempfile
+from urllib.parse import urlsplit
 import os
 from pathlib import Path
 import re
@@ -11,30 +17,115 @@ import threading
 from archive import Problem, decode
 from server import API, LocalServer, running
 from storage import Vault
+from features import invite_key
 
 PORT = 38119
 TERMS = 'account-v1'
-CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS)
+CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True)
+
+
+def provider_document(url, model, key, expires):
+    # Only the local operator sets the destination. Never take it from the app.
+    if not (type(url) is str and len(url) <= 384 and
+            re.fullmatch(r'https://[a-z0-9][a-z0-9.-]+[a-z0-9](?::[0-9]{1,5})?(?:/[a-zA-Z0-9_-]+)*', url)
+            and (urlsplit(url).port or 443) <= 65535 and urlsplit(url).port != 0
+            and type(model) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}', model)
+            and type(key) is str and re.fullmatch(r'[!-~]{12,1024}', key)
+            and type(expires) is int and expires > 0):
+        raise ValueError('Invalid provider')
+    return dict(base=url, model=model, key=key, expires=expires)
 
 
 class AccountVault(Vault):
     application_id = 0x4C444143  # LDAC, deliberately incompatible with the card lab
     account_pattern = re.compile(r'[a-z][a-z0-9_-]{3,23}')
     terms_version = TERMS
+    open_registration = True
+    password_min = 6
+
+    def init(self):
+        super().init()
+        with self.connection(write=True) as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS invite_access(
+                owner INTEGER PRIMARY KEY REFERENCES accounts(id),
+                binding TEXT NOT NULL UNIQUE, claimed INTEGER NOT NULL)''')
+
+    @property
+    def provider_file(self):
+        return Path(self.path).parent / 'invite-provider.json'
+
+    def configure(self, url, model, key, days):
+        if type(days) is not int or not 1 <= days <= 3650:
+            raise ValueError('Invalid expiry')
+        data = provider_document(url.rstrip('/'), model, key, int(self.clock()) + days*86400)
+        data['revision'] = secrets.token_hex(16)
+        path = self.provider_file
+        with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as out:
+            json.dump(data, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(out.name, path)
+
+    def _access(self, db, owner, direct):
+        row = db.execute('SELECT binding FROM invite_access WHERE owner=?', (owner,)).fetchone()
+        if not row:
+            return {'active': False}
+        now = int(self.clock())
+        path = self.provider_file
+        try:
+            if path.is_symlink() or (os.name != 'nt' and path.stat().st_mode & 0o077):
+                raise ValueError()
+            with path.open(encoding='utf8') as f:
+                data = json.loads(f.read(4096))
+            cfg = provider_document(data['base'], data['model'], data['key'], data['expires'])
+            if cfg['expires'] <= now:
+                return dict(active=False, state='expired')
+            revision = data['revision']
+            if type(revision) is not str or not re.fullmatch('[0-9a-f]{32}', revision):
+                raise ValueError()
+        except (ValueError, TypeError, KeyError, OSError):
+            return dict(active=False, state='pending')
+        binding = hashlib.sha256((row[0]+revision).encode('ascii')).hexdigest()[:32]
+        reply = dict(active=True, binding=binding, now=now, expires=min(now+86400,cfg['expires']),
+                     model=cfg['model'], host=urlsplit(cfg['base']).hostname)
+        if direct:
+            reply.update(base=cfg['base'], credential=cfg['key'])
+        return reply
+
+    def _bind(self, db, owner, now):
+        db.execute('INSERT INTO invite_access VALUES(?,?,?)', (owner, secrets.token_hex(16), now))
+
+    def _registered(self, db, owner, account, code, now):
+        if code is not None:
+            self._bind(db, owner, now)
+        return self._session(db, owner, account)
+
+    def redeem(self, token, code):
+        digest = invite_key(code)
+        with self.connection(write=True) as db:
+            owner = self.owner(db, token)
+            if db.execute('SELECT 1 FROM invite_access WHERE owner=?', (owner,)).fetchone():
+                raise Problem(409, 'already_bound')
+            now = int(self.clock())
+            self._consume_invite(db, digest, now)
+            self._bind(db, owner, now)
+        return self.current(token)
 
     def _session(self, db, owner, account):
         result = super()._session(db, owner, account)
         del result['stats']
+        result['access'] = self._access(db, owner, False)
         return result
 
-    def current(self, token):
+    def current(self, token, direct=False):
         with self.connection() as db:
             owner = self.owner(db, token)
             row = db.execute('''SELECT a.name, i.nickname, s.expires
                 FROM accounts a JOIN account_info i ON i.owner=a.id
                 JOIN sessions s ON s.owner=a.id WHERE a.id=? AND s.key=?''',
                 (owner, self.key(token))).fetchone()
-            return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'])
+            return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'],
+                        access=self._access(db, owner, direct))
 
 
 class AccountAPI(API):
@@ -56,7 +147,13 @@ class AccountAPI(API):
         if key in (('POST', '/v1/register'), ('POST', '/v1/session')):
             raw = self.body(2048)
             if auth:
-                raise Problem(400, 'unexpected_authorization')
+                if self.path != '/v1/session' or len(auth) != 1 or not auth[0].startswith('Bearer '):
+                    raise Problem(400, 'unexpected_authorization')
+                self.server.limit('redeem', 30)
+                params = decode(raw)
+                if type(params) is not dict or set(params) != {'redeemInvite'}:
+                    raise Problem(400, 'invalid_registration')
+                return vault.redeem(auth[0][7:], params['redeemInvite'])
             params = decode(raw)
             if self.path == '/v1/register':
                 self.server.limit('register', 24)
@@ -74,7 +171,7 @@ class AccountAPI(API):
             if len(auth) != 1 or not auth[0].startswith('Bearer '):
                 raise Problem(401, 'session_expired')
             token = auth[0][7:]
-            return vault.current(token) if self.command == 'GET' else vault.logout(token)
+            return vault.current(token, direct=self.headers.get('X-Lingda-Direct') == '1') if self.command == 'GET' else vault.logout(token)
         raise Problem(404, 'not_found')
 
 
@@ -91,7 +188,11 @@ def main():
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('init')
     commands.add_parser('invite').add_argument('--minutes', type=int, default=15)
-    for name in ('enable', 'disable', 'revoke'):
+    provider = commands.add_parser('provider')
+    provider.add_argument('--base', required=True)
+    provider.add_argument('--model', required=True)
+    provider.add_argument('--days', required=True, type=int)
+    for name in ('enable', 'disable', 'revoke', 'unbind'):
         commands.add_parser(name).add_argument('account')
     commands.add_parser('serve').add_argument('--port', type=int, default=PORT)
     args = parser.parse_args()
@@ -103,6 +204,20 @@ def main():
         print('Account database ready')
     elif args.action == 'invite':
         print(vault.issue(args.minutes*60))
+    elif args.action == 'provider':
+        if not sys.stdin.isatty():
+            parser.error('Use a private interactive terminal for the provider key')
+        try:
+            vault.configure(args.base, args.model, getpass.getpass('Model-restricted upstream key: '), args.days)
+        except ValueError:
+            parser.error('Invalid provider settings')
+        print('Updated invite provider')
+    elif args.action == 'unbind':
+        with vault.connection(write=True) as db:
+            if not db.execute('DELETE FROM invite_access WHERE owner=(SELECT id FROM accounts WHERE name=?)',
+                              (args.account,)).rowcount:
+                raise Problem(404, 'no_binding')
+        print('Removed assignment. Also revoke any previously distributed key at its provider.')
     elif args.action == 'revoke':
         vault.revoke(args.account)
         print('All sessions revoked')

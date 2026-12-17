@@ -1,5 +1,7 @@
 """Chromium -> real AccountClient on JVM -> HTTPS -> real SQLite. No device state or live origin."""
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading
 import contextlib
 import json
 import os
@@ -38,7 +40,7 @@ def driver(cp, work, port, cert=None):
             line = process.stdout.readline()
             assert line, 'JVM ended before returning a response'
             value=json.loads(line)
-            assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly'})
+            assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text'})
             return value
         try:
             yield invoke
@@ -47,7 +49,34 @@ def driver(cp, work, port, cert=None):
             assert process.wait(timeout=8)==0
 
 
-def check_form(browser, serve, client, vault, out):
+@contextlib.contextmanager
+def upstream(vault,tls):
+    calls=[]
+    secret=secrets.token_urlsafe(32)
+    class Local(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_POST(self):
+            req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            calls.append((self.path,self.headers.get('Authorization')=='Bearer '+secret,req))
+            body=json.dumps({'choices':[{'message':{'role':'assistant','content':'TEST_LOCK_OK'}}]}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(('127.0.0.1',0),Local) as http:
+        http.socket=tls.wrap_socket(http.socket,server_side=True)
+        threading.Thread(target=http.serve_forever,daemon=True).start()
+        try:
+            url='https://127.0.0.1:'+str(http.server_port)+'/v1'
+            vault.configure(url,'sample/locked-1',secret,1)
+            yield calls,secret,url
+        finally:
+            http.shutdown()
+
+
+def check_form(browser, serve, client, vault, out,tls):
     page = browser.new_page(viewport=dict(width=360,height=760),is_mobile=True,has_touch=True)
     page.set_default_timeout(8000)
     errors=[]
@@ -73,16 +102,35 @@ def check_form(browser, serve, client, vault, out):
     page.tap('#mineAccount')
     page.wait_for_selector('.rg-login input[name=account]:enabled')
     if out: page.screenshot(path=out/'login.png')
+    assert page.inner_text('[data-card-op=signUp]')=='注册账号'
     page.tap('[data-card-op=signUp]')
+    assert not page.evaluate('document.querySelector("#rg-invite").required')
+    assert page.locator('.rg-control label').all_text_contents()==['账号昵称','账号','账号密码','邀请码（选填）']
+    assert not page.locator('.rg-fields small,.rg-help,#rg-name-tip').count()
     page.tap('[data-rg-terms]')
     assert 'account-v1' in page.inner_text('article') and '不会开启' in page.inner_text('article')
     assert page.evaluate('__onBack()')
     if out: page.screenshot(path=out/'register.png')
     who='sample77'
-    password=secrets.token_urlsafe(18)
-    invite=vault.issue()
-    for field,value in dict(account=who,nickname='小满 <雨>',password=password,invite=invite).items():
-        page.fill('.registration-page [name='+field+']',value)
+    password=f'{secrets.randbelow(1000000):06d}'
+    invite=''
+    page.tap('[data-register]')
+    assert page.locator('#rg-nickname:focus').count() and page.inner_text('#rg-err-nickname')
+    page.fill('#rg-nickname','小满 <雨>')
+    page.keyboard.press('Enter')
+    assert page.locator('#rg-account:focus').count()
+    page.tap('[data-register]')
+    assert page.inner_text('#rg-err-account')=='请输入账号'
+    page.fill('#rg-account',who)
+    page.keyboard.press('Enter')
+    assert page.locator('#rg-password:focus').count()
+    page.fill('#rg-password',password[:5])
+    page.tap('[data-register]')
+    assert '6 至 128' in page.inner_text('#rg-err-password') and page.evaluate('ops.join()')=='status'
+    page.fill('#rg-password',password)
+    page.keyboard.press('Enter')
+    assert page.locator('#rg-invite:focus').count()
+    print('PASS nickname first, account label, no help text, keyboard order and five-digit rejection')
     page.tap('[data-register]')
     assert '同意' in page.inner_text('#rg-err-terms') and page.evaluate('ops.join()')=='status'
     page.check('[name=terms]')
@@ -94,6 +142,12 @@ def check_form(browser, serve, client, vault, out):
     assert not page.locator('main [name=invite]').count() and not page.input_value('main [name=password]')
     if out: page.screenshot(path=out/'signed-in.png')
     assert client('restart')['account']==who
+    assert page.is_visible('[data-redeem]')
+    invite=vault.issue()
+    page.fill('#rg-code',invite)
+    page.tap('[data-redeem] button')
+    page.wait_for_selector('[data-redeem]',state='hidden')
+    assert '等待' in page.inner_text('.rg-access') and not page.input_value('#rg-code')
     page.tap('[data-rg-back]')
     assert page.inner_text('#mineAccount')=='我的账号'
     page.tap('#mineAccount')
@@ -106,6 +160,55 @@ def check_form(browser, serve, client, vault, out):
     page.tap('main form .rg-submit')
     page.wait_for_selector('.rg-status[data-error]')
     assert '不正确' in page.inner_text('.rg-status')
+    page.fill('main [name=password]',password)
+    page.tap('main form .rg-submit')
+    page.wait_for_selector('.rg-profile:visible')
+    # Register a second account with a live invitation against a disposable HTTPS upstream.
+    page.tap('[data-logout]')
+    page.wait_for_selector('.rg-login input[name=account]:enabled')
+    with upstream(vault,tls) as (calls,secret,url):
+        page.tap('[data-card-op=signUp]')
+        for field,value in dict(account='second77',nickname='绑定测试',password=secrets.token_urlsafe(20),invite=vault.issue()).items():
+            page.fill('.registration-page [name='+field+']',value)
+        page.check('[name=terms]')
+        page.tap('[data-register]')
+        page.wait_for_selector('.rg-profile:visible')
+        assert '已锁定' in page.inner_text('.rg-access') and not page.is_visible('[data-redeem]')
+        if out:page.screenshot(path=out/'registered-bound.png')
+        info=client('restart')
+        assert info['access']['models']=={'text':'sample/locked-1'}
+        assert secret not in str(info) and url not in str(info) and not calls
+        page.tap('[data-rg-back]')
+        page.tap('[data-tab=chat]')
+        page.tap('.ch-ttl')
+        page.wait_for_selector('[data-chpick=assigned]')
+        assert '已锁定' in page.inner_text('[data-account-models]')
+        assert not page.locator('[data-account-models] input').count()
+        if out:
+            page.wait_for_timeout(500)
+            page.screenshot(path=out/'locked-model.png')
+        page.tap('[data-chpick=assigned]')
+        page.fill('.ch-input textarea','hello from test')
+        page.tap('.ch-action')
+        page.wait_for_function('document.body.innerText.includes("TEST_LOCK_OK")')
+        assert calls==[('/v1/chat/completions',True,dict(model='sample/locked-1',messages=[dict(role='user',content='hello from test')],stream=False))]
+        probe=dict(binding=info['access']['binding'],kind='text',requestId=secrets.token_hex(16),
+                   model='unauthorized',messages=calls[0][2]['messages'],tool='')
+        assert client('assignedText',json.dumps(probe))['error']=='assignment_expired'
+        probe['model']='sample/locked-1'
+        vault.configure(url,'rotated',secrets.token_urlsafe(32),1)
+        assert client('assignedText',json.dumps(probe))['error']=='assignment_expired' and len(calls)==1
+        assert secret not in page.content()+page.evaluate('JSON.stringify([localStorage,sessionStorage,requests])')
+        assert not errors,errors
+        assert page.evaluate('__onBack()')
+        page.tap('[data-tab=mine]')
+        page.tap('#mineAccount')
+        page.tap('[data-logout]')
+        page.wait_for_selector('.rg-login input[name=account]:enabled')
+        assert page.evaluate('!AccountRoutes.active() && !AccountRoutes.capture()')
+        assert client('assignedText',json.dumps(probe))['error']=='session_expired'
+        print('PASS signup auto-sync, isolated locked chat, forged model, rotation, logout, no credential in WebView')
+    page.fill('main [name=account]',who)
     page.fill('main [name=password]',password)
     page.tap('main form .rg-submit')
     page.wait_for_selector('.rg-profile:visible')
@@ -152,7 +255,7 @@ def test(args,work,serve):
         browser = pw.chromium.launch()
         with running_accounts(vault,tls=tls) as port:
             client=stack.enter_context(driver(cp,work,port,cert))
-            page,who,password=check_form(browser,serve,client,vault,args.out)
+            page,who,password=check_form(browser,serve,client,vault,args.out,tls)
             page.fill('main [name=account]',who)
             page.fill('main [name=password]',password)
             page.tap('main form .rg-submit')

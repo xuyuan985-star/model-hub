@@ -1439,12 +1439,12 @@
     if (pick) {
       var v = pick.getAttribute('data-chpick');
       var pv = pick.getAttribute('data-chpv');
-      if (v==='assignedRefresh'&&assigned) { assigned.refresh($('[data-account-models]',subEl));return; }
-      if (v==='assignedOwn'&&assigned) { if(!busy){usePersonal();hideSub();render();}return; }
+      if (v==='assignedRefresh'&&assigned) { assigned.refresh(pick.closest('[data-account-models]'));return; }
+      if (v==='assignedOwn'&&assigned) { if(!busy){usePersonal();if(settingsOpen)hideSettings();hideSub();render();}return; }
       if (v==='assigned'&&assigned) {
         if(busy||drafts.has(cur()))return toast('请先结束当前任务或移除待发送的图片');
         if(!assigned.pick(pv))return toast('分配已变化，请刷新模型列表');
-        endCall();cancelVoiceInput();hideSub();render();inputEl.focus();return;
+        endCall();cancelVoiceInput();if(settingsOpen)hideSettings();hideSub();render();inputEl.focus();return;
       }
       if (v === 'model' && pv != null) {
         if(!setModel(pv))return;
@@ -3163,6 +3163,7 @@
       return '<button type="button" class="wk-option'+(selected?' selected':'')+'" data-chpick="service" data-chpv="'+esc(a.id)+'"><span>'+esc(a.label)+'<small>'+esc(a.base)+' · '+esc(a.model||'待选模型')+'</small></span>'+(selected?'✓':'›')+'</button>';
     }).join('');
     var textForm=coach.hint('api','API 是连接模型的接口。选服务商，填它提供的地址和密钥（Key），保存后选模型。密钥只填在这里，调用可能计费。')+
+      (assigned&&assigned.liveAccount?assigned.slot():'')+
       (standalones?'<h3>独立接口</h3><div class="wk-card">'+standalones+'</div>':'')+
       (accounts ? '<h3>已保存的额度账号</h3><div class="wk-card">' + accounts + '</div>' : '') +
       '<h3>云端接口</h3><div class="wk-card wk-form"><label>服务商<select id="chProvider">' +
@@ -3179,6 +3180,7 @@
     panel('API 设置',services.html(textForm));
     services.mount(pageEl);
     if(trial)return;
+    if(assigned&&assigned.liveAccount)assigned.refresh($('[data-account-models]',pageEl));
     var sel = $('#chProvider', pageEl), base = $('#chBase', pageEl), key = $('#chKey', pageEl), model = $('#chModel', pageEl);
     var drafts = Object.create(null), current = sel.value = preset(cfg.provider).id;
     base.value = baseUrl(); model.value = cfg.model;

@@ -3,7 +3,8 @@
 (function (w) {
   'use strict';
   var N=w.CardSaveNative;
-  if(!N||!N.assignedAvailable||!N.assignedAvailable())return;
+  var auth=w.RegistrationPage, liveAccount=!!(auth && auth.configured && auth.configured());
+  if(!liveAccount && (!N||!N.assignedAvailable||!N.assignedAvailable()))return;
   var esc=w.Core.esc, labels={text:'对话',image:'生图',video:'视频'};
   var session=null, assignment=null, selected='', invalid=false, timer, choiceTurn=0, fetchSeq=0;
   var outstanding=new Set(), textCall=null, notify=function(){};
@@ -57,18 +58,27 @@
     if(!session)return '';
     return '<div data-account-models><div class="wk-line"><b>账号专属</b><small>读取中…</small></div></div>';
   }
+  function sync(result){
+    if(!liveAccount)return;
+    if(!result){reset();return;}
+    if (!session || session.name!==result.account){
+      connect(auth.direct,result.expiresAt,reset);
+      session.name=result.account;
+    }
+    if(assignment&&assignment.binding!==(result.access||{}).binding)invalidate();
+  }
   function paint(slot,error){
     if(!slot||!slot.isConnected)return;
     var ready=valid();
     var html='<div class="wk-line"><b>账号专属</b><button class="wk-link" data-chpick="assignedRefresh">刷新</button></div>';
     if(error)html+='<p role="status" class="wk-hint">'+esc(error)+'</p>';
-    else if(!ready)html+='<p class="wk-hint">当前账号没有可用分配</p>';
+    else if(!ready)html+='<p class="wk-hint">'+(session&&session.state==='pending'?'邀请码已绑定，等待配置':session&&session.state==='expired'?'专属接口已到期':'当前账号没有可用分配')+'</p>';
     else Object.keys(labels).forEach(function(kind){
       var name=assignment.models[kind],on=selected===kind;
       if(!name)return;
       html+='<button type="button" data-chpick="assigned" data-chpv="'+kind+'" aria-pressed="'+on+
         '" class="wk-option'+(on?' selected':'')+'"><span>'+esc(name)+'<small>'+labels[kind]+
-        ' · 仅本次登录</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
+        (liveAccount?' · 已锁定 · '+esc(assignment.host):' · 仅本次登录')+'</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
     });
     if(active())html+='<button class="wk-link" data-chpick="assignedOwn">切回我的设置</button>';
     slot.innerHTML=html;
@@ -81,15 +91,20 @@
     try{
       var t=performance.now(),wall=Date.now(),r=await run('assignedList');
       if(owner!==session||seq!==fetchSeq)return;
-      if(!r.active){invalidate();paint(slot);return;}
+      owner.state=r.state;
+      if(!r.active){
+        invalidate();
+        if(liveAccount&&!r.state&&!active()){slot.remove();return;}
+        paint(slot);return;
+      }
       var span=(Math.min(r.expires,owner.expires)-r.now)*1000;
       if(!/^[a-f0-9]{32}$/.test(r.binding)||!(span>0&&span<=86400000)||!r.models||
           !Object.keys(r.models).length||Object.keys(r.models).some(function(k){
-            return !Object.prototype.hasOwnProperty.call(labels,k)||!/^[a-zA-Z0-9_.-]{1,100}$/.test(r.models[k]);
+            return !Object.prototype.hasOwnProperty.call(labels,k)||!(liveAccount?/^[a-zA-Z0-9][a-zA-Z0-9_.\/:-]{0,127}$/:/^[a-zA-Z0-9_.-]{1,100}$/).test(r.models[k]);
           }))throw Error();
       if(assignment&&assignment.binding!==r.binding)invalidate();
       clearTimeout(timer);
-      assignment={binding:r.binding,models:r.models,until:wall+span,tick:t+span};
+      assignment={binding:r.binding,models:r.models,host:r.host||'',until:wall+span,tick:t+span};
       timer=setTimeout(function(){invalidate();paint(slot,changed);},Math.max(0,span-(performance.now()-t)));
       paint(slot);
     }catch(e){
@@ -172,7 +187,9 @@
     },function(e){done({error:e.message||failed,terminal:!p.id});});
     return call.cancel;
   }
+  if(liveAccount && auth.saved())connect(auth.direct,Number.MAX_SAFE_INTEGER,reset);
   w.AccountRoutes={connect:connect,reset:reset,slot:slot,refresh:refresh,pick:pick,own:own,
+    sync:sync,liveAccount:liveAccount,
     active:active,label:label,route:route,capture:capture,same:same,remember:remember,converse:converse,
     media:media,stop:function(){if(textCall&&textCall.cancel)textCall.cancel();},watch:function(f){notify=f;}};
 })(window);
