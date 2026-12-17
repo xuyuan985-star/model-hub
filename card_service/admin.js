@@ -44,7 +44,8 @@ async function request(action,data={}){
 
 function draw(d){
   state=d;
-  $('#environment').textContent=d.demo?'本机演示':d.manage?'本机管理':d.grants?'积分管理':d.bindings?'直连管理':'本机只读';
+  $('#environment').textContent=d.accounts?'账号服务 · 只读':d.demo?'本机演示':d.manage?'本机管理':d.grants?'积分管理':d.bindings?'直连管理':'本机只读';
+  $('#autoRefresh').hidden=d.basic;
   $('#asOf').textContent=date(d.asOf,true)+' 更新';
   $('#logout').hidden=d.basic;
   $('#invite').hidden=!d.manage;
@@ -78,7 +79,7 @@ function draw(d){
     if(u.lastActive!=null){
       cell('在线','active','最近活跃').append(node('small',date(u.lastActive,true)));
     }else{
-      cell(u.status==='not_opted_in'?'未统计':'暂无记录','muted','最近活跃');
+      cell(u.status==='not_opted_in'?'未统计':'离线','muted','最近活跃');
     }
     if(d.manage||d.grants||d.bindings)cell().append(d.manage?button('管理',()=>manage(u),'manage'):
       d.grants?button('积分',()=>ledger(u),'manage'):button('直连',()=>bindings(u),'manage'));
@@ -105,7 +106,10 @@ async function load(page=state.page,term=query){
     if(id!==currentRequest)return;
     query=term;draw(d);tell($('#notice'),'');
   }catch(e){
-    if(id===currentRequest)tell($('#notice'),e.message+'。上次数据可能已过期。');
+    if(id===currentRequest){
+      $('#asOf').textContent=date(state.asOf,true)+' · 刷新失败';
+      tell($('#notice'),e.message+'。上次数据可能已过期。');
+    }
   }finally{
     if(id===currentRequest){busy=false;$('#directory').removeAttribute('aria-busy');}
   }
@@ -318,9 +322,14 @@ search.onkeydown=e=>{
   if(e.key==='Enter'&&!e.isComposing){clearTimeout(timer);load(1,search.value.trim());}
 };
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+function refreshVisible(){
+  if(!document.hidden&&!busy&&!dialog.open&&query===search.value.trim()&&Date.now()-lastRefresh>1000)load();
+}
+if(!initial.basic){
+  const updates=setInterval(refreshVisible,15000);
+  document.addEventListener('visibilitychange',refreshVisible);
+  window.addEventListener('pagehide',()=>{clearInterval(updates);document.removeEventListener('visibilitychange',refreshVisible);});
+}
 window.addEventListener('pagehide',()=>{document.body.replaceChildren();});
-document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&!initial.basic&&!busy&&!dialog.open&&Date.now()-lastRefresh>10000)load();
-});
 setTimeout(signOut,initial.expiresIn*1000);
 draw(initial);

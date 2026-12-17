@@ -17,7 +17,7 @@ import threading
 from archive import Problem, decode
 from server import API, LocalServer, running
 from storage import Vault
-from features import invite_key
+from features import consent_state, invite_key
 
 PORT = 38119
 TERMS = 'account-v1'
@@ -38,6 +38,7 @@ def provider_document(url, model, key, expires):
 
 class AccountVault(Vault):
     application_id = 0x4C444143  # LDAC, deliberately incompatible with the card lab
+    account_console = True
     account_pattern = re.compile(r'[a-z][a-z0-9_-]{3,23}')
     terms_version = TERMS
     open_registration = True
@@ -54,10 +55,12 @@ class AccountVault(Vault):
     def provider_file(self):
         return Path(self.path).parent / 'invite-provider.json'
 
-    def configure(self, url, model, key, days):
-        if type(days) is not int or not 1 <= days <= 3650:
+    def configure(self, url, model, key, days, *, phone_tools=False, news_translation=True):
+        if (type(days) is not int or not 1 <= days <= 3650 or
+                type(phone_tools) is not bool or type(news_translation) is not bool):
             raise ValueError('Invalid expiry')
         data = provider_document(url.rstrip('/'), model, key, int(self.clock()) + days*86400)
+        data.update(phoneTools=phone_tools, newsTranslation=news_translation)
         data['revision'] = secrets.token_hex(16)
         path = self.provider_file
         with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as out:
@@ -78,6 +81,9 @@ class AccountVault(Vault):
             with path.open(encoding='utf8') as f:
                 data = json.loads(f.read(4096))
             cfg = provider_document(data['base'], data['model'], data['key'], data['expires'])
+            phone, news = data.get('phoneTools', False), data.get('newsTranslation', True)
+            if type(phone) is not bool or type(news) is not bool:
+                raise ValueError()
             if cfg['expires'] <= now:
                 return dict(active=False, state='expired')
             revision = data['revision']
@@ -87,7 +93,8 @@ class AccountVault(Vault):
             return dict(active=False, state='pending')
         binding = hashlib.sha256((row[0]+revision).encode('ascii')).hexdigest()[:32]
         reply = dict(active=True, binding=binding, now=now, expires=min(now+86400,cfg['expires']),
-                     model=cfg['model'], host=urlsplit(cfg['base']).hostname)
+                     model=cfg['model'], host=urlsplit(cfg['base']).hostname,
+                     phoneTools=phone, newsTranslation=news)
         if direct:
             reply.update(base=cfg['base'], credential=cfg['key'])
         return reply
@@ -113,7 +120,6 @@ class AccountVault(Vault):
 
     def _session(self, db, owner, account):
         result = super()._session(db, owner, account)
-        del result['stats']
         result['access'] = self._access(db, owner, False)
         return result
 
@@ -125,6 +131,7 @@ class AccountVault(Vault):
                 JOIN sessions s ON s.owner=a.id WHERE a.id=? AND s.key=?''',
                 (owner, self.key(token))).fetchone()
             return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'],
+                        stats=consent_state(db, owner, self.key(token)),
                         access=self._access(db, owner, direct))
 
 
@@ -167,10 +174,28 @@ class AccountAPI(API):
                 if exc.code in ('session_expired', 'invalid_login_format'):
                     raise Problem(401, 'invalid_login') from None
                 raise
-        if key in (('GET','/v1/session'), ('DELETE','/v1/session')):
+        if key in (('GET','/v1/session'), ('DELETE','/v1/session'),
+                   ('GET','/v1/stats'), ('PUT','/v1/stats'), ('DELETE','/v1/stats'),
+                   ('POST','/v1/heartbeat')):
+            # Consume the small request even on a rejected session so a connection
+            # close cannot replace the HTTP error with a transport reset.
+            raw = self.body(256) if self.command in ('PUT', 'POST') else None
             if len(auth) != 1 or not auth[0].startswith('Bearer '):
                 raise Problem(401, 'session_expired')
             token = auth[0][7:]
+            if self.path == '/v1/heartbeat':
+                # Independent of login/registration limits. Only an already joined session
+                # can update its own timestamp, with the current server-issued revision.
+                self.server.limit('heartbeat', 2400)
+                return vault.stats(token, 'pulse', decode(raw))
+            if self.path == '/v1/stats':
+                if self.command == 'PUT':
+                    self.server.limit('join', 120)
+                    return vault.stats(token, 'join', decode(raw))
+                if self.headers.get_all('Content-Length', ['0']) != ['0']:
+                    self.body(256)
+                    raise Problem(400, 'unexpected_body')
+                return vault.stats(token, 'withdraw' if self.command == 'DELETE' else 'read')
             return vault.current(token, direct=self.headers.get('X-Lingda-Direct') == '1') if self.command == 'GET' else vault.logout(token)
         raise Problem(404, 'not_found')
 
@@ -192,6 +217,9 @@ def main():
     provider.add_argument('--base', required=True)
     provider.add_argument('--model', required=True)
     provider.add_argument('--days', required=True, type=int)
+    provider.add_argument('--phone-tools', action='store_true',
+                          help='Allow foreground phone tools for a tool-capable chat model')
+    provider.add_argument('--no-news-translation', action='store_true')
     for name in ('enable', 'disable', 'revoke', 'unbind'):
         commands.add_parser(name).add_argument('account')
     commands.add_parser('serve').add_argument('--port', type=int, default=PORT)
@@ -208,7 +236,8 @@ def main():
         if not sys.stdin.isatty():
             parser.error('Use a private interactive terminal for the provider key')
         try:
-            vault.configure(args.base, args.model, getpass.getpass('Model-restricted upstream key: '), args.days)
+            vault.configure(args.base, args.model, getpass.getpass('Model-restricted upstream key: '), args.days,
+                            phone_tools=args.phone_tools, news_translation=not args.no_news_translation)
         except ValueError:
             parser.error('Invalid provider settings')
         print('Updated invite provider')

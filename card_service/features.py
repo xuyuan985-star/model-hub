@@ -88,7 +88,7 @@ def cleanup(db, now):
     db.execute('DELETE FROM reminders WHERE expires<=?', (now,))
     db.execute('DELETE FROM sessions WHERE expires<=?', (now,))
     db.execute('DELETE FROM invites WHERE expires<=?', (now,))
-    db.execute('UPDATE stats_sessions SET seen=NULL WHERE seen<=? OR seen>?', (now-WINDOW, now))
+    db.execute('UPDATE stats_sessions SET seen=NULL WHERE seen<? OR seen>?', (now-WINDOW, now))
     db.execute('DELETE FROM admin_audit WHERE at<=?', (now-AUDIT_DAYS*86400,))
     db.execute('DELETE FROM operator_changes WHERE at<=?', (now-AUDIT_DAYS*86400,))
 
@@ -175,6 +175,24 @@ class Features:
             db.execute('DELETE FROM admin_audit WHERE at<=?', (now-AUDIT_DAYS*86400,))
             db.execute('INSERT INTO admin_audit VALUES(?,?,?)', (now, action, status))
 
+    @staticmethod
+    def _presence(db, now):
+        # Count one owner even with several active sessions. Use the same snapshot
+        # for the web dashboard, the aggregate-only CLI and the paginated rows.
+        active = '''WITH active AS (
+            SELECT s.owner,MAX(p.seen) AS seen FROM stats_sessions p
+            JOIN sessions s ON s.key=p.key JOIN account_info i ON s.owner=i.owner
+            WHERE s.expires>? AND p.seen>=? AND p.seen<=? AND p.epoch=i.epoch
+                AND i.stats_version=? AND i.enabled=1
+            GROUP BY s.owner) '''
+        args = (now, now-WINDOW, now, STATS_VERSION)
+        return active, args, db.execute(active + 'SELECT count(*) FROM active', args).fetchone()[0]
+
+    def online_count(self):
+        with self.connection() as db:
+            now = int(self.clock())
+            return dict(asOf=now, online=self._presence(db, now)[2], window=WINDOW)
+
     def users(self, page=1, limit=20, *, search='', dashboard=False):
         if type(page) is not int or not 1 <= page <= 1000000 or type(limit) is not int or not 1 <= limit <= 50:
             raise Problem(400, 'invalid_page')
@@ -183,16 +201,7 @@ class Features:
         term = search.strip()
         with self.connection() as db:
             now = int(self.clock())
-            # One consistent read snapshot. Only the newest consented pulse of a currently
-            # valid session counts. Account actions, login and the admin page never count.
-            active = '''WITH active AS (
-                SELECT s.owner,MAX(p.seen) AS seen FROM stats_sessions p
-                JOIN sessions s ON s.key=p.key JOIN account_info i ON s.owner=i.owner
-                WHERE s.expires>? AND p.seen>? AND p.seen<=? AND p.epoch=i.epoch
-                    AND i.stats_version=? AND i.enabled=1
-                GROUP BY s.owner) '''
-            args = (now, now-WINDOW, now, STATS_VERSION)
-            online = db.execute(active + 'SELECT count(*) FROM active', args).fetchone()[0]
+            active, args, online = self._presence(db, now)
             today = (now + 28800) // 86400 * 86400 - 28800
             summary = db.execute('''SELECT count(*) total, count(*) FILTER(WHERE enabled) enabled,
                 count(*) FILTER(WHERE created BETWEEN ? AND ?) today,

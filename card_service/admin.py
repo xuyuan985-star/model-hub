@@ -63,6 +63,9 @@ class Console(LocalServer):
             raise ValueError('An ephemeral operator passphrase of 16–128 characters is required')
         if not 1 <= lifetime <= 1800:
             raise ValueError('Operator lifetime must be 1..1800 seconds')
+        self.accounts = getattr(vault, 'account_console', False)
+        if self.accounts and (manage or demo or rewards is not None or assignments is not None):
+            raise ValueError('Account service console is read-only')
         self.salt = secrets.token_bytes(16)
         self.verifier = derive(password, self.salt)
         self.deadline = time.monotonic() + lifetime
@@ -142,6 +145,9 @@ class Console(LocalServer):
 
     def dashboard(self, page=1, limit=20, search='', *, basic=False):
         data = self.vault.users(page, limit, search=search, dashboard=True)
+        data['accounts'] = self.accounts
+        if self.accounts and not data['optedIn']:
+            data['online'] = 0
         data.update(bindings=self.assignments is not None and not basic,
                     grants=self.rewards is not None and not basic, manage=self.manage and not basic, demo=self.demo, basic=basic,
                     expiresIn=max(0, min(DEFAULT_TTL, int(self.deadline-time.monotonic()))))
@@ -329,7 +335,8 @@ def run(vault, args, rewards=None, assignments=None):
     with Console(vault, pw, lifetime=args.minutes*60, manage=args.manage or args.demo, demo=args.demo, rewards=rewards, assignments=assignments) as srv:
         del pw
         srv.timeout = 0.5
-        print('http://127.0.0.1:38120/ ·', '临时演示数据' if args.demo else '本机测试数据', '·', args.minutes, '分钟')
+        label = '账号服务 · 只读' if srv.accounts else ('临时演示数据' if args.demo else '本机测试数据')
+        print('http://127.0.0.1:38120/ ·', label, '·', args.minutes, '分钟')
         try:
             while time.monotonic() < srv.deadline:
                 srv.handle_request()
@@ -338,23 +345,51 @@ def run(vault, args, rewards=None, assignments=None):
             pass
 
 
+def account_console(path):
+    # Never initialize a lab, migrate a database or read provider configuration here.
+    from account_server import AccountVault
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('An existing account database is required')
+    vault = AccountVault(path)
+    with vault.connection() as db:
+        if db.execute('PRAGMA application_id').fetchone()[0] != vault.application_id:
+            raise ValueError('Not an account service database')
+    return vault
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--db',type=Path)
+    source.add_argument('--account-db', type=Path, help='Read-only dashboard for the account service')
     source.add_argument('--assigned-lab',type=Path,help='Account bindings only, for the mock database')
     source.add_argument('--points-lab',type=Path,help='Allow ledger and grants for one isolated mock wallet')
     source.add_argument('--demo',action='store_true',help='Temporary synthetic data only')
     parser.add_argument('--minutes',type=int,choices=range(1,31),default=15)
+    parser.add_argument('--online', action='store_true',
+                        help='Print only the current online count, window and timestamp for --account-db')
     parser.add_argument('--manage',action='store_true',help='Enable invitation, tier and status operations')
     parser.add_argument('--assigned-mock',action='store_true',help='Enable per-account loopback assignment controls')
     args = parser.parse_args()
     if args.assigned_mock and not args.points_lab:
         parser.error('Use --points-lab with a dedicated local test database')
-    if not sys.stdin.isatty():
+    if args.account_db and args.manage:
+        parser.error('The account service console is read-only')
+    if args.online and not args.account_db:
+        parser.error('Use --online only with --account-db')
+    if not args.online and not sys.stdin.isatty():
         parser.error('An interactive operator terminal is required')
-    if args.points_lab or args.assigned_lab:
+    if args.account_db:
+        try:
+            vault = account_console(args.account_db)
+            if args.online:
+                print(json.dumps(vault.online_count()))
+                return
+        except (ValueError, sqlite3.Error):
+            parser.error('Expected an initialized account service database')
+        run(vault, args)
+    elif args.points_lab or args.assigned_lab:
         from points_lab import load
         lab = load(args.points_lab or args.assigned_lab)
         bindings=None

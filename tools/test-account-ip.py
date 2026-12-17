@@ -121,7 +121,7 @@ def test(binary,base):
             request('GET','/v1/capabilities',404,secure=False)
             request('POST','/v1/session',404,secure=False,data={})
             print('PASS HTTP serves only the matching IP challenge. No plain HTTP login')
-            for path in ('/admin','/health','/v1/cards','/v1/session?x=1'):
+            for path in ('/admin','/operator/','/v1/users','/health','/v1/cards','/v1/session?x=1'):
                 request('GET',path,400 if '?' in path else 404)
             request('GET','/v1/capabilities',404,host='not-an-account.test')
             assert json.loads(request('GET','/v1/capabilities'))==CAPABILITIES
@@ -132,8 +132,18 @@ def test(binary,base):
             request('GET','/v1/session',401,bearer=key)
             key=json.loads(request('POST','/v1/session',data=creds))['token']
             assert json.loads(request('GET','/v1/session',bearer=key))['nickname']=='小满'
+            time.sleep(3)
+            stats=json.loads(request('GET','/v1/stats',bearer=key))
+            assert not stats['here']
+            consent=dict(version=stats['version'],revision=stats['revision'])
+            request('POST','/v1/heartbeat',403,bearer=key,data=consent)
+            request('PUT','/v1/stats',bearer=key,data=consent)
+            request('POST','/v1/heartbeat',bearer=key,data=consent)
+            assert vault.users()['online']==1
+            request('DELETE','/v1/stats',bearer=key)
+            assert vault.users()['online']==0
             request('DELETE','/v1/session',bearer=key)
-            print('PASS HTTPS IP certificate, no SNI, proxy allowlist, invite signup, logout, re-login and identity')
+            print('PASS HTTPS IP certificate, no SNI, proxy allowlist, signup, logout, re-login, opt-in and heartbeat')
 
 
 if __name__=='__main__':

@@ -158,6 +158,8 @@ def exercise(target):
                     now[0]+=299
                     refresh();assert page.inner_text('#online')=='1'
                     now[0]+=1
+                    refresh();assert page.inner_text('#online')=='1'
+                    now[0]+=1
                     refresh();assert page.inner_text('#online')=='0'
                     db.stats(keys[2],'pulse',consent)
                     db.stats(keys[2],'withdraw')
@@ -166,7 +168,7 @@ def exercise(target):
                     assert page.inner_text('#online')=='—' and '暂无可统计数据' in page.inner_text('#scope')
                     assert '未统计' in page.locator('tbody tr').first.inner_text()
                     snap('console-withdrawn')
-                    print('PASS two devices count once, logout, 299/300 s boundary, withdrawal, unavailable vs zero')
+                    print('PASS two devices count once, logout, 299/300/301 s boundary, withdrawal, unavailable vs zero')
                 page.click('#logout');page.wait_for_selector('#password')
                 assert ctx.request.get(origin+'/operator/').status==401 and not errors,errors
                 ctx.close()

@@ -139,11 +139,14 @@ def integration():
             now[0] += WINDOW - 1
             assert v.users()['online'] == 2
             now[0] += 1
+            v.purge()
+            assert v.users()['online'] == 2
+            now[0] += 1
             assert v.users()['online'] == 0
             v.purge()
             with v.connection() as db:
                 assert not db.execute('SELECT 1 FROM stats_sessions WHERE seen IS NOT NULL').fetchone()
-            print('PASS 299s/300s boundary, duplicate pulses, one account on two devices, stable pagination and cleanup')
+            print('PASS 299/300/301s boundary, duplicate pulses, one account on two devices, stable pagination and cleanup')
             pulse(t1)
             pulse(t2)
             expect(call('DELETE','/v1/session', t1),200)

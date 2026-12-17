@@ -17,7 +17,7 @@ if grep -q '  lingda-account\.service$' SHA256SUMS; then
     program=account_server.py
     port=38119
     tests=(smoke_account.py)
-    extra=(account_server.py smoke_account.py account-nginx.conf.example)
+    extra=(account_server.py smoke_account.py account-nginx.conf.example admin.py admin.html admin.js admin.css)
 else
     grep -q '  lingda-card-lab\.service$' SHA256SUMS || fail 'Unknown bundle'
     name=card-lab

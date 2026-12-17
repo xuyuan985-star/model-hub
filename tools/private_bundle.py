@@ -51,21 +51,22 @@ def verify(package, contents, release, suites):
         print('PASS extracted standalone service,',len(contents),'source and test files')
 
 
-def package(release,paths,suites,description):
+def package(release,paths,suites,description,*,allow_parts=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--cloud-assistant', action='store_true',
-                        help='Produce a .tar.xz for manual Cloud Assistant upload (24 KiB maximum)')
+                        help='Produce a .tar.xz for manual Cloud Assistant upload (24 KiB per file)')
     opts = parser.parse_args()
     blob, files = make_bundle(release,paths)
     if make_bundle(release,paths)[0] != blob:
         raise RuntimeError('Non-reproducible bundle')
     suffix = '.tar.gz'
+    part_size = 24 * 1024
     if opts.cloud_assistant:
         import lzma
         raw = gzip.decompress(blob)
         blob = lzma.compress(raw, preset=9)
-        if len(blob) > 24 * 1024:
+        if len(blob) > part_size and not allow_parts:
             parser.error('Compressed archive exceeds the 24 KiB Cloud Assistant limit')
         if lzma.decompress(blob) != raw:
             raise ValueError('XZ round trip changed the tar archive')
@@ -85,5 +86,21 @@ def package(release,paths,suites,description):
     if not sidecar.exists():
         with sidecar.open('xb') as stream:
             stream.write(receipt.encode('ascii'))
+    if opts.cloud_assistant and len(blob) > part_size:
+        # Preserve the verified archive and its receipt. Only the account bundle opts
+        # into transport parts. Never modify a file from an earlier handoff.
+        parts = []
+        for offset in range(0, len(blob), part_size):
+            path = opts.out / f'{archive.name}.part{len(parts)+1:03d}'
+            chunk = blob[offset:offset+part_size]
+            if path.is_symlink() or (path.exists() and path.read_bytes() != chunk):
+                raise FileExistsError('Unexpected pre-existing part')
+            if not path.exists():
+                with path.open('xb') as stream:
+                    stream.write(chunk)
+            parts.append(path)
+        if b''.join(path.read_bytes() for path in parts) != blob:
+            raise RuntimeError('Reassembled file differs from verified archive')
+        print(f'PASS {len(parts)} verified parts, upload only .partNNN files and .sha256')
     print('PASS verified XZ and tar contents' if opts.cloud_assistant else 'PASS deterministic gzip and tar contents')
     print(receipt.strip())
