@@ -43,9 +43,7 @@ def driver(cp, work, port, cert=None):
             line = process.stdout.readline()
             assert line, 'JVM ended before returning a response'
             value=json.loads(line)
-            assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning','stats','online'})
-            if 'stats' in value:
-                assert set(value['stats']) == {'version','revision','here','granted'}
+            assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning'})
             return value
         try:
             yield invoke
@@ -256,12 +254,17 @@ class ObservedAccountVault(AccountVault):
         return view
 
     def stats(self, token, action='read', params=None):
+        if action == 'join':
+            raise AssertionError('The account client may not manufacture a voluntary opt-in')
+        result = super().stats(token, action, params)
         if action == 'pulse':
-            assert set(params) == {'version', 'revision'}
+            assert params == dict(version='session-v1', revision=1)
             self.pulses.append(time.monotonic())
         elif action == 'read':
+            if self.legacy:
+                result.pop('presence', None)
             self.stats_reads += 1
-        return super().stats(token, action, params)
+        return result
 
 
 def check_presence(browser, page, client, vault, out, timed, credentials):
@@ -271,25 +274,15 @@ def check_presence(browser, page, client, vault, out, timed, credentials):
             assert time.monotonic()<until, 'Expected online state did not arrive'
             page.wait_for_timeout(50)
 
-    def toggle(on):
-        page.tap('[data-online]')
-        page.wait_for_selector('[data-online][aria-checked="'+str(on).lower()+'"]:enabled')
-
-    assert page.is_visible('[data-online][aria-checked=false]')
-    assert not client('coldStart')['online'] and not vault.pulses and not vault.stats_reads
-    assert client('status')['stats']['here'] is False
-    page.evaluate("document.querySelector('[data-online]').click()")
-    assert page.evaluate('ops.join()')=='status,register'
-    for legacy in (True, False):
-        vault.legacy=legacy
-        page.tap('[data-rg-back]')
-        page.tap('#mineAccount')
-        page.wait_for_selector('.rg-profile:visible')
-        assert page.is_visible('[data-online]') is not legacy
-    assert not vault.pulses and not vault.stats_reads
-    print('PASS older account services retain login without exposing unsupported statistics')
-    assert client('onlineJoin',json.dumps(dict(account='other',version='online-v1',revision=1)))['error']=='stats_changed'
-    assert not vault.pulses and vault.users()['online']==0
+    assert not page.locator('.rg-online,[data-online],[data-withdraw-all]').count()
+    assert '在线统计' not in page.inner_text('main')
+    assert page.evaluate('ops.join()') == 'status,register'
+    wait(lambda: len(vault.pulses) == 1)
+    assert vault.stats_reads == 1 and vault.users()['online'] == 1
+    assert not vault.users(dashboard=True)['optedIn']
+    assert 'stats' not in client('status')
+    assert client('onlineJoin')['error'] == 'refresh'
+    assert client('onlineWithdraw')['error'] == 'refresh'
     password=secrets.token_urlsafe(22)
     with console(account_console(vault.path),password) as server:
         admin=browser.new_page(viewport=dict(width=1120,height=720))
@@ -301,7 +294,7 @@ def check_presence(browser, page, client, vault, out, timed, credentials):
         admin.fill('#password',password)
         admin.click('form button')
         admin.wait_for_selector('#online')
-        assert admin.inner_text('#online')=='0' and '未统计' in admin.inner_text('tbody')
+        assert admin.inner_text('#online')=='1' and '仅汇总' in admin.inner_text('tbody')
         assert '只读' in admin.inner_text('#environment') and not admin.is_visible('#invite')
         assert admin.request.post(origin+'/operator/invite',data={},headers={
             'Origin':origin,'X-Lingda-Operator':'1'}).status==403
@@ -311,13 +304,10 @@ def check_presence(browser, page, client, vault, out, timed, credentials):
             admin.wait_for_selector('#directory:not([aria-busy])')
             assert admin.inner_text('#online')==str(expected)
 
-        toggle(True)
-        wait(lambda:vault.users()['online']==1)
-        assert len(vault.pulses)==1 and client('localState')['online']
         auto_refresh(1)
-        assert '在线' in admin.inner_text('tbody')
+        assert '已同意' not in admin.inner_text('#scope')
         if out:
-            page.screenshot(path=out/'online-on.png')
+            page.screenshot(path=out/'profile.png')
             admin.screenshot(path=out/'online-admin.png')
         admin.fill('#search','小满')
         with admin.expect_response(origin+'/operator/users'):
@@ -343,35 +333,35 @@ def check_presence(browser, page, client, vault, out, timed, credentials):
         page.tap('[data-rg-back]')
         client('coldStart')
         wait(lambda:len(vault.pulses)==prior+1)
-        assert vault.stats_reads==1
+        assert vault.stats_reads == 2
         page.tap('#mineAccount')
-        page.wait_for_selector('[data-online][aria-checked=true]:visible')
-        toggle(False)
+        page.wait_for_selector('.rg-profile:visible')
+        assert not page.locator('[data-online]').count()
+
+        # An older server must keep working without a presence capability.
+        prior = len(vault.pulses)
+        vault.legacy = True
+        assert client('restart')['account'] == credentials['account']
+        wait(lambda: vault.stats_reads == 3)
+        page.wait_for_timeout(250)
+        assert len(vault.pulses) == prior
+        vault.legacy = False
+        client('coldStart')
+        wait(lambda: len(vault.pulses) == prior+1)
+        alternate = vault.login(**credentials)['token']
+        assert not vault.current(alternate)['stats']['granted']
+        vault.stats(alternate,'withdraw')
+        prior = len(vault.pulses)
+        client('coldStart')
+        wait(lambda: vault.stats_reads == 5)
         auto_refresh(0)
-        assert admin.input_value('#search')=='小满' and '未统计' in admin.inner_text('tbody')
-        assert not client('localState')['online']
-        if out:
-            page.screenshot(path=out/'online-off.png')
-            admin.screenshot(path=out/'online-withdrawn.png')
+        assert admin.input_value('#search') == '小满'
+        assert len(vault.pulses) == prior and vault.users()['online'] == 0
+        vault.logout(alternate)
         admin.click('#logout')
         admin.wait_for_selector('#password')
         admin.close()
-    toggle(True)
-    wait(lambda:vault.users()['online']==1)
-    # A different login withdraws for every device. A saved revision must not
-    # cause a pulse following a restart, even without opening the profile page.
-    alternate=vault.login(**credentials)['token']
-    assert not vault.current(alternate)['stats']['here']
-    vault.stats(alternate,'withdraw')
-    prior=len(vault.pulses)
-    page.tap('[data-rg-back]')
-    client('coldStart')
-    wait(lambda:not client('localState')['online'])
-    assert len(vault.pulses)==prior and vault.users()['online']==0
-    vault.logout(alternate)
-    page.tap('#mineAccount')
-    page.wait_for_selector('[data-online][aria-checked=false]:visible')
-    print('PASS opt-in UI, cold start, no duplicate resume, private dashboard auto-refresh, search and cross-device withdrawal')
+    print('PASS automatic aggregate, no switch, no opt-in, restart, older service, admin refresh and cross-device withdrawal')
 
 
 def check_form(browser, serve, client, vault, out,tls,timed=False):
@@ -416,7 +406,7 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     if out:page.screenshot(path=out/'mine-pet.png')
     page.tap('.ch-page-back')
     page.wait_for_selector('#mineAccount:visible')
-    assert page.evaluate('ops.length===0')
+    assert page.evaluate('ops.length===0') and not vault.pulses and not vault.stats_reads
     page.tap('#mineAccount')
     page.wait_for_selector('.rg-login input[name=account]:enabled')
     if out: page.screenshot(path=out/'login.png')
@@ -426,7 +416,7 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     assert page.locator('.rg-control label').all_text_contents()==['账号昵称','账号','账号密码','邀请码（选填）']
     assert not page.locator('.rg-fields small,.rg-help,#rg-name-tip').count()
     page.tap('[data-rg-terms]')
-    assert 'account-v1' in page.inner_text('article') and '不会开启' in page.inner_text('article')
+    assert 'account-v1' in page.inner_text('article') and '游客不参与' in page.inner_text('article')
     assert page.evaluate('__onBack()')
     if out: page.screenshot(path=out/'register.png')
     who='sample77'
@@ -473,16 +463,12 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     assert page.inner_text('#mineAccount')=='我的账号'
     page.tap('#mineAccount')
     page.wait_for_selector('.rg-profile:visible')
-    page.tap('[data-online]')
-    page.wait_for_selector('[data-online][aria-checked=true]:enabled')
-    for _ in range(100):
-        if vault.users()['online']==1: break
-        page.wait_for_timeout(50)
-    assert vault.users()['online']==1
+    assert not page.locator('[data-online]').count()
+    assert vault.users()['online'] == 0
     page.tap('[data-logout]')
     page.wait_for_selector('.rg-login input[name=account]:enabled')
     assert not client('status')['saved']
-    assert not client('localState')['online'] and vault.users()['online']==0
+    assert not client('localState')['saved'] and vault.users()['online']==0
     pulses=len(vault.pulses)
     page.fill('main [name=account]',who)
     page.fill('main [name=password]',secrets.token_urlsafe(18))
@@ -492,11 +478,9 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     page.fill('main [name=password]',password)
     page.tap('main form .rg-submit')
     page.wait_for_selector('.rg-profile:visible')
-    assert page.is_visible('[data-online][aria-checked=false]') and page.is_visible('[data-withdraw-all]')
-    assert not client('localState')['online'] and len(vault.pulses)==pulses
-    page.tap('[data-withdraw-all]')
-    page.wait_for_selector('[data-withdraw-all]',state='hidden')
-    assert not client('status')['stats']['granted']
+    assert not page.locator('[data-online]').count()
+    page.wait_for_timeout(250)
+    assert vault.users()['online'] == 0 and len(vault.pulses) == pulses
     # Register a second account with a live invitation against a disposable HTTPS upstream.
     page.tap('[data-logout]')
     page.wait_for_selector('.rg-login input[name=account]:enabled')
@@ -507,9 +491,12 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
         page.check('[name=terms]')
         page.tap('[data-register]')
         page.wait_for_selector('.rg-profile:visible')
-        assert page.is_visible('[data-online][aria-checked=false]') and not page.is_visible('[data-withdraw-all]')
-        assert len(vault.pulses)==pulses and not client('localState')['online']
-        print('PASS logout while reporting, same-account re-login stays off, full withdrawal, no consent inherited on account switch')
+        assert not page.locator('[data-online],[data-withdraw-all]').count()
+        for _ in range(100):
+            if len(vault.pulses) == pulses+1: break
+            page.wait_for_timeout(50)
+        assert len(vault.pulses) == pulses+1 and vault.users()['online'] == 1
+        print('PASS prior withdrawal sticks after login, new account automatically counted, no account mixing')
         assert '已锁定' in page.inner_text('.rg-access') and not page.is_visible('[data-redeem]')
         if out:page.screenshot(path=out/'registered-bound.png')
         info=client('restart')
@@ -600,13 +587,9 @@ def test(args,work,serve):
             page.fill('main [name=password]',password)
             page.tap('main form .rg-submit')
             page.wait_for_selector('.rg-profile:visible')
-            page.tap('[data-online]')
-            page.wait_for_selector('[data-online][aria-checked=true]:enabled')
-            assert client('localState')['online']
-        page.tap('[data-online]')
-        page.wait_for_function("document.querySelector('#rg-online-state').textContent.includes('本机已停止')")
-        assert not client('coldStart')['online']
-        print('PASS offline withdrawal stops local pulses before server confirmation and survives restart')
+            assert not page.locator('[data-online]').count()
+        # No foreground UI activity is required for the native timer.
+        assert client('coldStart')['saved']
         page.tap('[data-logout]')
         page.wait_for_selector('[data-retry]:visible')
         assert '未确认' in page.inner_text('.rg-status')
@@ -633,8 +616,10 @@ if __name__=='__main__':
             validate(apk.read('assets/account-origin.txt').decode('ascii'))
             assert not {'assets/trial.bin','assets/card-save/local-public.pem','assets/usb-update-test.pem'}.intersection(apk.namelist())
             dex=apk.read('classes.dex')
-            for name in (b'accountConfigured',b'accountRequest',b'accountSaved'):
+            for name in (b'accountConfigured',b'accountRequest',b'accountSaved',b'session-v1'):
                 assert name in dex
+            for name in (b'accountOnlineEnabled',b'onlineJoin',b'onlineWithdraw'):
+                assert name not in dex
             def serve(route):
                 url=urlparse(route.request.url)
                 name='assets'+unquote(url.path)

@@ -10,11 +10,8 @@ import org.json.JSONObject;
 public final class AccountClientTest {
     static class Memory implements AccountClient.Session {
         volatile String saved;
-        volatile long revision;
         public String read() { return saved; }
-        public boolean write(String value) { revision = 0; saved = value; return true; }
-        public long onlineRevision() { return revision; }
-        public boolean saveOnlineRevision(long value) { revision = value; return true; }
+        public boolean write(String value) { saved = value; return true; }
     }
     public static void main(String[] args) throws Exception {
         String origin = "https://127.0.0.1:" + Integer.parseInt(args[0]);
@@ -48,7 +45,7 @@ public final class AccountClientTest {
             }
             if ("background".equals(op) || "foreground".equals(op) || "localState".equals(op)) {
                 if (!"localState".equals(op)) client.foreground("foreground".equals(op));
-                output.println(new JSONObject().put("saved",session.saved!=null).put("online",session.revision>0));
+                output.println(new JSONObject().put("saved",session.saved!=null));
                 continue;
             }
             String reply = client.run(op, req.getString("raw"));

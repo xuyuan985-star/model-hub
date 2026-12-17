@@ -20,15 +20,13 @@ final class AccountClient {
     interface Session {
         String read();
         boolean write(String value);
-        default long onlineRevision() { return 0; }
-        default boolean saveOnlineRevision(long value) { return false; }
-        default void onlineStopped() {}
+        default boolean hasSession() { return read() != null; }
     }
 
     private static final String NAME = "[a-z][a-z0-9_-]{3,23}";
     private static final String TOKEN = "[A-Za-z0-9_-]{43}";
     private static final String TERMS = "account-v1";
-    private static final String STATS = "online-v1";
+    private static final String PRESENCE = "session-v1";
     private static final long BEAT_NS = TimeUnit.SECONDS.toNanos(90);
     private final Session session;
     private final String origin;
@@ -41,10 +39,9 @@ final class AccountClient {
     private final ScheduledExecutorService beats = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> scheduled;
     private okhttp3.Call heartbeat;
-    private boolean visible, verifyConsent = true;
+    private boolean visible, inactive;
     private long generationId, due = System.nanoTime();
-    private String profileAccount;
-    private long profileRevision;
+    private long presenceRevision;
 
     AccountClient(String origin, Session session) {
         if (origin == null || origin.length() > 270 ||
@@ -66,11 +63,13 @@ final class AccountClient {
     private synchronized boolean persist(String token) {
         if (closed) return false;
         unschedule();
-        profileAccount = null;
-        profileRevision = 0;
-        verifyConsent = true;
+        presenceRevision = 0;
         due = System.nanoTime();
-        return session.write(token == null ? null : origin + "\n" + token);
+        inactive = true;
+        if (!session.write(token == null ? null : origin + "\n" + token)) return false;
+        inactive = token == null;
+        if (!inactive) schedule();
+        return true;
     }
 
     synchronized void foreground(boolean active) {
@@ -79,7 +78,7 @@ final class AccountClient {
         if (active) schedule(); else unschedule();
     }
 
-    // Lifecycle, consent and session changes all invalidate queued work. No WebView
+    // Lifecycle and session changes invalidate queued work. No WebView
     // timer, foreground service or account/model request slot is needed for a pulse.
     private synchronized void unschedule() {
         generationId++;
@@ -90,58 +89,52 @@ final class AccountClient {
     }
 
     private synchronized void schedule() {
-        if (closed || !visible || scheduled != null || session.onlineRevision() <= 0) return;
+        if (closed || !visible || inactive || scheduled != null || !session.hasSession()) return;
         long ticket = generationId;
         scheduled = beats.schedule(() -> beat(ticket), Math.max(0L, due - System.nanoTime()), TimeUnit.NANOSECONDS);
     }
 
-    private synchronized void stopOnline(boolean notify) {
-        unschedule();
-        if (closed) return;
-        verifyConsent = true;
-        due = System.nanoTime();
-        if (session.onlineRevision() != 0) session.saveOnlineRevision(0);
-        if (notify) session.onlineStopped();
-    }
-
     private void beat(long ticket) {
-        boolean inactive = false;
+        boolean stop = false;
         try {
-            final long revision;
-            final boolean verify;
+            long revision;
             synchronized (this) {
                 if (closed || !visible || ticket != generationId) return;
-                revision = session.onlineRevision();
-                verify = verifyConsent;
+                revision = presenceRevision;
                 due = System.nanoTime() + BEAT_NS;
             }
             String saved = token();
-            if (revision <= 0 || saved == null) { inactive = true; return; }
-            // A persisted local revision is only a hint. Recheck the session after
-            // process restart before sending anything that can mark it online.
-            if (verify) {
-                JSONObject state = statsState(send("GET", "/v1/stats", saved, null, ticket));
-                if (state == null || !state.getBoolean("here") || revision != state.getLong("revision")) {
-                    inactive = true;
+            if (saved == null) { stop = true; return; }
+            // Negotiate a short-lived aggregate count separately from legacy
+            // voluntary statistics. Never PUT an opt-in on the user's behalf.
+            if (revision == 0) {
+                JSONObject info = send("GET", "/v1/stats", saved, null, ticket);
+                Object value = info.opt("revision");
+                if (!PRESENCE.equals(info.opt("presence")) || !(value instanceof Number) ||
+                        (revision = ((Number) value).longValue()) <= 0 || revision >= (1L << 53) ||
+                        revision != ((Number) value).doubleValue()) {
+                    stop = true;
                     return;
                 }
                 synchronized (this) {
                     if (ticket != generationId) return;
-                    verifyConsent = false;
+                    presenceRevision = revision;
                 }
             }
-            JSONObject result = send("POST", "/v1/heartbeat", saved, statsRequest(revision), ticket);
-            inactive = !Boolean.TRUE.equals(result.opt("ok")) || result.optInt("window") != 300;
+            JSONObject body = new JSONObject().put("version", PRESENCE).put("revision", revision);
+            JSONObject result = send("POST", "/v1/heartbeat", saved, body, ticket);
+            stop = !Boolean.TRUE.equals(result.opt("ok")) || result.optInt("window") != 300;
         } catch (Failure e) {
-            inactive = e.code.matches("stats_inactive|session_expired|incompatible|unavailable");
+            stop = e.code.matches("stats_inactive|stats_changed|session_expired|incompatible|unavailable");
         } catch (Exception transientError) {
-            // Never replay a missed beat or change login/model state on network errors.
+            // A missed beat never changes the login, retries immediately or queues history.
         } finally {
             synchronized (this) {
                 if (ticket == generationId) {
                     heartbeat = null;
                     scheduled = null;
-                    if (inactive) stopOnline(true); else schedule();
+                    inactive = stop;
+                    if (!stop) schedule();
                 }
             }
         }
@@ -177,7 +170,7 @@ final class AccountClient {
         synchronized (this) {
             if (closed) throw new Failure("offline");
             if (ticket >= 0) {
-                if (!visible || ticket != generationId || session.onlineRevision() <= 0) throw new Failure("offline");
+                if (!visible || ticket != generationId || inactive) throw new Failure("offline");
                 heartbeat = call;
             }
         }
@@ -211,68 +204,6 @@ final class AccountClient {
         checked = true;
     }
 
-    private static JSONObject statsRequest(long revision) throws Exception {
-        return new JSONObject().put("version", STATS).put("revision", revision);
-    }
-
-    // The optional extension must not prevent login to an older account service.
-    private static JSONObject statsState(JSONObject data) throws Exception {
-        if (data == null || !STATS.equals(data.opt("version")) ||
-                !(data.opt("granted") instanceof Boolean) || !(data.opt("here") instanceof Boolean) ||
-                !(data.opt("revision") instanceof Number)) return null;
-        long revision = data.getLong("revision");
-        boolean granted = data.getBoolean("granted"), here = data.getBoolean("here");
-        if (revision <= 0 || revision >= (1L << 53) || revision != data.getDouble("revision") || (here && !granted))
-            return null;
-        return statsRequest(revision).put("granted", granted).put("here", here);
-    }
-
-    private synchronized JSONObject profileStats(String name, JSONObject raw) throws Exception {
-        JSONObject state = statsState(raw);
-        if (closed) throw new Failure("offline");
-        profileAccount = name;
-        profileRevision = state == null ? 0 : state.getLong("revision");
-        boolean here = state != null && state.getBoolean("here") && session.onlineRevision() == profileRevision;
-        // A server response alone cannot enable the local timer.
-        if (!here && session.onlineRevision() > 0) stopOnline(false);
-        return state == null ? null : state.put("here", here);
-    }
-
-    private JSONObject changeOnline(boolean join, JSONObject input) throws Exception {
-        JSONObject result = new JSONObject().put("ok", true);
-        if (!join) {
-            if (input.length() != 0) throw new Failure("refresh");
-            // Withdrawing must stop this installation even when the network or
-            // the Android credential store is temporarily unavailable.
-            stopOnline(false);
-            try {
-                String saved = token();
-                if (saved == null) throw new Failure("session_expired");
-                JSONObject state = profileStats(profileAccount, send("DELETE", "/v1/stats", saved, null));
-                if (state != null && !state.getBoolean("granted")) return result.put("stats", state);
-            } catch (Failure e) {
-                if ("session_expired".equals(e.code)) throw e;
-            } catch (Exception ignored) {}
-            return result.put("localOnly", true);
-        }
-        String saved = token();
-        if (saved == null) throw new Failure("session_expired");
-        long revision = profileRevision;
-        if (input.length() != 3 || revision <= 0 || !STATS.equals(input.opt("version")) ||
-                !input.getString("account").equals(profileAccount) || input.optLong("revision") != revision)
-            throw new Failure("stats_changed");
-        JSONObject state = statsState(send("PUT", "/v1/stats", saved, statsRequest(revision)));
-        if (state == null || !state.getBoolean("here") || state.getLong("revision") != revision)
-            throw new Failure("stats_changed");
-        synchronized (this) {
-            if (closed) throw new Failure("offline");
-            if (!session.saveOnlineRevision(revision)) throw new Failure("storage");
-            verifyConsent = false;
-            schedule();
-        }
-        return result.put("stats", state);
-    }
-
     private JSONObject identity(JSONObject reply, String requested) throws Exception {
         String name = reply.getString("account"), nick = reply.getString("nickname");
         long until = reply.getLong("expiresAt");
@@ -280,7 +211,6 @@ final class AccountClient {
                 nick.isEmpty() || nick.codePointCount(0,nick.length()) > 24 || until <= 0)
             throw new Failure("incompatible");
         return new JSONObject().put("ok",true).put("account",name).put("nickname",nick).put("expiresAt",until)
-                .put("stats", profileStats(name, reply.optJSONObject("stats")))
                 .put("openRegistration",openRegistration);
     }
 
@@ -450,8 +380,6 @@ final class AccountClient {
 
     private JSONObject perform(String op, String raw) throws Exception {
         if ("logout".equals(op) || "status".equals(op)) direct=null;
-        if ("onlineJoin".equals(op) || "onlineWithdraw".equals(op))
-            return changeOnline("onlineJoin".equals(op), new JSONObject(raw));
         JSONObject ok = new JSONObject().put("ok",true);
         String saved;
         try {

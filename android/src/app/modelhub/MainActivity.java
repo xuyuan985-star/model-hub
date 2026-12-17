@@ -127,11 +127,7 @@ public class MainActivity extends Activity {
             return new AccountClient(origin, new AccountClient.Session() {
                 public String read() { return store.loadAccountSession(); }
                 public boolean write(String value) { return store.saveAccountSession(value); }
-                public long onlineRevision() { return store.onlineRevision(); }
-                public boolean saveOnlineRevision(long value) { return store.saveOnlineRevision(value); }
-                public void onlineStopped() {
-                    js("window.__accountOnlineStopped&&window.__accountOnlineStopped()");
-                }
+                public boolean hasSession() { return store.hasAccountSession(); }
             });
         } catch (java.io.IOException | IllegalArgumentException missing) {
             return null;
@@ -712,10 +708,6 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
         @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
-        @JavascriptInterface public boolean accountOnlineEnabled() {
-            return accountClient != null && store.onlineRevision() > 0;
-        }
-
         @JavascriptInterface public void cancelAccountText() {
             AccountClient client=accountClient;
             if (client!=null) client.cancelText();
@@ -724,8 +716,7 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|onlineJoin|onlineWithdraw") ||
-                    (op.startsWith("online") && (!accountForeground || !touchWithin(5000L))) ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText") ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {
