@@ -103,6 +103,9 @@ async function main() {
   if (hasApk && ver === '1.1.8' && (!ready || prepared.versionCode !== 10112)) {
     throw Error('请先生成 1.1.8（10112）公测清单，保留原 v1.1.8 发布文件');
   }
+  if (hasApk && ver === '1.1.9' && (!ready || prepared.versionCode !== 10114)) {
+    throw Error('请先生成 1.1.9（10114）公测清单，保留原 v1.1.9 发布文件');
+  }
   let patches = [];
   if (prepared.version === ver && prepared.patches?.length) {
     if (!hasApk) throw Error('增量发布缺少 dist/modelhub.apk');
@@ -111,7 +114,8 @@ async function main() {
     console.log(`公测增量资产已核验，共 ${patches.length} 份`);
   }
   const releaseNotes = ready || patches.length ? prepared.notes : RELEASE_NOTES;
-  const title = tag === '1.1.8' ? '灵搭 1.1.8（10112）· 更新检测修复与隐藏来客' : `模型行情 ${tag} · 星樱商业街整合版`;
+  const title = tag === '1.1.8' ? '灵搭 1.1.8（10112）· 更新检测修复与隐藏来客'
+    : tag === '1.1.9' ? '灵搭 1.1.9（10114）公测版' : `模型行情 ${tag} · 星樱商业街整合版`;
 
   if (hasApk && DRY) {
     console.log('ℹ️ --dry：跳过 latest.json 改写，保持工作区原样（清单按当前工作区状态统计）');

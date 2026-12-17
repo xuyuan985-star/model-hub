@@ -11,20 +11,24 @@ export async function checksum(file) {
 }
 
 export function publicTag(version, code) {
-  return version === '1.1.8' && code === 10112 ? version : 'v' + version;
+  if (version === '1.1.8' && code === 10112) return version;
+  if (version === '1.1.9' && code === 10114) return version;
+  return 'v' + version;
 }
 
 export async function deltaAssets(folder, meta, version, apkSize, apkSha) {
   if (!meta?.patches?.length || meta.version !== version) return [];
   const tag = publicTag(version, meta.versionCode);
+  const apkUrl = 'https://github.com/xuyuan985-star/model-hub/releases/download/' + tag + '/modelhub.apk';
   if (meta.packageName !== 'app.modelhub' || meta.benchmarkOnly || meta.tag !== tag ||
-      meta.apkName !== 'modelhub.apk' || meta.size !== apkSize || meta.sha256 !== apkSha ||
+      meta.apkName !== 'modelhub.apk' || meta.apkUrl !== apkUrl || meta.size !== apkSize || meta.sha256 !== apkSha ||
       !Array.isArray(meta.patches) || meta.patches.length > 12 || !Number.isSafeInteger(meta.versionCode)) {
     throw Error('增量清单与当前公测包不一致，请重新生成');
   }
   const assets = [];
   const staged = JSON.parse(await readFile(path.join(folder, 'latest.json'), 'utf8'));
-  if (staged.packageName !== meta.packageName || staged.sha256 !== apkSha ||
+  if (staged.packageName !== meta.packageName || staged.sha256 !== apkSha || staged.size !== apkSize ||
+      staged.tag !== tag || staged.version !== version || staged.apkUrl !== apkUrl || staged.apkName !== meta.apkName ||
       staged.versionCode !== meta.versionCode || staged.signerSha256 !== meta.signerSha256 ||
       staged.benchmarkOnly || JSON.stringify(staged.patches) !== JSON.stringify(meta.patches)) {
     throw Error('公测清单与暂存的补丁列表不同');

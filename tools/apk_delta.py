@@ -24,9 +24,9 @@ BLOCK = 1024 * 1024
 
 
 def public_tag(version, code):
-    # Retain v1.1.8 (10111). The legacy updater strips an optional v and then
+    # Retain v1.1.8 and v1.1.9. The legacy updater strips an optional v and then
     # compares the rest of the tag verbatim with the APK version name.
-    return version if (version, code) == ('1.1.8', 10112) else 'v' + version
+    return version if (version, code) in {('1.1.8', 10112), ('1.1.9', 10114)} else 'v' + version
 
 
 def digest(path):

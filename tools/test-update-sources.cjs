@@ -14,7 +14,7 @@ function api(m) {
 }
 function client(code,reply,file=script,trial=false) {
   const calls=[], requests=[];
-  const Core={info:{packageName:'app.modelhub'+(trial?'.trial':''),version:code===10110?'1.1.7':'1.1.8',
+  const Core={info:{packageName:'app.modelhub'+(trial?'.trial':''),version:code===10110?'1.1.7':code<10113?'1.1.8':'1.1.9',
     versionCode:code,updateSigner:signer},store:{get(){},set(){},del(){}},settings:{},emit(){},
     async net(url) {
       const host=new URL(url).hostname;calls.push(host);
@@ -54,7 +54,7 @@ const gh='api.github.com',raw='raw.githubusercontent.com',cf='testingcf.jsdelivr
     assert(selected.newer && selected.versionCode===best.versionCode);
     assert.equal(check.requests.length,0);
   }
-  const higher=manifest('1.1.10',10114);
+  const higher=manifest('1.1.10',10115);
   const meta=client(10111,h=>({
     [gh]:api(initial),[raw]:manifest('1.1.9',10113),[cf]:higher,
     'gh-proxy.org':{...manifest('9.9.9',99999),sha256:'bad'},
@@ -73,5 +73,35 @@ const gh='api.github.com',raw='raw.githubusercontent.com',cf='testingcf.jsdelivr
   assert.equal(await trial.u.check(),null);assert.equal(trial.calls.length,0);
   const latest=client(10112,h=>h===gh?api(hot):initial);
   assert.equal((await latest.u.check()).newer,false);
+  // Two signed APKs share 10113. Preserve both candidates until Android hashes the installed file.
+  const {publicTag,deltaAssets}=await import('./delta-assets.mjs');
+  for (const [name,code,expected] of [['1.1.8',10111,'v1.1.8'],['1.1.8',10112,'1.1.8'],
+    ['1.1.9',10113,'v1.1.9'],['1.1.9',10114,'1.1.9'],['1.1.10',10115,'v1.1.10']]) {
+    assert.equal(publicTag(name,code),expected);
+  }
+  const original={...manifest('1.1.9',10113),sha256:'b'.repeat(64)};
+  const fixed=manifest('1.1.9',10114,publicTag('1.1.9',10114));
+  const variants=['b','c'].map((c,i)=>({
+    ...patch,fromVersion:'1.1.9',fromVersionCode:10113,fromSha256:c.repeat(64),
+    name:'delta-10113-'+c.repeat(16)+'-'+hash.slice(0,16)+'.ldp',size:32768+i,sha256:String(i).repeat(64)
+  }));
+  fixed.patches=[patch,...variants];
+  await assert.rejects(deltaAssets('.', {...fixed,apkUrl:original.apkUrl},fixed.version,fixed.size,hash),
+    /清单与当前公测包不一致/);
+  const recover=client(10113,h=>h===raw?fixed:h===gh?api(fixed):original);
+  const candidate=await recover.u.check();
+  assert(candidate.newer && candidate.isPatch && candidate.versionCode===10114);
+  assert.equal(recover.requests.length,1);
+  const req=recover.requests[0];
+  assert(req.auto && req.mode==='delta' && !req.urls);
+  assert.deepEqual(req.patches.map(x=>x.fromSha256),variants.map(x=>x.fromSha256));
+  for (const p of req.patches) assert.equal(p.urls.at(-1),repo+'1.1.9/'+p.name);
+  const sameCode=client(10113,()=>({...original,sha256:'f'.repeat(64)}));
+  assert.equal((await sameCode.u.check()).newer,false);
+  assert.equal(sameCode.requests.length,0);
+  const updated=client(10114,h=>h===raw?fixed:original);
+  assert.equal((await updated.u.check()).newer,false);
+  assert.equal(updated.requests.length,0);
+  console.log('PASS 10113 variants -> 10114, cached mirrors, no same-code upgrade or full download');
   console.log('PASS 6 sources, stale first, numeric rank, same-version hotfix, safe patch choice, timeout, invalid records and private isolation');
 })().catch(e=>{console.error(e);process.exitCode=1});
