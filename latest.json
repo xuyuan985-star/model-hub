@@ -1,12 +1,25 @@
 {
-  "version": "1.1.7",
-  "tag": "v1.1.7",
   "packageName": "app.modelhub",
-  "versionCode": 10110,
+  "version": "1.1.8",
+  "versionCode": 10111,
+  "signerSha256": "4d2e03687796019adbf5c152f7c753b2f9bb10d8c3bdb92d6fa0116d73cbff52",
+  "size": 749480333,
+  "sha256": "b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23",
+  "notes": "[下载灵搭 1.1.8 公测版（APK，约 715 MiB）](https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.8/modelhub.apk)\n\n适用于 ARM64 Android 7.0 及以上设备。建议使用 Wi-Fi 下载。\n\n- **1.1.7 公测版**可直接覆盖安装，也可以在「我的 → 设置 → 版本更新」检查新版。\n- **GitHub 版 1.1.6** 与新版签名不同，无法直接覆盖。请先保留旧版。卸载会删除本机数据，配置导出无法完整备份聊天记录和游戏存档。\n\n### 今晚，你会给谁开门？\n\n在「游戏」里找到《寻找伪鱼》，走进潮声公寓。13 个夜晚，15 位来客。透过猫眼听她们讲述来意，决定谁能留下。天亮后打开电视，学会新的查验方法，再沿走廊推门，找住客核对说法。错过的节目可以补看。\n\n每局的来客顺序和身份都会变化。看起来反常的人，也可能只是在害怕。\n\n### 还有这些变化\n\n- **商业街与图鉴**　开放第六地区「星钻秘境」和困难夜巡，战斗中可以手动释放大招。图鉴有了独立页面，从游戏厅左下角或抽卡页右下角都能进入。\n- **账号**　在「我的」里即可注册，邀请码选填。已注册用户也能补填邀请码。获分配专属文字模型后，可以在「AI 工作」里选用，原有的个人 API 配置会保留。\n- **AI 工作**　文字、生图、视频可分别选择服务。在当前对话跟踪创作进度，完成后可放大图片或全屏看视频。\n- **手机助手**　Full 授权按会话保存，任务中途修改即可生效。支付、发送、删除等敏感操作仍需确认。\n\n### 文件校验\n\nversionCode 10111  \nSHA256 b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23",
+  "tag": "v1.1.8",
+  "patches": [
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10110-0ffbac81c5af95f5-b5cbed32a8fd3149.ldp",
+      "size": 131701284,
+      "sha256": "e987a52485d10ba2a88a3e8362c145b985fec1fa512b01cf19af26d4e5d66f0b",
+      "fromVersion": "1.1.7",
+      "fromVersionCode": 10110,
+      "fromSize": 624494099,
+      "fromSha256": "0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5"
+    }
+  ],
+  "publishedAt": "2026-12-17T02:27:16Z",
   "apkName": "modelhub.apk",
-  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk",
-  "size": 624494099,
-  "sha256": "0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5",
-  "publishedAt": "2026-12-15T03:18:42Z",
-  "notes": "**GitHub 版 1.1.6 用户请手动下载，先保留旧版和数据。** 1.1.7 更换了签名，旧版一键更新和手动覆盖都会失败。卸载会删除本机数据，配置导出无法完整备份聊天记录和游戏存档。仍需这些数据时，请保留旧版。\n\n### 下载灵搭 1.1.7 公测版\n\n[GitHub 原包](https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk) · [镜像 1（gh-proxy.org）](https://gh-proxy.org/https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk) · [镜像 2（ghfast.top）](https://ghfast.top/https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk)\n\n适用于 ARM64 Android 7.0 及以上设备。安装包约 596 MiB，建议使用 Wi-Fi 下载。首次展开 Linux 运行环境请额外预留 1.6 GB。公测版请自行配置 API 或按需下载本地模型。内测版仅私下分发，请联系开发者获取对应安装包。\n\n### 这次可以试试\n\n- **AI 工作**　从同一段对话里切换模型、选择人格卡、使用本地工具或发起手机任务。根据模型能力调节思考档位。首次使用时可逐项了解授权用途，也可跳过。\n- **游戏**　在成就大厅查看抽卡、商业街、对决、电子斗蛐蛐的 146 项成就，按游戏领取奖励。翻牌向左或向右滑都会前进，SSR 和 UR 分别使用暖金与冰蓝星轨。\n- **快讯与媒体**　改进正文排版。点翻译时使用当前对话模型，可切回原文。图片可以缩放，视频可以全屏播放和拖动进度。\n- **电脑任务 · 实验功能**　在 AI 工作的电脑任务里扫描 DSH Remote 插件二维码或粘贴配对链接，核对设备后按提示配对。真实电脑配对仍需继续验证。\n\n从 1.1.7 公测版起，可通过「我的 → 设置 → 版本更新」检查后续同签名版本。使用第三方镜像下载后，请核对文件校验值。\n\nversionCode 10110  \nSHA256 0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5"
+  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.8/modelhub.apk"
 }

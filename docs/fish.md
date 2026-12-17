@@ -87,6 +87,6 @@
 
 `web/assets/fish/roles` 收录图鉴中的 15 张立绘及 15 张三视图。DeepSeek 原角色作者上善无形，二创立绘及其他角色除豆包外为 ZipZipPipe。图鉴标注 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，图像原文件未修改。豆包形象由 GenderSwapAI 据官方头像补全。来源为用户提供的图鉴与 [GenderSwapAI](https://genderswapai.com/)。
 
-公寓、门厅、庭院、六处房间、家具、十五张坐姿立绘和查验场景为本作生成。室内交谈使用图鉴全身图。门外取景到小腿，另有五组动作。镜头以屏幕像素密度合成青绿色夜视效果，小尺寸动作图优先使用本地 Anime4K 放大，无法使用 WebGL 2 时由 Canvas 处理。原作实机图仅用于参考，未打入安装包。当前仅作本地体验，公开分发或商用前请核对各素材授权。
+公寓、门厅、庭院、值班室、五间客房、家具、室内动作和查验场景为本作生成。室内交谈使用图鉴全身图。门外取景到小腿，另有五组动作。镜头以屏幕像素密度合成青绿色夜视效果，小尺寸动作图优先使用本地 Anime4K 放大，无法使用 WebGL 2 时由 Canvas 处理。原作实机图仅用于参考，未打入安装包。1.1.8 公测包包含游戏美术，素材原图未提交到源码仓库。游戏主菜单的「素材来源」列有署名。另行分发或商用前请核对各素材授权。
 
 敲门、环境低音和查验声在本机合成，其他操作提示沿用灵搭 GameSound。若取得可用音效，可在 `web/assets/fish/audio/` 放入小写 ASCII 文件名的 MP3、OGG 或 WAV，将 `audio` 对象中的 knock、look、tv、radio、phone、fridge、inspect、allow、deny 等事件键指向对应文件名。
