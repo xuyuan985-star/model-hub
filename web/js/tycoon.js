@@ -3300,6 +3300,9 @@
       if (bestTier >= 4) { playChord(4); spawnConfetti(w.innerWidth * 0.5, w.innerHeight * 0.38, 36); }
       else if (bestTier >= 2) { playChord(3); spawnConfetti(w.innerWidth * 0.5, w.innerHeight * 0.38, 24); }
       else { playSfx('reveal', bestTier); if (bestTier >= 1) spawnConfetti(w.innerWidth * 0.5, w.innerHeight * 0.4, 12); }
+      if (bestTier >= 2 && !reducedMotion() && w.GamePolish && w.GamePolish.particles) {
+        try { w.GamePolish.particles(bestTier >= 4 ? 'petal' : 'star', bestTier >= 4 ? 32 : 16); } catch (e) {}
+      }
       var sumBadges = '';
       if (res.ups && res.ups.length) sumBadges += '<span class="ty-tag" style="color:#059669;background:#ecfdf5;border-color:#a7f3d0;">🎉 抽卡升至 Lv.' + res.ups[res.ups.length - 1] + ' (概率UP!)</span> ';
       if (res.sdTotal > 0) sumBadges += '<span class="ty-tag" style="color:#7c3aed;background:#f5f3ff;border-color:#ddd6fe;">✨ 重复折算 +' + res.sdTotal + ' 星辰 & 潜能累计</span>';

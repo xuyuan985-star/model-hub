@@ -302,13 +302,13 @@
 
   // ==================== 7 大妖怪图鉴 ====================
   var MONSTERS = {
-    mob_fox:    { id: 'mob_fox',    kind: 'fight', name: '提灯影妖',     sprite: 0,    hpMul: 1.00, atkMul: 1.00, defMul: 0.90, armor: 2, intents: [1, 1, 0, 2], tag: '敏捷潜行 · 偏迷雾设伏' },
-    mob_tanuki: { id: 'mob_tanuki', kind: 'fight', name: '铜锣狸侍',     sprite: 1, hpMul: 1.22, atkMul: 0.96, defMul: 1.50, armor: 3, intents: [0, 0, 1, 0], tag: '重甲铁壁 · 偏蓄力猛击' },
-    mob_kappa:  { id: 'mob_kappa',  kind: 'fight', name: '幽水河童术师', sprite: 2,  hpMul: 0.96, atkMul: 1.12, defMul: 0.95, armor: 2, intents: [2, 2, 0, 1], tag: '妖术法球 · 偏妖术咏唱' },
-    mob_tengu:  { id: 'mob_tengu',  kind: 'fight', name: '绯羽鸦天狗',   sprite: 3,  hpMul: 0.90, atkMul: 1.24, defMul: 0.85, armor: 2, intents: [1, 0, 1, 2], tag: '双扇高速 · 高攻连击' },
-    elite_blade:{ id: 'elite_blade',kind: 'elite', name: '赤瞳剑姬',     sprite: 4,  hpMul: 1.52, atkMul: 1.22, defMul: 1.28, armor: 3, intents: [0, 1, 2, 0], tag: '中继精英 · 斩击大师' },
-    elite_oni:  { id: 'elite_oni',  kind: 'elite', name: '雷鼓酒吞鬼将', sprite: 5,    hpMul: 1.72, atkMul: 1.30, defMul: 1.52, armor: 4, intents: [0, 0, 2, 1], tag: '守关精英 · 雷霆重锤' },
-    boss_fox:   { id: 'boss_fox',   kind: 'boss',  name: '绯月狐仙',     sprite: 6,   hpMul: 1.72, atkMul: 1.30, defMul: 1.38, armor: 4, intents: [2, 0, 1, 2], tag: '双阶段首领 · 绯月真身' }
+    mob_fox:    { id: 'mob_fox',    kind: 'fight', name: '提灯影妖',     img: 'assets/tycoon/foe_mob.png',    hpMul: 1.00, atkMul: 1.00, defMul: 0.90, armor: 2, intents: [1, 1, 0, 2], tag: '敏捷潜行 · 偏迷雾设伏' },
+    mob_tanuki: { id: 'mob_tanuki', kind: 'fight', name: '铜锣狸侍',     img: 'assets/tycoon/foe_tanuki.png', hpMul: 1.22, atkMul: 0.96, defMul: 1.50, armor: 3, intents: [0, 0, 1, 0], tag: '重甲铁壁 · 偏蓄力猛击' },
+    mob_kappa:  { id: 'mob_kappa',  kind: 'fight', name: '幽水河童术师', img: 'assets/tycoon/foe_kappa.png',  hpMul: 0.96, atkMul: 1.12, defMul: 0.95, armor: 2, intents: [2, 2, 0, 1], tag: '妖术法球 · 偏妖术咏唱' },
+    mob_tengu:  { id: 'mob_tengu',  kind: 'fight', name: '绯羽鸦天狗',   img: 'assets/tycoon/foe_tengu.png',  hpMul: 0.90, atkMul: 1.24, defMul: 0.85, armor: 2, intents: [1, 0, 1, 2], tag: '双扇高速 · 高攻连击' },
+    elite_blade:{ id: 'elite_blade',kind: 'elite', name: '赤瞳剑姬',     img: 'assets/tycoon/foe_elite.png',  hpMul: 1.52, atkMul: 1.22, defMul: 1.28, armor: 3, intents: [0, 1, 2, 0], tag: '中继精英 · 斩击大师' },
+    elite_oni:  { id: 'elite_oni',  kind: 'elite', name: '雷鼓酒吞鬼将', img: 'assets/tycoon/foe_oni.png',    hpMul: 1.72, atkMul: 1.30, defMul: 1.52, armor: 4, intents: [0, 0, 2, 1], tag: '守关精英 · 雷霆重锤' },
+    boss_fox:   { id: 'boss_fox',   kind: 'boss',  name: '绯月狐仙',     img: 'assets/tycoon/foe_boss.png',   hpMul: 1.72, atkMul: 1.30, defMul: 1.38, armor: 4, intents: [2, 0, 1, 2], tag: '双阶段首领 · 绯月真身' }
   };
   var NORMAL_MON_IDS = ['mob_fox', 'mob_tanuki', 'mob_kappa', 'mob_tengu'];
 
@@ -1894,7 +1894,7 @@
         envParticlesHtml(env) +
         '<div class="p2-ally-wrap"><div class="p2-arena-side ally">' + allies + '</div>' + shieldHtml + '</div>' +
         '<div class="p2-arena-vs"><b>VS</b><span>' + esc(foeLabel || ('第' + run.floor + '层')) + '</span></div>' +
-        '<div class="p2-arena-foe">' + intentPill + '<span class="p2-foe-sprite night-sprite night-' + mon.sprite + '" aria-hidden="true"></span>' + foeHpHtml + '</div>' +
+        '<div class="p2-arena-foe">' + intentPill + '<img class="p2-foe-sprite" src="' + esc(mon.img) + '" alt="">' + foeHpHtml + '</div>' +
       '</div>';
   }
 
@@ -2039,7 +2039,7 @@
       var meta = KIND[node.kind] || KIND.fight;
       var mon = monOfNode(node);
       var isC = (node.kind === 'fight' || node.kind === 'elite' || node.kind === 'boss');
-      var icHtml = isC ? ('<span class="p2-node-sprite night-sprite night-' + mon.sprite + '" aria-hidden="true"></span>') : meta.icon;
+      var icHtml = isC ? ('<img class="p2-node-sprite" src="' + esc(mon.img) + '" alt="">') : meta.icon;
       var titleTx = isC ? mon.name : meta.name;
       var subTx = isC ? mon.tag.split('·')[0] : meta.desc.split('·')[0];
       var odds = '';
@@ -2144,14 +2144,14 @@
       }
       if (isHardV) {
         // 困难模式：全部统一战术按钮样式，彻底取消“亮灯喂饭提示”！改显示疲态提示与平招/超频效果
-        function hardMove(id, label, boost) {
+        function hardMove(id, label, normal, boost, fatigue) {
           var tired = !ocActive && node.lastMove === id;
           var cls = ocActive ? 'p2-act-oc' : (tired ? 'tonal p2-fatigued' : 'tonal');
-          return actButton(id, cls, label, ocActive ? boost : (tired ? '疲态 · 无蓄力' : '灵力 +1'));
+          return actButton(id, cls, label, ocActive ? boost : (tired ? '疲态·' + fatigue : normal + '·灵力+1'));
         }
-        html += hardMove('rush', '破阵突袭', '强击 · 削甲');
-        html += hardMove('guard', '护阵反击', '护盾 · 回血');
-        html += hardMove('feint', '灵巧打断', '眩晕 · 削甲');
+        html += hardMove('rush', '破阵突袭', '破雾', '暴击·削甲2', '威力降');
+        html += hardMove('guard', '护阵反击', '抗重击', '双盾·回血12%', '护盾弱');
+        html += hardMove('feint', '灵巧打断', '断咏唱', '眩晕·削甲2', '打断失效');
       } else {
         var estRush = Math.max(6, Math.round(run.power * (intent.counter === 'rush' ? 1.55 : 1.24) - node.def * (intent.counter === 'rush' ? 0.45 : 0.72)));
         var estGuardSh = Math.round((run.def * 1.45 + run.hpMax * 0.15) * (intent.counter === 'guard' ? 1.35 : 1.0));

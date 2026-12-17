@@ -18,12 +18,6 @@
   background: url('../assets/tycoon/night-patrol.png') no-repeat 0 0 / 400% 200%;
   image-rendering: pixelated;
 }
-.night-1 { background-position: 33.3333% 0; }
-.night-2 { background-position: 66.6667% 0; }
-.night-3 { background-position: 100% 0; }
-.night-4 { background-position: 0 100%; }
-.night-5 { background-position: 32.4% 100%; }
-.night-6 { background-position: 66% 100%; }
 .night-7 { background-position: 100% 100%; width: 22px; height: 22px; }
 .p2-dot {
   position: absolute;
@@ -401,7 +395,7 @@ body.p2-open { overflow: hidden; }
   position: relative;
   overflow: hidden;
   border-radius: 18px;
-  padding: 14px 12px;
+  padding: 6px 12px;
   min-height: 112px;
   background:
     radial-gradient(circle at 22% 55%, rgba(244, 114, 182, 0.24), transparent 55%),
@@ -701,9 +695,8 @@ body.p2-open { overflow: hidden; }
 }
 .p2-step-pip { font-size: 8.5px !important; }
 .p2-intent-pill {
-  position: absolute;
-  top: -8px;
-  right: 0;
+  position: relative;
+  flex: none;
   z-index: 4;
   padding: 2px 8px;
   border-radius: 99px;
@@ -1834,7 +1827,7 @@ body.p2-open { overflow: hidden; }
   #p2ActBtns .p2-act b { font-size: 12px; }
   #p2ActBtns .p2-act small { font-size: 10px; }
 }
-#p2ActBtns .p2-act small { font-size: 10.5px; }
+#p2ActBtns .p2-act small { font-size: 10.5px; overflow-wrap: anywhere; }
 #p2ActBtns[aria-busy=true] { pointer-events: none; }
 .p2-layer .p2-foot .p2-settle { margin: 0; }
 .p2-layer .p2-body .p2-fight { gap: 8px; }

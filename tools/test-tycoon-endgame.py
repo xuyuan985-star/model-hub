@@ -151,7 +151,18 @@ def verify_hard(browser):
         h.tap('[data-p2=diff][data-v=hard]')
         assert h.saved()['play']['dive']['diff'] == 'hard'
         h.tap('[data-p2=start]')
+        h.pg.wait_for_function("""() => {
+            const pic = document.querySelector('[data-p2=node][data-i="0"] img.p2-node-sprite');
+            return pic && pic.naturalWidth > 0 && pic.src.includes('/tycoon/foe_');
+        }""")
+        route_pic = h.find('[data-p2=node][data-i="0"] img.p2-node-sprite').get_attribute('src')
         h.tap('[data-p2=node][data-i="0"]')
+        h.pg.wait_for_function("() => document.querySelector('img.p2-foe-sprite')?.naturalWidth > 0")
+        assert h.find('img.p2-foe-sprite').get_attribute('src') == route_pic
+        assert h.js("""() => {
+            const box = s => document.querySelector(s).getBoundingClientRect();
+            return box('.p2-intent-pill').bottom <= box('img.p2-foe-sprite').top;
+        }""")
         h.shot('hard-start')
         h.hittable('#p2Foot [data-p2=oc]', 1, 40)
         h.hittable('#p2ActBtns button', 3, 44)
@@ -174,6 +185,10 @@ def verify_hard(browser):
         assert repeat['nodes'][0]['sp'] == 4 and repeat['ult'] == first['ult']
         h.tap('[data-p2=oc]')
         assert h.find('.p2-fatigued').count() == 0
+        assert '回血12%' in h.find('#p2ActBtns').inner_text()
+        assert '削甲2' in h.find('#p2ActBtns').inner_text()
+        assert h.js("Array.from(document.querySelectorAll('#p2ActBtns button')).every(b => b.scrollWidth <= b.clientWidth + 1)")
+        h.shot('hard-overclock')
         h.tap('[data-act=rush]')
         boosted = h.saved()['play']['dive']['run']
         assert boosted['nodes'][0]['sp'] == 3 and boosted['ult'] == 3
