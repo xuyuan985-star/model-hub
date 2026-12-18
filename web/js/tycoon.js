@@ -1180,11 +1180,15 @@
       if (opened && activeDrawer === 'invest') renderBody();
     }
 
-    // 随机街区事件
+    // 随机街区事件（出现时若在主街，自动把镜头平滑移到事件现场，不用四处找！）
     var anyShop = D.SHOPS.some(function (x) { return S.shops[x.id] && S.shops[x.id].owned; });
     if (anyShop && !S.streetEvent && now >= S.nextEventAt) {
       S.streetEvent = D.STREET_EVENTS[Math.floor(Math.random() * D.STREET_EVENTS.length)];
-      if (opened) { toast('📸 街区突发互动：' + S.streetEvent.title); renderHeader(); }
+      if (opened) {
+        toast(S.streetEvent.icon + ' 街区突发：' + S.streetEvent.title, 2);
+        renderHeader();
+        if (!modalOpen) focusEvent(true);
+      }
     }
 
     if (opened) {
@@ -1334,6 +1338,7 @@
         '</div>' +
       '</div>' +
       '<div class="ty-side-rail" id="tySideRail"></div>' +
+      '<button type="button" class="ty-ev-pointer" id="tyEvPointer" data-ty="focus-event" hidden></button>' +
       '<div class="ty-ftue-bar" id="tyFtueBar" hidden></div>' +
       '<button class="ty-world-hint" id="tyWorldHint" data-ty="goal"><span></span><b></b><i></i></button>' +
       '<nav class="ty-dock" id="tyNav">' +
@@ -1507,7 +1512,38 @@
     var vp = doc.getElementById('tyWorldViewport');
     var shops = D.SHOPS.filter(function (sh) { return sh.district === S.currentDistrict; });
     var i = shops.findIndex(function (sh) { return sh.id === id; });
-    if (i >= 0 && !fitAllMode) vp.scrollLeft = stage.centerOf(S.currentDistrict, i) * vp.scrollWidth - vp.clientWidth / 2;
+    if (i >= 0 && !fitAllMode && vp) vp.scrollLeft = stage.centerOf(S.currentDistrict, i) * vp.scrollWidth - vp.clientWidth / 2;
+  }
+  function focusEvent(smooth) {
+    var vp = doc.getElementById('tyWorldViewport');
+    if (!vp || fitAllMode) return;
+    var ratio = (stage && stage.eventCenterOf) ? stage.eventCenterOf(S.currentDistrict) : 0.5;
+    var dst = Math.max(0, ratio * vp.scrollWidth - vp.clientWidth / 2);
+    if (smooth && vp.scrollTo) {
+      try { vp.scrollTo({ left: dst, behavior: 'smooth' }); return; } catch (e) {}
+    }
+    vp.scrollLeft = dst;
+  }
+  function updateEventPointer() {
+    var ptr = doc.getElementById('tyEvPointer');
+    if (!ptr) return;
+    if (!S.streetEvent || modalOpen || fitAllMode) { ptr.hidden = true; return; }
+    var vp = doc.getElementById('tyWorldViewport');
+    if (!vp || vp.scrollWidth <= vp.clientWidth + 16) { ptr.hidden = true; return; }
+    var ratio = (stage && stage.eventCenterOf) ? stage.eventCenterOf(S.currentDistrict) : 0.5;
+    var evX = ratio * vp.scrollWidth;
+    var viewL = vp.scrollLeft + 44, viewR = vp.scrollLeft + vp.clientWidth - 44;
+    if (evX < viewL) {
+      ptr.hidden = false;
+      ptr.className = 'ty-ev-pointer left';
+      ptr.textContent = '◀ ' + S.streetEvent.icon + ' 突发事件在左侧';
+    } else if (evX > viewR) {
+      ptr.hidden = false;
+      ptr.className = 'ty-ev-pointer right';
+      ptr.textContent = S.streetEvent.icon + ' 突发事件在右侧 ▶';
+    } else {
+      ptr.hidden = true;
+    }
   }
 
   // 只刷新受余额和时间影响的控件，保留滚动位置和触摸中的按钮。
@@ -1586,6 +1622,7 @@
     var qReady = D.QUESTS.filter(function (q) { return !S.claimedQuests[q.id] && questProg(q) >= q.need; }).length;
     var dQu = doc.getElementById('tyDotQu');
     if (dQu) { dQu.hidden = !qReady; dQu.textContent = qReady; }
+    updateEventPointer();
   }
 
   function renderHeader() {
@@ -3562,6 +3599,11 @@
       if (target.startsWith('shop:')) focusShop(target.slice(5));
       openDrawer(target); return;
     }
+    if (act === 'focus-event' && S.streetEvent) {
+      focusEvent(true);
+      playSfx('tick', 1);
+      return;
+    }
     if (act === 'close') { close(); return; }
     if (act === 'rewards') {
       if (w.RewardCenter && w.RewardCenter.openGame) w.RewardCenter.openGame('tycoon');
@@ -4309,11 +4351,13 @@
         S.gold -= fCost;
         S.activeFestival = { id: fd.id, endAt: now + fd.durSec * 1000, clicks: 0, goalDone: false };
         S.festCdUntil[fd.id] = now + (fd.durSec + fd.cdSec) * 1000;
-        if (stage.summonCustomers) stage.summonCustomers(3);
+        if (stage.summonCustomers) stage.summonCustomers(4);
         playChord(3);
-        showBanner('🎪 ' + fd.name + ' 开幕！', '快点街上顾客心愿气泡完成评委考核！', 'pink');
-        save(); renderHeader(); renderBody();
-        toast(fd.icon + ' 【' + fd.name + '】开幕！快点街上顾客心愿气泡完成评委考核！', 2);
+        closeAllPages();
+        focusEvent(true);
+        showBanner('🎪 ' + fd.name + ' 开幕！', '整条商业街已换装庆典氛围 · 快点心愿顾客完成评委考核！', 'pink');
+        save(); renderHeader();
+        toast(fd.icon + ' 【' + fd.name + '】开幕！', 2);
       }
       return;
     }
@@ -4758,7 +4802,7 @@
       return;
     }
     // 需求 ⑩：街区突发互动改成子页（原来直接覆盖当前抽屉内容）
-    if (act === 'event-modal' && S.streetEvent) { showModal(htmlStreetEv(), 'ev'); return; }
+    if (act === 'event-modal' && S.streetEvent) { focusEvent(true); showModal(htmlStreetEv(), 'ev'); return; }
     if (act === 'do-ev' && S.streetEvent) {
       var ev2 = S.streetEvent, ch = b.getAttribute('data-c') === 'a' ? ev2.a : ev2.b;
       var rg2 = Math.max(5, getBaseGps()), cost2 = Math.round(rg2 * (ch.costSec || 0));

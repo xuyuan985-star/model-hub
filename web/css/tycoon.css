@@ -384,48 +384,60 @@
   z-index: 12;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  padding: 8px;
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 2px solid #ecd9e7;
-  box-shadow: 0 5px 0 #e2cddf, 0 12px 28px rgba(60, 30, 70, 0.22);
+  gap: 6px;
+  padding: 7px 8px 8px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(255, 252, 254, 0.97) 0%, rgba(252, 237, 246, 0.96) 100%);
+  border: 2px solid #f4bfd8;
+  box-shadow: inset 0 2px 0 #ffffff, 0 5px 0 #dfa9c6, 0 12px 28px rgba(84, 34, 78, 0.24);
 }
 .ty-dock-btn {
   position: relative;
   overflow: visible;
-  min-height: 50px;
-  border-radius: 14px;
+  min-height: 52px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  color: #5b4c7a;
+  gap: 3px;
+  color: #5b4578;
   font-size: 10.5px;
   font-weight: 900;
   transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .ty-dock-btn:active { transform: scale(0.92); }
 .ty-dock-ic {
-  width: 22px;
-  height: 22px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffffff 0%, #f7e6f2 100%);
+  border: 1.5px solid #ebcde0;
+  box-shadow: inset 0 1.5px 0 #fff, 0 2px 0 #dfc0d6;
   display: grid;
   place-items: center;
 }
 .ty-dock-ic svg {
-  width: 21px;
-  height: 21px;
+  width: 17px;
+  height: 17px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 2;
+  stroke-width: 2.1;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .ty-dock-btn.primary {
-  background: linear-gradient(180deg, #ff709e 0%, #f43f7e 100%);
+  background: linear-gradient(180deg, #ff709e 0%, #f43f7e 65%, #db2777 100%);
+  border: 1.8px solid #ffe4f0;
   color: #ffffff;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 3.5px 0 #be185d, 0 5px 12px rgba(244, 63, 126, 0.32);
+  transform: translateY(-4px);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55), 0 4px 0 #9d174d, 0 8px 16px rgba(219, 39, 119, 0.36);
+}
+.ty-dock-btn.primary .ty-dock-ic {
+  background: radial-gradient(circle at 35% 30%, #fff7d6, #fde047 65%, #f59e0b 100%);
+  border-color: #ffffff;
+  color: #78350f;
+  box-shadow: 0 2px 6px rgba(157, 23, 77, 0.38);
 }
 .ty-dot {
   position: absolute;
@@ -1668,6 +1680,180 @@ body.ty-open #toast { z-index: 46; pointer-events: none; }
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.03); }
 }
+
+/* ==================== 10. 风格化异形按键家族（告别千篇一律普通圆角方框！） ==================== */
+/* 10.1 主街顶部功能条：按玩法分化 5 种专属勋章/卷轴/绘马/星牌/漫画爆闪造型 */
+.ty-rail-btn[data-ty-drawer="quests"] {
+  border-radius: 6px 6px 12px 12px;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border: 2px solid #d97706;
+  border-top: 4px solid #b45309;
+  color: #78350f;
+  box-shadow: inset 0 1px 0 #ffffff, 0 3.5px 0 #92400e, 0 6px 12px rgba(146, 64, 14, 0.22);
+}
+.ty-rail-btn[data-ty="goto-gacha"] {
+  border-radius: 14px 4px 14px 4px;
+  background: linear-gradient(135deg, #4c1d95 0%, #9333ea 55%, #ec4899 100%);
+  border: 2px solid #fde047;
+  color: #fffbeb;
+  text-shadow: 0 1px 2px rgba(46, 16, 101, 0.6);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 3.5px 0 #581c87, 0 6px 14px rgba(147, 51, 234, 0.36);
+}
+.ty-rail-btn[data-ty="fest-modal"] {
+  border-radius: 16px 16px 6px 6px;
+  background: linear-gradient(180deg, #fff1f2 0%, #fecdd3 100%);
+  border: 2px solid #e11d48;
+  border-bottom-width: 3px;
+  color: #9f1239;
+  box-shadow: inset 0 1.5px 0 #ffffff, 0 3.5px 0 #be123c, 0 6px 12px rgba(225, 29, 72, 0.24);
+}
+.ty-rail-btn[data-ty="toggle-zoom"] {
+  border-radius: 99px;
+  background: linear-gradient(180deg, #f0f9ff 0%, #bae6fd 100%);
+  border: 2px solid #0284c7;
+  color: #0c4a6e;
+  box-shadow: inset 0 1.5px 0 #ffffff, 0 3.5px 0 #0369a1, 0 6px 12px rgba(2, 132, 199, 0.22);
+}
+.ty-rail-btn.event-pulse {
+  border-radius: 4px 16px 4px 16px;
+  background: repeating-linear-gradient(-45deg, #fde047, #fde047 8px, #fbbf24 8px, #fbbf24 16px);
+  border: 2.5px solid #9a3412;
+  color: #451a03;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.8), 0 4px 0 #9a3412, 0 0 16px rgba(245, 158, 11, 0.65);
+}
+
+/* 10.2 弹窗标题竖标饰件 & 樱花玉扣关闭钮 */
+.ty-sec-title > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ty-sec-title > span:first-child::before {
+  content: '';
+  width: 5px;
+  height: 15px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #ff5c8d, #f59e0b);
+  box-shadow: 0 1px 4px rgba(244, 63, 126, 0.35);
+  flex: none;
+}
+.ty-btn[data-ty="m-close"] {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #ffffff 0%, #fce7f3 100%);
+  border: 2px solid #f4a4c4;
+  color: #9d174d;
+  box-shadow: inset 0 1.5px 0 #fff, 0 2.5px 0 #df8bb0;
+}
+
+/* 10.3 ① 鎏金建筑御守铭牌钮（开店 / 升级 / 兴建奇观 / 星钻圣塔注资） */
+.ty-btn[data-ty="buy-shop"],
+.ty-btn[data-ty="upg-shop"],
+.ty-btn[data-ty="build-wonder"],
+.ty-btn[data-ty="citadel-invest"],
+.ty-btn[data-ty="unlock-dist"],
+.ty-btn[data-ty="unlock-citadel"] {
+  border-radius: 10px 18px 10px 18px;
+  border-width: 2.2px;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 48%), linear-gradient(135deg, #fde047 0%, #f59e0b 60%, #d97706 100%);
+  outline: 1.5px solid rgba(255, 251, 235, 0.72);
+  outline-offset: -4.5px;
+}
+.ty-btn.green[data-ty="buy-shop"] {
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0) 48%), linear-gradient(135deg, #4ade80 0%, #10b981 58%, #047857 100%);
+  outline-color: rgba(236, 253, 245, 0.7);
+}
+.ty-btn.pink[data-ty="build-wonder"],
+.ty-btn.pink[data-ty="unlock-dist"],
+.ty-btn.pink[data-ty="citadel-invest"] {
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0) 48%), linear-gradient(135deg, #ff7aa6 0%, #ec4899 58%, #be185d 100%);
+  outline-color: rgba(253, 242, 248, 0.7);
+}
+.ty-btn.cyan[data-ty="citadel-invest"],
+.ty-btn.cyan[data-ty="unlock-citadel"] {
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0) 48%), linear-gradient(135deg, #67e8f9 0%, #0ea5e9 58%, #0369a1 100%);
+  outline-color: rgba(224, 242, 254, 0.72);
+}
+
+/* 10.4 ② 真实打孔票根门票钮（彩票屋 / 刮刮乐 / 摇奖注单） */
+.ticket-card .ty-btn:not(.sm),
+.ty-btn[data-ty="new-scratch"],
+.ty-btn[data-ty="bet-lotto"],
+.ty-btn[data-ty="risk-sc"],
+.ty-btn[data-ty="settle-sc"] {
+  border-radius: 8px;
+  border-style: dashed;
+  border-width: 2px;
+  padding-inline: 18px;
+  clip-path: polygon(0 0, 100% 0, 100% 34%, calc(100% - 6px) 50%, 100% 66%, 100% 100%, 0 100%, 0 66%, 6px 50%, 0 34%);
+}
+
+/* 10.5 ③ 星穹八角切边宝石封印钮（抽卡拆包 / 奇物盲盒 / 一键全开 / 一键全领） */
+.ty-btn[data-ty^="quick-open"],
+.ty-btn[data-ty^="open-relic"],
+.ty-btn[data-ty="claim-gacha-all"],
+.ty-btn[data-ty="buy-pack"],
+.ty-btn[data-ty="citadel-harvest"] {
+  border-radius: 0;
+  border-width: 2px;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  letter-spacing: 0.5px;
+}
+
+/* 10.6 ④ 赛博金融机甲斜切终端钮（股票交易 / 创投路演 / 星钻换金） */
+.ty-btn[data-ty="buy-stk"],
+.ty-btn[data-ty="sell-stk"],
+.ty-btn[data-ty="dd-pitch"],
+.ty-btn[data-ty="go-pitch"],
+.ty-btn[data-ty="claim-pitch"],
+.ty-btn[data-ty="ex-dia-gold"],
+.ty-btn[data-ty="open-dia-gold"] {
+  border-radius: 0;
+  border-left: 4px solid #fef08a;
+  clip-path: polygon(11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%, 0 11px);
+  font-family: var(--num), var(--sans);
+}
+
+/* 10.7 ⑤ 樱花丝带胶囊火漆钮（远征派遣 / 委托赏金 / 祭典开办 / 摸头赠礼 / 店铺管理） */
+.ty-btn[data-ty*="exp"],
+.ty-btn[data-ty="claim-q"],
+.ty-btn[data-ty="start-fest"],
+.ty-btn[data-ty="touch-sec"],
+.ty-btn[data-ty="gift-modal"],
+.ty-btn[data-ty="hawk-shop"] {
+  border-radius: 99px;
+  outline: 1.5px dashed rgba(255, 255, 255, 0.55);
+  outline-offset: -4.5px;
+}
+.ty-btn[data-ty="open-shop"] {
+  border-radius: 99px 6px 6px 99px;
+  background: linear-gradient(135deg, #fff1f7 0%, #fce7f3 100%);
+  border-color: #f472b6;
+  color: #be185d;
+  padding-right: 14px;
+  box-shadow: inset 0 1px 0 #fff, 0 2.5px 0 #db2777;
+}
+
+/* 10.8 街道突发事件离屏方向提示胶囊 */
+.ty-ev-pointer {
+  position: absolute;
+  z-index: 11;
+  top: 202px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, #9a3412, #ea580c);
+  border: 2px solid #fde047;
+  color: #fef08a;
+  font-size: 11.5px;
+  font-weight: 900;
+  box-shadow: 0 4px 14px rgba(154, 52, 18, 0.45);
+  animation: tyRailPulse 1.3s ease-in-out infinite;
+}
+.ty-ev-pointer[hidden] { display: none !important; }
+.ty-ev-pointer.left { left: 10px; }
+.ty-ev-pointer.right { right: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
   #tycoonLayer,
