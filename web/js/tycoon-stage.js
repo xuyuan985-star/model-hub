@@ -195,8 +195,46 @@
 
   function createStage() {
     var canvas = null, ctx = null, raf = 0, lastMs = 0;
-    // 宽景双层 2.5D 小镇画布：手机横滑探索 7 家店铺，纵深覆盖整个手机屏！
+    // 宽景双层 2.5D 小镇画布：支持近景横滑与全景 100% 满屏无上下留白动态相机！
     var W = 740, H = 720;
+    var cam = { viewW: W, viewH: H, offX: 0, offY: 0, cw: 0, ch: 0, dpr: 2 };
+    function syncCamera() {
+      if (!canvas || !ctx) return;
+      var rect = canvas.getBoundingClientRect();
+      var cw = Math.max(1, Math.round(rect.width));
+      var ch = Math.max(1, Math.round(rect.height));
+      if (cw < 20 || ch < 20) return;
+      var dpr = Math.min(2.5, Math.max(1.75, w.devicePixelRatio || 2));
+      var isFitAll = !!(canvas.parentElement && canvas.parentElement.classList && canvas.parentElement.classList.contains('fit-all'));
+      var viewW = W, viewH = H, offX = 0, offY = 0;
+      if (isFitAll) {
+        if ((cw / ch) <= (W / H)) {
+          viewW = W;
+          viewH = Math.max(H, Math.round(W * ch / cw));
+          offX = 0;
+          // 顶部 HUD+功能栏略高于底部浮岛，53% 偏置让 7 店恰好居中在完全无遮挡的黄金视野区
+          offY = Math.round((viewH - H) * 0.53);
+        } else {
+          viewH = H + 128;
+          viewW = Math.max(W, Math.round(viewH * cw / ch));
+          offX = Math.round((viewW - W) * 0.5);
+          offY = 76;
+        }
+      } else {
+        viewW = W;
+        viewH = Math.max(H, Math.round(W * ch / cw));
+        offX = 0;
+        offY = Math.round((viewH - H) * 0.58);
+      }
+      var bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw;
+        canvas.height = bh;
+      }
+      cam.viewW = viewW; cam.viewH = viewH; cam.offX = offX; cam.offY = offY;
+      cam.cw = cw; cam.ch = ch; cam.dpr = dpr;
+      ctx.setTransform(bw / viewW, 0, 0, bh / viewH, 0, 0);
+    }
     var catalogList, catMap = {}, shopFx = {}, shockwaves = [];
     function triggerShopFx(id, kind) {
       var k = kind || 'tap';
@@ -465,9 +503,10 @@
 
     function hitInteractive(clientX, clientY, distId) {
       if (!canvas) return null;
+      syncCamera();
       var rect = canvas.getBoundingClientRect();
-      var cx = ((clientX - rect.left) / rect.width) * W;
-      var cy = ((clientY - rect.top) / rect.height) * H;
+      var cx = ((clientX - rect.left) / rect.width) * cam.viewW - cam.offX;
+      var cy = ((clientY - rect.top) / rect.height) * cam.viewH - cam.offY;
       var i;
       var SNow = getStateFn ? getStateFn() : null;
       // 1. 优先命中顾客心愿气泡
@@ -980,10 +1019,10 @@
       // 1) 四大街区各自完全不同的原生庆典氛围特效（不压建筑、不重复建模！）
       if (festDist === 'akiba') {
         // ⚡ 秋叶霓虹街 · 同人狂欢展：电音赛博夜场氛围 + 4道霓虹扫射舞台光柱 + 沿街荧光应援棒波浪
-        var ag = ctx.createRadialGradient(W / 2, H * 0.45, 80, W / 2, H * 0.45, W * 0.68);
+        var ag = ctx.createRadialGradient(W / 2, H * 0.45, 80, W / 2, H * 0.45, W * 0.78);
         ag.addColorStop(0, 'rgba(56, 189, 248, 0.06)');
         ag.addColorStop(1, 'rgba(88, 28, 135, 0.28)');
-        ctx.fillStyle = ag; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = ag; ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
         for (var li = 0; li < 4; li++) {
           var sx = li === 0 ? 70 : li === 1 ? 240 : li === 2 ? 500 : 670;
           var sAng = (li < 2 ? 0.34 : -0.34) + Math.sin(nowSec * 2.1 + li * 1.6) * 0.26;
@@ -1006,10 +1045,10 @@
         ctx.globalAlpha = 1;
       } else if (festDist === 'harajuku') {
         // 🎀 原宿潮玩大道 · 洛丽塔游园嘉年华：梦幻马卡龙粉紫柔光 + 升空彩色气球簇 + 游园彩旗串
-        var hg = ctx.createRadialGradient(W / 2, H * 0.45, 70, W / 2, H * 0.45, W * 0.68);
+        var hg = ctx.createRadialGradient(W / 2, H * 0.45, 70, W / 2, H * 0.45, W * 0.78);
         hg.addColorStop(0, 'rgba(251, 207, 232, 0.14)');
         hg.addColorStop(1, 'rgba(192, 132, 252, 0.22)');
-        ctx.fillStyle = hg; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = hg; ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
         // 升空马卡龙气球
         var bCols = ['#f472b6', '#c084fc', '#5eead4', '#fde047', '#7dd3fc'];
         for (var bi = 0; bi < 10; bi++) {
@@ -1028,11 +1067,11 @@
         }
       } else if (festDist === 'skyline') {
         // 👑 星穹中央CBD · 云端高定科技峰会：星夜紫金极光 + 浮空星尘光斑 + 多层星光高空礼花（绝无生硬横红条！）
-        var cg = ctx.createLinearGradient(0, 0, 0, H);
+        var cg = ctx.createLinearGradient(0, -cam.offY, 0, cam.viewH - cam.offY);
         cg.addColorStop(0, 'rgba(46, 16, 101, 0.22)');
         cg.addColorStop(0.5, 'rgba(251, 191, 36, 0.05)');
         cg.addColorStop(1, 'rgba(30, 27, 75, 0.20)');
-        ctx.fillStyle = cg; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = cg; ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
         for (var bk = 0; bk < 12; bk++) {
           var bkx = (bk * 67 + Math.sin(nowSec * 0.9 + bk) * 18) % W;
           var bky = 220 + ((bk * 47 + nowSec * 14) % 340);
@@ -1058,10 +1097,10 @@
         }
       } else {
         // 🌸 樱花通学街 · 春日樱花甜品美食祭：暖金樱霞滤镜 + 两侧摇曳朱红和风祭典提灯串 + 五彩纸屑雨
-        var sg2 = ctx.createRadialGradient(W / 2, H * 0.38, 60, W / 2, H * 0.38, W * 0.65);
+        var sg2 = ctx.createRadialGradient(W / 2, H * 0.38, 60, W / 2, H * 0.38, W * 0.78);
         sg2.addColorStop(0, 'rgba(254, 240, 138, 0.14)');
         sg2.addColorStop(1, 'rgba(244, 114, 182, 0.22)');
-        ctx.fillStyle = sg2; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = sg2; ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
         // 左右两侧弧形和风提灯串（巧妙避开中间建筑，装点屋檐上空）
         for (var side = 0; side < 2; side++) {
           var xA = side === 0 ? 12 : W - 230, xB = side === 0 ? 230 : W - 12;
@@ -1351,7 +1390,23 @@
         }
       }
 
-      // 1. 五大街区各自拥有完全独立手绘的 2.5D 商业街底图（已预加载，零串图闪烁）
+      // 1. 六大街区各自拥有完全独立手绘的 2.5D 商业街底图 + 全屏无缝天空/广场延展（全景/近景均 100% 满屏零空白！）
+      syncCamera();
+      var bleedPal = {
+        sakura:   { top: 'rgba(255, 220, 232, 0.72)', bot: 'rgba(245, 214, 206, 0.68)', base1: '#ffd9e8', base2: '#f4d3c9' },
+        akiba:    { top: 'rgba(14, 20, 54, 0.78)',    bot: 'rgba(11, 16, 44, 0.76)',    base1: '#12183a', base2: '#0d132e' },
+        harajuku: { top: 'rgba(244, 216, 250, 0.72)', bot: 'rgba(246, 214, 232, 0.68)', base1: '#f3d9fa', base2: '#f6d8e8' },
+        skyline:  { top: 'rgba(30, 22, 64, 0.76)',    bot: 'rgba(36, 28, 70, 0.74)',    base1: '#211844', base2: '#29214a' },
+        lantern:  { top: 'rgba(24, 16, 54, 0.78)',    bot: 'rgba(18, 14, 46, 0.76)',    base1: '#1a1238', base2: '#141030' },
+        citadel:  { top: 'rgba(16, 26, 68, 0.78)',    bot: 'rgba(12, 20, 56, 0.76)',    base1: '#121d48', base2: '#0e1738' }
+      };
+      var bPal = bleedPal[S.currentDistrict] || bleedPal.sakura;
+      var bgBase = ctx.createLinearGradient(0, 0, 0, cam.viewH);
+      bgBase.addColorStop(0, bPal.base1);
+      bgBase.addColorStop(1, bPal.base2);
+      ctx.fillStyle = bgBase;
+      ctx.fillRect(0, 0, cam.viewW, cam.viewH);
+
       var mapFiles = {
         sakura: 'assets/tycoon/town_sakura_map.jpg',
         akiba: 'assets/tycoon/town_akiba_map.jpg',
@@ -1367,23 +1422,99 @@
         var scaleM = Math.max(W / mw, H / mh);
         var swM = W / scaleM, shM = H / scaleM;
         var sxM = (mw - swM) / 2, syM = (mh - shM) / 2;
+
+        // 上方无缝镜像天空/林荫延展（填充全景顶部与 HUD 下方，零黑边零白条！）
+        if (cam.offY > 0) {
+          var topExtH = cam.offY + 2;
+          var topSrcH = Math.min(shM * 0.55, Math.max(shM * 0.28, topExtH / scaleM));
+          ctx.save();
+          ctx.translate(cam.offX, cam.offY);
+          ctx.scale(1, -1);
+          ctx.drawImage(mapRec.img, sxM, syM, swM, topSrcH, 0, 0, W, topExtH);
+          ctx.restore();
+          var tFade = ctx.createLinearGradient(0, 0, 0, cam.offY + 28);
+          tFade.addColorStop(0, bPal.top);
+          tFade.addColorStop(0.75, bPal.top.replace(/0\.7[0-9]\)/, '0.24)'));
+          tFade.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = tFade;
+          ctx.fillRect(0, 0, cam.viewW, cam.offY + 28);
+        }
+        // 下方无缝镜像广场/步行道延展（填充全景底部与浮岛下方，零黑边零白条！）
+        var botStart = cam.offY + H;
+        if (botStart < cam.viewH) {
+          var botExtH = cam.viewH - botStart + 2;
+          var botSrcH = Math.min(shM * 0.55, Math.max(shM * 0.28, botExtH / scaleM));
+          ctx.save();
+          ctx.translate(cam.offX, botStart + botExtH);
+          ctx.scale(1, -1);
+          ctx.drawImage(mapRec.img, sxM, syM + shM - botSrcH, swM, botSrcH, 0, 0, W, botExtH);
+          ctx.restore();
+          var bFade = ctx.createLinearGradient(0, botStart - 28, 0, cam.viewH);
+          bFade.addColorStop(0, 'rgba(0,0,0,0)');
+          bFade.addColorStop(0.28, bPal.bot.replace(/0\.[67][0-9]\)/, '0.22)'));
+          bFade.addColorStop(1, bPal.bot);
+          ctx.fillStyle = bFade;
+          ctx.fillRect(0, botStart - 28, cam.viewW, botExtH + 28);
+        }
+        // 横屏宽屏左右无缝镜像延展（桌面/平板全景左右也 100% 满屏！）
+        if (cam.offX > 0) {
+          var sideW = cam.offX + 2;
+          var sideSrcW = Math.min(swM * 0.45, Math.max(swM * 0.2, sideW / scaleM));
+          ctx.save();
+          ctx.translate(cam.offX, cam.offY);
+          ctx.scale(-1, 1);
+          ctx.drawImage(mapRec.img, sxM, syM, sideSrcW, shM, 0, 0, sideW, H);
+          ctx.restore();
+          ctx.save();
+          ctx.translate(cam.offX + W + sideW, cam.offY);
+          ctx.scale(-1, 1);
+          ctx.drawImage(mapRec.img, sxM + swM - sideSrcW, syM, sideSrcW, shM, 0, 0, sideW, H);
+          ctx.restore();
+          var lFade = ctx.createLinearGradient(0, 0, cam.offX + 24, 0);
+          lFade.addColorStop(0, bPal.top); lFade.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = lFade; ctx.fillRect(0, 0, cam.offX + 24, cam.viewH);
+          var rFade = ctx.createLinearGradient(cam.viewW - cam.offX - 24, 0, cam.viewW, 0);
+          rFade.addColorStop(0, 'rgba(0,0,0,0)'); rFade.addColorStop(1, bPal.top);
+          ctx.fillStyle = rFade; ctx.fillRect(cam.viewW - cam.offX - 24, 0, cam.offX + 24, cam.viewH);
+        }
+
+        // 进入标准 740x720 商业街世界坐标（保证全部 28 店铺、奇观、行人、祭典道具像素级严丝合缝！）
+        ctx.save();
+        ctx.translate(cam.offX, cam.offY);
         ctx.drawImage(mapRec.img, sxM, syM, swM, shM, 0, 0, W, H);
+        // 顶部/底部柔光接缝过渡（完全消除镜像交界痕迹）
+        if (cam.offY > 0) {
+          var seamT = ctx.createLinearGradient(0, -18, 0, 24);
+          seamT.addColorStop(0, 'rgba(0,0,0,0)');
+          seamT.addColorStop(0.45, bPal.top.replace(/0\.7[0-9]\)/, '0.18)'));
+          seamT.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = seamT; ctx.fillRect(0, -18, W, 42);
+        }
+        if (botStart < cam.viewH) {
+          var seamB = ctx.createLinearGradient(0, H - 24, 0, H + 18);
+          seamB.addColorStop(0, 'rgba(0,0,0,0)');
+          seamB.addColorStop(0.55, bPal.bot.replace(/0\.[67][0-9]\)/, '0.18)'));
+          seamB.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = seamB; ctx.fillRect(0, H - 24, W, 42);
+        }
         // 秋叶街区增加一层轻柔深蓝暮色大气柔焦，让强霓虹底图退后一层、突出前景 7 家店铺与奇观的层次感
         if (S.currentDistrict === 'akiba') {
-          var akHaze = ctx.createLinearGradient(0, 0, 0, H);
+          var akHaze = ctx.createLinearGradient(0, -cam.offY, 0, cam.viewH - cam.offY);
           akHaze.addColorStop(0, 'rgba(12, 18, 48, 0.10)');
           akHaze.addColorStop(0.55, 'rgba(14, 20, 54, 0.18)');
           akHaze.addColorStop(1, 'rgba(10, 14, 38, 0.14)');
           ctx.fillStyle = akHaze;
-          ctx.fillRect(0, 0, W, H);
+          ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
         }
       } else {
-        var gFallback = ctx.createLinearGradient(0, 0, 0, H);
+        ctx.save();
+        ctx.translate(cam.offX, cam.offY);
+        var gFallback = ctx.createLinearGradient(0, -cam.offY, 0, cam.viewH - cam.offY);
         gFallback.addColorStop(0, isNight ? '#1e1b4b' : '#93c5fd');
         gFallback.addColorStop(0.45, isNight ? '#581c87' : '#fde2f3');
         gFallback.addColorStop(1, isNight ? '#0f172a' : '#f3dfd4');
         ctx.fillStyle = gFallback;
-        ctx.fillRect(0, 0, W, H);
+        ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
       }
 
       // 2. 按当前街区专属坐标与纵深 Y 排序绘制全部 7 家手绘立绘店铺 + 穿插双层行人！
@@ -2085,19 +2216,20 @@
         }
         ctx.restore();
       }
-      // Fever 模式画布柔光氛围叠加
+      // Fever 模式画布柔光氛围叠加（覆盖整块满屏视口）
       if (fever) {
         var fPulse = 0.08 + Math.sin(nowSec * 6) * 0.04;
-        var fg = ctx.createRadialGradient(W / 2, H / 2, W * 0.28, W / 2, H / 2, W * 0.68);
+        var fg = ctx.createRadialGradient(W / 2, H / 2, W * 0.28, W / 2, H / 2, W * 0.85);
         fg.addColorStop(0, 'rgba(255,220,100,0)');
         fg.addColorStop(1, 'rgba(255,105,180,' + fPulse.toFixed(3) + ')');
         ctx.fillStyle = fg;
-        ctx.fillRect(0, 0, W, H);
+        ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
       }
       // 五大街区专属动态环境特效：落樱花瓣雨 / 秋叶霓虹光雨+逆升数据流 / 原宿反重力彩虹泡泡+爱心 / 星穹鎏金流星+呼吸星尘 / 灯会升空祈愿天灯+运河萤火虫
       for (i = 0; i < petals.length; i++) {
         var p = petals[i];
         ctx.save();
+        if (cam.viewH > H) ctx.translate(0, (-cam.offY + (p.y / H) * cam.viewH) - p.y);
         if (S.currentDistrict === 'akiba') {
           if (i % 2 === 0) {
             // 垂直赛博霓虹细雨/数据光条（带顶部渐隐拖尾）
@@ -2262,6 +2394,7 @@
         ctx.fillText(fl.txt, fl.x, fl.y);
         ctx.restore();
       }
+      ctx.restore();
 
       raf = requestAnimationFrame(frame);
     }
@@ -2318,11 +2451,11 @@
       },
       centerOf: function (district, index) {
         var r = getSlots(district)[index];
-        return (r.x + r.w / 2) / W;
+        return (r.x + r.w / 2 + cam.offX) / Math.max(1, cam.viewW);
       },
       eventCenterOf: function (district) {
         var ep = getStreetEventPos(district);
-        return ep.x / W;
+        return (ep.x + cam.offX) / Math.max(1, cam.viewW);
       },
       triggerShopFx: triggerShopFx,
       celebrate: celebrate,
