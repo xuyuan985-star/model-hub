@@ -455,18 +455,6 @@
       if (distId === 'citadel') return { x: 370, y: 558 };
       return { x: 370, y: 398 };
     }
-    function getFestivalArchPos(distId) {
-      if (distId === 'akiba') return { x: 410, y: 298 };
-      if (distId === 'harajuku') return { x: 370, y: 525 };
-      if (distId === 'skyline') return { x: 362, y: 266 };
-      if (distId === 'lantern') return { x: 365, y: 365 };
-      if (distId === 'citadel') return { x: 370, y: 515 };
-      return { x: 370, y: 332 };
-    }
-    function getFestivalJudgePos(nowSec, distId) {
-      var baseY = distId === 'harajuku' ? 462 : distId === 'skyline' ? 434 : 450;
-      return { x: 370 + Math.sin(nowSec * 0.48) * 165, y: baseY };
-    }
 
     function hitInteractive(clientX, clientY, distId) {
       if (!canvas) return null;
@@ -488,21 +476,20 @@
           return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
         }
       }
-      // 1.2 命中街道广场上的专属手绘突发事件现场（点现场直接处理事件！）
-      if (SNow && SNow.streetEvent) {
+      // 1.2 仅当身处事件所属街区时，命中广场突发事件现场！
+      if (SNow && SNow.streetEvent && (SNow.streetEvent.district || 'sakura') === distId) {
         var evP = getStreetEventPos(distId);
         if (Math.abs(cx - evP.x) <= 74 && cy >= evP.y - 115 && cy <= evP.y + 34) {
           spawnBurst(evP.x, evP.y - 36, '#f59e0b');
           return { type: 'street_event', event: SNow.streetEvent, x: evP.x, y: evP.y, clientX: clientX, clientY: clientY };
         }
       }
-      // 1.3 命中祭典顶部专属画风牌匾、主广场手绘牌楼或巡街评委花车
+      // 1.3 仅当身处祭典所属街区时，命中顶部手绘祭典牌匾！
       if (SNow && SNow.activeFestival && SNow.activeFestival.endAt > Date.now()) {
-        var jP = getFestivalJudgePos(performance.now() / 1000, distId);
-        var aP = getFestivalArchPos(distId);
-        if ((cx >= 200 && cx <= 540 && cy >= 132 && cy <= 194) ||
-            (Math.abs(cx - jP.x) <= 52 && cy >= jP.y - 78 && cy <= jP.y + 24) ||
-            (Math.abs(cx - aP.x) <= 68 && cy >= aP.y - 96 && cy <= aP.y + 20)) {
+        var D0 = w.TycoonData;
+        var fd0 = D0 && D0.FESTIVALS ? D0.FESTIVALS.filter(function (x) { return x.id === SNow.activeFestival.id; })[0] : null;
+        var fDist0 = SNow.activeFestival.district || (fd0 && fd0.district) || 'sakura';
+        if (fDist0 === distId && cx >= 170 && cx <= 570 && cy >= 116 && cy <= 216) {
           spawnBurst(cx, cy, '#ec4899');
           return { type: 'festival', x: cx, y: cy, clientX: clientX, clientY: clientY };
         }
@@ -831,10 +818,11 @@
       }
     }
 
-    // 街道实景突发事件演出：采用专属手绘二次元场景立绘 + 按事件类型区分的专属光环/特效/风格化标签！
+    // 街道实景突发事件演出：严格仅在事件所属街区呈现，不串图！
     function drawStreetEventScene(S, nowSec) {
       if (!S || !S.streetEvent) return;
       var ev = S.streetEvent;
+      if ((ev.district || 'sakura') !== S.currentDistrict) return;
       var p = getStreetEventPos(S.currentDistrict);
       var x = p.x, y = p.y;
       var pulse = 0.5 + 0.5 * Math.sin(nowSec * 5.0);
@@ -951,21 +939,23 @@
       ctx.restore();
     }
 
-    // 街道实景主题祭典改造：全街主题滤镜 + 道路装饰灯柱/红毯 + 广场手绘牌楼 + 巡街评委花车 + 专属画风主题牌匾！
+    // 街道实景主题祭典：严格仅在所属街区呈现！不叠加重复建筑、不用违和花车，用纯正本街氛围装扮 + 手绘专属画风牌匾！
     function drawFestivalScene(S, nowSec) {
       if (!S || !S.activeFestival || S.activeFestival.endAt <= Date.now()) return;
       var af = S.activeFestival;
       var D = w.TycoonData;
       var fd = D && D.FESTIVALS ? D.FESTIVALS.filter(function (x) { return x.id === af.id; })[0] : null;
       var fId = af.id || 'f_sweet';
+      var festDist = af.district || (fd && fd.district) || 'sakura';
+      // 严禁串街：切到别的街道绝不显示不属于该街道的祭典！
+      if (S.currentDistrict !== festDist) return;
       var leftSec = Math.max(0, Math.ceil((af.endAt - Date.now()) / 1000));
-      var archPos = getFestivalArchPos(S.currentDistrict);
 
       ctx.save();
-      // 1) 全街主题氛围滤镜 + 沿街道路庆典装扮
-      if (fId === 'f_acg') {
-        // ⚡ 秋叶原同人狂欢展：电音紫青夜场氛围 + 4道全街探照光柱 + 底部荧光应援灯带
-        var ag = ctx.createRadialGradient(W / 2, H * 0.45, 80, W / 2, H * 0.45, W * 0.65);
+      // 1) 四大街区各自完全不同的原生庆典氛围特效（不压建筑、不重复建模！）
+      if (festDist === 'akiba') {
+        // ⚡ 秋叶霓虹街 · 同人狂欢展：电音赛博夜场氛围 + 4道霓虹扫射舞台光柱 + 沿街荧光应援棒波浪
+        var ag = ctx.createRadialGradient(W / 2, H * 0.45, 80, W / 2, H * 0.45, W * 0.68);
         ag.addColorStop(0, 'rgba(56, 189, 248, 0.06)');
         ag.addColorStop(1, 'rgba(88, 28, 135, 0.28)');
         ctx.fillStyle = ag; ctx.fillRect(0, 0, W, H);
@@ -973,8 +963,7 @@
           var sx = li === 0 ? 70 : li === 1 ? 240 : li === 2 ? 500 : 670;
           var sAng = (li < 2 ? 0.34 : -0.34) + Math.sin(nowSec * 2.1 + li * 1.6) * 0.26;
           ctx.save();
-          ctx.translate(sx, H - 80);
-          ctx.rotate(sAng);
+          ctx.translate(sx, H - 80); ctx.rotate(sAng);
           var sg = ctx.createLinearGradient(0, 0, 0, -520);
           sg.addColorStop(0, li % 2 === 0 ? 'rgba(34, 211, 238, 0.26)' : 'rgba(236, 72, 153, 0.26)');
           sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
@@ -982,43 +971,59 @@
           ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(-68, -520); ctx.lineTo(68, -520); ctx.lineTo(12, 0); ctx.closePath(); ctx.fill();
           ctx.restore();
         }
-        // 沿街荧光棒应援光点带
         for (var gw = 0; gw < 14; gw++) {
           var gwx = 38 + gw * 51;
           var gwy = 588 + Math.sin(nowSec * 6 + gw * 0.7) * 5;
           ctx.fillStyle = gw % 3 === 0 ? '#22d3ee' : gw % 3 === 1 ? '#f472b6' : '#fde047';
-          ctx.globalAlpha = 0.78;
-          ctx.beginPath(); ctx.roundRect ? (ctx.roundRect(gwx - 2.5, gwy - 12, 5, 16, 2.5), ctx.fill()) : ctx.fillRect(gwx - 2.5, gwy - 12, 5, 16);
+          ctx.globalAlpha = 0.8;
+          ctx.fillRect(gwx - 2.5, gwy - 12, 5, 16);
         }
         ctx.globalAlpha = 1;
-      } else if (fId === 'f_cyber') {
-        // 👑 云端高定科技峰会：尊贵星夜鎏金极光 + 中央红金走秀红毯 + 沿路水晶灯柱 + 多层高空烟花
+      } else if (festDist === 'harajuku') {
+        // 🎀 原宿潮玩大道 · 洛丽塔游园嘉年华：梦幻马卡龙粉紫柔光 + 升空彩色气球簇 + 游园彩旗串
+        var hg = ctx.createRadialGradient(W / 2, H * 0.45, 70, W / 2, H * 0.45, W * 0.68);
+        hg.addColorStop(0, 'rgba(251, 207, 232, 0.14)');
+        hg.addColorStop(1, 'rgba(192, 132, 252, 0.22)');
+        ctx.fillStyle = hg; ctx.fillRect(0, 0, W, H);
+        // 升空马卡龙气球
+        var bCols = ['#f472b6', '#c084fc', '#5eead4', '#fde047', '#7dd3fc'];
+        for (var bi = 0; bi < 10; bi++) {
+          var bph = (nowSec * 0.16 + bi * 0.11) % 1;
+          var bx = 55 + bi * 70 + Math.sin(nowSec * 1.8 + bi) * 18;
+          var by = 600 - bph * 460;
+          ctx.save();
+          ctx.globalAlpha = Math.sin(bph * Math.PI) * 0.88;
+          ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(bx, by + 11); ctx.lineTo(bx + Math.sin(nowSec * 3 + bi) * 3, by + 26); ctx.stroke();
+          ctx.fillStyle = bCols[bi % bCols.length];
+          ctx.beginPath(); ctx.ellipse(bx, by, 9, 11.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.beginPath(); ctx.arc(bx - 3, by - 4, 2.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      } else if (festDist === 'skyline') {
+        // 👑 星穹中央CBD · 云端高定科技峰会：星夜紫金极光 + 发光鎏金走秀红毯 + 多层星光高空礼花
         var cg = ctx.createLinearGradient(0, 0, 0, H);
         cg.addColorStop(0, 'rgba(46, 16, 101, 0.24)');
         cg.addColorStop(0.5, 'rgba(251, 191, 36, 0.06)');
-        cg.addColorStop(1, 'rgba(30, 27, 75, 0.26)');
+        cg.addColorStop(1, 'rgba(30, 27, 75, 0.24)');
         ctx.fillStyle = cg; ctx.fillRect(0, 0, W, H);
-        // 发光鎏金星光红毯
-        ctx.save();
-        var rcY = 446;
-        var rg2 = ctx.createLinearGradient(60, rcY, W - 60, rcY);
+        var rcY = 434;
+        var rg2 = ctx.createLinearGradient(70, rcY, W - 70, rcY);
         rg2.addColorStop(0, 'rgba(159, 18, 57, 0)');
-        rg2.addColorStop(0.15, 'rgba(190, 18, 60, 0.52)');
-        rg2.addColorStop(0.5, 'rgba(225, 29, 72, 0.62)');
-        rg2.addColorStop(0.85, 'rgba(190, 18, 60, 0.52)');
+        rg2.addColorStop(0.15, 'rgba(190, 18, 60, 0.48)');
+        rg2.addColorStop(0.5, 'rgba(225, 29, 72, 0.58)');
+        rg2.addColorStop(0.85, 'rgba(190, 18, 60, 0.48)');
         rg2.addColorStop(1, 'rgba(159, 18, 57, 0)');
-        ctx.fillStyle = rg2;
-        ctx.fillRect(60, rcY - 12, W - 120, 24);
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(100, rcY - 11); ctx.lineTo(W - 100, rcY - 11); ctx.moveTo(100, rcY + 11); ctx.lineTo(W - 100, rcY + 11); ctx.stroke();
-        ctx.restore();
-        // 高空多层鎏金星光烟花
+        ctx.fillStyle = rg2; ctx.fillRect(70, rcY - 11, W - 140, 22);
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(110, rcY - 10); ctx.lineTo(W - 110, rcY - 10); ctx.moveTo(110, rcY + 10); ctx.lineTo(W - 110, rcY + 10); ctx.stroke();
         for (var fw = 0; fw < 3; fw++) {
-          var fph = (nowSec * 0.48 + fw * 0.33) % 1;
+          var fph = (nowSec * 0.46 + fw * 0.33) % 1;
           var fx = fw === 0 ? 155 : fw === 1 ? 370 : 585;
-          var fy = fw === 1 ? 185 : 212;
+          var fy = fw === 1 ? 188 : 214;
           ctx.save();
-          ctx.globalAlpha = Math.sin(fph * Math.PI) * 0.9;
+          ctx.globalAlpha = Math.sin(fph * Math.PI) * 0.92;
           for (var sp = 0; sp < 12; sp++) {
             var a = (sp / 12) * Math.PI * 2 + nowSec * 0.35;
             var r = 8 + fph * 54;
@@ -1028,151 +1033,60 @@
           ctx.restore();
         }
       } else {
-        // 🌸 春日樱花甜品美食祭：暖金樱花夕霞氛围 + 道路两侧朱红祭典灯笼柱 + 彩色糖果彩纸雨
+        // 🌸 樱花通学街 · 春日樱花甜品美食祭：暖金樱霞滤镜 + 两侧摇曳朱红和风祭典提灯串 + 五彩纸屑雨
         var sg2 = ctx.createRadialGradient(W / 2, H * 0.38, 60, W / 2, H * 0.38, W * 0.65);
         sg2.addColorStop(0, 'rgba(254, 240, 138, 0.14)');
-        sg2.addColorStop(1, 'rgba(244, 114, 182, 0.20)');
+        sg2.addColorStop(1, 'rgba(244, 114, 182, 0.22)');
         ctx.fillStyle = sg2; ctx.fillRect(0, 0, W, H);
-        // 沿街 6 根发光朱红祭典提灯柱
-        var postXs = [82, 215, 310, 430, 525, 658];
-        for (var pti = 0; pti < postXs.length; pti++) {
-          var px0 = postXs[pti], py0 = 468;
-          ctx.strokeStyle = '#9f1239'; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px0, py0 - 34); ctx.stroke();
-          var glowL = ctx.createRadialGradient(px0, py0 - 34, 2, px0, py0 - 34, 20);
-          glowL.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
-          glowL.addColorStop(0.5, 'rgba(255, 110, 158, 0.45)');
-          glowL.addColorStop(1, 'rgba(255, 110, 158, 0)');
-          ctx.fillStyle = glowL; ctx.beginPath(); ctx.arc(px0, py0 - 34, 20, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = pti % 2 === 0 ? '#ff6b9d' : '#fde047';
-          ctx.strokeStyle = '#9f1239'; ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.ellipse(px0, py0 - 34, 6.5, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // 左右两侧弧形和风提灯串（巧妙避开中间建筑，装点屋檐上空）
+        for (var side = 0; side < 2; side++) {
+          var xA = side === 0 ? 12 : W - 230, xB = side === 0 ? 230 : W - 12;
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)'; ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.moveTo(xA, 152); ctx.quadraticCurveTo((xA + xB) / 2, 182, xB, 152); ctx.stroke();
+          for (var lj = 1; lj <= 4; lj++) {
+            var lt = lj / 5;
+            var lx = xA + (xB - xA) * lt;
+            var ly = 152 + 4 * lt * (1 - lt) * 30;
+            var lsw = Math.sin(nowSec * 3.4 + lj + side * 2) * 2.5;
+            ctx.fillStyle = lj % 2 === 0 ? '#fde047' : '#ff6b9d';
+            ctx.strokeStyle = '#9f1239'; ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.ellipse(lx + lsw, ly + 10, 7, 9.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          }
         }
-        // 飘舞甜品五彩纸屑
         var confCols = ['#ff6b9d', '#fde047', '#34d399', '#38bdf8', '#c084fc'];
-        for (var ci = 0; ci < 18; ci++) {
+        for (var ci = 0; ci < 20; ci++) {
           var cph = (nowSec * 0.28 + ci * 0.17) % 1;
-          var cx0 = (ci * 47 + Math.sin(nowSec * 2 + ci) * 24 + W) % W;
-          var cy0 = 140 + cph * 470;
+          var cx0 = (ci * 43 + Math.sin(nowSec * 2 + ci) * 24 + W) % W;
+          var cy0 = 135 + cph * 485;
           ctx.save();
           ctx.translate(cx0, cy0); ctx.rotate(nowSec * 3.5 + ci);
-          ctx.fillStyle = confCols[ci % confCols.length];
-          ctx.globalAlpha = 0.82;
+          ctx.fillStyle = confCols[ci % confCols.length]; ctx.globalAlpha = 0.85;
           ctx.fillRect(-3.5, -2, 7, 4);
           ctx.restore();
         }
       }
 
-      // 2) 手绘主题祭典主牌楼/舞台拱门（落地街区广场，极具节日仪式感！）
-      var archImgPath = fId === 'f_acg' ? 'assets/tycoon/fest_acg.png' : fId === 'f_cyber' ? 'assets/tycoon/fest_cyber.png' : 'assets/tycoon/fest_sweet.png';
-      var aRec = getImg(archImgPath);
-      if (aRec && aRec.ok) {
-        var aiw = aRec.img.naturalWidth || 400, aih = aRec.img.naturalHeight || 420;
-        var aw = 148, ah = Math.round(aw * aih / aiw);
-        ctx.save();
-        ctx.fillStyle = 'rgba(30, 14, 48, 0.25)';
-        ctx.beginPath(); ctx.ellipse(archPos.x, archPos.y + 4, aw * 0.44, 14, 0, 0, Math.PI * 2); ctx.fill();
+      // 2) 专属手绘二次元祭典横匾贴图（banner_sakura/akiba/harajuku/skyline.png，绝非简陋程序方框！）
+      var bannerPath = 'assets/tycoon/banner_' + festDist + '.png';
+      var bRec = getImg(bannerPath);
+      var fTitle = (fd ? fd.name : '主题祭典') + ' · ' + leftSec + 's';
+      var goalTxt = fd ? (af.goalDone ? '🏆 评委金奖已达成!' : ('⭐ 接待心愿顾客/揽客 ' + (af.clicks || 0) + '/' + fd.goalClicks)) : '';
+      var bx0 = W / 2, by0 = 162;
+      if (bRec && bRec.ok) {
+        var bw0 = 330, bh0 = Math.round(bw0 * (bRec.img.naturalHeight || 166) / (bRec.img.naturalWidth || 450));
+        if (bh0 > 128) { bh0 = 128; bw0 = Math.round(bh0 * (bRec.img.naturalWidth || 450) / (bRec.img.naturalHeight || 166)); }
         ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(aRec.img, archPos.x - aw / 2, archPos.y + 10 - ah, aw, ah);
-        ctx.restore();
+        ctx.drawImage(bRec.img, bx0 - bw0 / 2, by0 - bh0 / 2, bw0, bh0);
       }
-
-      // 3) 驾驶手绘祭典花车（fest_float.png）的巡街评委！
-      var jp = getFestivalJudgePos(nowSec, S.currentDistrict);
-      var jHop = Math.sin(nowSec * 5.2) * 2.4;
-      var flRec = getImg('assets/tycoon/fest_float.png');
-      ctx.save();
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.34)';
-      ctx.beginPath(); ctx.ellipse(jp.x, jp.y + 8, 36, 11, 0, 0, Math.PI * 2); ctx.fill();
-      if (flRec && flRec.ok) {
-        var fiw = flRec.img.naturalWidth || 246, fih = flRec.img.naturalHeight || 300;
-        var fw0 = 76, fh0 = Math.round(fw0 * fih / fiw);
-        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-        ctx.save();
-        ctx.translate(jp.x, jp.y + 10 + jHop);
-        if (Math.cos(nowSec * 0.48) < 0) ctx.scale(-1, 1);
-        ctx.drawImage(flRec.img, -fw0 / 2, -fh0, fw0, fh0);
-        ctx.restore();
-      }
-      var jLabel = af.goalDone ? '🏆 评委金奖达成!' : ('👑 评委花车 ' + (af.clicks || 0) + '/' + (fd ? fd.goalClicks : 8));
-      roundBox(ctx, jp.x - 54, jp.y - 98 + jHop, 108, 21, 10.5, 'rgba(46, 16, 101, 0.94)', '#fde047', 1.8);
-      ctx.fillStyle = '#fef08a'; ctx.font = '900 10px ' + FONT_UI; ctx.textAlign = 'center';
-      ctx.fillText(jLabel, jp.x, jp.y - 84 + jHop);
-      ctx.restore();
-
-      // 4) 3 套完全独立画风的祭典顶部徽章牌匾（彻底告别朴素纯色矩形框！）
-      var fTitle = (fd ? fd.name : '主题商业祭典') + ' · ' + leftSec + 's';
-      var goalTxt = fd ? (af.goalDone ? '🏆 评委满分金奖已领取!' : ('⭐ 接待心愿顾客或揽客 ' + (af.clicks || 0) + '/' + fd.goalClicks)) : '';
-      var bx0 = W / 2, by0 = 136;
-      ctx.save();
-      if (fId === 'f_acg') {
-        // ⚡ 赛博同人展：机甲斜切霓虹全息灯箱 + 两侧动态律动均衡条
-        ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 14;
-        ctx.fillStyle = 'rgba(10, 16, 38, 0.94)';
-        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(bx0 - 150, by0 + 10); ctx.lineTo(bx0 - 134, by0); ctx.lineTo(bx0 + 150, by0);
-        ctx.lineTo(bx0 + 150, by0 + 36); ctx.lineTo(bx0 + 134, by0 + 46); ctx.lineTo(bx0 - 150, by0 + 46);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(bx0 - 138, by0 + 42); ctx.lineTo(bx0 + 128, by0 + 42); ctx.stroke();
-        // 两侧动态音浪条
-        for (var eq = 0; eq < 4; eq++) {
-          var eh = 6 + Math.abs(Math.sin(nowSec * 8 + eq * 1.3)) * 18;
-          ctx.fillStyle = eq % 2 === 0 ? '#22d3ee' : '#f472b6';
-          ctx.fillRect(bx0 - 140 + eq * 5, by0 + 34 - eh, 3, eh);
-          ctx.fillRect(bx0 + 122 + eq * 5, by0 + 34 - eh, 3, eh);
-        }
-        ctx.fillStyle = '#e0f2fe'; ctx.font = '900 12px ' + FONT_UI; ctx.textAlign = 'center';
-        ctx.fillText('⚡ ' + fTitle, bx0, by0 + 19);
-        ctx.fillStyle = '#f472b6'; ctx.font = '800 10.5px ' + FONT_UI;
-        ctx.fillText(goalTxt, bx0, by0 + 35);
-      } else if (fId === 'f_cyber') {
-        // 👑 云端高定峰会：巴洛克白金鎏金燕尾绶带 + 顶部星钻皇冠菱形
-        ctx.fillStyle = 'rgba(30, 16, 66, 0.95)';
-        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(bx0 - 166, by0 + 6); ctx.lineTo(bx0 - 152, by0 + 23); ctx.lineTo(bx0 - 166, by0 + 40);
-        ctx.lineTo(bx0 - 132, by0 + 40); ctx.lineTo(bx0 - 122, by0 + 46); ctx.lineTo(bx0 + 122, by0 + 46);
-        ctx.lineTo(bx0 + 132, by0 + 40); ctx.lineTo(bx0 + 166, by0 + 40); ctx.lineTo(bx0 + 152, by0 + 23);
-        ctx.lineTo(bx0 + 166, by0 + 6); ctx.lineTo(bx0 + 132, by0 + 6); ctx.lineTo(bx0 + 122, by0);
-        ctx.lineTo(bx0 - 122, by0); ctx.lineTo(bx0 - 132, by0 + 6);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        // 顶部钻石星冠
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath(); ctx.moveTo(bx0, by0 - 9); ctx.lineTo(bx0 + 10, by0 + 1); ctx.lineTo(bx0, by0 + 9); ctx.lineTo(bx0 - 10, by0 + 1); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#fef08a'; ctx.font = '900 12px ' + FONT_UI; ctx.textAlign = 'center';
-        ctx.fillText('👑 ' + fTitle, bx0, by0 + 20);
-        ctx.fillStyle = '#e0f2fe'; ctx.font = '800 10.5px ' + FONT_UI;
-        ctx.fillText(goalTxt, bx0, by0 + 36);
-      } else {
-        // 🌸 樱花甜品美食祭：日式和风朱金唐破风牌匾 + 左右摇曳金流苏
-        ctx.fillStyle = 'rgba(136, 19, 55, 0.94)';
-        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(bx0 - 154, by0 + 8);
-        ctx.quadraticCurveTo(bx0, by0 - 10, bx0 + 154, by0 + 8);
-        ctx.lineTo(bx0 + 144, by0 + 44);
-        ctx.quadraticCurveTo(bx0, by0 + 50, bx0 - 144, by0 + 44);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        // 内框金线
-        ctx.strokeStyle = 'rgba(255, 228, 230, 0.65)'; ctx.lineWidth = 1.2;
-        ctx.strokeRect(bx0 - 132, by0 + 10, 264, 29);
-        // 左右摇曳红金流苏
-        var tSw = Math.sin(nowSec * 3.8) * 3;
-        for (var ti = -1; ti <= 1; ti += 2) {
-          var tx = bx0 + ti * 144;
-          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.5;
-          ctx.beginPath(); ctx.moveTo(tx, by0 + 42); ctx.lineTo(tx + tSw, by0 + 58); ctx.stroke();
-          ctx.fillStyle = '#ff6b9d'; ctx.beginPath(); ctx.arc(tx + tSw, by0 + 58, 4.5, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.fillStyle = '#fff1f2'; ctx.font = '900 12px ' + FONT_UI; ctx.textAlign = 'center';
-        ctx.fillText('🌸 ' + fTitle, bx0, by0 + 23);
-        ctx.fillStyle = '#fde047'; ctx.font = '800 10.5px ' + FONT_UI;
-        ctx.fillText(goalTxt, bx0, by0 + 37);
-      }
-      ctx.restore();
+      ctx.font = '900 12.5px ' + FONT_UI; ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(24, 12, 42, 0.85)'; ctx.lineWidth = 3.5;
+      ctx.strokeText(fTitle, bx0, by0 - 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(fTitle, bx0, by0 - 2);
+      ctx.font = '800 10.5px ' + FONT_UI;
+      ctx.strokeText(goalTxt, bx0, by0 + 15);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(goalTxt, bx0, by0 + 15);
       ctx.restore();
     }
 
@@ -1186,7 +1100,8 @@
 
       var D = w.TycoonData;
       var fever = S.feverUntil > Date.now();
-      var fest = S.activeFestival && S.activeFestival.endAt > Date.now();
+      var afDist = S.activeFestival ? (S.activeFestival.district || ((D.FESTIVALS || []).filter(function (f) { return f.id === S.activeFestival.id; })[0] || {}).district || 'sakura') : '';
+      var fest = !!(S.activeFestival && S.activeFestival.endAt > Date.now() && S.currentDistrict === afDist);
       var spdMult = (fever || fest) ? 1.7 : 1;
       var isNight = S.currentDistrict === 'akiba' || S.currentDistrict === 'lantern' || S.currentDistrict === 'citadel';
 
@@ -2307,8 +2222,8 @@
           's_couture', 's_onsen', 's_vtuber', 's_vr', 's_kaiseki', 's_arena', 's_tower'
         ];
         for (var bsi = 0; bsi < bespokeIds.length; bsi++) getImg('assets/tycoon/shop_' + bespokeIds[bsi] + '.png');
-        // 预加载 4 张突发事件实景立绘 + 4 张主题祭典牌楼/评委花车立绘
-        var evFestImgs = ['event_ev1', 'event_ev2', 'event_ev3', 'event_ev4', 'fest_sweet', 'fest_acg', 'fest_cyber', 'fest_float'];
+        // 预加载 4 张突发事件实景立绘 + 4 张街区专属手绘祭典牌匾
+        var evFestImgs = ['event_ev1', 'event_ev2', 'event_ev3', 'event_ev4', 'banner_sakura', 'banner_akiba', 'banner_harajuku', 'banner_skyline'];
         for (var efi = 0; efi < evFestImgs.length; efi++) getImg('assets/tycoon/' + evFestImgs[efi] + '.png');
         getStateFn = getter;
         if (!raf && ctx) { lastMs = 0; raf = requestAnimationFrame(frame); }

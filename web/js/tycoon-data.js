@@ -485,11 +485,12 @@
     { id: 'r_core', icon: '💠', name: '白金龙脉算力棱镜', effectType: 'cat_tech', valPerLv: 0.22, desc: '每星使【科技旗舰】业态商铺营收 +22%' }
   ];
 
-  // ==================== 8. 新增玩法：主题商业祭典 & 秘书好感礼物 ====================
+  // ==================== 8. 新增玩法：四大街区专属主题祭典 & 秘书好感礼物 ====================
   var FESTIVALS = [
-    { id: 'f_sweet', icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'], mult: 2.2, durSec: 45, cdSec: 90, costGpsSec: 25, judge: '大胃王偶像·小春', goalClicks: 8, desc: '45秒内【美食/女仆茶饮】营收 +120%！期间接待心愿顾客或店前揽客满8次获评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
-    { id: 'f_acg', icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 2.3, durSec: 45, cdSec: 95, costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 10, desc: '45秒内【文创/潮玩演艺】营收 +130%！期间接待心愿顾客或店前揽客满10次赢评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
-    { id: 'f_cyber', icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜', goalClicks: 12, desc: '45秒内【科技/音像高定】营收 +150%！期间接待心愿顾客或店前揽客满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
+    { id: 'f_sweet',    district: 'sakura',   icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'],    mult: 2.2, durSec: 45, cdSec: 90,  costGpsSec: 25, judge: '大胃王偶像·小春',   goalClicks: 8,  desc: '【樱花通学街专属】45秒内美食/女仆茶饮营收 +120%！接待满8次赢评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
+    { id: 'f_acg',      district: 'akiba',    icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 2.3, durSec: 45, cdSec: 95,  costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 10, desc: '【秋叶霓虹街专属】45秒内文创/潮玩演艺营收 +130%！接待满10次赢评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
+    { id: 'f_harajuku', district: 'harajuku', icon: '🎀', name: '原宿洛丽塔游园嘉年华', targetCats: ['fashion', 'maid'], mult: 2.4, durSec: 45, cdSec: 95,  costGpsSec: 32, judge: '甜心主理人·露娜',   goalClicks: 10, desc: '【原宿潮玩大道专属】45秒内音像高定/女仆茶饮营收 +140%！接待满10次赢评委金奖（奇物盲盒×1 + 礼券×1 + 伴手礼×1）！' },
+    { id: 'f_cyber',    district: 'skyline',  icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜',   goalClicks: 12, desc: '【星穹中央CBD专属】45秒内科技/音像高定营收 +150%！接待满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
   ];
 
   var GIFTS = [
@@ -544,16 +545,16 @@
   ];
 
   var STREET_EVENTS = [
-    { id: 'ev1', icon: '📸', title: '学园Cosplay社团快闪借景', desc: '一群穿着华丽痛服的Coser想在你的店门口拍宣传PV，请求提供下午茶赞助！',
+    { id: 'ev1', districts: ['akiba', 'harajuku', 'sakura'], icon: '📸', title: '学园Cosplay社团快闪借景', desc: '一群穿着华丽痛服的Coser想在你的店门口拍宣传PV，请求提供下午茶赞助！',
       a: { txt: '豪华茶歇全力赞助（耗14秒收益）', costSec: 14, gainSec: 34, fever: 55, voucher: 1, res: 'PV播放破百万！大批圣地巡礼粉丝涌入消费，并获赠1张刮刮乐礼券！' },
       b: { txt: '友好开放门前街区（零消耗）', costSec: 0, gainSec: 11, fever: 25, res: 'Coser们开心地留下了返图好评，路人客流小幅提升~' } },
-    { id: 'ev2', icon: '📱', title: '超人气Vup突击探店直播', desc: '拥有五十万舰长的虚拟主播突然举着自拍杆走进你的商业街开启户外直播！',
+    { id: 'ev2', districts: ['akiba', 'skyline', 'sakura'], icon: '📱', title: '超人气Vup突击探店直播', desc: '拥有五十万舰长的虚拟主播突然举着自拍杆走进你的商业街开启户外直播！',
       a: { txt: '端出主厨限定隐藏特调（耗12秒收益）', costSec: 12, gainSec: 32, fever: 60, intel: 1, res: '直播间SC满屏飘红！主播私下透露了1张创投尽调情报卡！' },
       b: { txt: '标准元气看板娘接待（零消耗）', costSec: 0, gainSec: 12, fever: 25, res: '店员可爱的表现被剪成切片热传，收获一波路人粉！' } },
-    { id: 'ev3', icon: '🐈', title: '戴蝴蝶结的胖橘猫霸占收银台', desc: '一只圆滚滚的橘猫在收银机旁呼呼大睡，女高中生们围成一圈疯狂拍照。',
+    { id: 'ev3', districts: ['sakura', 'harajuku'], icon: '🐈', title: '戴蝴蝶结的胖橘猫霸占收银台', desc: '一只圆滚滚的橘猫在收银机旁呼呼大睡，女高中生们围成一圈疯狂拍照。',
       a: { txt: '开高级三文鱼猫罐头留客（耗10秒收益）', costSec: 10, gainSec: 26, fever: 50, giftId: 'g_daifuku', res: '猫咪翻肚皮营业引爆整条街，熟客阿姨还回赠了1盒草莓大福！' },
       b: { txt: '温柔顺毛陪它晒太阳（零消耗）', costSec: 0, gainSec: 10, fever: 30, res: '治愈的一幕登上同城热榜，商业街温馨度上升♪' } },
-    { id: 'ev4', icon: '🎆', title: '邻校吹奏部请求街头公演', desc: '女子高校吹奏乐部想在商业街广场演奏经典动画组曲。',
+    { id: 'ev4', districts: ['sakura', 'skyline', 'harajuku'], icon: '🎆', title: '邻校吹奏部请求街头公演', desc: '女子高校吹奏乐部想在商业街广场演奏经典动画组曲。',
       a: { txt: '搭建霓虹灯光音响舞台（耗18秒收益）', costSec: 18, gainSec: 44, fever: 75, relicBox: 1, res: '燃爆全场的ACG交响夜！观众挤满所有店铺，还收到社团回赠的1个奇物盲盒！' },
       b: { txt: '腾出广场空地支持演出（零消耗）', costSec: 0, gainSec: 14, fever: 28, res: '悠扬的乐声留住了晚归行人的脚步，夜宵档营业额上涨！' } }
   ];

@@ -1180,14 +1180,19 @@
       if (opened && activeDrawer === 'invest') renderBody();
     }
 
-    // 随机街区事件（出现时若在主街，自动把镜头平滑移到事件现场，不用四处找！）
+    // 随机街区事件：每次只发生在某一个已解锁街区，不再四条街同时乱刷！
     var anyShop = D.SHOPS.some(function (x) { return S.shops[x.id] && S.shops[x.id].owned; });
     if (anyShop && !S.streetEvent && now >= S.nextEventAt) {
-      S.streetEvent = D.STREET_EVENTS[Math.floor(Math.random() * D.STREET_EVENTS.length)];
+      var rawEv = D.STREET_EVENTS[Math.floor(Math.random() * D.STREET_EVENTS.length)];
+      var mainDists = ['sakura', 'akiba', 'harajuku', 'skyline'].filter(function (did) { return !!S.unlockedDist[did]; });
+      var prefDists = (rawEv.districts || ['sakura']).filter(function (did) { return mainDists.indexOf(did) >= 0; });
+      var evDist = prefDists.length ? prefDists[Math.floor(Math.random() * prefDists.length)] : (mainDists[0] || 'sakura');
+      S.streetEvent = Object.assign({}, rawEv, { district: evDist });
+      var evDObj = D.DISTRICTS.filter(function (d) { return d.id === evDist; })[0];
       if (opened) {
-        toast(S.streetEvent.icon + ' 街区突发：' + S.streetEvent.title, 2);
+        toast(S.streetEvent.icon + ' 【' + (evDObj ? evDObj.name : '商业街') + '】突发：' + S.streetEvent.title, 2);
         renderHeader();
-        if (!modalOpen) focusEvent(true);
+        if (!modalOpen && S.currentDistrict === evDist) focusEvent(true);
       }
     }
 
@@ -1527,7 +1532,7 @@
   function updateEventPointer() {
     var ptr = doc.getElementById('tyEvPointer');
     if (!ptr) return;
-    if (!S.streetEvent || modalOpen || fitAllMode) { ptr.hidden = true; return; }
+    if (!S.streetEvent || modalOpen || fitAllMode || (S.streetEvent.district || 'sakura') !== S.currentDistrict) { ptr.hidden = true; return; }
     var vp = doc.getElementById('tyWorldViewport');
     if (!vp || vp.scrollWidth <= vp.clientWidth + 16) { ptr.hidden = true; return; }
     var ratio = (stage && stage.eventCenterOf) ? stage.eventCenterOf(S.currentDistrict) : 0.5;
@@ -1667,7 +1672,9 @@
     var qReady = D.QUESTS.filter(function (q) { return !S.claimedQuests[q.id] && questProg(q) >= q.need; }).length;
     var railHtml = '';
     if (S.streetEvent) {
-      railHtml += '<button class="ty-rail-btn event-pulse" data-ty="event-modal"><i>' + S.streetEvent.icon + '</i><span>突发</span></button>';
+      var evDId = S.streetEvent.district || 'sakura';
+      var evShort = evDId === S.currentDistrict ? '突发' : (evDId === 'akiba' ? '秋叶突发' : evDId === 'harajuku' ? '原宿突发' : evDId === 'skyline' ? '星穹突发' : '樱花突发');
+      railHtml += '<button class="ty-rail-btn event-pulse" data-ty="event-modal"><i>' + S.streetEvent.icon + '</i><span>' + evShort + '</span></button>';
     }
     if (ownedN >= 2 || fitAllMode) {
       railHtml += '<button class="ty-rail-btn" data-ty="toggle-zoom"><i>' + (fitAllMode ? '🔍' : '🗺️') + '</i><span>' + (fitAllMode ? '近景' : '全景') + '</span></button>';
@@ -1699,7 +1706,8 @@
           { kind: 'item', icon: '🏺', val: '×' + boxCnt, label: '奇物盲盒' },
           { kind: 'item', icon: '🍡', val: '×1', label: '秘书伴手礼' }
         ];
-        if (fd.id === 'f_acg') { S.vouchers += 1; fItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '免费刮卡券' }); }
+        if (fd.id === 'f_acg' || fd.id === 'f_harajuku') { S.vouchers += 1; fItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '免费刮卡券' }); }
+        if (fd.id === 'f_harajuku') { S.gifts.g_ribbon = (S.gifts.g_ribbon || 0) + 1; fItems.push({ kind: 'item', icon: '🎀', val: '×1', label: '哥特丝绒发带' }); }
         if (fd.id === 'f_cyber') { S.intelCards += 1; fItems.push({ kind: 'item', icon: '🕵️', val: '×1', label: '尽调情报卡' }); }
         showBanner('🏆 祭典评委考核达成！', '荣获【' + fd.judge + '】最高嘉奖', 'prismatic');
         showRewardBurst({
@@ -2109,18 +2117,24 @@
 
   function htmlFest() {
     var now = Date.now(), baseG = Math.max(5, getBaseGps()), i;
-    var h = '<div class="ty-sec-title"><span>🎪 商业街主题祭典企划</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
-      '<div class="ty-muted">举办限时主题祭典可大幅提升对应业态营收，达成评委考核还能赢取奇物盲盒、伴手礼与免费礼券！</div>';
+    var h = '<div class="ty-sec-title"><span>🎪 四大街区专属祭典</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
+      '<div class="ty-muted">每个街区拥有各自专属的主题祭典，开办后将前往该街区点亮专属庆典氛围！</div>';
     for (i = 0; i < D.FESTIVALS.length; i++) {
       var f = D.FESTIVALS[i];
+      var dObj = D.DISTRICTS.filter(function (d) { return d.id === f.district; })[0];
+      var dUl = !f.district || !!S.unlockedDist[f.district];
       var cdLeft = Math.max(0, Math.ceil(((S.festCdUntil[f.id] || 0) - now) / 1000));
       var fCost = Math.max(180, Math.round(baseG * f.costGpsSec));
       var running = S.activeFestival && S.activeFestival.endAt > now;
-      h += '<div class="ty-card" style="padding:11px;">' +
-        '<b style="font-size:13.5px;">' + f.icon + ' ' + esc(f.name) + '</b>' +
+      var disF = !dUl || running || cdLeft > 0 || S.gold < fCost;
+      h += '<div class="ty-card" style="padding:11px;' + (dUl ? '' : 'opacity:0.62;') + '">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+          '<b style="font-size:13.5px;">' + f.icon + ' ' + esc(f.name) + '</b>' +
+          '<span class="ty-tag">' + (dUl ? '' : '🔒 ') + esc(dObj ? dObj.name : '') + '</span>' +
+        '</div>' +
         '<div class="ty-muted">' + esc(f.desc) + '</div>' +
-        '<button class="ty-btn sm ' + ((running || cdLeft > 0 || S.gold < fCost) ? 'tonal' : 'pink') + '" data-ty="start-fest" data-id="' + f.id + '"' + ((running || cdLeft > 0 || S.gold < fCost) ? ' disabled' : '') + '>' +
-          (running ? '祭典进行中' : cdLeft > 0 ? ('筹备冷却 ' + cdLeft + 's') : ('🎉 立即举办 · ' + fmt(fCost) + '金')) +
+        '<button class="ty-btn sm ' + (disF ? 'tonal' : 'pink') + '" data-ty="start-fest" data-id="' + f.id + '"' + (disF ? ' disabled' : '') + '>' +
+          (!dUl ? ('🔒 需先解锁' + esc(dObj ? dObj.name : '')) : running ? '祭典进行中' : cdLeft > 0 ? ('筹备冷却 ' + cdLeft + 's') : ('🎉 前往举办 · ' + fmt(fCost) + '金')) +
         '</button></div>';
     }
     return h;
@@ -4343,19 +4357,21 @@
       return;
     }
 
-    // 商业祭典
+    // 商业祭典（严格绑定所属街区，开幕后自动切换至该街区呈现本街专属庆典氛围！）
     if (act === 'start-fest') {
       var fd = D.FESTIVALS.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
       var now = Date.now(), fCost = Math.max(180, Math.round(Math.max(5, getBaseGps()) * fd.costGpsSec));
-      if (fd && S.gold >= fCost) {
+      var fdDist = (fd && fd.district) || 'sakura';
+      if (fd && S.unlockedDist[fdDist] && S.gold >= fCost) {
         S.gold -= fCost;
-        S.activeFestival = { id: fd.id, endAt: now + fd.durSec * 1000, clicks: 0, goalDone: false };
+        S.currentDistrict = fdDist;
+        S.activeFestival = { id: fd.id, district: fdDist, endAt: now + fd.durSec * 1000, clicks: 0, goalDone: false };
         S.festCdUntil[fd.id] = now + (fd.durSec + fd.cdSec) * 1000;
         if (stage.summonCustomers) stage.summonCustomers(4);
         playChord(3);
         closeAllPages();
         focusEvent(true);
-        showBanner('🎪 ' + fd.name + ' 开幕！', '整条商业街已换装庆典氛围 · 快点心愿顾客完成评委考核！', 'pink');
+        showBanner('🎪 ' + fd.name + ' 开幕！', '快点本街心愿顾客完成评委考核！', 'pink');
         save(); renderHeader();
         toast(fd.icon + ' 【' + fd.name + '】开幕！', 2);
       }
@@ -4802,7 +4818,16 @@
       return;
     }
     // 需求 ⑩：街区突发互动改成子页（原来直接覆盖当前抽屉内容）
-    if (act === 'event-modal' && S.streetEvent) { focusEvent(true); showModal(htmlStreetEv(), 'ev'); return; }
+    if (act === 'event-modal' && S.streetEvent) {
+      var evJumpD = S.streetEvent.district || 'sakura';
+      if (S.currentDistrict !== evJumpD) {
+        S.currentDistrict = evJumpD;
+        renderHeader();
+      }
+      focusEvent(true);
+      showModal(htmlStreetEv(), 'ev');
+      return;
+    }
     if (act === 'do-ev' && S.streetEvent) {
       var ev2 = S.streetEvent, ch = b.getAttribute('data-c') === 'a' ? ev2.a : ev2.b;
       var rg2 = Math.max(5, getBaseGps()), cost2 = Math.round(rg2 * (ch.costSec || 0));
