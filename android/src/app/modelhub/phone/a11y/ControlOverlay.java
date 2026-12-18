@@ -201,19 +201,23 @@ public final class ControlOverlay {
     public void setWaived(boolean waived) {
         if (this.waived == waived) return;
         this.waived = waived;
+        Pending pending = pendingConfirm;
+        if (waived && pending != null && pending.ordinary && pending.resolve("approved")) {
+            post(() -> closeConfirm(pending));
+        }
         post(this::renderCapsule);
     }
 
     // ------------------------------------------------------------------ UserGate 面
 
-    /** 返回 "once" / "task" / "full" / "cancel"；悬浮卡画不出来或正为截图让路时返回 null（回落网页确认）。 */
+    /** "approved" 仅请求重新核验刚刚修改的普通步骤授权。无法显示悬浮卡时返回 null。 */
     public String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
         // R3-P1-3：截图隐藏期悬浮层不可用——确认卡会被拍进图里，也没法点；返回 null 让工具层回落网页 confirmId。
         if (captureHidden) return null;
         if (!available()) return null;
         if (Looper.myLooper() == Looper.getMainLooper()) return null;
 
-        final Pending pending = new Pending();
+        final Pending pending = new Pending(canAllowRound);
         Pending previous = pendingConfirm;
         pendingConfirm = pending;
         if (previous != null) previous.resolve("cancel");
@@ -447,7 +451,7 @@ public final class ControlOverlay {
         String title = paused ? "已暂停" : pendingConfirm != null ? "等待你确认"
                 : !actionText.isEmpty() ? actionText : statusText.isEmpty() ? "正在准备" : statusText;
         statusView.setText(title);
-        subView.setText(subText.isEmpty() ? "灵搭  ·  手机助手" : subText);
+        subView.setText(paused ? "继续后再核对界面" : subText.isEmpty() ? "点左侧收起 · 点文字看详情" : subText);
         pauseKey.setContentDescription(paused ? "继续操作" : "暂停操作");
         pauseKey.invalidate();
         capsuleIcon.invalidate();
@@ -464,8 +468,11 @@ public final class ControlOverlay {
         capsule.setPadding(dp(8), 0, dp(4), 0);
         capsule.setElevation(dp(SHADOW_DP));
 
-        capsuleIcon = new Glyph(Glyph.MARK, "展开任务详情");
-        capsuleIcon.setOnClickListener(v -> expand());
+        capsuleIcon = new Glyph(Glyph.MARK, "收起为可拖动的浮球");
+        capsuleIcon.setOnClickListener(v -> {
+            if (pendingConfirm == null && !editing && !paused) foldToBall();
+            else expand();
+        });
         capsule.addView(capsuleIcon, dp(DISC_DP), dp(DISC_DP));
 
         LinearLayout textBox = new LinearLayout(context);
@@ -489,6 +496,7 @@ public final class ControlOverlay {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         textParams.height = dp(48);
+        textBox.setContentDescription("展开任务详情");
         textBox.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 lastTouchAt = SystemClock.uptimeMillis();
@@ -827,6 +835,10 @@ public final class ControlOverlay {
         if (pending != pendingConfirm || pending.resolved || destroyed) return;
         if (!active || stopped) {
             pending.resolve("cancel");
+            return;
+        }
+        if (canAllowRound && waived) {
+            pending.resolve("approved");
             return;
         }
         if (form == Form.CARD && !editing) collapseToCapsule();
@@ -1301,6 +1313,8 @@ public final class ControlOverlay {
     }
 
     private static final class Pending {
+        final boolean ordinary;
+        Pending(boolean ordinary) { this.ordinary = ordinary; }
         private final CountDownLatch latch = new CountDownLatch(1);
         private volatile String value;
         private volatile boolean resolved;

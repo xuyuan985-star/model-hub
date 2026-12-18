@@ -377,7 +377,7 @@
         var ct = cleanText(x.title), cs = cleanText(x.summary);
         var xr = isX(x);
         // 版本公告含多个下载链接，直接打开官方发布页，避免阅读器剥离附件。
-        if (x.pin && /^https:\/\/github\.com\/xuyuan985-star\/model-hub\/releases\/tag\/v[\d.]+$/.test(x.url)) {
+        if (x.pin && /^https:\/\/github\.com\/xuyuan985-star\/model-hub\/releases\/tag\/v?\d+(?:\.\d+){1,3}$/.test(x.url)) {
           openExternal(x.url);
           return;
         }

@@ -170,7 +170,7 @@
       illOff: {},      // 【旧字段·只留兼容】模型 key -> 1 = 用户在详情里明确选了像素小人；新默认就是像素优先，读档不再据此决策
       artIll: {},      // 模型 key -> 1 = 用户在详情里明确选了立绘（默认像素优先，只有这里记了才展示立绘）
       bookArt: 'auto', // 图鉴格子展示哪一层：'auto' 跟随每张卡自己的选择（默认像素优先）/ 'px' 强制像素小人 / 'ill' 强制立绘
-      ach: {}, got: {}, earned: {}, brawlStats: {},
+      ach: {}, got: {}, earned: {}, brawlStats: {}, naiwaPack: 0,
       timeAcc: 0, timePending: 0,
       notified: 0,       // 已停用：保留字段只为存档兼容（不再推任何通知）
       notifiedAsk: 0,   // 已停用：保留字段只为存档兼容（不再申请通知权限）
@@ -617,6 +617,10 @@
     if (S.week.k !== wk) S.week = { k: wk, n: 0 };
     if (S.month.k !== mk) S.month = { k: mk, n: 0 };
     S.week.n += opened; S.month.n += opened; S.opens += opened;
+    // A tucked-in extra. Keep it outside the model pool, pity rolls and collection milestones.
+    var luckyPack = (Math.floor((S.opens - opened) / 7) + 1) * 7;
+    var surprise = w.GamePacks.naiwa && !S.naiwaPack && S.opens >= luckyPack;
+    if (surprise) S.naiwaPack = luckyPack;
     touchDay(dk);
     S.opensByDay[dk] = (S.opensByDay[dk] || 0) + opened;
     var ups = [], gained = 0, fresh = [], sd = [], sdTotal = 0;
@@ -647,7 +651,7 @@
     dropMemApi();
     memList(false).forEach(function (a) { if (a.done) S.earned[a.id] = 1; });
     if (save() && w.RewardCenter) w.RewardCenter.sync('pack');
-    return { cards: cards, ups: ups, gained: gained, fresh: fresh, sd: sd, sdTotal: sdTotal };
+    return { cards: cards, ups: ups, gained: gained, fresh: fresh, sd: sd, sdTotal: sdTotal, naiwa: surprise };
   }
   // 登录日登记：只在真正开包或进页面时调用，保留最近 30 天
   function touchDay(dk) {
@@ -856,6 +860,9 @@
     return pad(m) + ':' + pad(s % 60);
   }
   function tickUi() {
+    // A reward countdown behind the cloud dialog creates accessibility events every second.
+    // Accrual and save ticks continue. Only defer repainting the hidden counters.
+    if (document.getElementById('cardBackup')) return;
     var cd = document.getElementById('gpTimeCd');
     if (cd) cd.textContent = S.timePending >= PEND_CAP ? '已攒满' : '下一份 ' + fmt(PERIOD - S.timeAcc);
     var pe = document.getElementById('gpPend');
@@ -1382,7 +1389,7 @@
   var toastFn = function (t) { deps.toast(t); };
   function rerender() { deps.render(); }
 
-  // 分级揭晓：0 = 落位即卡面（R / SR）；1 = 点击翻面（SSR）；2 = 点击翻面 + 专属特效（UR）
+  // 分级揭晓：0 = 落位即卡面（R / SR）；1 = 日轮（SSR）；2 = 棱晶（UR）
   function revealMode(m) {
     var r = m && m.rarity;
     return r === 'UR' ? 2 : r === 'SSR' ? 1 : 0;
@@ -1556,14 +1563,15 @@
       btn.classList.add('flip');
       var idx = +btn.getAttribute('data-i'), m = cards[idx], rar = m.rarity;
       tip.textContent = '正在揭晓…';
-      if (ov._rare) ov._rare.flip();
+      var scene = ov._rare;
+      scene.flip();
       var reduced = isReduced();
       setTimeout(function () {
         if (ov._closing || btn !== curBtn()) return;
         btn.classList.add('fx-' + rar);
         sfx('reveal', revealTier(m));
         vib(rar === 'UR' ? 36 : 20);
-      }, reduced ? 0 : 245);
+      }, reduced ? 0 : scene.impact);
       setTimeout(function () {
         if (ov._closing || btn !== curBtn()) return;
         btn.classList.add('settled');
@@ -1573,7 +1581,7 @@
           summary.classList.add('orbit-earned');
         }
         updateTip();
-      }, reduced ? 0 : 600);
+      }, reduced ? 0 : scene.duration);
     }
 
     // ---------- 左右划切下一张（照参考站 resetCardSwipe / advanceResult） ----------
@@ -1631,11 +1639,14 @@
         timeout = setTimeout(run, duration + 140);
       } else { setTimeout(run, 0); }
     }
-    var swipe = null, blockUntil = 0;
+    // 减少动效时，蓄满即出现结果页。松开卡包产生的 click 可能落在新卡上。
+    // 只接受在本层按下的指针点击，保留键盘和读屏激活（detail 为 0）。
+    var swipe = null, blockUntil = 0, pressedHere = false;
     function onDown(e) {
       if (!e.isPrimary || e.button !== 0) return;
       if (document.getElementById('gpDetail')) return;
       if (advancing || done) return;
+      pressedHere = true;
       blockUntil = 0;
       var current = curBtn();
       if (!current || !ov.classList.contains('landed')) return;
@@ -1698,7 +1709,7 @@
     ov._swipeOff = offSwipe;
     // 划走之后紧跟的那一下 click 要吃掉，别把「切下一张」当成「点卡牌」
     ov.addEventListener('click', function (e) {
-      if (e.detail && Date.now() < blockUntil) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (e.detail && (!pressedHere || Date.now() < blockUntil)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
 
     // 结果页装配：稀有度光晕 / 涟漪 / 顶部统计条（全是 CSS 钩子，不动 DOM 骨架）
@@ -1985,6 +1996,31 @@
     busy = false;
     pendingFx = { gained: res.gained, ups: res.ups, sd: res.sdTotal || 0, cards: res.cards || [] };
     rerender();
+    if (res.naiwa && inGame) showNaiwa(true);
+  }
+  function showNaiwa(found) {
+    if (!w.GamePacks.naiwa || !S.naiwaPack) return;
+    closeDetail(); purgeOut();
+    var box = document.createElement('div');
+    box.id = 'gpDetail';
+    box.className = 'gp-detail nw-detail';
+    box.setAttribute('role','dialog');
+    box.setAttribute('aria-label','隐藏卡 · 奶蛙');
+    box.innerHTML = '<article class="nw-card"><button type="button" class="nw-print" aria-label="轻点卡面切换表情" aria-pressed="false"><small>✦　隐藏特典　 /　NW–01</small>' +
+      '<span><b>奶蛙</b><em>NAIWA　✧　惊鸿一瞥</em></span></button>' +
+      '<p>“再看一眼，我就要笑了。”</p><small>第 ' + esc(String(S.naiwaPack)) + ' 包夹层　·　特别收藏</small>' +
+      '<button type="button">' + (found ? '收进图鉴' : '返回图鉴') + '</button></article>';
+    box.onclick = function (e) {
+      var face = e.target.closest('.nw-print');
+      if (face) {
+        var laugh = face.getAttribute('aria-pressed') !== 'true';
+        face.setAttribute('aria-pressed', String(laugh));
+        face.querySelector('em').textContent = laugh ? 'NAIWA　✧　捧腹大笑' : 'NAIWA　✧　惊鸿一瞥';
+        sfx('nav');
+      } else if (e.target === box || e.target.closest('button')) closeDetail();
+    };
+    document.body.appendChild(box);
+    if (found) { sfx('levelUp'); vib(20); }
   }
   function showLevelUp(ups) {
     var wrap=page.querySelector('.gp-hud .gp-bar-wrap');
@@ -2131,11 +2167,23 @@
   }
   function bookPage() {
     var c = catalog(), col = S.collected;
-    if (!c.list.length) return '<p class="gp-legend" style="padding:24px 0">模型数据还没加载完，打开一次榜单后再来</p>';
     // A synced catalog can temporarily omit an owned card. Keep the shelf and collection totals consistent.
     var total = Object.keys(col).length;
     var n = c.list.filter(function (m) { return Object.prototype.hasOwnProperty.call(col,m.key); }).length;
-    var html = '<div class="gp-book-hd"><b>' + total + '</b><span>累计收集</span></div>';
+    // The frontispiece is part of the album, never a card or an unlockable.
+    var html = w.GamePacks.album ? '<div class="gp-book-hd">' +
+      '<img data-media-image role="button" tabindex="0" draggable="false" width="2880" height="1440" ' +
+      'src="assets/covers/last-token.jpg" alt="最后的 Token，十三位角色的晚宴" aria-label="全屏查看《最后的 Token》">' +
+      '<div class="gp-book-plate"><small>扉页　№ 000</small><strong>最后的 Token</strong></div>' +
+      '<div class="gp-book-count"><span>累计收集</span><b>' + total + '</b></div>' +
+      '<svg class="gp-book-expand" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></div>' :
+      '<div class="gp-book-hd gp-book-classic"><div class="gp-book-plate"><small>星海典藏</small><strong>抽卡图鉴</strong></div>' +
+      '<div class="gp-book-count"><span>累计收集</span><b>' + total + '</b></div></div>';
+    if (w.GamePacks.naiwa && S.naiwaPack) {
+      html += '<button class="nw-shelf" type="button" data-naiwa-card><img alt="" src="assets/naiwa/side.png">' +
+        '<span><small>隐藏特典　/　NW–01</small><b>奶蛙　·　惊鸿一瞥</b></span><i>›</i></button>';
+    }
+    if (!c.list.length) return html + '<p class="gp-legend" style="padding:24px 0">模型数据还没加载完，打开一次榜单后再来</p>';
     if (total > n) html += '<p class="gp-catalog-note">当前名录可展示 ' + n + ' 张，另有 ' + (total-n) + ' 张暂未匹配，仍保留在存档中。</p>';
     if (!total) return html + '<p class="gp-legend" style="padding:24px 0">还没有抽到卡，去撕一个卡包吧</p>';
     if (!n) return html + gskBookHtml();
@@ -2173,13 +2221,18 @@
 
   // ---------- 页面 ----------
   var seg = 'pack', fromLibrary = false;
-  var standalone = false; // 从「我的」直达图鉴页：无 seg 栏，返回回「我的」
+  var bookReturn = '', bookShelfLeft = 0;
   var page = null;
+  function bookHeader() {
+    var label = bookReturn === 'pack' ? '抽卡' : bookReturn === 'mine' ? '我的' : '游戏';
+    return '<header class="gp-album-nav"><button type="button" data-book-back aria-label="返回' + label + '">' +
+      w.LingdaIcon('arrow') + label + '</button><h1>抽卡图鉴</h1></header>';
+  }
   function segHtml() {
     var achN = rewardBook('pack').ready;
     var rwN = (S.timePending > 0 ? 1 : 0) + (S.lvGift > 0 ? 1 : 0) +
       rewardRows().filter(function (r) { return r.ok && !S.got[r.id]; }).length;
-    var items = [['pack', '卡包', 0], ['book', '图鉴', 0], ['ach', '成就', achN], ['reward', '补给', rwN]];
+    var items = [['pack', '卡包', 0], ['ach', '成就', achN], ['reward', '补给', rwN]];
     return '<div class="seg-wrap gp-sections"><div class="gp-play"><button data-hall>‹ 游戏</button></div><div class="seg">' + items.map(function (it) {
       var dot = it[2] > 0 ? '<i class="gp-seg-dot">' + (it[2] > 9 ? '9+' : it[2]) + '</i>' : '';
       return '<button class="' + (seg === it[0] ? 'on' : '') + '" data-seg="' + it[0] + '" style="position:relative">' + it[1] + dot + '</button>';
@@ -2263,7 +2316,7 @@
       }).join('');
     var have = Object.keys(S.collected).length;
     return '<div class="gp-shelf-row"><div class="gp-shelf">' + inner + '</div>' +
-      '<button class="gp-bookbtn" data-seg="book"><span>图鉴</span><small>' + have + ' 张</small></button></div>';
+      '<button class="gp-bookbtn" type="button" data-open-book><span>图鉴</span><small>' + have + ' 张</small></button></div>';
   }
 
   /** 卡架两侧渐隐（参考站 .tray 的 more-left / more-right）：只有真的还有内容可滚的那一侧才开。 */
@@ -2313,7 +2366,8 @@
       }));
     } else {
       var stats = game.id === 'brawl' ? S.brawlStats : game.id === 'duel' ? w.Duel && w.Duel.stats() :
-        w.Tycoon && w.Tycoon.state();
+        game.id === 'fish' ? w.RewardCenter && w.RewardCenter.fishStats() :
+        game.id === 'tycoon' && w.Tycoon && w.Tycoon.state();
       rows = T.goals(game.id, stats || {});
     }
     return T.build(game, rows, S.ach, S.earned);
@@ -2399,6 +2453,8 @@
     }).join('') + '</div>';
     // 存档导出 / 导入
     html += secHdHtml('存档', 'save', '');
+    if (w.CardBackup) html += '<button type="button" class="card-backup-open" data-card-cloud>' +
+      '<span><b>抽卡云存档</b><small>内测账号 · 手动备份与恢复</small></span><span aria-hidden="true">›</span></button>';
     html += '<div class="gp-save-btns"><button class="btn sm" type="button" data-saveexp="1">导出存档</button>' +
       '<button class="btn sm" type="button" data-saveimp="1">导入存档</button>' +
       '<button class="btn sm" type="button" data-savereset="1">重置存档</button></div>';
@@ -2420,7 +2476,7 @@
     var P = w.GamePolish;
     if (!it || !P) return;
     var bal = S.stardust || 0;
-    if (bal < it.price) { sfx('tick'); toastFn('星辰不够，再抽几张重复卡'); return; }
+    if (bal < it.price) { sfx('mistake'); toastFn('星辰不够，再抽几张重复卡'); return; }
     S.stardust = bal - it.price;
     if (it.give.v) {
       var v = VENDORS[(Math.random() * VENDORS.length) | 0];
@@ -2506,6 +2562,7 @@
     var isCount = function (v) { return typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v; };
     var isNum = function (v) { return typeof v === 'number' && isFinite(v); };
     // packs：必须是对象；basic/sr/ssr/ur 必须是非负整数；v 必须是对象且每个值都是非负整数
+    if (o.naiwaPack !== undefined && (!isCount(o.naiwaPack) || o.naiwaPack % 7)) return false;
     if (!isObj(o.packs)) return false;
     if (!isObj(o.packs.v)) return false;
     var pk = ['basic', 'sr', 'ssr', 'ur'];
@@ -2633,16 +2690,32 @@
     if (seedRaw) { var ta0 = document.getElementById('gpSaveTa'); if (ta0) ta0.value = seedRaw; }
   }
   // 导入旧抽卡档或重置抽卡时，不清除其他游戏的战绩和领取标记。
-  function preserveOtherGames(target) {
+  function preserveOtherGames(target, extra) {
     target.brawlStats = S.brawlStats;
-    ['ach','earned'].forEach(function(field){
+    ['ach','earned'].concat(extra || []).forEach(function(field){
+      if (!target[field]) target[field] = {};
       Object.keys(target[field]).forEach(function(id){
-        if (/^(tycoon|brawl|duel)-/.test(id)) delete target[field][id];
+        if (/^(tycoon|brawl|duel|fish)-/.test(id)) delete target[field][id];
       });
       Object.keys(S[field]).forEach(function(id){
-        if (/^(tycoon|brawl|duel)-/.test(id)) target[field][id] = S[field][id];
+        if (/^(tycoon|brawl|duel|fish)-/.test(id)) target[field][id] = S[field][id];
       });
     });
+  }
+  // Apply only fields from the validated card projection. Keep the live S reference,
+  // local-only fields and other games' progress, including their claimed achievements.
+  function applyCloudCards(cards) {
+    if (!inGame || busy || !saveLooksOk(cards)) return false;
+    var next = JSON.parse(JSON.stringify(S));
+    Object.keys(cards).forEach(function (key) { next[key] = cards[key]; });
+    preserveOtherGames(next, ['got','memSeen']);
+    next.starter = 1;
+    if (!saveLooksOk(next) || !w.CardSaveNative.restoreCards(JSON.stringify(S), JSON.stringify(next))) return false;
+    Object.keys(next).forEach(function (key) { S[key] = next[key]; });
+    lastTickAt = Date.now();
+    dropMemApi();
+    rerender();
+    return true;
   }
   function resetSave() {
     var P = w.GamePolish;
@@ -2666,7 +2739,7 @@
         closeDetail();
         closeOverlay();
         stopGest(); stopReel(null); resetTear();
-        busy = false; pendingFx = null; standalone = false;
+        busy = false; pendingFx = null;
         cur = { type: 'basic', vendor: null };
         pol('reset');
         rerender();
@@ -2944,6 +3017,7 @@
         if (target === 'brawl') return w.Brawl.open();
         if (target === 'duel') return w.Duel.open();
         if (target === 'tycoon') return w.Tycoon.open();
+        if (target === 'fish') return w.FishGame.open();
         enter(target, false);
         fromLibrary = true;
         rerender();
@@ -2964,11 +3038,11 @@
     var body = seg === 'pack' ? packPage() : seg === 'book' ? bookPage() : rewardPage();
     // 后台数据到达会重绘卡包页，未到期的升等级提示仍按原计时展示。
     var activeNotice = !pendingFx && seg === 'pack' && page.querySelector('#gpLvUp');
-    var packView = seg === 'pack' && !standalone;
+    var packView = seg === 'pack';
     // 进场动画（view-in / tile-in）每个 seg 只播一次：viewGame 会被后台数据到达反复触发，
     // 每次重建都重播的话图鉴格子会一直闪。参考站用 .home-entered 同样的办法防重播。
     var seen = !!enteredSeg[seg];
-    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (standalone ? '' : segHtml()) + body + '</div>';
+    page.innerHTML = '<div class="pad gp' + (packView ? ' gp-packview' : '') + (seen ? ' gp-entered' : '') + '">' + (seg === 'book' ? bookHeader() : segHtml()) + body + '</div>';
     enteredSeg[seg] = true;
     page.onclick = onClick;
     if (keepTop > 0) page.scrollTop = keepTop;
@@ -3021,6 +3095,18 @@
     if (t.closest('[data-duel-start]')) { if (w.Duel && w.Duel.open) w.Duel.open(); return; }
     if (t.closest('[data-tycoon]')) { sfx('nav'); if (w.Tycoon && w.Tycoon.open) w.Tycoon.open(); return; }
     if (t.closest('[data-hall]')) { deps.go('game', 'library'); return; }
+    if (t.closest('[data-book-back]')) { sfx('nav'); handleBack(); return; }
+    if (t.closest('[data-naiwa-card]')) { showNaiwa(false); return; }
+    if (t.closest('[data-open-book]')) {
+      sfx('nav');
+      bookShelfLeft = page.querySelector('.gp-shelf').scrollLeft;
+      bookReturn = 'pack';
+      setSeg('book');
+      rerender();
+      page.scrollTop = 0;
+      if (!w.PageMotion.running(page)) w.PageMotion.enter(page,1,true);
+      return;
+    }
     var sg = t.closest('[data-seg]'); if (sg) { sfx('nav'); if (sg.dataset.seg === 'ach') return w.RewardCenter.openGame('pack',rerender); setSeg(sg.getAttribute('data-seg')); rerender(); page.scrollTop = 0; return; }
     // 图鉴筛选：只重绘本段，保留滚动位置
     var bf = t.closest('[data-bf]');
@@ -3049,6 +3135,10 @@
       var bam = ba.getAttribute('data-bookart');
       if (bam === 'auto' || bam === 'px' || bam === 'ill') { S.bookArt = bam; save(); sfx('nav'); }
       rerender();
+      return;
+    }
+    if (t.closest('[data-card-cloud]') && w.CardBackup) {
+      w.CardBackup.open({ snapshot:function () { return S; }, validate:saveLooksOk, apply:applyCloudCards });
       return;
     }
     if (t.closest('[data-saveexp]')) { sfx('sheet'); exportSave(); return; }
@@ -3117,8 +3207,9 @@
   }
   try { document.addEventListener('keydown', onEscKey); } catch (e4) { /* 静默 */ }
 
-  // 成就弹窗由 RewardCenter 处理返回；独立图鉴返回「我的」。
+  // 返回先收起卡面，再从独立图鉴回到打开它的页面。
   function handleBack() {
+    if (w.CardBackup && w.CardBackup.close()) return true;
     if(w.Brawl && w.Brawl.back())return true;
     if (document.getElementById('gpDetail')) { closeDetail(); return true; }
     var ovBack = document.getElementById('gpOv');
@@ -3130,18 +3221,31 @@
       if (resBack) afterOpen(resBack); else rerender();
       return true;
     }
-    if (standalone) { standalone = false; deps.go && deps.go('mine'); return true; }
-    if (fromLibrary && seg !== 'library') {
+    if (seg === 'book' && bookReturn === 'mine') { deps.go('mine'); return true; }
+    if (seg === 'book' && bookReturn === 'pack') {
+      bookReturn = '';
+      setSeg('pack');
+      rerender();
+      page.scrollTop = 0;
+      var shelf = page.querySelector('.gp-shelf');
+      if (shelf) { shelf.scrollLeft = bookShelfLeft; shelfEdges(); }
+      if (!w.PageMotion.running(page)) w.PageMotion.enter(page,-1,true);
+      return true;
+    }
+    if (seg === 'book' || (fromLibrary && seg !== 'library')) {
+      if(w.GameSound)w.GameSound.hush();
       deps.go('game','library');
       if (!w.PageMotion.running(page)) w.PageMotion.enter(page,-1,true);
       return true;
     }
     return false;
   }
-  /** 离开抽卡页时复位：standalone 不复位会一直劫持别的 tab 的返回键 */
+  /** 离开游戏时清除本次图鉴的返回目标。 */
   function leave() {
+    if(w.GameSound)w.GameSound.hush();
+    if (w.CardBackup) w.CardBackup.close();
     if(w.Brawl)w.Brawl.close();
-    standalone = false;
+    bookReturn = '';
     inGame = false;
     clearOpenTimers();                // 退出抽卡页：没到点的开包延迟一并作废，别在别的 tab 凭空弹出 #gpOv
     // 按住蓄力 / 封条回弹也是「还没到点的开包」：rAF 在别的页面会继续跑，蓄满那一刻照样把卡包开掉、
@@ -3183,12 +3287,12 @@
 
   function enter(s, stand) {
     fromLibrary = false;
-    if (s === 'library') { seg = 'library'; standalone = false; inGame = false; return; }
+    bookReturn = s === 'book' ? (stand ? 'mine' : 'library') : '';
+    if (s === 'library') { seg = 'library'; inGame = false; return; }
     inGame = true;
     enteredSeg = {};   // 重新进抽卡页：进场动画再播一次
     if (['pack', 'book', 'reward'].indexOf(s) >= 0) seg = s;
     else if (seg === 'library') seg = 'pack';
-    standalone = !!stand;
     ensureNotifyPerm();
     ensureMedia();
   }
@@ -3316,11 +3420,17 @@
     };
   }
 
-  w.Game = { rewardBook:rewardBook, takeRewards:takeRewards, giveText:giveText,
+  w.Game = { flushForUpdate:save, rewardBook:rewardBook, takeRewards:takeRewards, giveText:giveText,
     brawlStats:function(){return JSON.parse(JSON.stringify(S.brawlStats));},
+    discoverBrawlNaiwa:function(){
+      S.brawlStats.naiwa = true;
+      if (save()) return true;
+      delete S.brawlStats.naiwa;
+      return false;
+    },
     recordBrawl: recordBrawl, registerView: registerView, handleBack: handleBack, leave: leave, setSeg: setSeg, enter: enter, catalogSize: function () { return catalog().list.length; }, rates: rates,
     catalog: catalog, pxFamily: pxFamily, guideFamily: guideFamily, pxUrl: pxUrl, pxCard: pxCard, pxSkins: pxSkins,
-    noScroll: function () { return seg === 'pack' && !standalone; },
+    noScroll: function () { return seg === 'pack'; },
     collectedMap: function () { return Object.assign({}, S.collected); },
     dupeMap: function () { return Object.assign({}, S.dupe || {}); },
     packCounts: function () { return { basic: S.packs.basic || 0, sr: S.packs.sr || 0, ssr: S.packs.ssr || 0, ur: S.packs.ur || 0, v: Object.assign({}, S.packs.v || {}) }; },

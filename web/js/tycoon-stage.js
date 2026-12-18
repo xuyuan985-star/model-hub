@@ -446,12 +446,25 @@
       return spawned;
     }
 
+    function getStreetEventPos(distId) {
+      if (distId === 'citadel') return { x: 370, y: 505 };
+      if (distId === 'lantern') return { x: 365, y: 412 };
+      if (distId === 'akiba') return { x: 370, y: 418 };
+      if (distId === 'harajuku') return { x: 370, y: 422 };
+      if (distId === 'skyline') return { x: 370, y: 420 };
+      return { x: 370, y: 412 };
+    }
+    function getFestivalJudgePos(nowSec) {
+      return { x: 370 + Math.sin(nowSec * 0.55) * 145, y: 458 };
+    }
+
     function hitInteractive(clientX, clientY, distId) {
       if (!canvas) return null;
       var rect = canvas.getBoundingClientRect();
       var cx = ((clientX - rect.left) / rect.width) * W;
       var cy = ((clientY - rect.top) / rect.height) * H;
       var i;
+      var SNow = getStateFn ? getStateFn() : null;
       // 1. 优先命中顾客心愿气泡
       for (i = walkers.length - 1; i >= 0; i--) {
         var wk = walkers[i];
@@ -463,6 +476,22 @@
           wk.happyUntil = performance.now() / 1000 + 1.5;
           spawnBurst(bx, by, wsh.col);
           return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
+        }
+      }
+      // 1.2 命中街道上真实出现的突发事件现场（点现场直接处理事件！）
+      if (SNow && SNow.streetEvent) {
+        var evP = getStreetEventPos(distId);
+        if (Math.abs(cx - evP.x) <= 68 && cy >= evP.y - 84 && cy <= evP.y + 38) {
+          spawnBurst(evP.x, evP.y - 20, '#f59e0b');
+          return { type: 'street_event', event: SNow.streetEvent, x: evP.x, y: evP.y, clientX: clientX, clientY: clientY };
+        }
+      }
+      // 1.3 命中祭典横幅或巡街评委 NPC
+      if (SNow && SNow.activeFestival && SNow.activeFestival.endAt > Date.now()) {
+        var jP = getFestivalJudgePos(performance.now() / 1000);
+        if ((cx >= 220 && cx <= 520 && cy >= 136 && cy <= 186) || (Math.abs(cx - jP.x) <= 44 && cy >= jP.y - 60 && cy <= jP.y + 24)) {
+          spawnBurst(cx, cy, '#ec4899');
+          return { type: 'festival', x: cx, y: cy, clientX: clientX, clientY: clientY };
         }
       }
       // 2. 第五街区「星海灯会水街」：命中手绘三大互动地标建筑！
@@ -787,6 +816,266 @@
           ctx.fillText(wlk.chat, wlk.x, wlk.y - 23 - hop);
         }
       }
+    }
+
+    // 街道实景突发事件演出（ev1 Cosplay快闪 / ev2 Vup探店直播 / ev3 蝴蝶结胖橘猫 / ev4 吹奏部街头公演）
+    function drawMiniSprite(pxName, x, y, size, flip) {
+      var rec = getImg(pxUrl(pxName));
+      if (!rec || !rec.ok) return;
+      var iw = rec.img.naturalWidth || rec.img.width || 64;
+      var ih = rec.img.naturalHeight || rec.img.height || 64;
+      var h = size, w0 = Math.round(h * iw / ih);
+      if (w0 > size) { w0 = size; h = Math.round(w0 * ih / iw); }
+      ctx.save();
+      ctx.imageSmoothingEnabled = (iw > 96 || ih > 96);
+      ctx.translate(x, y);
+      if (flip) ctx.scale(-1, 1);
+      ctx.drawImage(rec.img, -w0 / 2, -h, w0, h);
+      ctx.restore();
+    }
+
+    function drawStreetEventScene(S, nowSec) {
+      if (!S || !S.streetEvent) return;
+      var ev = S.streetEvent;
+      var p = getStreetEventPos(S.currentDistrict);
+      var x = p.x, y = p.y;
+      var pulse = 0.5 + 0.5 * Math.sin(nowSec * 5.2);
+
+      // 地面聚光圈 + 脉冲外环
+      ctx.save();
+      var g = ctx.createRadialGradient(x, y + 4, 8, x, y + 4, 66);
+      g.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+      g.addColorStop(0.65, 'rgba(244, 114, 182, 0.34)');
+      g.addColorStop(1, 'rgba(244, 114, 182, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(x, y + 4, 66, 26, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(253, 224, 71,' + (0.55 + pulse * 0.4).toFixed(2) + ')';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.ellipse(x, y + 4, 52 + pulse * 8, 20 + pulse * 3, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      if (ev.id === 'ev1') {
+        // 📸 Cosplay 社团快闪红毯 + 两位 Coser + 相机闪光灯
+        ctx.save();
+        roundBox(ctx, x - 48, y - 6, 96, 20, 10, '#f43f7e', '#fde047', 2);
+        drawMiniSprite('gemini-SR-01', x - 18, y + 6 - Math.abs(Math.sin(nowSec * 4.2)) * 5, 44, false);
+        drawMiniSprite('qwen-SR-01', x + 16, y + 6 - Math.abs(Math.sin(nowSec * 4.2 + 1.4)) * 5, 44, true);
+        // 三脚架摄像机
+        ctx.strokeStyle = '#334155'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(x - 42, y + 8); ctx.lineTo(x - 36, y - 10); ctx.lineTo(x - 30, y + 8); ctx.stroke();
+        roundBox(ctx, x - 44, y - 18, 16, 11, 3, '#1e293b', '#94a3b8', 1.4);
+        var flash = Math.pow(Math.max(0, Math.sin(nowSec * 3.6)), 10);
+        if (flash > 0.08) {
+          ctx.globalAlpha = flash;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(x - 31, y - 14, 18 * flash + 4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      } else if (ev.id === 'ev2') {
+        // 📱 超人气 Vup 突击直播：补光环 + 主播 + LIVE 标 + 飘动弹幕
+        ctx.save();
+        roundBox(ctx, x - 46, y - 5, 92, 18, 9, '#0f172a', '#38bdf8', 2);
+        // 补光灯圈
+        ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.arc(x + 28, y - 28, 9, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#475569'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x + 28, y - 19); ctx.lineTo(x + 28, y + 6); ctx.stroke();
+        drawMiniSprite('gemini-UR-01', x - 4, y + 7 - Math.abs(Math.sin(nowSec * 6.0)) * 6, 46, false);
+        // 闪烁 LIVE 标
+        if (Math.sin(nowSec * 6) > -0.4) {
+          roundBox(ctx, x - 44, y - 48, 40, 15, 7, '#ef4444', '#fff', 1.4);
+          ctx.fillStyle = '#fff'; ctx.font = '900 9px ' + FONT_UI; ctx.textAlign = 'center';
+          ctx.fillText('●LIVE', x - 24, y - 37.5);
+        }
+        // 实时飘过彩色弹幕
+        var danmus = ['太可爱了!', '66666', '老板大气!'];
+        for (var di = 0; di < danmus.length; di++) {
+          var dph = (nowSec * 0.42 + di * 0.33) % 1;
+          ctx.globalAlpha = Math.sin(dph * Math.PI);
+          ctx.fillStyle = di === 0 ? '#fde047' : di === 1 ? '#38bdf8' : '#f472b6';
+          ctx.font = '800 10px ' + FONT_UI; ctx.textAlign = 'center';
+          ctx.fillText(danmus[di], x + 38 - dph * 78, y - 22 - di * 11);
+        }
+        ctx.restore();
+      } else if (ev.id === 'ev3') {
+        // 🐈 戴蝴蝶结的胖橘猫霸占街中软垫 + 围观拍照心心
+        ctx.save();
+        var breath = Math.sin(nowSec * 2.8) * 1.6;
+        // 软垫
+        ctx.fillStyle = '#fbcfe8'; ctx.strokeStyle = '#ec4899'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(x, y + 4, 34, 13, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // 摇尾巴
+        ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + 18, y - 2);
+        ctx.quadraticCurveTo(x + 34, y - 10 + Math.sin(nowSec * 4) * 5, x + 28, y - 20);
+        ctx.stroke();
+        // 圆滚滚橘猫身子 + 头
+        ctx.fillStyle = '#fb923c'; ctx.strokeStyle = '#9a3412'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(x, y - 7 - breath * 0.4, 24, 15 + breath * 0.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x - 14, y - 19, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // 猫耳
+        ctx.beginPath(); ctx.moveTo(x - 24, y - 26); ctx.lineTo(x - 21, y - 36); ctx.lineTo(x - 14, y - 29); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x - 12, y - 30); ctx.lineTo(x - 5, y - 36); ctx.lineTo(x - 3, y - 26); ctx.fill(); ctx.stroke();
+        // 粉红大蝴蝶结
+        ctx.fillStyle = '#f43f7e';
+        ctx.beginPath(); ctx.ellipse(x - 19, y - 31, 6, 3.8, -0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(x - 9, y - 31, 6, 3.8, 0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(x - 14, y - 31, 2.8, 0, Math.PI * 2); ctx.fill();
+        // 眯眼微笑
+        ctx.strokeStyle = '#431407'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(x - 19, y - 19, 2.6, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x - 9, y - 19, 2.6, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+        // 漂浮 💤 & 💗
+        var zph = (nowSec * 0.6) % 1;
+        ctx.globalAlpha = 1 - zph;
+        ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('💤', x - 28, y - 34 - zph * 18);
+        ctx.fillText('💗', x + 22, y - 26 - ((zph + 0.5) % 1) * 18);
+        ctx.restore();
+      } else {
+        // 🎆 邻校吹奏部街头公演迷你舞台 + 灯光束 + 音符
+        ctx.save();
+        // 旋转彩色舞台光束
+        for (var bi = 0; bi < 2; bi++) {
+          var ang = (bi === 0 ? -0.35 : 0.35) + Math.sin(nowSec * 2.5 + bi * 2) * 0.28;
+          ctx.save();
+          ctx.translate(x + (bi === 0 ? -36 : 36), y + 4);
+          ctx.rotate(ang);
+          var bg = ctx.createLinearGradient(0, 0, 0, -76);
+          bg.addColorStop(0, bi === 0 ? 'rgba(236, 72, 153, 0.45)' : 'rgba(56, 189, 248, 0.45)');
+          bg.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = bg;
+          ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-24, -76); ctx.lineTo(24, -76); ctx.lineTo(6, 0); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+        roundBox(ctx, x - 52, y - 6, 104, 20, 10, '#312e81', '#fde047', 2);
+        drawMiniSprite('doubao-SR-01', x - 26, y + 4 - Math.abs(Math.sin(nowSec * 5.5)) * 4, 38, false);
+        drawMiniSprite('claude-SR-01', x, y + 5 - Math.abs(Math.sin(nowSec * 5.5 + 1)) * 5, 42, false);
+        drawMiniSprite('deepseek-SR-01', x + 26, y + 4 - Math.abs(Math.sin(nowSec * 5.5 + 2)) * 4, 38, true);
+        var notes = ['🎵', '🎶', '🎺'];
+        for (var ni = 0; ni < 3; ni++) {
+          var nph = (nowSec * 0.55 + ni * 0.33) % 1;
+          ctx.globalAlpha = Math.sin(nph * Math.PI);
+          ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(notes[ni], x - 28 + ni * 28 + Math.sin(nowSec * 4 + ni) * 6, y - 34 - nph * 26);
+        }
+        ctx.restore();
+      }
+
+      // 顶部醒目可点气泡
+      var bob = Math.sin(nowSec * 5.5) * 3;
+      var tagTxt = '⚡ ' + ev.icon + ' 突发事件 · 点我处理!';
+      var tw = Math.max(150, tagTxt.length * 10 + 18);
+      roundBox(ctx, x - tw / 2, y - 78 + bob, tw, 24, 12, 'rgba(120, 53, 15, 0.95)', '#fde047', 2.2);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 11px ' + FONT_UI;
+      ctx.textAlign = 'center';
+      ctx.fillText(tagTxt, x, y - 62.5 + bob);
+    }
+
+    // 街道实景祭典装饰、灯光秀、巡街评委与顶棚灯笼彩旗（真正出现在商业街上！）
+    function drawFestivalScene(S, nowSec) {
+      if (!S || !S.activeFestival || S.activeFestival.endAt <= Date.now()) return;
+      var af = S.activeFestival;
+      var D = w.TycoonData;
+      var fd = D && D.FESTIVALS ? D.FESTIVALS.filter(function (x) { return x.id === af.id; })[0] : null;
+      var fId = af.id || 'f_sweet';
+      var leftSec = Math.max(0, Math.ceil((af.endAt - Date.now()) / 1000));
+      var pal = fId === 'f_acg'
+        ? { c1: '#38bdf8', c2: '#ec4899', c3: '#a855f7', bg: 'rgba(15, 23, 42, 0.92)', ic: '⚡' }
+        : fId === 'f_cyber'
+          ? { c1: '#fbbf24', c2: '#c084fc', c3: '#38bdf8', bg: 'rgba(30, 16, 66, 0.94)', ic: '👑' }
+          : { c1: '#ff6b9d', c2: '#fde047', c3: '#fb923c', bg: 'rgba(131, 24, 67, 0.92)', ic: '🌸' };
+
+      ctx.save();
+      // 1) 主题专属全街氛围灯光秀（舞台探照灯 / 空中礼花 / 甜品飘浮徽章）
+      if (fId === 'f_acg') {
+        for (var li = 0; li < 2; li++) {
+          var sAng = (li === 0 ? 0.42 : -0.42) + Math.sin(nowSec * 1.9 + li * 2.1) * 0.25;
+          ctx.save();
+          ctx.translate(li === 0 ? 90 : W - 90, H - 110);
+          ctx.rotate(sAng);
+          var sg = ctx.createLinearGradient(0, 0, 0, -460);
+          sg.addColorStop(0, li === 0 ? 'rgba(56, 189, 248, 0.28)' : 'rgba(236, 72, 153, 0.28)');
+          sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(-78, -460); ctx.lineTo(78, -460); ctx.lineTo(14, 0); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+      } else if (fId === 'f_cyber') {
+        // 高空周期性金色星光烟花
+        for (var fw = 0; fw < 2; fw++) {
+          var fph = (nowSec * 0.52 + fw * 0.5) % 1;
+          var fx = fw === 0 ? 190 : 550, fy = fw === 0 ? 205 : 215;
+          ctx.save();
+          ctx.globalAlpha = Math.sin(fph * Math.PI) * 0.85;
+          for (var sp = 0; sp < 10; sp++) {
+            var a = (sp / 10) * Math.PI * 2 + nowSec * 0.4;
+            var r = 8 + fph * 46;
+            ctx.fillStyle = sp % 2 === 0 ? '#fde047' : '#c084fc';
+            ctx.beginPath(); ctx.arc(fx + Math.cos(a) * r, fy + Math.sin(a) * r, 2.6 * (1 - fph * 0.5), 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+      } else {
+        // 甜品美食祭：街道漂浮甜品小徽章
+        var sweets = ['🍰', '🍓', '🍡', '🧁', '🌸'];
+        for (var swi = 0; swi < 5; swi++) {
+          var sph = (nowSec * 0.22 + swi * 0.2) % 1;
+          ctx.save();
+          ctx.globalAlpha = Math.sin(sph * Math.PI) * 0.88;
+          ctx.font = '16px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(sweets[swi], 110 + swi * 130 + Math.sin(nowSec * 2 + swi) * 16, 290 - sph * 70);
+          ctx.restore();
+        }
+      }
+
+      // 2) 横跨整条街的悬垂灯笼与彩旗花环（顶部拱廊）
+      ctx.strokeStyle = pal.c2; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(20, 148);
+      ctx.quadraticCurveTo(W / 2, 186, W - 20, 148);
+      ctx.stroke();
+      for (var gi = 1; gi <= 9; gi++) {
+        var t = gi / 10;
+        var gx = 20 + (W - 40) * t;
+        var gy = 148 + 4 * t * (1 - t) * 38;
+        var sway = Math.sin(nowSec * 3.2 + gi) * 3;
+        if (gi % 2 === 1) {
+          // 发光小灯笼
+          ctx.fillStyle = (gi % 4 === 1) ? pal.c1 : pal.c2;
+          ctx.beginPath(); ctx.ellipse(gx + sway, gy + 11, 7.5, 9.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
+        } else {
+          // 彩色三角祭典旗
+          ctx.fillStyle = pal.c3;
+          ctx.beginPath(); ctx.moveTo(gx - 7, gy); ctx.lineTo(gx + 7, gy); ctx.lineTo(gx + sway, gy + 14); ctx.closePath(); ctx.fill();
+        }
+      }
+
+      // 3) 祭典中央发光横幅牌（实时倒计时 + 评委目标）
+      var fTitle = pal.ic + ' ' + (fd ? fd.name : '商业祭典进行中') + ' · ' + leftSec + 's';
+      var goalTxt = fd ? (af.goalDone ? '🏆 评委金奖达成!' : ('⭐ 评委进度 ' + (af.clicks || 0) + '/' + fd.goalClicks)) : '';
+      roundBox(ctx, W / 2 - 142, 138, 284, 42, 14, pal.bg, pal.c2, 2.2);
+      ctx.fillStyle = '#ffffff'; ctx.font = '900 12px ' + FONT_UI; ctx.textAlign = 'center';
+      ctx.fillText(fTitle, W / 2, 155);
+      ctx.fillStyle = '#fde047'; ctx.font = '800 10.5px ' + FONT_UI;
+      ctx.fillText(goalTxt, W / 2, 171);
+
+      // 4) 现场巡街评委 NPC（在街道中央往返视察打分）
+      var jp = getFestivalJudgePos(nowSec);
+      var jDir = Math.cos(nowSec * 0.55) < 0;
+      var jHop = Math.abs(Math.sin(nowSec * 8)) * 4;
+      var jPx = fId === 'f_acg' ? 'claude-SSR-01' : fId === 'f_cyber' ? 'chatgpt-UR-01' : 'doubao-UR-01';
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.beginPath(); ctx.ellipse(jp.x, jp.y + 8, 20, 8, 0, 0, Math.PI * 2); ctx.fill();
+      drawMiniSprite(jPx, jp.x, jp.y + 8 - jHop, 44, jDir);
+      var jLabel = af.goalDone ? '🏆 满分金奖!' : ('👑 评委 ' + (af.clicks || 0) + '/' + (fd ? fd.goalClicks : 8));
+      roundBox(ctx, jp.x - 46, jp.y - 54 - jHop, 92, 19, 9.5, 'rgba(30, 20, 62, 0.94)', '#fde047', 1.6);
+      ctx.fillStyle = '#fef08a'; ctx.font = '900 10px ' + FONT_UI; ctx.textAlign = 'center';
+      ctx.fillText(jLabel, jp.x, jp.y - 41 - jHop);
+      ctx.restore();
     }
 
     function frame(nowMs) {
@@ -1663,6 +1952,10 @@
         if (!drewT0) drawWalkers(0, nowSec);
         drawWalkers(1, nowSec);
       }
+
+      // 4.8 街道实景：祭典装饰/巡街评委 + 突发事件现场（真正呈现在商业街画布上！）
+      drawFestivalScene(S, nowSec);
+      drawStreetEventScene(S, nowSec);
 
       // 5. 地面金色冲击波、爆发星尘粒子、旋转樱花瓣与飘字
       for (i = shockwaves.length - 1; i >= 0; i--) {

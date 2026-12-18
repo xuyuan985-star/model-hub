@@ -351,12 +351,15 @@ public final class PhoneCore implements ToolHost {
             }
             return confirmReply(false, PhoneTasks.CANCELLED_MESSAGE + "。", null);
         }
-        if (!d.equals("once") && !d.equals("task")) {
-            return confirmReply(false, "decision 只能是 once / task / cancel。", null);
+        if (!d.equals("once") && !d.equals("task") && !d.equals("approved")) {
+            return confirmReply(false, "未知的确认方式。", null);
+        }
+        if (!d.equals("once") && (p.verdict == null || !p.verdict.canAllowRound() || !tasks.isConversation())) {
+            return confirmReply(false, "此步只能单独确认。", null);
         }
         if (tasks.needsReplan()) return confirmReply(false, interruptedPlan().out.error, null);
         // 只在同一轮普通操作的有效确认卡上接受「本轮允许」。不修改全局策略。
-        if ("task".equals(d) && p.verdict != null && p.verdict.canAllowRound()) {
+        if ("task".equals(d)) {
             tasks.allowRound(p.lifecycle);
             refreshApproval();
         }
@@ -595,6 +598,12 @@ public final class PhoneCore implements ToolHost {
             if (!started) return err("打不开「" + entry[0] + "」（" + entry[1] + "）。");
             message = "已打开「" + entry[0] + "」。启动回话不表示目标业务已经完成。";
             tasks.noteApp(entry[1]);
+            if(PhoneArgs.bool(a,"no_screen",false)){
+                ToolOutput launched=new ToolOutput();
+                launched.ok=true;
+                launched.text=message;
+                return new Res(launched,"success");
+            }
             return afterSystem(message, entry[1]);
         } else {
             String problem = urlProblem(url);
@@ -1140,6 +1149,7 @@ public final class PhoneCore implements ToolHost {
                       final String typed, final boolean submit, final String coordinate, final String tool) {
         String pkg = actPkg(act, target);
         String appLabel = actLabel(act, target);
+        final long approvalEpoch=tasks.approvalEpoch();
         PhoneSafetyGate.Verdict checked =
                 PhoneSafetyGate.checkWrite(source, kind, target, pkg, appLabel, typed, submit, coordinate);
         if (checked.isRefuse()) {
@@ -1163,6 +1173,8 @@ public final class PhoneCore implements ToolHost {
             String decision = askOverlay(v.title, v.body, v.detail, canAllowRound);
             if (owner != tasks.lifecycle() || stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE);
             if (!"cancel".equals(decision) && tasks.needsReplan()) return interruptedPlan();
+            if ("approved".equals(decision))
+                return resumeOrdinary(act, kind, tool, v, owner, approvalEpoch);
             if ("full".equals(decision)) {
                 if (!canAllowRound || !tasks.allowConversation(owner)) return stopped("会话已变更，未开启 Full。");
                 refreshApproval();
@@ -1172,9 +1184,9 @@ public final class PhoneCore implements ToolHost {
                 tasks.allowRound(owner);
                 refreshApproval();
             }
-            if ("once".equals(decision) || "task".equals(decision)) {
+            if ("once".equals(decision) || (canAllowRound && "task".equals(decision))) {
                 tasks.log(tool, pkg, logReason(v.reason), "confirm:" + logReason(v.reason));
-                return execute(act, kind, tool, v.packageName, true);
+                return execute(act, kind, tool, v.packageName, true, approvalEpoch);
             }
             if ("cancel".equals(decision)) {
                 tasks.log(tool, pkg, logReason(v.reason), "cancelled");
@@ -1186,7 +1198,10 @@ public final class PhoneCore implements ToolHost {
             p.ttlMs = CONFIRM_MS;
             p.verdict = v;
             p.cont = new Cont() {
-                public Res go(String d) { return execute(act, kind, tool, v.packageName, true); }
+                public Res go(String d) {
+                    if ("approved".equals(d)) return resumeOrdinary(act, kind, tool, v, owner, approvalEpoch);
+                    return execute(act, kind, tool, v.packageName, true, approvalEpoch);
+                }
             };
             String id = register(p);
             ToolOutput o = new ToolOutput();
@@ -1200,11 +1215,26 @@ public final class PhoneCore implements ToolHost {
             tasks.log(tool, pkg, logReason(v.reason), "confirm:" + logReason(v.reason));
             return new Res(o, "success");
         }
-        return execute(act, kind, tool, pkg, false);
+        return execute(act, kind, tool, pkg, false, approvalEpoch);
     }
 
-    private Res execute(Action act, PhoneSafetyGate.WriteKind kind, String tool, String pkg, boolean confirmed) {
+    // A picker change can dismiss a waiting ordinary step. It never counts as an
+    // explicit one-time confirmation. Revocation must still reach the live driver.
+    private Res resumeOrdinary(Action act, PhoneSafetyGate.WriteKind kind, String tool,
+                               PhoneSafetyGate.Verdict verdict, long generation, long previousEpoch) {
+        long epoch = tasks.approvalEpoch();
+        if (!verdict.canAllowRound() || generation != tasks.lifecycle() || previousEpoch == epoch
+                || !tasks.allowOrdinaryWrites()) return failed("当前步骤没有有效的会话授权。");
+        return execute(act, kind, tool, verdict.packageName, false, epoch);
+    }
+
+    private Res execute(Action act, PhoneSafetyGate.WriteKind kind, String tool, String pkg, boolean confirmed, long approvalEpoch) {
+        if (!confirmed && approvalEpoch != tasks.approvalEpoch()) return failed("审批已变更，本步未执行。");
         if (stopRequested || tasks.needsReplan()) return interruptedPlan();
+        final long owner=tasks.taskId();
+        final long generation=tasks.lifecycle();
+        act.owner=owner;
+        act.live=()->!stopRequested && (confirmed || approvalEpoch==tasks.approvalEpoch()) && generation==tasks.lifecycle() && owner==tasks.taskId() && !tasks.needsReplan();
         ActionResult r;
         try {
             if (gate() != null && "tapXY".equals(act.kind)) gate().setPassThrough(true);
@@ -1220,7 +1250,7 @@ public final class PhoneCore implements ToolHost {
         ScreenSnapshot s = r.screen == null ? null : keep(r.screen, false);
         if (s != null && s.packageName != null) tasks.noteApp(s.packageName);
         String summary = actSummary(act);
-        tasks.log(tool, pkg, summary, confirmed ? "confirmed" : "allowed");
+        tasks.log(tool, pkg, summary, !r.ok ? "unconfirmed" : confirmed ? "confirmed" : "allowed");
         if (r.ok) {
             acceptedWrites++;
             taskSummaries.add(summary);
@@ -1848,6 +1878,14 @@ public final class PhoneCore implements ToolHost {
         Res unresolved = err(entry == null ? "没找到应用「" + app + "」。用 apps 查一下名称或包名。" : entry[2]);
         unresolved.out.appUnresolved = true;
         return unresolved;
+    }
+
+    /** Repeat permission never follows a fuzzy or ambiguous display name. */
+    public String exactTarget(String query) {
+        String[] entry = resolveApp(query);
+        if (entry == null || entry.length < 2 || entry[1] == null ||
+            !(query.equalsIgnoreCase(entry[0]) || query.equals(entry[1]))) return null;
+        return PhoneSafetyGate.checkOpen(source,entry[1],entry[0]).isRefuse() ? null : entry[1];
     }
 
     /** 解析应用名或包名。匹配到多项时第三项放错误文案。 */

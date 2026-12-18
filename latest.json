@@ -1,12 +1,55 @@
 {
-  "version": "1.1.7",
-  "tag": "v1.1.7",
   "packageName": "app.modelhub",
-  "versionCode": 10110,
+  "version": "1.1.9",
+  "versionCode": 10114,
+  "signerSha256": "4d2e03687796019adbf5c152f7c753b2f9bb10d8c3bdb92d6fa0116d73cbff52",
+  "size": 751627683,
+  "sha256": "9da81b92b821e0b29d5836cc4c68e996fc8540e3f543599a06189d1af1af8ca0",
+  "notes": "[下载灵搭 1.1.9（10114）公测版 APK，约 717 MiB](https://github.com/xuyuan985-star/model-hub/releases/download/1.1.9/modelhub.apk)\n\n本次显示版本仍为 1.1.9，安装后可在「我的 → 设置 → 版本更新」核对版本码 10114。\n\n- **桌宠**移到了「我的 → 工作与工具」首位，也可以从「AI 工作」直接进入。\n- **账号专属模型**可以按授权翻译快讯。开始前会提示使用哪个模型和额度。支持工具调用并已获授权的专属模型可以从手机助手发起任务，仍需系统权限和操作审批。\n- **游戏**新增敲门、脚步、开门、投掷、命中和结算等音效。新解锁的成就会同步显示在游戏大厅。\n- **首次启动**可以跳过登录，进入游客模式。后续权限引导可逐项跳过或全部跳过。\n\n适用于 ARM64 Android 7.0 及以上设备。1.1.7、1.1.8 及早期 1.1.9 用户可以保留原应用覆盖安装。GitHub 版 1.1.6 签名不同，请保留旧版。卸载会删除本机聊天和游戏存档。\n\n### 文件校验\n\nversionCode 10114\n\nSHA256 9da81b92b821e0b29d5836cc4c68e996fc8540e3f543599a06189d1af1af8ca0",
+  "tag": "1.1.9",
+  "patches": [
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10111-b5cbed32a8fd3149-9da81b92b821e0b2.ldp",
+      "size": 3634066,
+      "sha256": "323ecfd787d7c49b1349f2e04f8b9a38ed507dbd6b20ae3d25cc64e5da62bb37",
+      "fromVersion": "1.1.8",
+      "fromVersionCode": 10111,
+      "fromSize": 749480333,
+      "fromSha256": "b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23"
+    },
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10112-d8a1d59a9d6f2b25-9da81b92b821e0b2.ldp",
+      "size": 1040045,
+      "sha256": "99f67cf2aacc908e3b4fb5e0b9bce4036f307427dad6f69da551075b718de36f",
+      "fromVersion": "1.1.8",
+      "fromVersionCode": 10112,
+      "fromSize": 751627683,
+      "fromSha256": "d8a1d59a9d6f2b252ad6999d7ef073652fea8bc599b88033017e82b86595822f"
+    },
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10113-70a06e06583278c2-9da81b92b821e0b2.ldp",
+      "size": 621077,
+      "sha256": "ea43e9ae3476a4949a6dc1bb559662b8cea2916538e8bf30df54c98fdb77daab",
+      "fromVersion": "1.1.9",
+      "fromVersionCode": 10113,
+      "fromSize": 751644067,
+      "fromSha256": "70a06e06583278c26cdc988a647216749d435de76ba869b81c5bdc4e0af64fdb"
+    },
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10113-37638f0c16718363-9da81b92b821e0b2.ldp",
+      "size": 248131,
+      "sha256": "c542bf7b5ad1e61fa8b6806f9ad282dcf844fef1b87ab1a66a4ceeda0a27347d",
+      "fromVersion": "1.1.9",
+      "fromVersionCode": 10113,
+      "fromSize": 751627683,
+      "fromSha256": "37638f0c167183636047f1e073f8798be6241b089ed19c67c6a2ffa11f103b24"
+    }
+  ],
+  "publishedAt": "2026-12-17T11:34:09Z",
   "apkName": "modelhub.apk",
-  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk",
-  "size": 624494099,
-  "sha256": "0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5",
-  "publishedAt": "2026-12-15T03:18:42Z",
-  "notes": "**GitHub 版 1.1.6 用户请手动下载，先保留旧版和数据。** 1.1.7 更换了签名，旧版一键更新和手动覆盖都会失败。卸载会删除本机数据，配置导出无法完整备份聊天记录和游戏存档。仍需这些数据时，请保留旧版。\n\n### 下载灵搭 1.1.7 公测版\n\n[GitHub 原包](https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk) · [镜像 1（gh-proxy.org）](https://gh-proxy.org/https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk) · [镜像 2（ghfast.top）](https://ghfast.top/https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.7/modelhub.apk)\n\n适用于 ARM64 Android 7.0 及以上设备。安装包约 596 MiB，建议使用 Wi-Fi 下载。首次展开 Linux 运行环境请额外预留 1.6 GB。公测版请自行配置 API 或按需下载本地模型。内测版仅私下分发，请联系开发者获取对应安装包。\n\n### 这次可以试试\n\n- **AI 工作**　从同一段对话里切换模型、选择人格卡、使用本地工具或发起手机任务。根据模型能力调节思考档位。首次使用时可逐项了解授权用途，也可跳过。\n- **游戏**　在成就大厅查看抽卡、商业街、对决、电子斗蛐蛐的 146 项成就，按游戏领取奖励。翻牌向左或向右滑都会前进，SSR 和 UR 分别使用暖金与冰蓝星轨。\n- **快讯与媒体**　改进正文排版。点翻译时使用当前对话模型，可切回原文。图片可以缩放，视频可以全屏播放和拖动进度。\n- **电脑任务 · 实验功能**　在 AI 工作的电脑任务里扫描 DSH Remote 插件二维码或粘贴配对链接，核对设备后按提示配对。真实电脑配对仍需继续验证。\n\n从 1.1.7 公测版起，可通过「我的 → 设置 → 版本更新」检查后续同签名版本。使用第三方镜像下载后，请核对文件校验值。\n\nversionCode 10110  \nSHA256 0ffbac81c5af95f516c4e43fffcb9934144ed4505b76f924a898cf57573404b5"
+  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/1.1.9/modelhub.apk"
 }

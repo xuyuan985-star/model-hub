@@ -37,3 +37,15 @@ for(let mode=0;mode<data.modes.length;mode++){
   }
   console.log(data.modes[mode].name, '100 场及回放通过，均时', (total/100).toFixed(1), '秒，平局',draws);
 }
+const guest=data.fighters.push(data.naiwa)-1;
+for(const [mode,format] of data.modes.entries()){
+  for(let seed=1;seed<=20;seed++){
+    const picks=format.teams.map((_,i)=>i===(format.boss||0)?guest:i);
+    const first=run(mode,seed,picks), replay=run(mode,seed,picks);
+    const frog=first.all.find(a=>a.spec===data.naiwa);
+    assert(frog.casts>0 && frog.damage>0);
+    assert.deepEqual(first.log,replay.log);
+    assert.deepEqual(first.all,replay.all);
+  }
+}
+console.log('PASS Naiwa, 4 modes including boss, 80 matches and replays');

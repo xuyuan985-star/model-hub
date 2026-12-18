@@ -10,17 +10,18 @@
     return '<button type="button" class="ld-'+id+'" aria-label="'+label+'">'+(text||label)+'</button>';
   }
   function enter(node,source,film){
-    var state=active={box:node,source:source,film:film};
+    var state=active={box:node,source:source,film:film,game:!!source.closest('#fishGame')};
     node.classList.add('is-full');
     var bar=d.createElement('div');
     bar.className='ld-head';
-    bar.innerHTML=button('leave','返回会话','‹　返回')+(canRotate?button('rotate','切换横竖屏','旋转'):'');
+    var returnLabel=source.closest('#fishGame')?'返回寻找伪鱼':source.closest('.gp-book-hd')?'返回图鉴':'返回会话';
+    bar.innerHTML=button('leave',returnLabel,'‹　返回')+(canRotate&&!state.game?button('rotate','切换横竖屏','旋转'):'');
     node.appendChild(bar);
     bar.querySelector('.ld-leave').onclick=leave;
-    if(canRotate)bar.querySelector('.ld-rotate').onclick=function(){bars(true,true);};
+    if(canRotate&&!state.game)bar.querySelector('.ld-rotate').onclick=function(){bars(true,true);};
     node.oncancel=function(e){e.preventDefault();leave();};
     node.showModal();
-    bars(true);
+    if(!state.game)bars(true);
     state.watcher=new MutationObserver(function(){if(active===state&&!node.isConnected)leave();});
     state.watcher.observe(d.body,{childList:true,subtree:true});
     return state;
@@ -32,7 +33,7 @@
     state.watcher.disconnect();
     box.oncancel=null;
     box.close();
-    bars(false);
+    if(!state.game)bars(false);
     box.classList.remove('is-full','ld-clear');
     clearTimeout(state.timer);
     if(state.film){

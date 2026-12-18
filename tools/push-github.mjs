@@ -14,7 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
+import { checksum, deltaAssets, publicTag } from './delta-assets.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -91,27 +91,48 @@ const RELEASE_NOTES = `### 模型行情 v1.1.6 · 星樱商业街全屏 2.5D 小
 
 async function main() {
   const ver = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
-  const tag = `v${ver}`;
   const apkPath = path.join(ROOT, 'dist', 'modelhub.apk');
   const hasApk = fs.existsSync(apkPath);
+  const latestPath = path.join(ROOT, 'latest.json');
+  const prepared = fs.existsSync(latestPath) ? JSON.parse(fs.readFileSync(latestPath, 'utf8')) : {};
+  const tag = publicTag(ver, prepared.versionCode);
+  const ready = hasApk && prepared.version === ver && prepared.tag === tag &&
+    prepared.packageName === 'app.modelhub' && Number.isSafeInteger(prepared.versionCode) &&
+    !prepared.benchmarkOnly && prepared.size === fs.statSync(apkPath).size &&
+    prepared.sha256 === await checksum(apkPath);
+  if (hasApk && ver === '1.1.8' && (!ready || prepared.versionCode !== 10112)) {
+    throw Error('请先生成 1.1.8（10112）公测清单，保留原 v1.1.8 发布文件');
+  }
+  if (hasApk && ver === '1.1.9' && (!ready || prepared.versionCode !== 10114)) {
+    throw Error('请先生成 1.1.9（10114）公测清单，保留原 v1.1.9 发布文件');
+  }
+  let patches = [];
+  if (prepared.version === ver && prepared.patches?.length) {
+    if (!hasApk) throw Error('增量发布缺少 dist/modelhub.apk');
+    patches = await deltaAssets(path.join(ROOT, 'dist', 'delta'), prepared, ver,
+      fs.statSync(apkPath).size, await checksum(apkPath));
+    console.log(`公测增量资产已核验，共 ${patches.length} 份`);
+  }
+  const releaseNotes = ready || patches.length ? prepared.notes : RELEASE_NOTES;
+  const title = tag === '1.1.8' ? '灵搭 1.1.8（10112）· 更新检测修复与隐藏来客'
+    : tag === '1.1.9' ? '灵搭 1.1.9（10114）公测版' : `模型行情 ${tag} · 星樱商业街整合版`;
 
   if (hasApk && DRY) {
     console.log('ℹ️ --dry：跳过 latest.json 改写，保持工作区原样（清单按当前工作区状态统计）');
-  } else if (hasApk) {
-    const apkBuf = fs.readFileSync(apkPath);
-    const sha256 = crypto.createHash('sha256').update(apkBuf).digest('hex');
+  } else if (hasApk && !patches.length && !ready) {
+    const sha256 = await checksum(apkPath);
     const latestDoc = {
       version: ver,
       tag,
       apkName: 'modelhub.apk',
       apkUrl: `https://github.com/${OWNER}/${REPO}/releases/download/${tag}/modelhub.apk`,
-      size: apkBuf.length,
+      size: fs.statSync(apkPath).size,
       sha256,
       publishedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
       notes: RELEASE_NOTES,
     };
     fs.writeFileSync(path.join(ROOT, 'latest.json'), JSON.stringify(latestDoc, null, 2) + '\n', 'utf8');
-    console.log(`✅ 已更新 latest.json (${tag}, ${(apkBuf.length / 1048576).toFixed(2)} MB, sha256=${sha256.slice(0, 12)}...)`);
+    console.log(`✅ 已更新 latest.json (${tag}, ${(latestDoc.size / 1048576).toFixed(2)} MiB, sha256=${sha256.slice(0, 12)}...)`);
   }
 
   // ───────────────────────── 清单：按 git status 自动收集 ─────────────────────────
@@ -127,6 +148,7 @@ async function main() {
     ['研究目录 research/', (p) => p.startsWith('research/')],
     ['工具链 toolchain/', (p) => p.startsWith('toolchain/')],
     ['安装包 *.apk', (p) => p.toLowerCase().endsWith('.apk')],
+    ['增量文件和内测清单', (p) => /(?:\.ldp|trial-update\.json|benchmark\.json)$/i.test(p)],
     ['签名校验 *.idsig', (p) => p.toLowerCase().endsWith('.idsig')],
     ['签名密钥 tools/debug.keystore', (p) => p === 'tools/debug.keystore'],
     ['本地临时脚本 tools/_*', (p) => {
@@ -374,8 +396,8 @@ async function main() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: `模型行情 ${tag} · 星樱商业街整合版`,
-          body: RELEASE_NOTES,
+          name: title,
+          body: releaseNotes,
           draft: false,
           prerelease: false,
         }),
@@ -388,8 +410,8 @@ async function main() {
           body: JSON.stringify({
             tag_name: tag,
             target_commitish: BRANCH,
-            name: `模型行情 ${tag} · 星樱商业街整合版`,
-            body: RELEASE_NOTES,
+            name: title,
+            body: releaseNotes,
             draft: false,
             prerelease: false,
           }),
@@ -399,6 +421,24 @@ async function main() {
       }
     }
 
+    // Only verified public deltas listed in latest.json. Never scan for private assets.
+    for (const patch of patches) {
+      const old = (rel.assets || []).find(a => a.name === patch.name);
+      if (old) {
+        if (old.size === patch.size && old.digest === 'sha256:' + patch.sha256) continue;
+        throw Error('已有同名补丁，无法确认摘要一致 ' + patch.name);
+      }
+      const address = rel.upload_url.replace(/\{.*$/, '') + '?name=' + encodeURIComponent(patch.name);
+      const uploaded = await fetch(address, {
+        method: 'POST', duplex: 'half',
+        headers: { ...HEADERS, 'Content-Type': 'application/octet-stream', 'Content-Length': String(patch.size) },
+        body: fs.createReadStream(patch.file),
+      });
+      if (!uploaded.ok) throw Error(`增量包上传失败 ${patch.name} HTTP ${uploaded.status}`);
+      const result = await uploaded.json();
+      if (result.size !== patch.size || (result.digest && result.digest !== 'sha256:' + patch.sha256))
+        throw Error('服务器的增量包校验失败 ' + patch.name);
+    }
     // 若同名 asset 已存在先删除
     for (const ast of rel.assets || []) {
       if (ast.name === 'modelhub.apk') {
@@ -407,15 +447,14 @@ async function main() {
     }
 
     const uploadUrl = rel.upload_url.replace(/\{.*$/, '') + '?name=modelhub.apk';
-    const apkBytes = fs.readFileSync(apkPath);
     const upRes = await fetch(uploadUrl, {
-      method: 'POST',
+      method: 'POST', duplex: 'half',
       headers: {
         ...HEADERS,
         'Content-Type': 'application/vnd.android.package-archive',
-        'Content-Length': String(apkBytes.length),
+        'Content-Length': String(fs.statSync(apkPath).size),
       },
-      body: apkBytes,
+      body: fs.createReadStream(apkPath),
     });
     if (!upRes.ok) {
       throw new Error(`APK 上传失败 HTTP ${upRes.status}: ${await upRes.text()}`);

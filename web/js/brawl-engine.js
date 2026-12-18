@@ -59,6 +59,13 @@
       var absorb=Math.min(value,b.shield);
       b.shield-=absorb;
       var loss=Math.min(b.hp,value-absorb);b.hp-=loss;a.damage+=loss;
+      if(b.hp && loss && b.spec.trait==='belly'){
+        b.giggles=((b.giggles||0)+1)%4;
+        if(!b.giggles){
+          b.skills[0].next=Math.max(match.time,b.skills[0].next-1);
+          emit('buff',b,b,'憋不住了',b.name+' 的笑声提前了',{effect:'belly'});
+        }
+      }
       var r=distance(a,b)||1,force=effect.push||18;
       b.vx+=(b.x-a.x)/r*force*4;b.vy+=(b.y-a.y)/r*force*4;
       b.stun=Math.max(b.stun,match.time+(effect.stun||0)*(b.boss ? .55 : 1));

@@ -30,9 +30,9 @@ public final class WebFiles {
 
     private static final Set<String> READABLE = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
             "settings.json", "companion.json", "pending-update.json", "game.json", "app-rewards.json", "game-sound.json", "mods.json", "tycoon.json", "duel.json",
-            "llm-state.json", "phone-agent.json", "community.json", "community-push.json", "community-sum.json",
+            "fish.json", "llm-state.json", "phone-agent.json", "community.json", "community-push.json", "community-sum.json",
             "custom-rss.json", "custom-plans.json", "custom-providers.json", "accounts.json",
-            "usage-results.json", "news-usage.json", "workshop.json", "feed.json", "arena.json",
+            "usage-results.json", "news-usage.json", "workshop.json", "feed.json", "arena.json", "pilot-catalog.json",
             "aa.json", "prices.json", "fx.json", "news.json", "cn_bench.json",
             "aa_providers.json", "aa_t2i.json", "aa_t2v.json")));
 

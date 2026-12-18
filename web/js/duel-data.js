@@ -52,24 +52,61 @@
     for (i = 0; i < k.length; i++) h = ((h << 5) + h + k.charCodeAt(i)) | 0;
     return ELEMENTS[(h >>> 0) % ELEMENTS.length];
   }
-  function elOf(m) { return elOfVendor(m && m.creator); }
+  // 图鉴角色使用独立的稳定键，模型榜更新、下架都不影响已经保存的阵容。
+  // 人物、厂商、元素、称号、三段技能、每轮首次施放战技的追加效果、立绘焦点。
+  var TALENTS = {
+    draw:'摸一张牌', heal:'回复 1 生命', guard:'获得 1 护盾', charge:'多积攒 1 能量',
+    rotate:'下次换人少花 1 骰', convert:'将一颗杂色骰转成万能骰',
+    splash:'对一名生命最低的替补造成 1 点穿透伤害', tax:'对手下次行动多花 1 骰'
+  };
+  var CAST = [
+    ['deepseek','DeepSeek','DeepSeek','hydro','深海鲸歌','涟漪','潮汐推演','鲸落星海','draw',50,1],
+    ['qwen','Qwen','Qwen','dendro','千问大小姐','折扇','碧叶回风','千花绘卷','rotate',51,1],
+    ['claude','Claude','Anthropic','cryo','橙花学者','批注','霜页','冬日书庭','guard',52,0],
+    ['gpt','GPT','OpenAI','pyro','白龙之翼','龙爪','炽羽','白焰龙息','charge',47,0],
+    ['gemini','Gemini','Google','anemo','双子星','星芒','双星回旋','星轨风暴','convert',49,2],
+    ['grok','Grok','xAI','electro','雷鸣小恶魔','惊雷','电弧','雷暴狂欢','splash',58,8],
+    ['kimi','Kimi','Kimi','hydro','月下奏鸣','拨弦','弦月','月海回声','heal',51,0],
+    ['glm','GLM','Z AI','electro','墨狐','墨点','电墨结界','玄狐夜行','tax',51,0],
+    ['seed','Seed','ByteDance Seed','pyro','流光信使','飞火','跃迁','赤焰轨道','rotate',46,0],
+    ['doubao','豆包','Doubao','pyro','暖冬围巾','微光','暖阳','围炉夜话','heal',49,0],
+    ['minimax','MiniMax','MiniMax','hydro','海螺导演','快门','分镜','潮音放映','convert',45,0],
+    ['mistral','Mistral','Mistral','electro','霞光术士','火花','雷光咒','绯红天幕','charge',51,1],
+    ['llama','Llama','Meta','geo','云团守卫','轻拍','绒岩壁','云上城堡','guard',49,1],
+    ['perplexity','Perplexity','Perplexity','anemo','寻星者','提灯','寻迹','风中星图','draw',54,9],
+    ['wenxin','文心','Baidu','dendro','青墨书灵','点墨','花信','万象生花','splash',53,7]
+  ].map(function(r){
+    return {key:'duel-'+r[0],portrait:r[0],name:r[1],creator:r[2],element:r[3],title:r[4],
+      atk:r[5],skill:r[6],burst:r[7],talent:r[8],x:r[9],y:r[10],rarity:'SSR'};
+  });
+  var RIVALS=[
+    {name:'霜月书院',team:[2,6,12],deck:2,style:'guard',tip:'护盾与治疗'},
+    {name:'赤焰剧团',team:[8,5,10],deck:0,style:'rush',tip:'爆发与追击'},
+    {name:'逐星旅社',team:[7,1,13],deck:1,style:'relay',tip:'轮换与连锁'}
+  ];
+  function elOf(m) { return (m && m.element) || elOfVendor(m && m.creator); }
   function vendorCovered(v) { return !!VENDOR_EL[String(v == null ? '' : v).trim()]; }
 
   /* ================= 反应表 ================= */
   function R(name, dmg, fx, arg) { return { name: name, dmg: dmg, fx: fx || '', arg: arg || 0 }; }
   /* REACTION[附着元素][攻击元素]；攻击元素是风 / 岩时只反应不附着 */
-  var REACTION = {
-    pyro:    { hydro: R('蒸发', 2), cryo: R('融化', 2), electro: R('超载', 1, 'knock'), dendro: R('燃烧', 1, 'burn', 2),
-               anemo: R('扩散', 1, 'spread'), geo: R('结晶', 1, 'crystal') },
-    hydro:   { pyro: R('蒸发', 2), cryo: R('冻结', 1, 'freeze'), electro: R('感电', 1, 'shock'), dendro: R('绽放', 1, 'seed'),
-               anemo: R('扩散', 1, 'spread'), geo: R('结晶', 1, 'crystal') },
-    cryo:    { pyro: R('融化', 2), hydro: R('冻结', 1, 'freeze'),
-               anemo: R('扩散', 1, 'spread'), geo: R('结晶', 1, 'crystal') },
-    electro: { pyro: R('超载', 1, 'knock'), hydro: R('感电', 1, 'shock'),
-               anemo: R('扩散', 1, 'spread'), geo: R('结晶', 1, 'crystal') },
-    dendro:  { pyro: R('燃烧', 1, 'burn', 2), hydro: R('绽放', 1, 'seed'),
-               anemo: R('扩散', 1, 'spread'), geo: R('结晶', 1, 'crystal') }
-  };
+  var REACTION = {};
+  function pair(left,right,rx){
+    REACTION[left][right]=rx;
+    REACTION[right][left]=rx;
+  }
+  AURA_ELS.forEach(function(k){
+    REACTION[k]=k==='dendro'?{}:{anemo:R('扩散',1,'spread'),geo:R('结晶',1,'crystal')};
+  });
+  pair('pyro','hydro',R('蒸发',2));
+  pair('pyro','cryo',R('融化',2));
+  pair('pyro','electro',R('超载',2,'knock'));
+  pair('pyro','dendro',R('燃烧',1,'burn',2));
+  pair('hydro','cryo',R('冻结',1,'freeze'));
+  pair('hydro','electro',R('感电',1,'pierce'));
+  pair('hydro','dendro',R('绽放',1,'seed'));
+  pair('cryo','electro',R('超导',1,'pierce'));
+  pair('dendro','electro',R('激化',1,'quicken'));
   function reactionOf(aura, atkEl) {
     if (!aura || !atkEl || atkEl === 'phys' || atkEl === 'omni') return null;
     var row = REACTION[aura];
@@ -80,13 +117,13 @@
   var BUDGET = {
     HP: 10,
     DICE: 8,
-    DECK: 20,
+    DECK: 30,
     HAND_MAX: 10,
     DRAW: 2,
     START_HAND: 5,
     ENERGY_MAX: 3,
     REROLLS: 1,
-    SUPPORT_MAX: 2,         // 支援区上限
+    SUPPORT_MAX: 4,         // 支援区上限
     EQUIP_MAX: 1,           // 每名角色最多 1 件装备
     ROUND_CAP: 40,          // 模拟器防死循环
     ATK:    { el: 1, any: 2, dmg: 1, energy: 1, attach: false },
@@ -99,7 +136,7 @@
   var BURST_FX = {
     pyro:    { fx: 'splash',  arg: 1, text: '追加 1 点伤害给对手另一名随机存活角色' },
     hydro:   { fx: 'heal',    arg: 2, text: '回复自身 2 点生命' },
-    cryo:    { fx: 'freeze',  arg: 1, text: '目标冻结，使用行动牌或换人可解除' },
+    cryo:    { fx: 'freeze',  arg: 1, text: '目标冻结至回合结束，火或物理攻击可破冰' },
     electro: { fx: 'tax',     arg: 2, text: '对手本回合下次行动骰耗 +2' },
     anemo:   { fx: 'knock',   arg: 1, text: '击退：对手必须切换角色' },
     dendro:  { fx: 'burn',    arg: 2, text: '目标 2 回合内每回合开始受 1 点伤害' },
@@ -133,7 +170,7 @@
   }
   /* 三段技能：普攻 / 战技 / 爆发 */
   function skillsOf(m) {
-    var d = DOMAINS[domainOf(m)] || DOMAINS.text, el = elOf(m);
+    var d = m && m.portrait ? m : DOMAINS[domainOf(m)] || DOMAINS.text, el = elOf(m);
     return [
       { t: 'atk',    name: d.atk,    el: 'phys', cost: { el: BUDGET.ATK.el, any: BUDGET.ATK.any },       dmg: BUDGET.ATK.dmg,   energy: BUDGET.ATK.energy,   attach: false },
       { t: 'skill',  name: d.skill,  el: el,     cost: { el: BUDGET.SKILL.el, any: BUDGET.SKILL.any },   dmg: BUDGET.SKILL.dmg, energy: BUDGET.SKILL.energy, attach: true },
@@ -185,14 +222,14 @@
   };
   var CARD_KEYS = Object.keys(CARDS);
 
-  // 每组十种牌各两份。自组牌只允许从 CARDS 选取。
+  // 每组十五种牌各两份。自组牌只允许从 CARDS 选取。
   var PRESETS = [
     { name:'星火快攻', text:'积攒能量，强化下一击',
-      keys:['sk-codeinterp','sk-shell','sk-filesystem','sk-websearch','sk-docparse','sk-git','sk-imagegen','mcp-memory','mcp-playwright','mcp-seqthink'] },
+      keys:['sk-codeinterp','sk-shell','sk-filesystem','sk-websearch','sk-docparse','sk-git','sk-imagegen','mcp-memory','mcp-playwright','mcp-seqthink','sk-email','sk-workflow','sk-dataanalysis','mcp-fetch','sk-stt'] },
     { name:'潮汐轮转', text:'低费换人，连续触发元素反应',
-      keys:['sk-calendar','sk-workflow','sk-git','sk-dataanalysis','sk-websearch','sk-filesystem','mcp-puppeteer','mcp-everart','mcp-brave','mcp-github'] },
+      keys:['sk-calendar','sk-workflow','sk-git','sk-dataanalysis','sk-websearch','sk-filesystem','mcp-puppeteer','mcp-everart','mcp-brave','mcp-github','sk-docparse','sk-imagegen','mcp-slack','mcp-time','sk-stt'] },
     { name:'磐石守阵', text:'护甲减伤，回复生命并拆除支援',
-      keys:['sk-tts','sk-docparse','sk-sql','sk-computer','sk-websearch','sk-shell','mcp-sqlite','mcp-memory','mcp-filesystem','mcp-fetch'] }
+      keys:['sk-tts','sk-docparse','sk-sql','sk-computer','sk-websearch','sk-shell','mcp-sqlite','mcp-memory','mcp-filesystem','mcp-fetch','sk-kb','mcp-notion','sk-git','sk-filesystem','mcp-time'] }
   ];
   // 用短标题展示作用，详情保留原工具名。
   var TITLES={
@@ -213,6 +250,7 @@
   var ECHO_TEXT={strike:'对敌方出战者造成 1 点伤害',heal:'我方出战者回复 1 点生命',shield:'我方出战者获得 1 点护盾'};
 
   w.DuelData = {
+    CAST:CAST, TALENTS:TALENTS, RIVALS:RIVALS,
     TITLES:TITLES, PRESETS:PRESETS, ECHO:ECHO, ECHO_TEXT:ECHO_TEXT,
     ELEMENTS: ELEMENTS, AURA_ELS: AURA_ELS, EL: EL, OMNI: 'omni', PHYS: 'phys',
     VENDOR_EL: VENDOR_EL, elOfVendor: elOfVendor, elOf: elOf, vendorCovered: vendorCovered,

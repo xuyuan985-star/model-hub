@@ -184,6 +184,7 @@
     if (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) w.Viewer.close({ all: true, silent: true });
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) w.Duel.close();
     if (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) w.Tycoon.close();
+    if (w.FishGame && w.FishGame.isOpen()) w.FishGame.close();
     // 手机 agent / 端侧模型同样是盖满整屏的图层：切页时一并收掉，否则 body.pa-open / body.llm-open 的
     // overflow:hidden 会一直锁住底页滚动。两者的 close() 都只是收起图层，不中断进行中的任务
     // （手机层有任务岛、端侧模型不取消下载），所以这里直接关是安全的（rev-phone D-17）。
@@ -289,6 +290,8 @@
     }, 'wide');
   }
   w.__onBack = function () {
+    if (w.RegistrationPage && w.RegistrationPage.back()) return true;
+    if (w.CardBackup && w.CardBackup.close()) return true;
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) { w.Duel.close(); return true; }
     // 商业街：tycoon.js 在本文件之后加载并外包一层 __onBack（先 handleBack 再落到这里），
     // 正常情况下走不到这条；显式补一条做双保险 —— 万一脚本顺序变了 / 外层包装没挂上，
@@ -444,7 +447,9 @@
     function canPull() { return !page.classList.contains('noscroll') && page.scrollTop <= 0; }
     page.addEventListener('touchstart', function (e) {
       lastY = e.touches[0].clientY;
-      if (busy || !canPull()) { active = false; return; }
+      // A diagonal swipe on the game covers belongs to the carousel, even
+      // when the page is at the top and the finger drifts down.
+      if (busy || !canPull() || e.target.closest('.lib-track')) { active = false; return; }
       START = lastY; dist = 0; active = true;
     }, { passive: true });
     page.addEventListener('touchmove', function (e) {
@@ -580,6 +585,7 @@
       (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) ||
       (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) ||
       (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) ||
+      (w.FishGame && w.FishGame.isOpen()) ||
       (w.PhoneAgent && w.PhoneAgent.isOpen && w.PhoneAgent.isOpen()) ||
       (w.Llm && w.Llm.isOpen && w.Llm.isOpen()) ||
       (w.Chat && w.Chat.isOpen && w.Chat.isOpen()));
@@ -610,6 +616,10 @@
   function syncScrollLock() {
     var lockScroll = st.tab === 'game' && w.Game && typeof w.Game.noScroll === 'function' && w.Game.noScroll();
     page.classList.toggle('noscroll', !!lockScroll);
+    // Also cover WebViews without CSS :has(). Reset on every view change,
+    // including library → pack, where the active bottom tab stays the same.
+    page.classList.toggle('game-library', st.tab === 'game' && !!page.querySelector('.lib-hall'));
+    page.classList.toggle('game-cards', st.tab === 'game' && !!page.querySelector('.gp'));
   }
   function render() {
     dataDirty = false;
@@ -631,6 +641,7 @@
   C.on('workVisible', function (visible) {
     if (visible) {
       if (w.Brawl) w.Brawl.close();
+      if (w.FishGame && w.FishGame.isOpen()) w.FishGame.close();
       if (selectedTab !== 'chat') beforeWork = selectedTab;
       motion.stop(page);
       motion.enter($('.ch'), selectTab('chat'));
@@ -689,45 +700,111 @@
     if (st.tab === 'update' && moreMod) moreMod.upCard();
     if (st.tab === 'mine') render();
   });
-  var pendingUpdate=0,prompted='';
+  // Native calls this again on an explicit double-Back exit. A temporary background
+  // transition neither submits an install nor changes the user's scheduling choice.
+  w.__prepareUpdate=function(){
+    try{
+      var agent=w.PhoneAgent&&w.PhoneAgent.state&&w.PhoneAgent.state();
+      if((agent&&(agent.busy||agent.running||agent.stopping))||document.querySelector('.registration-page,#accessGuide,#cardBackup')){
+        toast('请先完成当前操作再更新');return false;
+      }
+      if(w.Chat && w.Chat.prepareUpdate && !w.Chat.prepareUpdate())return false;
+      if((w.Game && w.Game.flushForUpdate && !w.Game.flushForUpdate()) ||
+         (w.Tycoon && w.Tycoon.isOpen() && !w.Tycoon.persist()))throw Error();
+      return true;
+    }catch(e){toast('进度未能保存，已暂缓更新');return false;}
+  };
+  var pendingUpdate=0;
   function showUpdateWhenFree(){
     clearTimeout(pendingUpdate);
-    var u=w.Update,l=u.latest,key=l&&l.sha256+(u.ready?'/ready':'/offer');
-    if(!l||!l.newer||u.snoozed()||u.dl||key===prompted||u.privateOnly||document.hidden)return;
-    if(anyLayerOpen()||['INPUT','TEXTAREA'].indexOf(document.activeElement.tagName)>=0){
+    var u=w.Update,l=u.latest;
+    if(!l||!l.newer||!u.needsPrompt())return;
+    if(anyLayerOpen()||document.querySelector('.registration-page,#accessGuide,#cardBackup,dialog[open],video:fullscreen')||
+       ['INPUT','TEXTAREA'].indexOf(document.activeElement.tagName)>=0){
       pendingUpdate=setTimeout(showUpdateWhenFree,1800);
       return;
     }
-    prompted=key;updateDlg();
+    updateDlg();
   }
   C.on('updatePrompt',showUpdateWhenFree);
+  // A notification only opens the progress view. Installation requires a new tap.
+  w.__updateOpen=function(){
+    if(w.Native && w.Native.takeUpdateOpen && w.Native.takeUpdateOpen()){
+      if(w.Update && w.Update.restorePending)w.Update.restorePending();
+      go('update');
+    }
+  };
+  w.askDownload=function(detail,action,yes,title){
+    if(dlgOpen && !$('#udGo'))return;
+    var reopen=dlgOpen;
+    openDlg('<h3>'+esc(title||'确认下载')+'</h3><p class="dsub">'+esc(detail)+'</p>'+
+      '<div class="dbtns"><button class="btn" id="downloadNo">'+(title?'保留下载':'取消')+'</button><button class="btn main" id="downloadYes">'+esc(action)+'</button></div>',function(){
+        $('#downloadNo').onclick=function(){closeDlg();if(reopen)updateDlg();};
+        $('#downloadYes').onclick=function(){this.disabled=true;closeDlg();yes();if(reopen)updateDlg();};
+      });
+  };
   C.on('updl',function(ev){
     if(st.tab==='update'&&moreMod)moreMod.upCard();
-    if(dlgOpen&&$('#udGo')&&w.Update.dl)closeDlg();
-    if(dlgOpen&&$('#udGo')&&w.Update.installing){
-      $('#udGo').disabled=true;$('#udGo').textContent='正在校验…';
-    }
+    if(dlgOpen&&$('#udGo'))syncUpdateDlg();
     if(ev&&ev.done){
-      if(dlgOpen&&$('#udGo'))closeDlg();
+      if(dlgOpen&&$('#udGo')&&(ev.ok||ev.installation||!w.Update.record))closeDlg();
       if(ev.msg)toast(ev.msg);
     }
   });
-  function sizeOf(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function syncUpdateDlg(){
+    var Up=w.Update,l=Up.latest;
+    if(!l||!l.newer){closeDlg();return;}
+    var d=Up.dl||Up.record, progress=Up.progress();
+    var detail=Up.ready?Up.installDetail():
+      Up.dl?(d.notifications?'可切换应用，点通知返回。后台受限时进度会保留。':'通知未开启。可从「我的 → 设置 → 版本更新」查看进度。'):
+      Up.problem||
+      (Up.hasDelta()?'仅下载变动内容，在本机还原完整安装包。':'没有匹配的增量包。下载完整包需要你确认。');
+    function label(sel,text){var node=$(sel);if(node.textContent!==text)node.textContent=text;}
+    label('#udTitle',Up.ready?(Up.installPhase?'更新待确认':'更新已下载，是否重启？'):progress?progress.label:Up.problem?'更新未完成':'有新版本');
+    label('#udVersion','灵搭 '+l.tag+(l.trial?' · 内测 '+l.versionCode:'')+
+      (Up.bytes()?' · '+((d?d.delta:Up.hasDelta())?'增量包 ':'完整包 ')+Up.formatBytes(Up.bytes()):''));
+    label('#udDetail',detail);
+    $('#udNotes').hidden=!!(d||!l.notes);
+    $('#udProgress').hidden=!progress||progress.pct===null;
+    if(progress&&progress.pct!==null){
+      $('#udBar').style.transform='scaleX('+(progress.pct/100)+')';
+      $('#udTrack').setAttribute('aria-valuenow',progress.pct);
+      label('#udBytes',progress.bytes+' · '+progress.pct+'%');
+    }
+    label('#udLater',Up.canDefer()?'退出后更新':Up.dl?'后台下载':d&&!Up.ready?'收起':'稍后再说');
+    $('#udLater').disabled=Up.installing||Up.submitted();
+    var review=!Up.privateOnly&&Up.problem&&(!d||d.phase==='failed')&&!Up.ready;
+    label('#udGo',review?'查看更新':Up.action());
+    $('#udGo').disabled=Up.locked()&&!review;
+    $('#udCancel').hidden=!d||Up.ready||Up.installing||Up.checking||d.phase==='discarding';
+    if(Up.ready)Up.markShown();
+  }
   function updateDlg(){
     var Up=w.Update,l=Up.latest;
-    if(!l||!l.newer||Up.privateOnly||Up.dl||dlgOpen)return;
-    var title=Up.ready?'已下载完成':'有新版本';
-    var detail=Up.ready?'已核对安装包和签名，点「去安装」后由系统确认。':
-      Up.wifi()?'是否立即下载安装包？':'当前未连接 Wi-Fi，未自动下载。'+(C.settings.wifiUpdate!==false?'连接 Wi-Fi 后可自动下载。':'');
-    openDlg('<h3>灵搭 '+esc(l.tag)+' '+title+'</h3>'+
-      '<p class="dsub">当前版本 '+esc(Up.current())+(l.apk&&l.apk.size?' · '+sizeOf(l.apk.size):'')+'</p>'+
-      '<p class="dsub">'+detail+'</p>'+(l.notes?'<div class="dnotes">'+X.notesHtml(l.notes)+'</div>':'')+
-      '<div class="dbtns"><button class="btn" id="udLater">稍后再说</button><button class="btn main" id="udGo">'+(Up.ready?'去安装':'下载更新')+'</button></div>',function(){
-        $('#udLater').onclick=function(){if(Up.ready)Up.snooze();closeDlg();};
-        $('#udGo').onclick=function(){Up.start();};
+    if(!l||!l.newer||dlgOpen)return;
+    openDlg('<h3 id="udTitle"></h3><p id="udVersion" class="dsub"></p>'+
+      '<div id="udProgress" hidden><div class="ptrack" role="progressbar" aria-label="安装包下载进度" id="udTrack"><i class="pfill" id="udBar"></i></div>'+
+      '<p class="dlmsg" id="udBytes"></p></div><p class="dsub" id="udDetail"></p>'+
+      '<div class="dnotes" id="udNotes">'+(l.notes?X.notesHtml(l.notes):'')+'</div>'+
+      '<div class="dbtns"><button class="btn" id="udLater"></button><button class="btn main" id="udGo"></button></div>'+
+      '<button class="ud-cancel" id="udCancel" hidden>取消下载</button>',function(){
+        $('#udLater').onclick=function(){
+          if(Up.canDefer()){
+            if(!Up.setExit(true)){toast(Up.problem);return;}
+            toast('已安排退出后更新，切屏和锁屏不触发');
+          }
+          closeDlg();
+        };
+        $('#udGo').onclick=function(){
+          if(Up.dl){Up.pause();return;}
+          if(Up.problem&&!Up.ready&&(!Up.record||Up.record.phase==='failed'&&!Up.privateOnly||
+             Up.record.needSource&&!l.usb)){closeDlg();go('update');return;}
+          Up.start();
+        };
+        $('#udCancel').onclick=Up.discard;
+        syncUpdateDlg();
       });
   }
-
   // ================= 榜单 =================
   var METRICS = [
     { k: 'ii', n: '综合智能', f: 'intelligenceIndex', d: 1 },
@@ -1262,5 +1339,6 @@
 
   applyTheme();
   go('rank');
+  w.__updateOpen();
   setTimeout(function () { C.refreshAll(false); }, 400);
 })(window);

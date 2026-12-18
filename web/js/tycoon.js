@@ -71,7 +71,7 @@
 
   function spawnRipple(e) {
     if (reducedMotion() || !e || !e.target || !e.target.closest) return;
-    var btn = e.target.closest('.ty-btn, .ty-dock-btn, .ty-rail-btn, .ty-rcell, .ty-dist-chip');
+    var btn = e.target.closest('.ty-btn, .ty-rcell, .ty-dist-chip');
     if (!btn || btn.disabled) return;
     var r = btn.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -587,7 +587,7 @@
       feverUntil: 0,
 
       currentDistrict: 'sakura',
-      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, lantern: true, citadel: false },
+      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, citadel: false },
       wonders: { sakura: 0, akiba: 0, harajuku: 0, skyline: 0 },
       citadel: { invested: 0, vault: 0, totalHarvested: 0, ornaments: {} },
       diaGoldEx: { day: '', used: 0 },
@@ -657,14 +657,31 @@
     };
   }
 
+  var saveBlocked = false, saveFailed = false;
   var S = (function () {
-    var raw = C.store.get(STORE, null);
-    var f = freshState();
-    if (!raw || raw.ver !== 3) return f;
+    var f = freshState(), raw = null;
+    try {
+      var text = (w.Native && w.Native.readFile) ? w.Native.readFile(STORE) : null;
+      if (text == null || text === '') {
+        raw = C.store.get(STORE, null);
+        if (!raw) return f;
+      } else {
+        raw = JSON.parse(text);
+      }
+    } catch (err) {
+      saveBlocked = true;
+      return f;
+    }
+    if (!raw || raw.ver !== 3 || typeof raw.gold !== 'number' || !isFinite(raw.gold) ||
+        !raw.shops || typeof raw.shops !== 'object' || Array.isArray(raw.shops)) {
+      if (raw && raw.ver && raw.ver > 3) saveBlocked = true;
+      return f;
+    }
     var k;
     for (k in f) if (raw[k] === undefined) raw[k] = f[k];
     raw.shops = Object.assign({}, f.shops, raw.shops || {});
     raw.unlockedDist = Object.assign({}, f.unlockedDist, raw.unlockedDist || {});
+    delete raw.unlockedDist.lantern;
     raw.wonders = Object.assign({}, f.wonders, raw.wonders || {});
     raw.citadel = Object.assign({ invested: 0, vault: 0, totalHarvested: 0, ornaments: {} }, raw.citadel || {});
     raw.citadel.ornaments = Object.assign({}, raw.citadel.ornaments || {});
@@ -699,7 +716,16 @@
     return raw;
   })();
 
-  function save() { C.store.set(STORE, S); }
+  function save() {
+    if (saveBlocked) return false;
+    var ok = C.store.set(STORE, S);
+    if (!ok && !saveFailed) toast('商业街存档未写入，请检查设备剩余空间。');
+    saveFailed = !ok;
+    if (ok && w.RewardCenter && w.RewardCenter.sync) {
+      try { w.RewardCenter.sync('tycoon'); } catch (e) {}
+    }
+    return !!ok;
+  }
 
   // ==================== 与 model-hub 抽卡系统 (Game) 数据桥接 ====================
   function getCatalogMap() {
@@ -1288,7 +1314,7 @@
     layer.id = 'tycoonLayer';
     layer.hidden = true;
     layer.innerHTML =
-      '<header class="ty-nav"><button data-ty="close" aria-label="返回游戏">‹ <span>游戏</span></button><b>星樱商业街</b></header>' +
+      '<header class="ty-nav"><button data-ty="close" aria-label="返回游戏">‹ <span>游戏</span></button><b>星樱商业街</b><button data-ty="rewards"><span>奖励</span></button></header>' +
       '<div class="ty-world-viewport" id="tyWorldViewport">' +
         '<canvas id="tyStreetCanvas" width="740" height="720"></canvas>' +
       '</div>' +
@@ -1678,6 +1704,20 @@
         showBanner('🔥 FEVER 狂欢时刻开启！', '全街营收 +85% · 顾客涌入街区！', 'pink');
       }
       patchTop();
+      return;
+    }
+
+    // 1.2) 命中街道实景突发事件现场：直接弹出事件处理窗！
+    if (hit.type === 'street_event' && S.streetEvent) {
+      playSfx('claim', 2);
+      showModal(htmlStreetEv(), 'ev');
+      return;
+    }
+
+    // 1.3) 命中街道祭典横幅或巡街评委 NPC：打开祭典面板！
+    if (hit.type === 'festival') {
+      playSfx('tick', 1);
+      openFestModal();
       return;
     }
 
@@ -2199,13 +2239,51 @@
   }
 
   // 4) 次元远征团 & 镇店奇物（分段子页签：远征团 / 镇店奇物）
+  function fmtExpDur(sec) {
+    var s = Math.max(0, Math.ceil(sec || 0));
+    if (s >= 60) {
+      var m = Math.floor(s / 60), r = s % 60;
+      return r > 0 ? (m + '分' + r + '秒') : (m + '分钟');
+    }
+    return s + '秒';
+  }
+
+  function allRelicsMaxed() {
+    for (var ri = 0; ri < D.RELICS.length; ri++) {
+      if ((S.relics[D.RELICS[ri].id] || 0) < 5) return false;
+    }
+    return D.RELICS.length > 0;
+  }
+
+  // 智能奇物开箱：优先从未满 5★ 奇物中抽取；全部 12 件满 5★ 后自动转化为 🎟️礼券 + 🪙金币（+概率情报卡）
+  function rollOneRelicBox() {
+    var pool = D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) < 5; });
+    if (pool.length > 0) {
+      var pick = pool[Math.floor(Math.random() * pool.length)];
+      var oldLv = S.relics[pick.id] || 0;
+      S.relics[pick.id] = Math.min(5, oldLv + 1);
+      return { overflow: false, relic: pick, oldLv: oldLv, newLv: S.relics[pick.id] };
+    }
+    // 全部满 5★ 溢星转化
+    var goldAdd = Math.max(600, Math.round(Math.max(10, getBaseGps()) * 90));
+    var intelAdd = Math.random() < 0.35 ? 1 : 0;
+    S.vouchers = (S.vouchers || 0) + 1;
+    S.gold += goldAdd;
+    if (intelAdd) S.intelCards = (S.intelCards || 0) + intelAdd;
+    return { overflow: true, voucher: 1, gold: goldAdd, intel: intelAdd };
+  }
+
   function htmlExpRelics() {
     var cards = getOwnedCards(), cmap = {}, i;
     for (i = 0; i < cards.length; i++) cmap[cards[i].key] = cards[i];
     var idleCards = cards.filter(function (c) { return !findCardAssignment(c.key); });
     var now = Date.now();
-    var expReady = 0, eid0;
-    for (eid0 in S.activeExps) if (now >= S.activeExps[eid0].endAt) expReady++;
+    var expReady = 0, expIdleSlots = 0, eid0;
+    for (i = 0; i < D.EXPEDITIONS.length; i++) {
+      var exR = S.activeExps[D.EXPEDITIONS[i].id];
+      if (!exR) expIdleSlots++;
+      else if (now >= exR.endAt) expReady++;
+    }
     if (drawerSub.exp === 'auto') {
       drawerSub.exp = (S.relicBoxes > 0 && expReady === 0) ? 'relics' : 'expeditions';
     }
@@ -2219,16 +2297,22 @@
     '</div>';
 
     if (subE === 'expeditions') {
-      h += '<div class="ty-sec-title"><span>🛵 派遣闲置看板娘探险</span><span class="ty-tag">闲置 ' + idleCards.length + ' 人</span></div>';
+      h += '<div class="ty-sec-title"><span>🛵 派遣闲置看板娘</span><span class="ty-tag">闲置 ' + idleCards.length + ' 人</span></div>';
+      if (expReady > 0 || (expIdleSlots > 0 && idleCards.length > 0)) {
+        h += '<div style="display:flex;gap:7px;">' +
+          (expReady > 0 ? '<button class="ty-btn green" style="flex:1;" data-ty="claim-exp-all">🎁 一键全领 (' + expReady + '队)</button>' : '') +
+          (expIdleSlots > 0 && idleCards.length > 0 ? '<button class="ty-btn purple" style="flex:1;" data-ty="auto-exp-all">⚡ 一键全派 (' + expIdleSlots + '线)</button>' : '') +
+        '</div>';
+      }
       for (i = 0; i < D.EXPEDITIONS.length; i++) {
         var ex = D.EXPEDITIONS[i], run = S.activeExps[ex.id];
         var recFam = D.FAMILIES[ex.recFam];
         h += '<div class="ty-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;">' +
             '<b>' + ex.icon + ' ' + esc(ex.name) + '</b>' +
-            '<span class="ty-tag">' + esc(recFam ? recFam.name : ex.recFam) + ' · ' + ex.sec + 's</span>' +
+            '<span class="ty-tag">' + esc(recFam ? recFam.name : ex.recFam) + ' · ' + fmtExpDur(ex.sec) + '</span>' +
           '</div>' +
-          '<div class="ty-muted">' + esc(ex.sub) + '</div>';
+          '<div class="ty-muted">' + esc(ex.sub) + '（必得奇物盲盒×' + (ex.relicBoxes || 1) + (ex.bonusBoxChance ? '~' + ((ex.relicBoxes || 1) + 1) : '') + '）</div>';
         if (run) {
           var rdy = now >= run.endAt;
           var left = Math.max(0, Math.ceil((run.endAt - now) / 1000));
@@ -2238,25 +2322,36 @@
               return c ? '<img src="' + esc(TS.pxUrl(c.waifu.pxFile)) + '" style="width:34px;height:34px;image-rendering:pixelated;border-radius:8px;border:1.5px solid #e5d2e1;background:#fdf7fb;" alt="">' : '';
             }).join('') +
             '<button class="ty-btn ' + (rdy ? 'green' : 'tonal') + '" style="flex:1;" data-ty="claim-exp" data-id="' + ex.id + '"' + (rdy ? '' : ' disabled') + '>' +
-              (rdy ? '🎁 领取战利品!' : '🛵 探索中 (' + left + 's)') + '</button></div>';
+              (rdy ? '🎁 领取战利品!' : '🛵 探索中 (' + fmtExpDur(left) + ')') + '</button></div>';
         } else {
           h += '<button class="ty-btn cyan" data-ty="auto-exp" data-id="' + ex.id + '"' + (idleCards.length > 0 ? '' : ' disabled') + '>' +
-            (idleCards.length > 0 ? '⚡ 一键派遣出发' : '暂无闲置看板娘') + '</button>';
+            (idleCards.length > 0 ? '⚡ 派遣出发 (' + fmtExpDur(ex.sec) + ')' : '暂无闲置看板娘') + '</button>';
         }
         h += '</div>';
       }
       return h;
     }
 
-    h += '<div class="ty-sec-title"><span>🏺 镇店奇物陈列馆 (' + Object.keys(S.relics).length + '/12)</span>' +
-      '<button class="ty-btn sm pink' + pulseRelic + '" data-ty="open-relic"' + (S.relicBoxes > 0 ? '' : ' disabled') + '>🎁 开奇物盲盒 (×' + S.relicBoxes + ')</button></div>';
+    var allMax = allRelicsMaxed();
+    var ownedRelicCnt = Object.keys(S.relics).length;
+    var maxedRelicCnt = D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) >= 5; }).length;
+    h += '<div class="ty-sec-title"><span>🏺 镇店奇物 (' + ownedRelicCnt + '/12 · 满星 ' + maxedRelicCnt + ')</span><span class="ty-tag">盲盒 ×' + S.relicBoxes + '</span></div>';
+    h += '<div style="display:flex;gap:7px;">' +
+      '<button class="ty-btn pink' + pulseRelic + '" style="flex:1;" data-ty="open-relic"' + (S.relicBoxes > 0 ? '' : ' disabled') + '>🎁 开 1 个盲盒</button>' +
+      (S.relicBoxes >= 2 ? '<button class="ty-btn purple" style="flex:1.25;" data-ty="open-relic-all">⚡ 一键全开 (×' + Math.min(50, S.relicBoxes) + ')</button>' : '') +
+    '</div>';
+    h += '<div class="ty-subbox ' + (allMax ? 'mint' : 'amber') + '" style="font-size:11px;">' +
+      (allMax
+        ? '👑 全部 12 件奇物已满 5★！现在开盲盒自动转化为 <b>🎟️刮卡礼券×1 + 🪙90秒金币</b>（35% 额外送 🕵️情报卡）！'
+        : '✨ 智能防重复：优先抽取未满 5★ 奇物；全部满星后开箱自动转化为 🎟️礼券 与 🪙金币。') +
+    '</div>';
     h += '<div class="ty-relic-grid">';
     for (i = 0; i < D.RELICS.length; i++) {
       var rl = D.RELICS[i], lv = S.relics[rl.id] || 0;
-      h += '<div class="ty-card" style="padding:10px;' + (lv > 0 ? 'border-color:#fbbf24;background:linear-gradient(180deg,#fff,#fffbeb);' : 'opacity:0.65;') + '">' +
+      h += '<div class="ty-card" style="padding:10px;' + (lv >= 5 ? 'border-color:#f59e0b;background:linear-gradient(180deg,#fffef5,#fef3c7);' : lv > 0 ? 'border-color:#fbbf24;background:linear-gradient(180deg,#fff,#fffbeb);' : 'opacity:0.65;') + '">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;">' +
           '<b style="font-size:12.5px;">' + rl.icon + ' ' + esc(rl.name) + '</b>' +
-          '<span class="ty-amber" style="font-size:11px;">' + (lv > 0 ? lv + '★' : '未鉴定') + '</span>' +
+          '<span class="ty-amber" style="font-size:11px;">' + (lv >= 5 ? '5★满' : lv > 0 ? lv + '★' : '未鉴定') + '</span>' +
         '</div>' +
         '<div class="ty-muted" style="font-size:10.5px;">' + esc(rl.desc) + '</div></div>';
     }
@@ -3468,6 +3563,10 @@
       openDrawer(target); return;
     }
     if (act === 'close') { close(); return; }
+    if (act === 'rewards') {
+      if (w.RewardCenter && w.RewardCenter.openGame) w.RewardCenter.openGame('tycoon');
+      return;
+    }
     if (act === 'm-close') { hideModal(); return; }
     if (act === 'toggle-zoom') {
       fitAllMode = !fitAllMode;
@@ -4397,6 +4496,66 @@
     }
 
     // 远征与奇物盲盒
+    if (act === 'auto-exp-all') {
+      var sentCnt = 0;
+      for (var ai0 = 0; ai0 < D.EXPEDITIONS.length; ai0++) {
+        var exAll = D.EXPEDITIONS[ai0];
+        if (S.activeExps[exAll.id]) continue;
+        var idleA = getOwnedCards().filter(function (c) { return !findCardAssignment(c.key); });
+        if (!idleA.length) break;
+        idleA.sort(function (a, b2) {
+          var am = a.waifu.fam === exAll.recFam ? 100 : 0, bm = b2.waifu.fam === exAll.recFam ? 100 : 0;
+          return (bm + b2.score) - (am + a.score);
+        });
+        var tmA = idleA.slice(0, 3).map(function (c) { return c.key; });
+        S.activeExps[exAll.id] = { teamKeys: tmA, startAt: Date.now(), endAt: Date.now() + exAll.sec * 1000 };
+        sentCnt++;
+      }
+      if (sentCnt > 0) {
+        playSfx('claim', 2);
+        save(); renderHeader(); renderBody();
+        toast('⚡ 已一键派出 ' + sentCnt + ' 支远征小队！', 1);
+      }
+      return;
+    }
+    if (act === 'claim-exp-all') {
+      var nowCA = Date.now(), claimedN = 0;
+      var totG = 0, totBox = 0, totV = 0, totI = 0, totGift = 0;
+      for (var ci0 = 0; ci0 < D.EXPEDITIONS.length; ci0++) {
+        var exdA = D.EXPEDITIONS[ci0], runA = S.activeExps[exdA.id];
+        if (!runA || nowCA < runA.endAt) continue;
+        delete S.activeExps[exdA.id];
+        S.expDoneCount = (S.expDoneCount || 0) + 1;
+        claimedN++;
+        var gA = Math.max(240, Math.round(Math.max(6, getBaseGps()) * exdA.goldGpsMult));
+        S.gold += gA; totG += gA;
+        var bCnt = exdA.relicBoxes || (Math.random() < (exdA.relicChance || 1) ? 1 : 0);
+        if (exdA.bonusBoxChance && Math.random() < exdA.bonusBoxChance) bCnt += 1;
+        if (bCnt > 0) { S.relicBoxes += bCnt; totBox += bCnt; }
+        if (Math.random() < (exdA.giftChance || 0)) {
+          var rgA = D.GIFTS[Math.floor(Math.random() * D.GIFTS.length)];
+          S.gifts[rgA.id] = (S.gifts[rgA.id] || 0) + 1; totGift += 1;
+        }
+        if (Math.random() < (exdA.voucherChance || 0)) { S.vouchers += 1; totV += 1; }
+        if (Math.random() < (exdA.intelChance || 0)) { S.intelCards += 1; totI += 1; }
+      }
+      if (claimedN > 0) {
+        var allItems = [{ kind: 'gold', icon: '🪙', val: '+' + fmt(totG), num: totG, fmt: 'gold', label: '远征总赏金' }];
+        if (totBox) allItems.push({ kind: 'item', icon: '🏺', val: '×' + totBox, label: '奇物盲盒' });
+        if (totV) allItems.push({ kind: 'item', icon: '🎟️', val: '×' + totV, label: '刮卡礼券' });
+        if (totI) allItems.push({ kind: 'item', icon: '🕵️', val: '×' + totI, label: '尽调情报卡' });
+        if (totGift) allItems.push({ kind: 'item', icon: '🎁', val: '×' + totGift, label: '秘书伴手礼' });
+        save(); renderHeader(); renderBody();
+        showRewardBurst({
+          badge: '🛵',
+          title: '一键收获 ' + claimedN + ' 支远征队！',
+          sub: '全部战利品已存入仓库',
+          tier: 3,
+          items: allItems
+        });
+      }
+      return;
+    }
     if (act === 'auto-exp') {
       var exId = b.getAttribute('data-id');
       var exDef = D.EXPEDITIONS.filter(function (x) { return x.id === exId; })[0];
@@ -4409,7 +4568,7 @@
       var team = idle.slice(0, 3).map(function (c) { return c.key; });
       S.activeExps[exId] = { teamKeys: team, startAt: Date.now(), endAt: Date.now() + exDef.sec * 1000 };
       playSfx('claim', 1);
-      save(); renderBody(); toast('🛵 看板娘远征小队已出发！', 1);
+      save(); renderBody(); toast('🛵 看板娘远征小队已出发（' + fmtExpDur(exDef.sec) + '后归来）！', 1);
       return;
     }
     if (act === 'claim-exp') {
@@ -4418,11 +4577,13 @@
       if (!run2 || Date.now() < run2.endAt) return;
       delete S.activeExps[eid2];
       S.expDoneCount = (S.expDoneCount || 0) + 1;
-      var gGain = Math.max(180, Math.round(Math.max(6, getBaseGps()) * exd2.goldGpsMult));
+      var gGain = Math.max(240, Math.round(Math.max(6, getBaseGps()) * exd2.goldGpsMult));
       S.gold += gGain;
       var drops = ['+' + fmt(gGain) + '金'];
       var eItems = [{ kind: 'gold', icon: '🪙', val: '+' + fmt(gGain), num: gGain, fmt: 'gold', label: '远征战利金' }];
-      if (Math.random() < exd2.relicChance) { S.relicBoxes += 1; drops.push('🏺奇物盲盒×1'); eItems.push({ kind: 'item', icon: '🏺', val: '×1', label: '奇物盲盒' }); }
+      var bCnt2 = exd2.relicBoxes || (Math.random() < (exd2.relicChance || 1) ? 1 : 0);
+      if (exd2.bonusBoxChance && Math.random() < exd2.bonusBoxChance) bCnt2 += 1;
+      if (bCnt2 > 0) { S.relicBoxes += bCnt2; drops.push('🏺奇物盲盒×' + bCnt2); eItems.push({ kind: 'item', icon: '🏺', val: '×' + bCnt2, label: '奇物盲盒' }); }
       if (Math.random() < (exd2.giftChance || 0)) {
         var rg = D.GIFTS[Math.floor(Math.random() * D.GIFTS.length)];
         S.gifts[rg.id] = (S.gifts[rg.id] || 0) + 1;
@@ -4431,14 +4592,13 @@
       }
       if (Math.random() < (exd2.voucherChance || 0)) { S.vouchers += 1; drops.push('🎟️礼券×1'); eItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '刮卡礼券' }); }
       if (Math.random() < (exd2.intelChance || 0)) { S.intelCards += 1; drops.push('🕵️尽调卡×1'); eItems.push({ kind: 'item', icon: '🕵️', val: '×1', label: '尽调情报卡' }); }
-      save(); renderBody();
+      save(); renderHeader(); renderBody();
       if (D.EXP_EVENTS && D.EXP_EVENTS.length && Math.random() < 0.65) {
         playSfx('claim', 2);
         var ep = btnCenter(b);
         flyResource('gold', ep.x, ep.y, 4);
         var eev = D.EXP_EVENTS[Math.floor(Math.random() * D.EXP_EVENTS.length)];
         S._pendingExpEv = { ev: eev, baseGold: gGain, drops: drops };
-        // 需求 ⑩：奇遇卡压在远征抽屉之上，返回只回到远征抽屉
         showModal(htmlExpEv(), 'expev');
       } else {
         showRewardBurst({
@@ -4476,11 +4636,63 @@
     if (act === 'open-relic') {
       if (S.relicBoxes <= 0) return;
       S.relicBoxes -= 1;
-      var pickR = D.RELICS[Math.floor(Math.random() * D.RELICS.length)];
-      var curLv = S.relics[pickR.id] || 0;
-      S.relics[pickR.id] = Math.min(5, curLv + 1);
-      save(); renderBody();
-      openRelicCeremony(pickR, curLv, S.relics[pickR.id]);
+      var rOne = rollOneRelicBox();
+      save(); renderHeader(); renderBody();
+      if (rOne.overflow) {
+        var ovItems = [
+          { kind: 'item', icon: '🎟️', val: '×' + rOne.voucher, label: '满星转化礼券' },
+          { kind: 'gold', icon: '🪙', val: '+' + fmt(rOne.gold), num: rOne.gold, fmt: 'gold', label: '满星折算金币' }
+        ];
+        if (rOne.intel) ovItems.push({ kind: 'item', icon: '🕵️', val: '×' + rOne.intel, label: '额外尽调卡' });
+        showRewardBurst({
+          badge: '👑',
+          title: '全奇物满星 · 自动溢星转化！',
+          sub: '全部 12 件奇物均已 5★，盲盒自动转化为高价值补给',
+          tier: 3,
+          items: ovItems
+        });
+      } else {
+        openRelicCeremony(rOne.relic, rOne.oldLv, rOne.newLv);
+      }
+      return;
+    }
+    if (act === 'open-relic-all') {
+      if (S.relicBoxes <= 0) return;
+      var cntBatch = Math.min(50, S.relicBoxes);
+      S.relicBoxes -= cntBatch;
+      var upMap = {}, ovV = 0, ovG = 0, ovI = 0, newUnlockCnt = 0, starUpCnt = 0;
+      for (var bi0 = 0; bi0 < cntBatch; bi0++) {
+        var rb = rollOneRelicBox();
+        if (rb.overflow) {
+          ovV += rb.voucher; ovG += rb.gold; ovI += rb.intel;
+        } else {
+          if (rb.oldLv === 0) newUnlockCnt++;
+          starUpCnt++;
+          if (!upMap[rb.relic.id]) upMap[rb.relic.id] = { r: rb.relic, add: 0, lv: rb.newLv };
+          upMap[rb.relic.id].add += 1;
+          upMap[rb.relic.id].lv = rb.newLv;
+        }
+      }
+      var bItems = [];
+      var uKeys = Object.keys(upMap);
+      for (var ui0 = 0; ui0 < uKeys.length && bItems.length < 4; ui0++) {
+        var uo = upMap[uKeys[ui0]];
+        bItems.push({ kind: 'item', icon: uo.r.icon, val: uo.lv + '★ (+' + uo.add + ')', label: uo.r.name });
+      }
+      if (uKeys.length > 4) {
+        bItems.push({ kind: 'item', icon: '🏺', val: '共 ' + starUpCnt + ' 星', label: '其余 ' + (uKeys.length - 4) + ' 件奇物升星' });
+      }
+      if (ovV > 0) bItems.push({ kind: 'item', icon: '🎟️', val: '×' + ovV, label: '满星转化礼券' });
+      if (ovI > 0) bItems.push({ kind: 'item', icon: '🕵️', val: '×' + ovI, label: '满星转化情报卡' });
+      if (ovG > 0) bItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(ovG), num: ovG, fmt: 'gold', label: '满星折算金币' });
+      save(); renderHeader(); renderBody();
+      showRewardBurst({
+        badge: '🏺',
+        title: '一键开启 ' + cntBatch + ' 个奇物盲盒！',
+        sub: (newUnlockCnt ? ('新解锁 ' + newUnlockCnt + ' 件 · ') : '') + (starUpCnt ? ('奇物共升 ' + starUpCnt + ' ★') : '') + (ovV ? ((starUpCnt ? ' · ' : '') + '满星溢星转化 ' + ovV + ' 份') : ''),
+        tier: 3,
+        items: bItems
+      });
       return;
     }
 
@@ -4630,6 +4842,7 @@
     }
     renderHeader();
     renderBody();
+    if (saveBlocked) toast('检测到不兼容的新版存档，已开启只读保护。');
     openT = setTimeout(function () { openT = 0; if (layer && opened) layer.classList.remove('out'); }, 16);
     if (rep && rep.awaySec >= 15 && (rep.offGold > 0 || rep.offDia > 0 || rep.refilled > 0 || rep.doneExps > 0 || rep.pitchDone)) {
       var extras = [];

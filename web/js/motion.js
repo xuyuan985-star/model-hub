@@ -1,7 +1,7 @@
 /* 整屏层只观察挂载及显隐。切换同级标签和嵌套弹层时，底页保持不动。 */
 (function (w, doc) {
   'use strict';
-  var selectors = ['.ch','.vw','.duel','#tycoonLayer','.pa','.llm'];
+  var selectors = ['.ch','.vw','.duel','#tycoonLayer','.pa','.llm','#fishGame'];
   var layers = [], pending = false, covered = false, wasAny = false;
   var changes = new MutationObserver(schedule);
   function schedule() {

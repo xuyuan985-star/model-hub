@@ -144,6 +144,10 @@ public final class PhoneContracts {
     // ================= 动作 =================
     /** 工具层 → 驱动的动作描述。kind ∈ tap|type|scroll|key|tapXY|open|read */
     public static final class Action {
+        // Assigned only by PhoneCore after approval. Not accepted from tool arguments.
+        public long owner;
+        public interface Live { boolean allowed(); }
+        public Live live;
         public String kind;
         public String screenId;
         public int elementId = -1;
@@ -212,7 +216,8 @@ public final class PhoneContracts {
     // ================= 确认闸（悬浮层实现，工具层调用） =================
     public interface UserGate {
         /**
-         * 弹确认卡。返回 "once"（允许一次）| "task"（本轮允许）| "cancel"（取消）；
+         * 弹确认卡。返回 "once"（允许一次）或 "cancel"（取消）。普通步骤另可返回
+         * "task"（本轮）、"full"（本会话）或 "approved"（重新核验选择器刚应用的授权）。
          * 悬浮层不可用时返回 null，交给上层走网页确认（ToolOutput.confirmId）。
          */
         String ask(String title, String body, String detail, long timeoutMs);
@@ -260,7 +265,7 @@ public final class PhoneContracts {
         String taskState();
         /** 用户在网页里点「停止」。 */
         void stopTask(String reason);
-        /** 网页确认卡回传：decision ∈ once|task|cancel。 */
+        /** 网页确认卡回传：decision ∈ once|task|cancel|approved。approved 本身不授予权限。 */
         String confirm(String confirmId, String decision);
         /** 策略读写。getPolicies 返回 PhonePolicies 的 JSON。 */
         String getPolicies();

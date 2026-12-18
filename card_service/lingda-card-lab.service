@@ -1,0 +1,30 @@
+[Unit]
+Description=Lingda private card-save lab on loopback
+After=local-fs.target
+ConditionPathExists=/var/lib/lingda/card-lab/cards.sqlite3
+
+[Service]
+Type=simple
+User=lingda-svc
+WorkingDirectory=/opt/lingda/card-lab/current
+ExecStart=/usr/bin/python3 -BEs /opt/lingda/card-lab/current/server.py --db /var/lib/lingda/card-lab/cards.sqlite3 serve --port 38118
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+ReadWritePaths=/var/lib/lingda/card-lab
+TasksMax=16
+MemoryMax=192M
+TimeoutStopSec=20s
+Restart=no

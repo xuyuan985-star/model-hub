@@ -34,8 +34,10 @@ if [ -z "${VERSION:-}" ] && [ -f VERSION ]; then VERSION="$(tr -d ' \r\n' < VERS
 VER="${VERSION:-1.0.0}"
 IFS=. read -r V1 V2 V3 <<< "$VER"
 VCODE=$(( ${V1:-1} * 10000 + ${V2:-0} * 100 + ${V3:-0} ))
-# 同 Windows 构建。之前的 1.1.7 测试包已用到 10109。
-if (( VCODE >= 10107 )); then VCODE=$((VCODE + 3)); fi
+# 同 Windows 构建。1.1.8 和 1.1.9 的第二次公开构建分别使用 10112 和 10114。
+if (( VCODE >= 10109 )); then VCODE=$((VCODE + 5))
+elif (( VCODE >= 10108 )); then VCODE=$((VCODE + 4))
+elif (( VCODE >= 10107 )); then VCODE=$((VCODE + 3)); fi
 echo "[版本] $VER (code $VCODE)"
 # 版本一致性提示：未发版时 latest.json 落后是正常的，只做提醒，不阻止构建
 if [ -f latest.json ]; then
@@ -52,6 +54,9 @@ echo "[1/6] 编译资源"
 
 echo "[2/6] 复制网页文件"
 mkdir -p "$B/assets/web"
+if [[ -n "${LINGDA_ACCOUNT_ORIGIN:-}" ]]; then
+  "$PY" tools/stage-account.py "$B/assets"
+fi
 cp -r web/index.html web/css web/js web/seed web/assets web/vendor "$B/assets/web/"
 
 # ---------- 随包预置端侧模型（t52）----------
@@ -128,6 +133,7 @@ if [ -d "$B/classes/com" ]; then JAR_PKGS="app com"; else JAR_PKGS="app"; fi
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
 "$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$AJAR" \
   --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar" "${READER_JARS[@]}"
+"$PY" tools/check-manifest-classes.py "$(cygpath -w "$B/mapping.txt")"
 (cd "$B" && "$BT/aapt.exe" add base.apk classes.dex >/dev/null)
 
 echo "[5/6] 修正路径、对齐并签名"
@@ -177,5 +183,5 @@ fi
 # 发版：RELEASE=1 时同步写 latest.json（版本、大小、sha256 都来自刚构建的正式包）
 if [ "${RELEASE:-0}" = "1" ]; then
   if [ "$APK_NAME" != "modelhub.apk" ]; then echo "[错误] RELEASE=1 只能用于正式包（不要同时设 DEBUG=1）"; exit 1; fi
-  "$PY" tools/sync-latest.py "$DIST_DIR/$APK_NAME" "$VER" "$ROOT"
+  ANDROID_BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$BT}" "$PY" tools/sync-latest.py "$DIST_DIR/$APK_NAME" "$VER" "$ROOT"
 fi

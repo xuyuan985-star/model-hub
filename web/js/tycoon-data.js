@@ -461,12 +461,12 @@
     { title: '深夜女仆无人自助便利仓', founder: '极客少女·零音', sec: 45, good: '语音互动体验极佳，写字楼夜间坪效翻三倍', trap: '冷链温控模块功耗失控，电费吞噬全部利润' }
   ];
 
-  // ==================== 6. 新增玩法：次元远征团（派遣闲置抽卡角色探险！） ====================
+  // ==================== 6. 新增玩法：次元远征团（长线轻度挂机 · 5~30分钟高回报！） ====================
   var EXPEDITIONS = [
-    { id: 'exp_market', name: '秋叶原复古旧货市集', sub: '搜寻绝版街机零件与奇物盲盒', sec: 35, recFam: 'Gemini', minScore: 60, goldGpsMult: 26, relicChance: 0.65, giftChance: 0.55, voucherChance: 0.35, icon: '🏮' },
-    { id: 'exp_ranch', name: '北海道云端奶油牧场', sub: '采购特级乳源与甜点好感伴手礼', sec: 50, recFam: 'Doubao', minScore: 110, goldGpsMult: 42, relicChance: 0.72, giftChance: 0.85, voucherChance: 0.40, icon: '🥛' },
-    { id: 'exp_ruins', name: '深海珊瑚数据档案馆', sub: '打捞上古商业秘卷与创投尽调情报', sec: 65, recFam: 'DeepSeek', minScore: 170, goldGpsMult: 60, relicChance: 0.82, giftChance: 0.65, intelChance: 0.65, icon: '🫧' },
-    { id: 'exp_runway', name: '星穹巴黎高定巡礼周', sub: '顶级买手考察，满载传说奇物而归', sec: 85, recFam: 'Qwen', minScore: 240, goldGpsMult: 90, relicChance: 0.95, giftChance: 0.90, voucherChance: 0.60, icon: '✨' }
+    { id: 'exp_market', name: '秋叶原复古旧货市集', sub: '搜寻绝版街机零件与奇物盲盒', sec: 300,  recFam: 'Gemini',   minScore: 60,  goldGpsMult: 180,  relicBoxes: 1, relicChance: 1.0,  giftChance: 0.85, voucherChance: 0.65, icon: '🏮' },
+    { id: 'exp_ranch',  name: '北海道云端奶油牧场', sub: '采购特级乳源与甜点好感伴手礼', sec: 600,  recFam: 'Doubao',   minScore: 110, goldGpsMult: 380,  relicBoxes: 1, relicChance: 1.0,  bonusBoxChance: 0.45, giftChance: 1.0, voucherChance: 0.85, icon: '🥛' },
+    { id: 'exp_ruins',  name: '深海珊瑚数据档案馆', sub: '打捞上古商业秘卷与创投尽调情报', sec: 1200, recFam: 'DeepSeek', minScore: 170, goldGpsMult: 800,  relicBoxes: 2, relicChance: 1.0,  giftChance: 0.90, intelChance: 1.0, icon: '🫧' },
+    { id: 'exp_runway', name: '星穹巴黎高定巡礼周', sub: '顶级买手考察，满载传说奇物而归', sec: 1800, recFam: 'Qwen',     minScore: 240, goldGpsMult: 1350, relicBoxes: 2, relicChance: 1.0,  bonusBoxChance: 0.65, giftChance: 1.0, voucherChance: 1.0, intelChance: 0.70, icon: '✨' }
   ];
 
   // ==================== 7. 新增玩法：12件镇店奇物陈列馆（收集与升星改变全局机制！） ====================

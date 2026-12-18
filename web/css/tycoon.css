@@ -315,23 +315,25 @@
 .ty-rail-btn {
   pointer-events: auto;
   position: relative;
-  min-width:0; flex:1; max-width:95px; height:35px; border-radius:12px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 2px solid #edd9e7;
-  box-shadow: 0 4px 0 rgba(120, 76, 118, 0.24), 0 6px 14px rgba(60, 30, 70, 0.14);
+  overflow: visible;
+  min-width:0; flex:1; max-width:95px; height:36px; border-radius:14px;
+  background: linear-gradient(180deg, #ffffff 0%, #fff4fa 100%);
+  border: 2px solid #f0cde0;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 3.5px 0 rgba(146, 86, 134, 0.28), 0 6px 14px rgba(60, 30, 70, 0.16);
   display: flex;
   flex-direction:row; align-items:center; justify-content:center; gap:3px;
   color: #3b2b52;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 900;
-  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.12s ease;
 }
-.ty-rail-btn:active { transform: translateY(2.5px); }
+.ty-rail-btn:active { transform: translateY(2.5px); box-shadow: 0 1px 0 rgba(146, 86, 134, 0.25); }
 .ty-rail-btn i { font-style: normal; font-size: 14px; line-height: 1; }
 .ty-rail-btn.event-pulse {
-  background: linear-gradient(135deg, #fef08a, #f59e0b);
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
   border-color: #d97706;
   color: #451a03;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.7), 0 3.5px 0 #b45309, 0 0 14px rgba(245, 158, 11, 0.55);
   animation: tyRailPulse 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
 @keyframes tyRailPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
@@ -391,8 +393,9 @@
 }
 .ty-dock-btn {
   position: relative;
+  overflow: visible;
   min-height: 50px;
-  border-radius: 12px;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -420,24 +423,33 @@
   stroke-linejoin: round;
 }
 .ty-dock-btn.primary {
-  background: linear-gradient(135deg, #ff5c8d, #ff85a2);
+  background: linear-gradient(180deg, #ff709e 0%, #f43f7e 100%);
   color: #ffffff;
-  box-shadow: 0 3px 0 #c93363;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 3.5px 0 #be185d, 0 5px 12px rgba(244, 63, 126, 0.32);
 }
 .ty-dot {
   position: absolute;
-  top: 2px;
-  right: 4px;
-  min-width: 16px;
-  padding: 0 4px;
+  top: -7px;
+  right: -5px;
+  z-index: 8;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 99px;
-  background: #ef4444;
-  border: 1.5px solid #fff;
+  background: linear-gradient(180deg, #ff5d7a 0%, #e11d48 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(225, 29, 72, 0.55);
   color: #fff;
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 900;
-  line-height: 15px;
+  line-height: 14px;
+  text-align: center;
   font-style: normal;
+  pointer-events: none;
+}
+.ty-dock-btn .ty-dot {
+  top: -4px;
+  right: 2px;
 }
 
 /* ==================== 5. 滑出式游戏功能抽屉 & 弹窗（点击建筑或底部按钮弹出） ==================== */
@@ -477,10 +489,10 @@
 /* 抽屉内统一白瓷游戏卡片、按钮、进度条、刮刮乐、K线 */
 .ty-card {
   position: relative;
-  background: #ffffff;
-  border: 2px solid #eedee9;
-  box-shadow: 0 4px 0 #e7d5e3;
-  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #fffafe 100%);
+  border: 1.8px solid #ecd6e7;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), 0 4px 0 #e5cfe1, 0 8px 18px rgba(84, 42, 92, 0.08);
+  border-radius: 18px;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -510,19 +522,56 @@
 .ty-rar.UR { background: linear-gradient(90deg, #ec4899, #8b5cf6, #06b6d4); }
 
 .ty-btn {
-  min-height: 38px; padding: 6px 13px; border-radius: 12px; background: #ffffff;
-  border: 2px solid #e5d5e3; box-shadow: 0 3px 0 #d9c5d8; color: #3b2d58;
-  font-size: 12.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+  min-height: 40px; padding: 7px 14px; border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f0f7 100%);
+  border: 2px solid #e2cce0;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.92), 0 3.5px 0 #d4bcd3, 0 6px 12px rgba(72, 42, 94, 0.10);
+  color: #3b2d58;
+  font-size: 12.5px; font-weight: 900; letter-spacing: 0.2px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.12s ease, filter 0.15s ease;
 }
-.ty-btn:active:not(:disabled) { transform: translateY(2.5px) scale(0.985); }
-.ty-btn:disabled { opacity: 0.45; pointer-events: none; filter: grayscale(0.35); }
-.ty-btn.sm { min-height: 32px; padding: 4px 12px; font-size: 11px; border-radius: 12px; box-shadow: 0 3px 0 #d9c5d8; }
-.ty-btn.tonal { background: #faf5f9; border-color: #e9d9e6; color: #544374; box-shadow: 0 3px 0 #e2cfe0; }
-.ty-btn.pink { background: linear-gradient(180deg, #ff709a 0%, #f43f7e 100%); border-color: #d92662; color: #fff; box-shadow: 0 3px 0 #be185d; }
-.ty-btn.cyan { background: linear-gradient(180deg, #38bdf8 0%, #0ea5e9 100%); border-color: #0284c7; color: #fff; box-shadow: 0 3px 0 #0369a1; }
-.ty-btn.gold { background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%); border-color: #d97706; color: #451a03; box-shadow: 0 3px 0 #b45309; }
-.ty-btn.green { background: linear-gradient(180deg, #34d399 0%, #10b981 100%); border-color: #059669; color: #fff; box-shadow: 0 3px 0 #047857; }
+.ty-btn::after {
+  content: '';
+  position: absolute;
+  left: 6px; right: 6px; top: 2px; height: 42%;
+  border-radius: 10px 10px 50% 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+.ty-btn:active:not(:disabled) { transform: translateY(2.5px) scale(0.985); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 1px 0 rgba(60, 30, 70, 0.22); }
+.ty-btn:disabled { opacity: 0.46; pointer-events: none; filter: grayscale(0.42); }
+.ty-btn.sm { min-height: 33px; padding: 4px 12px; font-size: 11px; border-radius: 12px; }
+.ty-btn.tonal {
+  background: linear-gradient(180deg, #fdf8fc 0%, #f3e6f2 100%);
+  border-color: #e4cde2; color: #544374;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), 0 3px 0 #d9c0d8, 0 4px 10px rgba(84, 42, 92, 0.08);
+}
+.ty-btn.pink {
+  background: linear-gradient(180deg, #ff7aa6 0%, #f43f7e 58%, #e11d63 100%);
+  border-color: #c81b5a; color: #fff; text-shadow: 0 1px 2px rgba(131, 24, 67, 0.35);
+  box-shadow: inset 0 1.5px 0 rgba(255, 230, 240, 0.65), 0 3.5px 0 #a9144a, 0 6px 14px rgba(244, 63, 126, 0.30);
+}
+.ty-btn.cyan {
+  background: linear-gradient(180deg, #56ccf2 0%, #0ea5e9 58%, #0284c7 100%);
+  border-color: #0369a1; color: #fff; text-shadow: 0 1px 2px rgba(7, 89, 133, 0.35);
+  box-shadow: inset 0 1.5px 0 rgba(224, 242, 254, 0.65), 0 3.5px 0 #075985, 0 6px 14px rgba(14, 165, 233, 0.30);
+}
+.ty-btn.gold {
+  background: linear-gradient(180deg, #fde047 0%, #fbbf24 55%, #f59e0b 100%);
+  border-color: #d97706; color: #451a03; text-shadow: 0 1px 0 rgba(255, 251, 235, 0.55);
+  box-shadow: inset 0 1.5px 0 rgba(255, 253, 230, 0.8), 0 3.5px 0 #b45309, 0 6px 14px rgba(245, 158, 11, 0.30);
+}
+.ty-btn.green {
+  background: linear-gradient(180deg, #4ade80 0%, #10b981 58%, #059669 100%);
+  border-color: #047857; color: #fff; text-shadow: 0 1px 2px rgba(6, 78, 59, 0.35);
+  box-shadow: inset 0 1.5px 0 rgba(209, 250, 229, 0.65), 0 3.5px 0 #065f46, 0 6px 14px rgba(16, 185, 129, 0.30);
+}
+.ty-btn.purple {
+  background: linear-gradient(180deg, #c084fc 0%, #9333ea 58%, #7e22ce 100%);
+  border-color: #6b21a8; color: #fff; text-shadow: 0 1px 2px rgba(59, 7, 100, 0.38);
+  box-shadow: inset 0 1.5px 0 rgba(243, 232, 255, 0.65), 0 3.5px 0 #581c87, 0 6px 14px rgba(147, 51, 234, 0.32);
+}
 
 .ty-shop-hd { display: flex; gap: 10px; align-items: center; }
 .ty-shop-ava { position: relative; width: 56px; height: 56px; border-radius: 16px; border: 2px solid #eedbe8; display: grid; place-items: center; flex: none; overflow: hidden; }
@@ -678,8 +727,8 @@ body.ty-open #toast { z-index: 46; pointer-events: none; }
   box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.45), 0 6px 18px rgba(245, 158, 11, 0.35);
 }
 
-/* 按钮触控点击涟漪 */
-.ty-btn, .ty-dock-btn, .ty-rail-btn, .ty-rcell, .ty-dist-chip {
+/* 按钮触控点击涟漪（rail/dock 保持 overflow:visible 避免红点角标被裁切） */
+.ty-btn, .ty-rcell, .ty-dist-chip {
   position: relative;
   overflow: hidden;
 }
@@ -1510,35 +1559,39 @@ body.ty-open #toast { z-index: 46; pointer-events: none; }
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
-/* 抽屉内分段子页签（告别一屏塞 2~5 个系统） */
+/* 抽屉内分段子页签（立体糖果胶囊风格） */
 .ty-subtabs {
   display: flex;
   gap: 6px;
-  padding: 4px;
-  border-radius: 14px;
-  background: #f5ebf3;
-  border: 1.5px solid #ead8e6;
+  padding: 5px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #efe2ee 0%, #f7edf6 100%);
+  border: 1.8px solid #e4cee2;
+  box-shadow: inset 0 2px 4px rgba(84, 42, 92, 0.08);
 }
 .ty-subtab {
+  position: relative;
   flex: 1;
-  min-height: 36px;
+  min-height: 38px;
   padding: 5px 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
-  color: #5b4c7a;
+  color: #655286;
   font-size: 12px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
-  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  border: 1.5px solid transparent;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 .ty-subtab.on {
-  background: #ffffff;
+  background: linear-gradient(180deg, #ffffff 0%, #fff0f7 100%);
+  border-color: #f49ec0;
   color: #be185d;
-  box-shadow: 0 2px 6px rgba(84, 42, 92, 0.14);
+  box-shadow: inset 0 1.5px 0 #ffffff, 0 3px 0 #e5b7cd, 0 4px 10px rgba(190, 24, 93, 0.14);
 }
 .ty-subtab-dot {
   padding: 0 5px;

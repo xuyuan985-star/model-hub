@@ -1,5 +1,6 @@
-param([string]$TrialInput = "", [int]$InstalledCode = 0)
+param([string]$TrialInput = "", [int]$InstalledCode = 0, [string]$TestUsbCertificate = "")
 $ErrorActionPreference = "Stop"
+if ($TestUsbCertificate -and -not $TrialInput) { throw "USB QA transport requires the private trial variant" }
 $ROOT = Split-Path -Parent $PSScriptRoot
 # 路径可用环境变量覆盖：ANDROID_TOOLCHAIN（build-tools + platform 缓存根）、JDK_BIN（javac/jar/java 所在目录）、
 # PYTHON（跑 tools/fix-apk-paths.py 的解释器）、BUILD_DIR（中间产物目录）
@@ -52,9 +53,9 @@ $AJAR = "$pfDir\android.jar"
 
 $VER = (Get-Content "$ROOT\VERSION" -Raw).Trim()
 $parts = $VER.Split('.')
-# 1.1.7 测试包已使用到 10109。后续版本保持同一偏移，1.1.7 → 10110、1.1.8 → 10111。
+# The second public builds of 1.1.8 and 1.1.9 use 10112 and 10114.
 $VCODE = ([int]$parts[0]) * 10000 + ([int]$parts[1]) * 100 + ([int]$parts[2])
-if ($VCODE -ge 10107) { $VCODE += 3 }
+if ($VCODE -ge 10109) { $VCODE += 5 } elseif ($VCODE -ge 10108) { $VCODE += 4 } elseif ($VCODE -ge 10107) { $VCODE += 3 }
 # 真机装过更高版本码时，保留该设备的版本码并隔离输出。正常分发包始终使用 VERSION 换算值。
 if ($InstalledCode -lt 0) { throw "Invalid installed version code" }
 $deviceBuild = $InstalledCode -gt $VCODE
@@ -92,12 +93,22 @@ if ($TrialInput) {
   $strings = "$resDir\values\strings.xml"
   [IO.File]::WriteAllText($strings,([IO.File]::ReadAllText($strings).Replace('灵搭','灵搭·内测')))
   Copy-Item -LiteralPath $TrialInput -Destination "$B\assets\trial.bin"
+  if ($TestUsbCertificate) {
+    $pem = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $TestUsbCertificate).Path).Trim()
+    if ($pem -notmatch '\A-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9/+=\r\n]+\s*-----END CERTIFICATE-----\z') { throw 'Only a single public certificate is accepted' }
+    [IO.File]::WriteAllText("$B\assets\usb-update-test.pem", $pem + [Environment]::NewLine)
+  }
 }
 Write-Host "[1/6] Compiling Android res..."
 & $AAPT2 compile --dir $resDir -o "$B\res.zip"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 Write-Host "[2/6] Staging web assets..."
+if ($env:LINGDA_ACCOUNT_ORIGIN) {
+  if ($TrialInput) { throw 'Account origin is only for the public app' }
+  & $PY "$ROOT\tools\stage-account.py" "$B\assets"
+  if ($LASTEXITCODE) { throw 'Account origin rejected' }
+}
 foreach ($item in @("index.html", "css", "js", "seed", "assets", "vendor")) {
   Copy-Item -Path "$ROOT\web\$item" -Destination "$B\assets\web\$item" -Recurse -Force
 }
@@ -180,6 +191,8 @@ Pop-Location
 & "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.R8 --release --min-api 24 --lib $AJAR `
   --pg-conf "$ROOT\android\proguard-rules.pro" --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar" @readerJars
 if ($LASTEXITCODE -ne 0) { throw "R8 failed" }
+& $PY "$ROOT\tools\check-manifest-classes.py" "$B\mapping.txt"
+if ($LASTEXITCODE -ne 0) { throw "R8 manifest check failed" }
 
 Write-Host "[5/6] Adding native libs, fixing slash paths (STORED for resources.arsc / .png / .so), and zipaligning..."
 # 端侧模型原生库：aapt add 默认把 .so 压成 DEFLATE，下一步 fix-apk-paths.py 统一改成 STORED。

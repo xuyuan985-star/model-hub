@@ -26,6 +26,10 @@
     m=s.match(/^打开([^，,。\n]{1,20})[，, ]+按(?:屏幕)?提示点(?:击)?数字[，, ]*(?:连续完成|完成|最多|共)?([1-9一二两三四五六七八九])(?:题|次)[。！!]?(?:只操作这个应用，不点重新开始。)?$/);
     if(m && m[1].trim() && !/[「」“”]/.test(m[1]))return {kind:'number',app:m[1].trim(),count:num(m[2]),title:m[1]+' · 按提示点数字 '+num(m[2])+' 次',
       note:'仅点与当前题目匹配的数字按钮。没有明确提示、按钮重名或题目没有变化时停止。'};
+    m=s.match(/^打开([^，,。\n「」“”]{1,20})[，, ]+(?:最多)?向下滚动([1-9一二两三四五六七八九])次(?:，|,| )?查找「([^「」\n]{1,32})」([，, ]+找到后返回)?[。！!]?$/);
+    if(m&&m[1].trim()&&m[3].trim())return {kind:'find',app:m[1].trim(),count:num(m[2]),needle:m[3].trim(),back:!!m[4],
+      title:m[1].trim()+' · 最多向下滚动 '+num(m[2])+' 次',
+      note:'只在本机逐屏核对文字，不点击结果。'+(m[4]?'找到唯一匹配后返回一次。':'找到后停在原处。')};
     return null;
   }
   function stop(why){throw new Error(why);}
@@ -82,6 +86,26 @@
       return act('type',Object.assign({screen:s.id,id:e.id,expected_app:pkg,submit:false,text:value},guard),label);
     }
     await act('open',{app:pkg||job.app},'打开'+(job.app||job.title.split(' · ')[0]));
+    if(job.kind==='find'){
+      var pages=[];
+      for(var pageNo=0;pageNo<=job.count;pageNo++){
+        var labels=s.elements.filter(function(e){return !e.editable&&!e.secret&&!e.password&&e.label;})
+          .map(function(e){return e.label;});
+        var hits=labels.filter(function(t){return t===job.needle;}).length;
+        if(hits>1)stop('可见区域有同名内容，已停在当前页，没有返回。');
+        if(hits===1){
+          if(job.back)await exec('key',{key:'back',screen:s.id,expected_app:pkg,expected_prompt:job.needle},'核对目标并返回一次');
+          return '已找到指定文字，向下滚动 '+pageNo+' 次。'+(job.back?'已发出一次返回操作。':'已停在当前页。');
+        }
+        var signature=JSON.stringify(labels);
+        if(!labels.length||pages.includes(signature))stop('可见内容没有变化或无法读取，已停止滚动，没有重复操作。');
+        if(pageNo===job.count)break;
+        pages.push(signature);
+        await wait(280);
+        await act('scroll',{screen:s.id,expected_app:pkg,direction:'down'},'向下滚动 '+(pageNo+1)+' / '+job.count);
+      }
+      return '已到指定滚动次数，未发现完全匹配的文字。没有点击或返回。';
+    }
     if(job.kind==='number'){
       function prompt(){return single(s.elements.filter(function(e){return !e.editable&&!e.clickable&&/^请?(?:点|点击|选择)(?:数字)?\s*[:：]?\s*\d{1,3}$/.test(e.label);}));}
       for(var i=0;i<job.count;i++){

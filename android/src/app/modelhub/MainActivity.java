@@ -39,6 +39,7 @@ import android.widget.Toast;
 import app.modelhub.phone.a11y.ScreenMask;
 import app.modelhub.phone.a11y.SensitiveWords;
 import app.modelhub.phone.core.PhoneCore;
+import app.modelhub.phone.core.PhoneApprovalBook;
 import app.modelhub.phone.core.PhonePolicies;
 import app.modelhub.phone.core.PhoneRegistry;
 
@@ -109,8 +110,29 @@ public class MainActivity extends Activity {
     }
 
     private volatile boolean petRequested;
+    private volatile boolean updateRequested;
     private WebView web;
     private Store store;
+    private CardSaveNative cardSave;
+    private volatile AccountClient accountClient;
+    private volatile boolean accountForeground;
+    private final java.util.concurrent.atomic.AtomicBoolean accountBusy = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private AccountClient accountService() {
+        if (cardSave != null || !"app.modelhub".equals(getPackageName())) return null;
+        try (java.io.BufferedReader file = new java.io.BufferedReader(new java.io.InputStreamReader(
+                getAssets().open("account-origin.txt"), java.nio.charset.StandardCharsets.US_ASCII))) {
+            String origin = file.readLine();
+            if (file.readLine() != null) return null;
+            return new AccountClient(origin, new AccountClient.Session() {
+                public String read() { return store.loadAccountSession(); }
+                public boolean write(String value) { return store.saveAccountSession(value); }
+                public boolean hasSession() { return store.hasAccountSession(); }
+            });
+        } catch (java.io.IOException | IllegalArgumentException missing) {
+            return null;
+        }
+    }
     private Http http;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private long lastBack = 0;
@@ -120,17 +142,33 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1002;
     private static final int REQ_OVERLAY = 1003;
     private static final int REQ_NOTIFY = 1004;
+    // Decide before Store or the WebView can create files on the first launch.
+    // Upgrades and restored data keep their existing onboarding choices.
+    private android.content.SharedPreferences setup;
+    private void initSetup() {
+        setup=getSharedPreferences("first-run",MODE_PRIVATE);
+        if (setup.contains("step")) return;
+        String step="done";
+        try {
+            android.content.pm.PackageInfo app=getPackageManager().getPackageInfo(getPackageName(),0);
+            if (app.firstInstallTime>0 && app.firstInstallTime==app.lastUpdateTime &&
+                    !new java.io.File(getFilesDir(),"data").exists()) step="account";
+        } catch (Exception ignored) {}
+        setup.edit().putString("step",step).commit();
+    }
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        initSetup();
         CompanionPet.clearNotice(this);
         petRequested = b == null && CompanionPet.OPEN.equals(getIntent().getAction());
-        studio = new TrialStudio(this);
-        if (!studio.trial) ApkTransfer.clearOld(getApplicationContext());
+        updateRequested = b == null && ApkTransfer.OPEN_UPDATE.equals(getIntent().getAction());
+        ApkTransfer.clearOld(getApplicationContext());
         runtime = new LingdaRuntime(this);
         store = new Store(this);
         http = new Http(store);
+        studio = new TrialStudio(this,store);
         web = new WebView(this);
         setContentView(web);
         applySystemBars(isNight());
@@ -154,6 +192,8 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
+        cardSave = CardSaveNative.attach(this, web, store);
+        accountClient = accountService();
         web.addJavascriptInterface(new app.modelhub.llm.LlmBridge(this), "NativeLlm");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -402,7 +442,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        accountForeground = false;
+        if (accountClient != null) accountClient.foreground(false);
+        if (cardSave != null) cardSave.foreground(false);
         super.onPause();
+        UpdateInstall.visible(this,false);
         ApkTransfer.foreground = false;
         if (webAlive()) js("window.LingdaPlayer&&window.LingdaPlayer.pause(document)");
         if(runtime!=null){
@@ -418,6 +462,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    void installFeedback(String state,String text){
+        js("window.__installResult&&window.__installResult("+JSONObject.quote(state)+","+JSONObject.quote(text)+")");
+    }
+
+    private boolean savingForExit;
+    private void exitAfterSaving(){
+        if(!UpdateInstall.armed(this)){finish();return;}
+        if(savingForExit)return;
+        savingForExit=true;
+        web.evaluateJavascript("(function(){try{return !!(window.__prepareUpdate&&window.__prepareUpdate())}catch(e){return false}})()", result->{
+            savingForExit=false;
+            // Ignore a lost foreground or a busy workspace. Preserve the explicit choice.
+            if(!ApkTransfer.foreground||!hasWindowFocus()||isFinishing()||isDestroyed())return;
+            if(!"true".equals(result)){
+                Toast.makeText(this,"仍有任务或未保存内容，已暂缓更新",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            UpdateInstall.onExplicitExit(this);
+            finish();
+        });
+    }
+
     @Override
     public void onBackPressed() {
         // 先让网页处理（关闭弹层、返回上一页）；网页不处理才退出，且需连按两次。
@@ -427,7 +493,7 @@ public class MainActivity extends Activity {
             public void onReceiveValue(String v) {
                 if ("true".equals(v)) return;
                 long now = System.currentTimeMillis();
-                if (now - lastBack < 2000) finish();
+                if (lastBack>0 && now - lastBack < 2000) { lastBack=0; exitAfterSaving(); }
                 else {
                     lastBack = now;
                     Toast.makeText(MainActivity.this, "再按一次退出", Toast.LENGTH_SHORT).show();
@@ -483,6 +549,10 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (CompanionPet.OPEN.equals(intent.getAction())) js("window.__petOpen && window.__petOpen()");
+        if (ApkTransfer.OPEN_UPDATE.equals(intent.getAction())) {
+            updateRequested = true;
+            js("window.__updateOpen && window.__updateOpen()");
+        }
         if (PhoneTaskService.owns(intent)) {
             PhoneCore.instance(this).pauseTask(true);
             PhoneTaskService.sync(true);
@@ -493,8 +563,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        accountForeground = true;
+        if (accountClient != null) accountClient.foreground(true);
+        if (cardSave != null) cardSave.foreground(true);
         CompanionPet.showApp(true);
         ApkTransfer.foreground = true;
+        UpdateInstall.visible(this,true);
+        UpdateInstall.recover(this);
         if ("accessibility".equals(pendingPermissionName)) {
             pendingPermissionName = null;
             js("window.__permResult && window.__permResult(\"accessibility\"," + isAccEnabled() + ")");
@@ -549,9 +624,11 @@ public class MainActivity extends Activity {
         if (runtime != null) runtime.close();
         // P2-14：先让后台回调停下来（webDead 挡住所有 js()），再拆 WebView
         webDead = true;
+        if (accountClient != null) accountClient.close();
         PhoneTaskService.end(this);
         clearAgentReturnAllowed();
         pool.shutdownNow();
+        if (cardSave != null) cardSave.close();
         if (web != null) {
             try {
                 web.stopLoading();
@@ -629,6 +706,62 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
+        @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
+        @JavascriptInterface public void cancelAccountText() {
+            AccountClient client=accountClient;
+            if (client!=null) client.cancelText();
+        }
+        @JavascriptInterface public boolean accountRequest(final int id, final String op, final String raw) {
+            final AccountClient client = accountClient;
+            if (client == null || webDead || id <= 0 || raw == null ||
+                    raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText") ||
+                    !accountBusy.compareAndSet(false,true)) return false;
+            if ("assignedText".equals(op)) client.prepareText();
+            try {
+                pool.execute(() -> {
+                    String result;
+                    try { result = client.run(op, raw); }
+                    finally { accountBusy.set(false); }
+                    if (client == accountClient) {
+                        js("window.__accountDone&&window.__accountDone(" + id + "," + JSONObject.quote(result) + ")");
+                    }
+                });
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException stopped) {
+                accountBusy.set(false);
+                return false;
+            }
+        }
+
+        /** Only APK resources. Optional local artwork must never be confused with a user file. */
+        @JavascriptInterface public String gameAssets() {
+            org.json.JSONArray names = new org.json.JSONArray();
+            for (String dir : new String[]{"fish", "fish/roles", "duel", "covers", "naiwa"}) {
+                try {
+                    String[] entries = getAssets().list("web/assets/" + dir);
+                    if (entries != null) for (String name : entries) names.put(dir + "/" + name);
+                } catch (java.io.IOException ignored) { /* absent optional pack */ }
+            }
+            return names.toString();
+        }
+
+        @JavascriptInterface public void fishDisplay(final boolean open) {
+            landscapeGame(open);
+        }
+
+        @JavascriptInterface public void duelDisplay(final boolean open) {
+            landscapeGame(open);
+        }
+
+        private void landscapeGame(boolean open) {
+            runOnUiThread(() -> {
+                showMedia(open, false);
+                if (open) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            });
+        }
+
         @JavascriptInterface public void mediaDisplay(final boolean open, final boolean rotate) {
             runOnUiThread(() -> showMedia(open, rotate));
         }
@@ -664,13 +797,24 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void studio(final String id,final String payload) {
-            if(!studio.trial || id==null || !id.matches("m[0-9]+") || payload==null || payload.length()>24000)return;
+            if(id==null || !id.matches("m[0-9]{1,28}") || payload==null || payload.length()>24000)return;
+            MediaClient.Cancel token=studio.begin(id);
+            if(token==null)return;
             pool.execute(()->{
-                String result=studio.handle(payload, percent ->
-                    js("window.__studioTransfer && window.__studioTransfer("+JSONObject.quote(id)+","+percent+")"));
+                String result=studio.handle(id,payload, percent ->
+                    js("window.__studioTransfer && window.__studioTransfer("+JSONObject.quote(id)+","+percent+")"),token);
                 js("window.__studioDone("+JSONObject.quote(id)+","+result+")");
             });
         }
+
+        @JavascriptInterface
+        public void studioCancel(String id) { studio.cancel(id); }
+
+        @JavascriptInterface
+        public String workServiceProblem(String base) { return Http.serviceProblem(base); }
+
+        @JavascriptInterface
+        public boolean setWorkSecret(String id,String base,String key) { return http.addService(id,base,key); }
 
         @JavascriptInterface
         public String workState() { return runtime.state(); }
@@ -682,6 +826,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean guideAvailable(){return true;}
+        @JavascriptInterface
+        public String setupStep(){return setup.getString("step","done");}
+        @JavascriptInterface
+        public void advanceSetup(String next){
+            if (("permissions".equals(next)&&"account".equals(setupStep())) || "done".equals(next))
+                setup.edit().putString("step",next).commit();
+        }
         @JavascriptInterface
         public void permissionSettings(final String kind){
             runOnUiThread(()->{
@@ -920,7 +1071,7 @@ public class MainActivity extends Activity {
                         }
                         if (!started) error = "未安装或无法拉起该应用";
                     } catch (Throwable t) {
-                        warn("MainActivity run: " + t);
+                        warn("MainActivity run: " + t.getClass().getSimpleName());
                         error = "打不开这个应用";
                     }
                     // P2-16：没拉起来就别留着授权。
@@ -1022,6 +1173,7 @@ public class MainActivity extends Activity {
                 o.put("version", installed.versionName);
                 o.put("versionCode", installed.versionCode);
                 o.put("packageName", getPackageName());
+                try{o.put("updateSigner",ApkTransfer.signer(MainActivity.this));}catch(Exception ignored){}
                 o.put("accEnabled", isAccEnabled());
                 o.put("overlayEnabled", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this));
                 return o.toString();
@@ -1044,7 +1196,7 @@ public class MainActivity extends Activity {
                             out=NewsHttp.get(query.getString("url"),query.optInt("timeoutMs",20000));
                         } else out=studio.trial && req.contains("{{secret:lingda_trial}}") ? studio.chat(req) : http.run(query);
                     } catch (Throwable t) {
-                        warn("MainActivity run: " + t);
+                        warn("MainActivity run: " + t.getClass().getSimpleName());
                         try {
                             JSONObject e = new JSONObject();
                             e.put("status", 0);
@@ -1074,15 +1226,48 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String personaImage(String id) {
             if (id == null || !id.matches("[a-z]{2,16}")) return null;
-            try (java.io.InputStream in = getAssets().open("web/assets/px/ref-" + id + ".png");
+            return bundledImage("web/assets/px/ref-" + id + ".png", "png", 512 * 1024);
+        }
+
+        /** A file:// canvas cannot read local pixels. Only expose bundled guest sprites. */
+        @JavascriptInterface
+        public String fishPortrait(String id) {
+            if (id == null || !id.matches("[a-z]{2,16}")) return null;
+            return bundledImage("web/assets/fish/roles/" + id + ".jpg", "jpeg", 1024 * 1024);
+        }
+
+        /** Decode a single full-height pose, never pass the entire atlas over the bridge. */
+        @JavascriptInterface
+        public String fishPose(String mood, int x, int y, int width, int height) {
+            if (mood == null || !mood.matches("angry|masking|sly|joy|proud")
+                    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > 480 || height > 800) return null;
+            try (java.io.InputStream in = getAssets().open("web/assets/fish/" + mood + ".png");
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                android.graphics.BitmapRegionDecoder decoder = android.graphics.BitmapRegionDecoder.newInstance(in, false);
+                if (decoder == null) return null;
+                try {
+                    if (x > decoder.getWidth() - width || y > decoder.getHeight() - height) return null;
+                    android.graphics.Rect tile = new android.graphics.Rect(x, y, x + width, y + height);
+                    android.graphics.Bitmap bmp = decoder.decodeRegion(tile, null);
+                    if (bmp == null) return null;
+                    try {
+                        if (!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) return null;
+                        return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+                    } finally { bmp.recycle(); }
+                } finally { decoder.recycle(); }
+            } catch (java.io.IOException | IllegalArgumentException e) { return null; }
+        }
+
+        private String bundledImage(String path, String type, int limit) {
+            try (java.io.InputStream in = getAssets().open(path);
                  java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
                 int n;
                 while ((n = in.read(buf)) > 0) {
-                    if (out.size() + n > 512 * 1024) return null;
+                    if (out.size() + n > limit) return null;
                     out.write(buf, 0, n);
                 }
-                return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+                return "data:image/" + type + ";base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
             } catch (java.io.IOException e) { return null; }
         }
 
@@ -1118,7 +1303,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean setSecret(String id, String value) {
-            return store.setSecret(id, value);
+            return id!=null && !id.startsWith("svc_") && store.setSecret(id, value);
         }
 
         @JavascriptInterface
@@ -1321,45 +1506,56 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean updateWifi() {return ApkTransfer.wifi(MainActivity.this)!=null;}
         @JavascriptInterface
-        public String updateState() {return studio.trial?"{}":ApkTransfer.status();}
-        @JavascriptInterface
-        public boolean updateRequest(String args) {
-            return !studio.trial && ApkTransfer.start(getApplicationContext(),args);
+        public boolean takeUpdateOpen() {
+            boolean result = updateRequested;
+            updateRequested = false;
+            return result;
         }
         @JavascriptInterface
-        public void updatePause() {if(!studio.trial)ApkTransfer.pause();}
-
-        /** 仅用户点击后触发。二次校验在后台执行，避免 600 MB 安装包阻塞 WebView。 */
+        public String updateState() {return ApkTransfer.status();}
         @JavascriptInterface
-        public boolean installReady(final String sha) {
-            if(studio.trial||!touchWithin(10000)||!ApkTransfer.ready(sha))return false;
-            pool.execute(()->{
-                try{
-                    String bad=ApkTransfer.verify(MainActivity.this,new java.io.File(getCacheDir(),"update.apk"),sha,null);
-                    if(bad!=null){installedReply("failed",bad);return;}
-                    runOnUiThread(()->{
-                        try{
-                            if(!hasWindowFocus()||!ApkTransfer.ready(sha)){
-                                installedReply("later","请回到应用重新确认安装");return;
-                            }
-                            if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
-                                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));
-                                installedReply("permission","允许安装后返回，点「去安装」即可");return;
-                            }
-                            Intent intent=new Intent(Intent.ACTION_VIEW);
-                            intent.setDataAndType(Uri.parse("content://"+getPackageName()+".files/update.apk"),"application/vnd.android.package-archive");
-                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
-                            startActivity(intent);
-                            ApkTransfer.dismissed(MainActivity.this);
-                            installedReply("opened","请在系统界面确认安装");
-                        }catch(Exception e){installedReply("later","系统安装界面未打开，请重试");}
-                    });
-                }catch(Exception error){installedReply("failed","无法核验安装包，请重试");}
+        public boolean checkTrialUpdate(final String source, final int requestId) {
+            if (!studio.trial || !touchWithin(10000) || source == null || source.length() > 2048) return false;
+            pool.execute(() -> {
+                String info = TrialUpdates.check(getApplicationContext(),source);
+                js("window.__trialUpdate&&window.__trialUpdate("+requestId+","+JSONObject.quote(info)+")");
             });
             return true;
         }
-        private void installedReply(String state,String text){
-            js("window.__installResult&&window.__installResult("+JSONObject.quote(state)+","+JSONObject.quote(text)+")");
+        @JavascriptInterface
+        public boolean updateRequest(String args) {
+            try {
+                if (args == null || args.length() > 131072) return false;
+                JSONObject request=new JSONObject(args);
+                if (!request.optBoolean("cacheOnly") &&
+                        !"delta".equals(request.optString("mode")) && !touchWithin(10000)) return false;
+                return ApkTransfer.start(getApplicationContext(),args);
+            } catch (Exception badRequest) { return false; }
+        }
+        @JavascriptInterface
+        public void updatePause() {ApkTransfer.pause();}
+        @JavascriptInterface
+        public boolean updateDiscard(String sha) {
+            return touchWithin(10000) && ApkTransfer.discard(sha);
+        }
+
+        @JavascriptInterface
+        public boolean setExitUpdate(String sha,boolean deferred) {
+            return touchWithin(10000) && UpdateInstall.setExit(sha,deferred);
+        }
+
+        /** Only the explicit foreground button can request an immediate installation. */
+        @JavascriptInterface
+        public boolean installReady(final String sha) {
+            if(!touchWithin(10000)||!ApkTransfer.ready(sha))return false;
+            pool.execute(()->{
+                try{
+                    String bad=ApkTransfer.verifyReady(MainActivity.this,sha);
+                    if(bad!=null){installFeedback("failed",bad);return;}
+                    runOnUiThread(()->UpdateInstall.now(MainActivity.this,sha));
+                }catch(Exception failure){installFeedback("failed","无法核验安装包，请重试");}
+            });
+            return true;
         }
 
         /**
@@ -1378,7 +1574,10 @@ public class MainActivity extends Activity {
                 return false;
             }
             phoneApprovals().edit().clear().apply();
+            if (accountClient != null) accountClient.close();
             store.clearAll();
+            accountClient = accountService();
+            if (accountClient != null) accountClient.foreground(accountForeground);
             return true;
         }
 
@@ -1459,16 +1658,37 @@ public class MainActivity extends Activity {
         }
 
         private boolean validChat(String id) {
-            return id != null && id.matches("c[a-zA-Z0-9_-]{1,80}");
+            return PhoneApprovalBook.valid(id);
         }
 
         @JavascriptInterface
         public String phoneApproval(String id) {
             if (!validChat(id)) return "ask";
             PhoneCore core = phoneCore();
-            String mode = core == null ? null : core.tasks().approvalFor(id);
-            if (mode != null) return mode;
-            return phoneApprovals().getBoolean(id, false) ? "full" : "ask";
+            return core==null ? ConversationApprovals.saved(phoneApprovals(),id) :
+                    new ConversationApprovals(core.tasks(),phoneApprovals()).mode(id);
+        }
+
+        // A WebView cannot select Full. It can request a receipt for a named, limited action only
+        // after the owner selected Full in the native picker AND tapped the matching chat card.
+        @JavascriptInterface
+        public String phoneRepeat(String id,String kind,String target,String context,boolean remember) {
+            if(!validChat(id)||target==null||target.length()>60||kind==null||
+                    !kind.matches("apps|open|find|number")||remember&&!touchWithin(3000L))return "";
+            final PhoneCore core=phoneCore();
+            if(core==null||!"full".equals(phoneApproval(id)))return "";
+            final android.content.SharedPreferences prefs=phoneApprovals();
+            String slot=PhoneApprovalBook.slot(id);
+            if(!remember&&!prefs.contains(slot))return "";
+            try {
+                boolean lookup="apps".equals(kind);
+                String pkg=lookup?"apps":core.exactTarget(target);
+                if(pkg==null||!lookup&&(!phoneAvailable()||pkg.equals(getPackageName())||
+                        PhonePolicies.deniedNow(pkg)||PhonePolicies.isSystemPackage(pkg)))return "";
+                String identity=lookup?"presence-only":pkg+"#"+getPackageManager().getPackageInfo(pkg,0).firstInstallTime;
+                ConversationApprovals policy=new ConversationApprovals(core.tasks(),prefs);
+                return policy.receipt(id,kind,target,identity,context,remember)?pkg:"";
+            }catch(Exception unavailable){return "";}
         }
 
         // The task must already have been started and approved in the chat.
@@ -1476,8 +1696,8 @@ public class MainActivity extends Activity {
         public boolean phoneBindConversation(String id, long owner) {
             PhoneCore core = phoneCore();
             final android.content.SharedPreferences prefs = phoneApprovals();
-            if (!validChat(id) || core == null || !core.tasks().attachConversation(
-                    id, owner, prefs.getBoolean(id, false), chat -> prefs.edit().putBoolean(chat, true).apply())) return false;
+            if (!validChat(id) || core == null) return false;
+            if(!new ConversationApprovals(core.tasks(),prefs).attach(id,owner))return false;
             core.refreshApproval();
             return true;
         }
@@ -1485,19 +1705,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void phoneForgetApproval(String id) {
             if (!validChat(id)) return;
-            phoneApprovals().edit().remove(id).apply();
             PhoneCore core = phoneCore();
-            if (core != null && core.tasks().changeApproval(id, core.tasks().taskId(), "ask")) core.refreshApproval();
+            if(core==null) ConversationApprovals.clear(phoneApprovals(),id);
+            else new ConversationApprovals(core.tasks(),phoneApprovals()).choose(id,core.tasks().taskId(),"ask");
+            if(core!=null)core.refreshApproval();
+            js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id) + ")");
         }
 
         private boolean choosingApproval;
         @JavascriptInterface
-        public boolean phoneChooseApproval(final String id, final boolean dark) {
+        public boolean phoneChooseApproval(final String id, final boolean dark, final String pendingId) {
             final PhoneCore core = phoneCore();
             if (!validChat(id) || core == null || !touchWithin(3000L)) return false;
+            final long owner = core.tasks().taskId();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || choosingApproval) return;
-                final long owner = core.tasks().taskId();
                 boolean active = core.tasks().approvalFor(id) != null;
                 String[] modes = active ? new String[]{"ask", "full", "task"} : new String[]{"ask", "full"};
                 String[] labels = active ? new String[]{"每步询问", "Full · 本会话", "只允许本轮"} :
@@ -1511,23 +1733,24 @@ public class MainActivity extends Activity {
                     .setNegativeButton("取消", null)
                     .setPositiveButton("应用", (d, which) -> {
                         String mode = modes[selected[0]];
-                        if ("task".equals(mode) && !core.tasks().changeApproval(id, owner, mode)) {
+                        if (!new ConversationApprovals(core.tasks(),phoneApprovals()).choose(id,owner,mode)) {
                             toast("本轮任务已结束，审批未更改");
                             return;
                         }
-                        if ("full".equals(mode)) phoneApprovals().edit().putBoolean(id, true).apply();
-                        else phoneApprovals().edit().remove(id).apply();
-                        if (!"task".equals(mode)) core.tasks().changeApproval(id, core.tasks().taskId(), mode);
                         core.refreshApproval();
                         toast("ask".equals(mode) ? "已恢复每步询问" :
                                 "task".equals(mode) ? "仅本轮普通操作免确认" : "本会话已开启 Full，敏感操作仍会询问");
-                        js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id) + ")");
+                        String resume = active && !"ask".equals(mode) && pendingId!=null &&
+                                pendingId.matches("[0-9a-f]{32}") ? pendingId : "";
+                        js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id)
+                                + "," + JSONObject.quote(resume) + ")");
                     }).create();
                 android.widget.TextView note = new android.widget.TextView(MainActivity.this);
                 int pad = Math.round(20 * getResources().getDisplayMetrics().density);
                 note.setPadding(pad, 0, pad, pad / 2);
                 note.setTextColor(dark ? 0xffc6c9d8 : 0xff586078);
-                note.setText("Full 会记住本会话的选择。从下一步起，普通操作免确认。敏感操作、坐标点击和系统按键仍会询问。");
+                note.setText((active ? "选择 Full 或仅本轮并应用，将继续当前等待的普通步骤。" : "")
+                        + "Full 仅对当前会话生效。普通步骤免确认。单独允许过的同一应用查询、打开或本机查找和点数字可以复用。切回询问将清除记录。敏感操作、坐标点击和系统按键始终单独确认。");
                 dialog.getListView().addFooterView(note, null, false);
                 dialog.setOnDismissListener(d -> choosingApproval = false);
                 dialog.show();

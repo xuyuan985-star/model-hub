@@ -34,12 +34,15 @@
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
 
 # ----------------------------------------------------------------------------
-# 1. AndroidManifest 里按名字登记的四个组件（aapt2 生成的 aapt_rules 通常已经 keep，
+# 1. AndroidManifest 里按名字登记的组件（aapt2 生成的 aapt_rules 通常已经 keep，
 #    这里显式再钉一遍，避免换构建链时漏掉）。类名被改会让系统找不到组件。
 # ----------------------------------------------------------------------------
 -keep class app.modelhub.MainActivity { *; }
 -keep class app.modelhub.AgentWebActivity { *; }
 -keep class app.modelhub.AgentAccService { *; }
+-keep class app.modelhub.UpdateInstall { *; }
+-keep class app.modelhub.UpdateInstall$Result { *; }
+-keep class app.modelhub.ApkTransferService { *; }
 -keep class app.modelhub.ApkProvider { *; }
 
 # ----------------------------------------------------------------------------

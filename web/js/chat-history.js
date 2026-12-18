@@ -110,10 +110,11 @@
     });
     function flush() {
       clearTimeout(timer);
-      if (!dirty) return;
+      if (!dirty) return true;
       var recent = Array.from(entries.values()).filter(function (d) { return !d.temporary; }).slice(-limit);
       dirty = !C.store.set(file, recent);
       if (dirty) warn('草稿保存失败，请检查本机存储');
+      return !dirty;
     }
     function put(id, text, manual) {
       var old = entries.get(id);
@@ -133,6 +134,7 @@
     return {
       get:function (id) { return (entries.get(id) || {}).text || ''; },
       put:put, flush:flush,
+      volatile:function(id){return !!(entries.get(id)||{}).temporary;},
       clear:function () { entries.clear(); dirty = true; flush(); }
     };
   }

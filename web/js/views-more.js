@@ -4,7 +4,6 @@
   var C = w.Core, U = w.Usage, X = w.Extra, esc = C.esc;
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
-  function sizeOf(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
   function fmtNum(v, d) { return v == null ? '—' : (+v).toFixed(d == null ? 1 : d); }
 
   function winRow(label, wobj) {
@@ -218,7 +217,7 @@
           }
         }
         if (d) confirmSheet('删除这个密钥？', '删除', function () { U.removeAccount(d); delete pingState[d]; render(); toast('已删除'); });
-        if (e.target.id === 'add') addKeySheet();
+        if (e.target.closest('button#add')) addKeySheet();
         if (e.target.id === 'all') {
           U.accounts.reduce(function (p, a) { return p.then(function () { return U.refreshAccount(a.id); }); }, Promise.resolve())
             .then(function () { render(); toast('已全部查询'); });
@@ -267,31 +266,101 @@
       });
     }
 
+    function updateProgress(Up) {
+      var l = Up.latest, d = Up.dl || Up.record, h = '';
+      if (l && l.newer && Up.hasDelta() && (!d || d.delta)) {
+        var n = Up.bytes(), saved = (1 - n / l.apk.size) * 100;
+        var upper = l.patches.length > 1 && !(d && d.matchedSize);
+        h += '<div class="kv"><span>增量包' + (upper ? '上限' : '') + '</span><b>' + Up.formatBytes(n) + '</b></div>' +
+          '<p class="dlmsg">完整包 ' + Up.formatBytes(l.apk.size) + '，节省' + (upper ? '至少 ' : '约 ') +
+          (Math.floor(saved * 100) / 100) + '% 流量</p>';
+      }
+      if (d && !Up.ready) {
+        h += '<div id="dlStatus"><div class="ptrack" role="progressbar" aria-label="下载进度"><i class="pfill"></i></div>' +
+          '<p class="dlmsg" id="dlBytes"></p><p class="dlmsg" id="dlPhase"></p></div>';
+      }
+      if (Up.problem) {
+        h += '<p class="sp-note" role="status">' + esc(Up.problem) + '</p>';
+      } else if (Up.ready) {
+        h += '<p class="sp-note">'+esc(Up.installDetail())+'</p>';
+      } else if (Up.dl && !d.cacheOnly) {
+        h += '<p class="sp-note">' + (d.notifications ? '点通知可查看或暂停下载。' :
+          '系统通知已关闭，可回到这里查看进度。') + '系统限制后台运行时，进度会保留，回到这里可继续。</p>';
+      }
+      return h;
+    }
+    // Only mutate the meter between phase changes. Keep touch targets and keyboard focus stable.
+    function syncDownload(Up) {
+      var node=$('#dlStatus'), p=Up.progress();
+      if(!node||!p)return;
+      var track=node.querySelector('.ptrack');
+      track.hidden=p.pct===null;
+      if(!track.hidden){
+        track.querySelector('i').style.transform='scaleX('+(p.pct/100)+')';
+        track.setAttribute('aria-valuenow',p.pct);
+      }
+      var bytes=p.bytes+(p.pct==null?'':' · '+p.pct+'%');
+      if($('#dlBytes').textContent!==bytes)$('#dlBytes').textContent=bytes;
+      if($('#dlPhase').textContent!==p.label)$('#dlPhase').textContent=p.label;
+    }
+    function downloadAction(Up) {
+      var d=Up.dl||Up.record;
+      return '<button class="btn sm main" id="dl"' + (Up.locked() ? ' disabled' : '') + '>' + Up.action() + '</button>' +
+        ((Up.canDefer()||Up.installPhase==='exit')&&!Up.installing?
+          '<button class="btn sm" id="deferUpdate">'+(Up.installPhase==='exit'?'取消退出后更新':'退出后更新')+'</button>':'')+
+        (d && !Up.installing && !Up.submitted() && !Up.checking && d.phase!=='discarding'?
+          '<button class="btn sm" id="discardUpdate">'+(Up.ready?'删除安装包':'取消下载')+'</button>':'');
+    }
+    function bindDownload(Up) {
+      syncDownload(Up);
+      if ($('#dl')) $('#dl').onclick = function () { if(Up.dl)Up.pause();else Up.start(); };
+      if ($('#discardUpdate')) $('#discardUpdate').onclick=Up.discard;
+      if ($('#deferUpdate')) $('#deferUpdate').onclick=function(){
+        var enabled=Up.installPhase!=='exit';
+        if(Up.setExit(enabled))toast(enabled?'已安排退出后更新':'已取消安排，安装包已保留');
+        else toast(Up.problem||'请重新核对更新');
+      };
+      if ($('#fullUpdate')) $('#fullUpdate').onclick = function () { Up.start(true); };
+    }
+    function privateUpdateCard(el, Up) {
+      var l = Up.latest, locked = !!(Up.dl || Up.installing || Up.checking);
+      var h = '<div class="kv"><span>当前版本</span><span>' + esc(Up.current()) + ' · ' +
+        esc(String((C.info || {}).versionCode || '内测版')) + '</span></div>';
+      if (l) h += '<div class="kv"><span>' + esc(l.via) + ' 更新</span><b>' + esc(l.tag) + ' · ' + l.versionCode + '</b></div>';
+      if (Up.checking) h += '<p class="sp-note">正在检查内测清单…</p>';
+      h += updateProgress(Up);
+      if (l) h += '<div class="btns">' + downloadAction(Up) +
+        (l.testFull&&!Up.dl&&!Up.record&&!Up.ready?'<button class="btn sm" id="fullUpdate">测试完整包</button>':'')+'</div>';
+      el.innerHTML = h;
+      bindDownload(Up);
+      $('#trialCheck').disabled = $('#trialUsb').disabled = $('#trialLink').disabled = locked;
+      $('#trialSource').hidden = !!(Up.dl || Up.ready || Up.installing || Up.record && (!Up.record.needSource || l.usb));
+    }
+
     function upCard() {
       var el = $('#upcard'); if (!el) return;
       var Up = w.Update, v = Up.current(), l = Up.latest, d = Up.dl;
+      var key=d&&[d.sha,d.phase,d.delta,d.matchedSize,d.cacheOnly,d.stopping,d.notifications,
+        Up.problem,Up.checking,C.settings.updateMirror,Up.installPhase].join('|');
+      if(key && el.dataset.meter===key && $('#dlStatus')){syncDownload(Up);return;}
+      el.dataset.meter=key||'';
+      if (Up.privateOnly) { privateUpdateCard(el, Up); return; }
       var pref = C.settings.updateMirror || 'auto';
       var prefName = pref === 'auto' ? '国内加速自动' : ((Up.MIRRORS || []).filter(function (m) { return m.id === pref; })[0] || { name: pref }).name;
       var statusTag = Up.checking ? '<span class="tag">检查中…</span>'
         : Up.ready ? '<span class="tag good">已下载 '+esc(l.tag)+'</span>'
         : l && l.newer ? '<span class="tag zhu">有新版 ' + esc(l.tag) + '</span>'
-        : l ? '<span class="tag good">已是最新</span>' : '';
-      var h = '<div class="kv"><span>当前版本</span><span>' + esc(v) + (statusTag ? ' ' + statusTag : '') + '</span></div>' +
+        : l && !Up.error ? '<span class="tag good">已是最新</span>' : '';
+      var h = '<div class="kv"><span>当前版本</span><span>' + esc(v) + (C.info && C.info.versionCode ? ' (' + esc(String(C.info.versionCode)) + ')' : '') + (statusTag ? ' ' + statusTag : '') + '</span></div>' +
         '<div class="kv"><span>更新线路</span><span>' + esc(prefName) + (l && l.via ? ' · ' + esc(l.via) : '') + '</span></div>';
-      h+='<label class="kv" for="autoWifi"><span>仅 Wi-Fi 自动下载</span><input type="checkbox" id="autoWifi"'+(C.settings.wifiUpdate!==false?' checked':'')+'></label>'+
-        '<p class="sp-note">'+(C.settings.wifiUpdate!==false?'打开应用时后台下载，通过校验后再提醒。移动网络只提示。':'发现新版时先提醒，由你决定是否下载。')+'</p>';
-      if(!d&&(Up.problem||Up.waitWifi))h+='<p class="sp-note">'+esc(Up.problem||'等待 Wi-Fi，可手动下载')+'</p>';
-      if (!Up.checking && !l && Up.error) h += '<p class="mut" style="margin-top:6px">' + esc(Up.error.message) + '</p>';
-      if (d) {
-        var pct = Math.max(0, Math.min(100, d.pct || 0));
-        h += '<div class="ptrack"><i class="pfill" style="transform:scaleX(' + (pct / 100).toFixed(3) + ')"></i></div>' +
-          '<p class="dlmsg">' + (d.phase==='verifying'||pct >= 100 ? '正在校验安装包…' : pct + '%' + (d.total ? ' · ' + sizeOf(d.total) : '') + (d.via ? ' · ' + esc(d.via) : '')) + '</p>';
-      }
+      h+='<p class="sp-note">发现匹配的增量包时自动下载，Wi-Fi 和移动网络均可用。下载完整包前会先确认。</p>';
+      h += updateProgress(Up);
+      if (!Up.checking && Up.error && !(l && l.newer)) h += '<p class="mut" style="margin-top:6px">' + esc(Up.error.message) + '</p>';
       h += '<div class="btns">' +
         (l && l.newer
-          ? '<button class="btn sm main" id="dl"' + (Up.installing||d&&d.phase==='verifying'?' disabled':'') + '>'+
-            (Up.installing?'校验中…':Up.ready?'去安装':d?(d.phase==='verifying'?'校验中…':'暂停下载'):'下载更新'+(l.apk&&l.apk.size?'（'+sizeOf(l.apk.size)+'）':''))+'</button>'
+          ? downloadAction(Up)
           : '<button class="btn sm" id="ck">检查更新</button>') +
+        (Up.problem && Up.hasDelta() && !Up.ready && !d && !(Up.record&&Up.record.downloaded) ? '<button class="btn sm" id="fullUpdate">改下完整包</button>' : '') +
         '<button class="btn sm" id="mir">选择线路</button>' +
         (l && l.newer && l.apk ? '<button class="btn sm" id="cpUrl">复制链接</button>' : '') +
         (l && l.newer && l.notes ? '<button class="btn sm" id="rn">更新说明</button>' : '') +
@@ -310,11 +379,7 @@
           $('#cl').onclick = closeSheet;
         });
       };
-      $('#autoWifi').onchange=function(){
-        if(!Up.setWifi(this.checked)){this.checked=!this.checked;toast('设置未保存');}
-        upCard();
-      };
-      if ($('#dl')) $('#dl').onclick = function () { if(Up.dl)Up.pause();else Up.start(); };
+      bindDownload(Up);
     }
 
     function aaCard() {
@@ -358,12 +423,14 @@
       page.innerHTML = '<div class="sp sp-page' + navCls('misc') + '"><div class="sp-hd"><b>设置</b><span>偏好、版本更新、数据源、存储备份与赞赏</span></div>' +
         '<div class="list boxed">' +
         '<button class="un-row" id="mSt"><span>偏好设置</span><span class="ar">›</span></button>' +
+        (w.CardBackup ? '<button class="un-row" id="mPrivate"><span>测试账号与隐私</span><span class="ar">›</span></button>' : '') +
         '<button class="un-row" id="mPermissions"><span>权限引导</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mUp"><span>版本更新</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mAa"><span>数据源</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mBg"><span>存储与备份</span><span class="ar">›</span></button>' +
         '<button class="un-row" id="mTh"><span>请作者喝杯茶</span><span class="ar">›</span></button></div></div>';
       $('#mSt').onclick = function () { go('setting'); };
+      if ($('#mPrivate')) $('#mPrivate').onclick = function () { w.CardBackup.open(null); };
       $('#mPermissions').onclick=function(){w.AccessGuide.open();};
       $('#mUp').onclick = function () { go('update'); };
       $('#mAa').onclick = function () { go('aasrc'); };
@@ -396,9 +463,14 @@
     function viewUpdate() {
       if (w.Update && w.Update.privateOnly) {
         page.innerHTML = '<div class="sp sp-page' + navCls('update') + '"><div class="sp-hd"><b>版本更新</b><span>灵搭 · 内测</span></div>' +
-          '<div class="card"><div class="kv"><span>当前版本</span><span>' + esc(w.Update.current()) + ' · 内测版</span></div>' +
-          '<h3>请联系开发者获取内测更新包</h3><p class="sp-note">通过收到内测邀请的渠道联系开发者，下载新版「灵搭·内测」后直接覆盖安装。请保留当前应用和数据。</p>' +
-          '<p class="sp-note">GitHub 公测包会安装为另一个应用，无法更新内测版。</p></div></div>';
+          '<div class="card" id="upcard"></div><div class="card" id="trialSource">' +
+          '<label class="fld"><span>内测清单链接</span><input type="url" id="trialLink" autocomplete="off" spellcheck="false" placeholder="https://…/trial-update.json"></label>' +
+          '<div class="btns"><button class="btn sm main" id="trialCheck">检查内测更新</button><button class="btn sm" id="trialUsb">检查 USB 增量</button></div>' +
+          '<p class="sp-note">请联系开发者获取内测更新包或清单链接。USB 检查仅供连接电脑调试时使用。请保留原应用和数据。</p></div></div>';
+        $('#trialCheck').onclick = function () { w.Update.checkPrivate($('#trialLink').value); };
+        $('#trialUsb').onclick = function () { w.Update.checkPrivate('usb'); };
+        w.Update.restorePrivate();
+        upCard();
         return;
       }
       page.innerHTML = '<div class="sp sp-page' + navCls('update') + '"><div class="sp-hd"><b>版本更新</b><span>检查新版本、选择国内镜像线路</span></div>' +
@@ -450,15 +522,24 @@
       page.innerHTML = '<div class="sp sp-page ld-mine' + navCls('mine') + '">' +
         '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
         '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
-        '</small></span>' + w.LingdaIcon('arrow') + '</button></section>' +
+        '</small></span></button>' +
+        '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : w.RegistrationPage.label()) + '</button></section>' +
         '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
-        action('mineUsage','rank','用量统计') + action('phoneOpen','phone','手机助手') +
+        action('minePet','pet','桌宠') +
+        (w.CardBackup&&w.CardBackup.openPoints?action('minePoints','rank','积分与用量'):'')+
+        action('mineUsage','rank',w.CardBackup&&w.CardBackup.openPoints?'API 用量统计':'用量统计') + action('phoneOpen','phone','手机助手') +
         action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
         '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
       if (w.RewardCenter) w.RewardCenter.profile();
       $('#mineChat').onclick = function () { w.Chat.open(); };
+      $('#mineAccount').onclick = function () {
+        if (w.CardBackup) w.CardBackup.open(null);
+        else w.RegistrationPage.showAccount();
+      };
+      if($('#minePoints'))$('#minePoints').onclick=w.CardBackup.openPoints;
       $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
+      $('#minePet').onclick = function () { w.Chat.open({panel:'pet'}); };
       bindUsage(page);
       $('#phoneOpen').onclick = function () { if (w.PhoneAgent) w.PhoneAgent.open(); };
       $('#wsOpen').onclick = function () { go('workshop'); };

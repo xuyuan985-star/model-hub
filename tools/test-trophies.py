@@ -28,6 +28,51 @@ def pack_achievements(page):
     print('Pack achievements stay in the game, global badge navigation preserved')
 
 
+def fish_achievements(page):
+    if not offline['HAS_FISH']:return
+    page.tap('[data-tab=game]')
+    assert page.evaluate('GameLibrary.ids.join()===GameTrophies.games.map(g=>g.id).join()')
+    assert page.evaluate("""()=>{
+        const unlockedDist={sakura:true,lantern:true,citadel:true,unknown:true};
+        if(GameTrophies.districts({unlockedDist})!==1)return false;
+        Object.assign(unlockedDist,{akiba:true,harajuku:true,skyline:true});
+        return GameTrophies.districts({unlockedDist})===4;
+    }""")
+    page.tap('[data-move="-1"]')
+    page.wait_for_function("document.querySelector('[data-launch=fish]').getAttribute('aria-current')==='true'")
+    page.tap('[data-start]')
+    page.set_viewport_size({'width':680,'height':320})
+    for action in ['new','go:tv']:
+        page.tap('[data-fish-action="'+action+'"]')
+    record=page.evaluate("Native.readFile('fish.json')")
+    assert page.evaluate("JSON.parse(Native.readFile('app-rewards.json')).progress['fish.air']") == 1
+    for _ in range(3):assert page.evaluate('__onBack()')
+    page.set_viewport_size({'width':320,'height':680})
+    assert page.get_attribute('[data-launch=ach]','data-ready')
+    page.tap('[data-launch=ach]')
+    assert '已达成 1 / 5' in page.inner_text('[data-app-game=fish]')
+    page.tap('[data-app-game=fish]')
+    page.tap('[data-app-claim="fish.air"]')
+    page.tap('[data-achg=fish]')
+    before=page.evaluate('Game.packCounts().basic')
+    page.tap('[data-trophy=fish-watch]')
+    assert page.evaluate('Game.packCounts().basic')==before+2
+    assert not page.evaluate("Game.takeRewards('fish','fish-watch')")
+    for _ in range(2):
+        page.reload(wait_until='networkidle')
+        page.tap('[data-tab=game]')
+        page.tap('[data-launch=ach]')
+        page.tap('[data-app-game=fish]')
+        assert page.locator('[data-badge="fish.air"].claimed').count()==1
+        assert '15 XP' in page.inner_text('.rc-scene')
+        assert not page.locator('[data-app-claim="fish.air"]').count()
+        assert page.evaluate('Game.packCounts().basic')==before+2
+        assert page.evaluate("Native.readFile('fish.json')")==record
+        assert page.evaluate("Game.rewardBook('fish').rows.find(r=>r.id==='fish-watch').claimed")
+        assert not page.evaluate("requests.some(r=>/point|reward|wallet/.test(r))")
+    print('Fish broadcast -> live hall badge -> one claim, stable XP and packs after two restarts')
+
+
 def trophies(page):
     # Simulate a save created before the trophy room existed.
     page.evaluate("""() => {
@@ -57,7 +102,7 @@ def trophies(page):
     click = page.tap
     click('[data-tab=game]')
     click('[data-launch=ach]')
-    assert page.locator('[data-achg]').count() == 4
+    assert page.locator('[data-achg]').count() == page.evaluate('GameLibrary.ids.length')
     assert not page.locator('[data-take-game]').count()
     before = page.evaluate('Game.packCounts()')
     click('[data-app-game=duel]')
@@ -154,12 +199,15 @@ def trophies(page):
     print('Legacy trophies, filters, per-game claims, platinum, persistence and reset OK')
 
 
-def reveal(page, reduced):
+def hold_packs(page, reduced, tier, count):
     page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
     page.tap('[data-tab=game]')
     page.tap('[data-launch=pack]')
-    page.evaluate('Game.grantPacks({ur:4})')
-    page.tap('[data-shelf=ur]')
+    page.evaluate('packs=>Game.grantPacks(packs)', {tier:count})
+    if tier == 'ssr':
+        # Pick the lower end of the guaranteed tier in this isolated scene.
+        page.evaluate('Math.random=()=>.26')
+    page.tap('[data-shelf='+tier+']')
     page.wait_for_timeout(700)
     box = page.locator('#gpPack').bounding_box()
     client = page.context.new_cdp_session(page)
@@ -169,9 +217,36 @@ def reveal(page, reduced):
         client.send('Input.dispatchTouchEvent', {'type':'touch'+kind, 'touchPoints':points})
 
     touch('Start',box['x']+box['width']/2,box['y']+box['height']/2)
-    page.wait_for_timeout(1320)
+    if reduced and count == 1:
+        # Long hold can replace the pack under the finger before pointerup.
+        page.wait_for_selector('#gpOv.landed')
+    else:
+        page.wait_for_timeout(1320)
     touch('End')
     page.wait_for_selector('#gpOv.landed')
+    return touch
+
+
+def single_ssr(page):
+    page.set_viewport_size({'width':360,'height':600})
+    hold_packs(page, True, 'ssr', 1)
+    page.wait_for_timeout(220)
+    assert not page.locator('#gpOv .gp-card.flip').count()
+    assert page.inner_text('.orbit-crest') == 'SSR'
+    assert page.locator('.orbit-crest').bounding_box()['y'] >= 0
+    page.tap('#gpTip')
+    page.wait_for_selector('#gpOv .gp-card.settled.fx-SSR')
+    assert page.locator('.orbit-scene.ignited .orbit-sky').is_visible()
+    assert not page.locator('#gpDetail').count()
+    assert page.evaluate("document.querySelector('.orbit-scene').getAnimations({subtree:true}).length") == 0
+    page.tap('#gpTip')
+    page.wait_for_selector('.orbit-scene',state='detached')
+    assert not page.locator('.orbit-crest').count()
+    print('Single SSR stays face down after hold and keeps its static scene until collected')
+
+
+def reveal(page, reduced):
+    touch = hold_packs(page, reduced, 'ur', 4)
     page.evaluate('''() => {
         window.staged = [];
         new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(node=>{
@@ -183,8 +258,12 @@ def reveal(page, reduced):
         page.wait_for_selector(card)
         assert not page.locator('#gpOv .gp-queued').count()
         assert page.locator('.orbit-sky').count()==1
+        assert page.inner_text('.orbit-crest') == 'UR'
+        assert not page.locator('.orbit-scene.ignited').count()
         page.tap(card)
         page.wait_for_selector(card+'.settled')
+        assert page.locator('.orbit-scene.ignited .orbit-trails').count() == 1
+        assert not page.locator('#gpDetail').count()
         box = page.locator(card).bounding_box()
         x, y = box['x']+box['width']/2, box['y']+box['height']/2
         if not index:
@@ -226,7 +305,7 @@ def reveal(page, reduced):
 if __name__ == '__main__':
     with offline['sync_playwright']() as p:
         browser = p.chromium.launch(headless=True)
-        for case in [pack_achievements, trophies, lambda page: reveal(page, False), lambda page: reveal(page, True)]:
+        for case in [pack_achievements, fish_achievements, trophies, single_ssr, lambda page: reveal(page, False), lambda page: reveal(page, True)]:
             pg = offline['new_scene'](browser)
             pg.set_viewport_size({'width':320,'height':660})
             errors = []

@@ -14,8 +14,10 @@
     "orbit":{"name":"光环","cooldown":7,"range":180,"effects":[{"kind":"shield","power":45},{"kind":"hit","power":33}]},
     "echo":{"name":"回响","cooldown":6,"range":220,"effects":[{"kind":"hit","power":36},{"kind":"heal","power":33}]},
     "nova":{"name":"静默","cooldown":5,"range":160,"effects":[{"kind":"hit","power":34,"stun":0.85}]},
-    "flare":{"name":"流星","cooldown":7,"range":310,"effects":[{"kind":"hit","power":75,"push":85}]}
+    "flare":{"name":"流星","cooldown":7,"range":310,"effects":[{"kind":"hit","power":75,"push":85}]},
+    "laugh":{"name":"捧腹大笑","cooldown":6,"range":100,"effects":[{"kind":"burst","power":42,"radius":88,"push":64,"stun":0.4}]}
   },
+  "naiwa":{"model":"naiwa","name":"奶蛙","trait":"belly","perk":"憋笑 · 每损血 4 次，大笑提前 1 秒","hp":830,"power":16,"speed":105,"range":80,"interval":0.88,"skills":["laugh"]},
   "fighters":[
     {"model":"GPT-6.3 Astra","name":"Astra","trait":"charge","perk":"每第 3 次普攻让星潮提前 1 秒","hp":790,"power":14,"speed":78,"range":130,"interval":0.94,"skills":["pulse"]},
     {"model":"DeepSeek V4.1 Flash 1017","name":"深潜","trait":"guard","perk":"生命首次降到一半时获得 85 护盾","hp":872,"power":16,"speed":102,"range":67,"interval":0.9,"skills":["drift"]},

@@ -22,7 +22,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /** 本地文件缓存 + 用 Android 硬件密钥库加密保存的 API 密钥。密钥原文只在联网那一刻出现在原生层。 */
-public class Store {
+public class Store implements CardRestore.Files {
     /** 旧密钥别名：没有「设备已解锁」约束，老密钥继续用它解密，不动、不删、不迁移。 */
     private static final String KEY_ALIAS = "modelhub_secret_key";
     /** 新密钥别名：新写入的密钥用它加密，密钥只在设备已解锁时可用。 */
@@ -43,6 +43,10 @@ public class Store {
         dir.mkdirs();
         prefs = c.getSharedPreferences("secrets", Context.MODE_PRIVATE);
     }
+
+    File studioDirectory() { return new File(dir.getParentFile(), "studio"); }
+
+    CardRestore cardRestore() { return new CardRestore(dir, this, File::renameTo); }
 
     private File file(String name) {
         // 只允许简单文件名，防止网页传入 ../ 之类逃出数据目录
@@ -200,8 +204,27 @@ public class Store {
     }
 
     public boolean setSecret(String id, String value) {
+        return encryptPreference("s_" + id, value);
+    }
+
+    // Separate namespace from all WebView service keys and HTTP template substitutions.
+    synchronized boolean saveAccountSession(String value) {
+        // Retire the old per-login switch without touching the encrypted session.
+        if (prefs.contains("account_online_v1")) prefs.edit().remove("account_online_v1").apply();
+        return encryptPreference("account_session_v1", value);
+    }
+
+    synchronized String loadAccountSession() {
+        String value = decryptPreference("account_session_v1");
+        // Keep an unreadable credential distinct from a signed-out device.
+        return value == null && hasAccountSession() ? "" : value;
+    }
+
+    boolean hasAccountSession() { return prefs.contains("account_session_v1"); }
+
+    private boolean encryptPreference(String name, String value) {
         try {
-            if (value == null || value.isEmpty()) return deleteSecret(id);
+            if (value == null || value.isEmpty()) return prefs.edit().remove(name).commit();
             // 新写入一律走 v2（设备已解锁才可用）；v2 建不出来就退回旧别名，绝不丢密钥
             String alias = KEY_ALIAS_V2;
             SecretKey k;
@@ -218,7 +241,7 @@ public class Store {
             String iv = Base64.encodeToString(c.getIV(), Base64.NO_WRAP);
             String body = Base64.encodeToString(ct, Base64.NO_WRAP);
             String stored = KEY_ALIAS_V2.equals(alias) ? V2_TAG + ":" + iv + ":" + body : iv + ":" + body;
-            return prefs.edit().putString("s_" + id, stored).commit();
+            return prefs.edit().putString(name, stored).commit();
         } catch (Exception e) {
             warn("Store setSecret: " + e);
             return false;
@@ -226,8 +249,12 @@ public class Store {
     }
 
     public String getSecret(String id) {
+        return decryptPreference("s_" + id);
+    }
+
+    private String decryptPreference(String name) {
         try {
-            String s = prefs.getString("s_" + id, null);
+            String s = prefs.getString(name, null);
             if (s == null) return null;
             String[] p = s.split(":");
             // 旧格式 <iv>:<ct> 用旧别名；新格式 v2:<iv>:<ct> 用 v2 别名。两种都能读。

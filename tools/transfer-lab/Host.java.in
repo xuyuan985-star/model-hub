@@ -1,0 +1,95 @@
+package app.modelhub;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.os.*;
+import android.content.Intent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.webkit.*;
+import android.graphics.Color;
+import android.widget.*;
+import java.io.InputStream;
+import java.util.concurrent.*;
+import org.json.JSONObject;
+
+/** Transfer-only host. No installer, WebView network, real accounts, saved games or model credentials. */
+public final class MainActivity extends Activity {
+ private WebView web;
+ private Store files;
+ private final ExecutorService pool=Executors.newSingleThreadExecutor();
+ private volatile long lastTouchAt;
+ private long lastBack;
+ private boolean webAlive(){return !isFinishing()&&!isDestroyed()&&web!=null;}
+ private volatile boolean updateRequested;
+ private boolean touchWithin(long ms){long t=lastTouchAt;return t>0&&System.currentTimeMillis()-t<=ms;}
+ @Override public boolean dispatchTouchEvent(MotionEvent e) {
+   if (e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_DOWN)lastTouchAt=System.currentTimeMillis();
+   return super.dispatchTouchEvent(e);
+ }
+ private void js(String script){runOnUiThread(()->{if(!isDestroyed()&&web!=null)web.evaluateJavascript(script,null);});}
+ @Override protected void onNewIntent(Intent intent){
+   super.onNewIntent(intent);
+   if(ApkTransfer.OPEN_UPDATE.equals(intent.getAction())){
+     updateRequested=true;js("window.__updateOpen && window.__updateOpen()");
+   }
+ }
+ @SuppressLint("SetJavaScriptEnabled")
+ @Override public void onCreate(Bundle state){
+   super.onCreate(state);
+   if(!TrialUpdates.PACKAGE.equals(getPackageName())){finish();return;}
+   updateRequested=state==null&&ApkTransfer.OPEN_UPDATE.equals(getIntent().getAction());
+   ApkTransfer.clearOld(getApplicationContext());files=new Store(this);
+   int bg=Color.rgb(40,67,65);getWindow().setStatusBarColor(bg);
+   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+   TextView label=new TextView(this);
+   label.setText("灵搭 · 隔离下载测试　｜　仅 USB　不安装更新");
+   label.setTextColor(Color.WHITE);label.setBackgroundColor(bg);
+   label.setPadding(32,18,24,18);label.setTextSize(14);
+   root.addView(label,new LinearLayout.LayoutParams(-1,-2));
+   web=new WebView(this);
+   web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+   root.addView(web,new LinearLayout.LayoutParams(-1,0,1f));
+   setContentView(root);
+   WebSettings ws=web.getSettings();
+   ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setBlockNetworkLoads(true);
+   ws.setAllowContentAccess(false);ws.setAllowFileAccess(false);
+   ws.setAllowFileAccessFromFileURLs(false);ws.setAllowUniversalAccessFromFileURLs(false);
+   web.setWebViewClient(new WebViewClient(){
+     @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){return true;}
+   });
+   web.addJavascriptInterface(new Local(),"LabNative");
+   web.loadUrl("file:///android_asset/web/index.html");
+ }
+ public final class Local {
+   @JavascriptInterface public String info(){
+     try{
+       return new JSONObject().put("packageName",getPackageName()).put("version","1.1.8")
+        .put("versionCode",getPackageManager().getPackageInfo(getPackageName(),0).versionCode)
+        .put("updateSigner",ApkTransfer.signer(MainActivity.this)).toString();
+     }catch(Exception e){return "{}";}
+   }
+   @JavascriptInterface public boolean trialBuild(){return true;}
+   // Verification is real. The fixture has no installer permission, provider or
+   // installation service. Never open system settings or submit an APK in this lab.
+   @JavascriptInterface public boolean installReady(String sha){
+     if(!touchWithin(10000)||!ApkTransfer.ready(sha))return false;
+     pool.execute(()->{
+       try{
+         String bad=ApkTransfer.verifyReady(MainActivity.this,sha);
+         if(bad!=null){installFeedback("failed",bad);return;}
+         installFeedback("later","隔离包复核通过，未提交系统安装");
+       }catch(Exception e){installFeedback("failed","隔离包复核失败");}
+     });
+     return true;
+   }
+   /* UPDATE_BRIDGE */
+   /* WEB_FILES */
+ }
+ @Override public void onResume(){super.onResume();ApkTransfer.foreground=true;UpdateInstall.visible(this,true);UpdateInstall.recover(this);js("window.__onResume&&window.__onResume()");}
+ @Override public void onPause(){UpdateInstall.visible(this,false);ApkTransfer.foreground=false;super.onPause();}
+ /* BACK */
+ @Override public void onDestroy(){
+  if(web!=null){web.destroy();web=null;}
+  pool.shutdownNow();super.onDestroy();
+ }
+}

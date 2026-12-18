@@ -68,6 +68,13 @@ public final class PhoneTasks {
     private ApprovalWriter approvalWriter;
     private String conversation;
     private String approval = "ask";
+    // A queued unconfirmed write must not outlive the preference it was checked under.
+    private long approvalEpoch;
+    public synchronized long approvalEpoch(){return approvalEpoch;}
+    private void setApproval(String mode){
+        if(!mode.equals(approval))approvalEpoch++;
+        approval=mode;
+    }
     private boolean waived;
     private long waivedAt;
 
@@ -166,7 +173,7 @@ public final class PhoneTasks {
         pausedAt = 0L;
         conversation = null;
         approvalWriter = null;
-        approval = "ask";
+        setApproval("ask");
         approved.clear();
         grants.clear();
         waived = false;
@@ -226,7 +233,7 @@ public final class PhoneTasks {
         if (conversation != null) return conversation.equals(id);
         conversation = id;
         approvalWriter = writer;
-        approval = full ? "full" : "ask";
+        setApproval(full ? "full" : "ask");
         return true;
     }
 
@@ -237,7 +244,7 @@ public final class PhoneTasks {
     public synchronized boolean changeApproval(String id, long owner, String mode) {
         if (approvalFor(id) == null || owner != taskId) return false;
         if (!"ask".equals(mode) && !"task".equals(mode) && !"full".equals(mode)) return false;
-        approval = mode;
+        setApproval(mode);
         return true;
     }
 
@@ -245,12 +252,12 @@ public final class PhoneTasks {
     public synchronized boolean allowConversation(long generation) {
         if (!active || lifecycle != generation || conversation == null || approvalWriter == null) return false;
         approvalWriter.rememberFull(conversation);
-        approval = "full";
+        setApproval("full");
         return true;
     }
 
     public synchronized void allowRound(long generation) {
-        if (lifecycle == generation && conversation != null && !"full".equals(approval)) approval = "task";
+        if (lifecycle == generation && conversation != null && !"full".equals(approval)) setApproval("task");
     }
 
     public synchronized boolean isConversation() { return conversation != null; }
@@ -305,6 +312,7 @@ public final class PhoneTasks {
         m.put("goal", goal == null ? "" : goal);
         m.put("taskId", Long.valueOf(active ? taskId : 0L));
         m.put("interrupted", Boolean.valueOf(interrupted));
+        m.put("approval", isConversation() ? approval : "ask");
         m.put("waived", Boolean.valueOf(isConversation() ? allowOrdinaryWrites() : waived));
         m.put("stopSource", stopSource == null ? "" : stopSource.name());
         List<Map<String, Object>> steps = new ArrayList<Map<String, Object>>();

@@ -1,0 +1,78 @@
+/* The live hallway is also the room picker. The 3D camera and the screen-space
+   brass plaques below use the same vanishing point and focal length. */
+#fishGame[data-view=rooms] .fy-body{padding:0;max-width:none;overflow:hidden}
+#fishGame[data-view=rooms]:before{background:#170e09}
+.fy-allot{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;background:#160e0a;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#fishGame .fy-allot header{background:#1a100b;color:#fddeab}
+#fishGame .fy-allot header b{font-size:clamp(13px,3.9vmin,17px);letter-spacing:.04em}
+#fishGame .fy-allot header button{color:#f5dfba}
+.fw-scene,.fy-passage,.fw-camera,.fw-glass{position:absolute;inset:0;overflow:hidden}
+.fy-allot .fw-scene{position:relative;flex:1}
+.fy-passage,.fw-scene{isolation:isolate;background:#231709;touch-action:none}
+.fw-scene.fy-passage{z-index:250;background:transparent}
+.fy-passage .fw-target,.fw-crossing .fy-sitter b,.fw-crossing .fy-vacant{visibility:hidden}
+.fy-interiors{will-change:transform}
+.fw-crossing .fy-interiors{pointer-events:none}
+.fw-camera,.fw-glass{pointer-events:none}
+.fw-world{position:absolute;top:50%;left:50%;width:0;height:0;transform:translateZ(var(--f));transform-style:preserve-3d;will-change:transform}
+.fw-world>div{position:absolute;transform-origin:0 0;box-sizing:border-box}
+.fw-world canvas[data-tex]{display:block;width:100%;height:100%;pointer-events:none}
+.fw-world>.fw-door{transform-style:preserve-3d}
+.fw-floor{background:#63371c}
+.fw-floor:after,.fw-wall:after,.fw-door section:after{content:"";position:absolute;inset:0}
+.fw-floor:after{background:linear-gradient(90deg,#120902d9,transparent 20% 80%,#120902d9),
+  radial-gradient(ellipse 65% 24% at 45% 64%,#ffb94f3d,transparent),linear-gradient(#100e0b7a,transparent 44%,#10080255)}
+.fw-ceiling{background:repeating-linear-gradient(0deg,#120905 0 5px,#62412b 6px 11px,#1f110a 13px 17px,transparent 18px 126px),
+  repeating-linear-gradient(90deg,#180e09 0 1px,#462e21 2px 12px),#291a0f}
+.fw-wall,.fw-lintel{background:linear-gradient(#170f0a,#3f4330 32%,#373928 80%,#1b0d06)}
+.fw-wall{box-shadow:0 0 0 1px #23150e}
+.fw-wall:after{background:linear-gradient(#100802ee 0,#28170460 14%,transparent 40%,#110a0377 97%,#0d0604 100%)}
+.fw-lintel{box-shadow:inset 0 -6px 12px #1c0e07}
+.fw-frame{border:9px ridge #56311b;box-shadow:0 0 9px 5px #0b0502b3,inset 0 0 4px #080605}
+.fw-jamb,.fw-step{background:linear-gradient(0deg,#391c0a,#9c6334 2%,#543319 5% 94%,#3e2013)}
+.fw-door section{position:absolute;inset:0;transform-origin:0 50%;background:linear-gradient(90deg,#3c2114,#723c20 44%,#462212)}
+.fw-door section:after{background:linear-gradient(#130b06b3,transparent 35%,#11080555);
+  box-shadow:inset 0 0 0 3px #261204,inset 0 0 0 4px #8b5327,inset 0 0 0 8px #361e10,inset 0 0 20px #100904}
+.fw-door i{position:absolute;top:53%;right:10px;width:10px;height:21px;background:#875e28;border:2px ridge #815122}
+.fw-door i:after{content:"";position:absolute;top:2px;right:-2px;width:17px;height:4px;background:#dcb56e;box-shadow:0 2px 3px #150904}
+.fw-scene .fw-door span{display:none}
+.fw-door span{position:absolute;top:35%;left:50%;transform:translateX(-50%);font:600 9px/1.4 serif;
+  letter-spacing:.12em;padding:3px 9px;color:#f2d299;background:#251608;border:1px solid #ae854c;white-space:nowrap}
+.fw-light{background:radial-gradient(ellipse,#ffa33399,transparent 69%)}
+.fw-light i,.fw-lamp i{position:absolute;inset:37% 39%;border:2px solid #432913;border-radius:4px;background:linear-gradient(90deg,#e99030,#fff9bf,#da731c);box-shadow:0 0 15px 6px #ffac428b,0 0 55px 24px #fe983944}
+.fw-lamp i{inset:67% 10% 13%;border-radius:55% 55% 28% 28%;border-top:4px solid #402010;background:repeating-linear-gradient(100deg,#b86521 0 1px,transparent 2px 8px),linear-gradient(#c57228,#fff0a0)}
+.fw-lamp i:after{content:"";position:absolute;left:40%;top:67%;width:10px;height:8px;border-radius:50%;background:#fff5c1;box-shadow:0 0 12px 4px #ffb949}
+.fw-lamp:before{content:"";position:absolute;left:48%;top:0;width:3px;height:70%;background:#211309}
+.fy-allot .fw-glass{background:radial-gradient(ellipse,#130e0a11,#041415b0)}
+.fw-glass{background:repeating-linear-gradient(transparent 0 2px,#09080310 2px 3px),radial-gradient(ellipse,transparent 34%,#12070154 77%,#080503b0)}
+#fishGame .fw-target{position:absolute;top:47%;transform:translate(-50%,-50%);padding:0;border:0;border-radius:0;
+  background:none;width:15%;height:51%;min-height:48px;color:#ffe6b7;text-align:center;flex-direction:column;gap:0}
+#fishGame .fw-near{width:21%;height:81%;top:43%}
+#fishGame .fw-center{top:55%;width:13%;height:41%}
+#fishGame .fw-target span{position:relative;display:block;padding:1vmin 2vmin;border-radius:3px;
+  border:1px solid #c6995d;box-shadow:0 2px 7px 2px #0b0503c9,inset 0 0 0 2px #22120a,inset 0 0 0 3px #ae844747;
+  background:linear-gradient(110deg,#4a2e1a,#211409 72%,#412414)}
+.fw-target span:before,.fw-target span:after{content:"";position:absolute;height:3px;width:3px;border-radius:50%;background:#b5864a;top:46%;left:4px}
+.fw-target span:after{left:auto;right:4px}
+.fw-target b{display:block;font:600 clamp(13px,4.1vmin,20px)/1.4 var(--serif);letter-spacing:.13em;text-indent:.13em;white-space:nowrap}
+.fw-target small{display:block;font:500 clamp(10px,2.95vmin,15px)/1.3 var(--sans);letter-spacing:.12em;color:#d3b58a}
+#fishGame .fw-target:active span,#fishGame .fw-target[aria-pressed=true] span{background:#64401e;color:#fff7de;border-color:#ffe5a9;box-shadow:0 0 14px #ffb547a1,inset 0 0 0 2px #341b0b}
+#fishGame .fw-target[aria-pressed=true] span:before{height:9px;width:9px;top:-17px;left:calc(50% - 5px);background:#ffe8ad;transform:rotate(45deg);box-shadow:0 0 8px #efae3b;border-radius:1px}
+#fishGame .fw-target:disabled{opacity:.83;color:#bdad98}
+.fw-target em{position:absolute;top:calc(50% + clamp(23px,6.4vmin,36px));width:17vw;white-space:nowrap;
+  font:500 clamp(10px,3.3vmin,16px)/1.32 var(--sans);text-shadow:0 1px 3px black,0 0 6px black;color:#fff2d3}
+.fy-passage>small,#fishGame .fy-passage>button{position:absolute;bottom:5%;color:#ffe4b9;text-shadow:0 1px 4px black;background:#120c08a8;border:1px solid #d5b07555;border-radius:4px;font-size:13px}
+.fy-passage>small{left:4%;padding:7px 12px;letter-spacing:.08em}
+#fishGame .fy-passage>button{right:4%;padding:4px 16px;min-height:42px}
+@media(prefers-reduced-motion:no-preference){
+  .fw-arrive .fw-world{animation:fw-enter .54s ease-out}
+  .fw-arrive:after{content:"";position:absolute;inset:0;pointer-events:none;
+    background:url(../assets/fish/apartment.png) center/100% 100%;
+    clip-path:polygon(0 0,45% 0,45% 82%,63% 82%,63% 0,100% 0,100% 100%,0 100%);
+    transform-origin:54% 43%;animation:fw-threshold .48s cubic-bezier(.49,0,.69,1) forwards}
+  .fw-arrive .fw-target span,.fw-arrive .fw-target em{animation:fw-name .32s .22s ease-out both}
+  @keyframes fw-enter{from{transform:translateZ(calc(var(--f) - 96px))}to{transform:translateZ(var(--f))}}
+  @keyframes fw-threshold{from{transform:scale(1)}to{transform:scale(6.4);visibility:hidden}}
+  @keyframes fw-name{from{opacity:0}to{opacity:1}}
+}

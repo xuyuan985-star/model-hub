@@ -49,15 +49,28 @@ body.has-bg #page .foot { background:var(--ld-glass); color:var(--ld-muted); }
 /* 我的 */
 .mine-head { margin:16px var(--sp-gutter) 5px; }
 .sp.ld-mine .sec { border:0; margin:0; padding:18px 16px 9px; font:600 14px/1.4 var(--sans); }
-.mine-head button,.mine-balance { display:flex; align-items:center; text-align:left; width:100%; gap:14px; min-height:72px; border-radius:17px; padding:16px; color:var(--ink); background:var(--surface); border:1px solid var(--line); }
+.mine-head,.mine-balance { display:flex; align-items:center; text-align:left; width:100%; gap:14px; min-height:72px; border-radius:17px; padding:16px; color:var(--ink); background:var(--surface); border:1px solid var(--line); }
+.sp.ld-mine .mine-head { width:auto; gap:10px; }
+.mine-head #mineChat { display:flex; align-items:center; gap:12px; min-width:0; flex:1; min-height:48px; text-align:left; color:inherit; }
+.mine-head #mineAccount {
+  flex:none; min-height:44px; padding:0 16px; border-radius:14px;
+  color:#fff; background:#3935cc; font:600 14px/1.4 var(--sans);
+}
+:root[data-theme=dark] .mine-head #mineAccount { color:#131737; background:#b7b7ff; }
 .mine-head img { width:48px; height:48px; flex:none; }
+@media(max-width:365px) {
+  .sp.ld-mine .mine-head { padding:13px 12px; }
+  .mine-head #mineChat { gap:9px; }
+  .mine-head img { width:40px; height:40px; }
+  .mine-head #mineAccount { padding-inline:12px; font-size:13px; }
+}
 .mine-head span,.mine-balance span,.mine-action span { flex:1; min-width:0; }
 .mine-head b { font:700 21px/1.3 var(--sans); letter-spacing:.035em; }
 .mine-head small,.mine-balance small { display:block; font:400 12px/1.55 var(--sans); color:var(--ld-muted); margin-top:5px; overflow-wrap:anywhere; }
 .mine-head small { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 .mine-balance { margin-inline:var(--sp-gutter); width:calc(100% - 2 * var(--sp-gutter)); gap:12px; }
 .mine-balance b { font:600 14px/1.4 var(--sans); }
-body.has-bg .mine-head button,body.has-bg .mine-balance { background:var(--ld-glass); }
+body.has-bg .mine-head,body.has-bg .mine-balance { background:var(--ld-glass); }
 .ld-mine .mine-action { gap:14px; font:500 15px/1.4 var(--sans); min-height:56px; }
 .ld-mine .ld-icon:first-child { color:var(--dian); }
 .ld-mine .ld-icon:last-child,.wk-option>.ld-icon:last-child,.wk-approval .ld-icon:last-child { width:16px; height:16px; color:var(--ink2); }

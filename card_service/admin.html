@@ -1,0 +1,56 @@
+<header class="top">
+  <div class="wrap">
+    <div class="mark">%%LOGO%% 灵搭<span>管理后台</span></div>
+    <div class="right"><span class="environment" id="environment"></span><button id="logout" class="quiet" hidden>
+      <svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H8"/></svg>退出</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <section aria-labelledby="overview">
+    <div class="bar">
+      <h1 id="overview">账号概览</h1>
+      <div class="right"><span id="asOf"></span><button id="refresh">
+        <svg viewBox="0 0 24 24"><path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/></svg>刷新</button></div>
+    </div>
+    <div class="metrics">
+      <div><span>注册账号</span><b id="total"></b><small id="new"></small></div>
+      <div><span>已启用</span><b id="enabled"></b></div>
+      <div><span>已停用</span><b id="disabled"></b></div>
+      <div class="recent">
+        <span><svg viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg>近 5 分钟在线</span>
+        <strong id="online"></strong><small id="scope"></small>
+      </div>
+    </div>
+    <p class="terms" id="scopeText">%%TITLE%%，同一账号多端只计一次。<span id="autoRefresh">本页每 15 秒刷新。</span>退出对应会话或撤回后即移除相应记录。</p>
+  </section>
+  <section id="directory" aria-labelledby="directoryTitle">
+    <div class="bar">
+      <h2 id="directoryTitle">账号列表 <span id="matches"></span></h2>
+      <div class="right">
+        <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+          <input id="search" type="search" maxlength="64" autocomplete="off" aria-label="搜索账号" placeholder="账号 ID、账号名或昵称">
+        </label>
+        <button id="invite" class="primary" hidden><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>邀请码</button>
+      </div>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <div class="table">
+      <table>
+        <thead><tr><th scope="col">昵称 / 账号名</th><th scope="col">账号 ID</th><th scope="col">档位</th><th scope="col">注册时间</th><th scope="col">账号状态</th><th scope="col">最近活跃</th><th id="actions" scope="col">操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <footer><span>北京时间</span><nav aria-label="列表翻页">
+        <button id="prev" aria-label="上一页"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+        <span id="page"></span>
+        <button id="next" aria-label="下一页"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+      </nav></footer>
+    </div>
+  </section>
+</main>
+<dialog aria-labelledby="dialogTitle">
+  <div class="bar"><h2 id="dialogTitle"></h2><button id="close" aria-label="关闭" class="quiet">
+    <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+  </button></div>
+  <div id="inside"></div><p role="alert" id="error" hidden></p>
+</dialog>
