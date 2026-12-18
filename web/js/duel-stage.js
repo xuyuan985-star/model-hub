@@ -339,7 +339,7 @@
       var result=root.querySelector('.dl-result'),wait=reduced?0:Math.max(360,endAt-125);
       move(result,[{opacity:0,transform:'translate(-50%,-50%) scale(.74)'},{opacity:1,transform:'translate(-50%,-50%) scale(1.04)',offset:.7},
         {opacity:1,transform:'translate(-50%,-50%)'}],446,wait);
-      later(wait,function(){sound(S.winner===0?'win':'loss');});
+      later(wait,function(){sound(S.trial?'ready':S.winner===0?'win':'loss');});
     }
     if(phase==='reroll'&&(prev==='action'||prev==='opening')){
       var delay=reduced?0:prev==='action'?Math.max(665,endAt-80):515;

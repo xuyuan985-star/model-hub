@@ -67,7 +67,7 @@
   }
   function ui(key){
     // These actions play a single recording when the dice reach the table.
-    if(key==='practice'||key==='all'||key==='reroll')return;
+    if(key==='practice'||key==='trial'||key==='all'||key==='reroll')return;
     if(!enabled()||document.hidden)return;
     if(key==='back'||key==='subback')w.GameSound.sfx('cancel');
     else if(/^(start|again|resume|begin|saveDeck|keep)$/.test(key))w.GameSound.sfx('confirm');
