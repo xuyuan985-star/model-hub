@@ -1180,13 +1180,23 @@
       if (opened && activeDrawer === 'invest') renderBody();
     }
 
-    // 随机街区事件：每次只发生在某一个已解锁街区，不再四条街同时乱刷！
+    // 随机街区事件：14类丰富事件 + 防连重洗牌记忆 + 跨街区真随机，每次只发生在1条已解锁主街！
     var anyShop = D.SHOPS.some(function (x) { return S.shops[x.id] && S.shops[x.id].owned; });
     if (anyShop && !S.streetEvent && now >= S.nextEventAt) {
-      var rawEv = D.STREET_EVENTS[Math.floor(Math.random() * D.STREET_EVENTS.length)];
       var mainDists = ['sakura', 'akiba', 'harajuku', 'skyline'].filter(function (did) { return !!S.unlockedDist[did]; });
-      var prefDists = (rawEv.districts || ['sakura']).filter(function (did) { return mainDists.indexOf(did) >= 0; });
-      var evDist = prefDists.length ? prefDists[Math.floor(Math.random() * prefDists.length)] : (mainDists[0] || 'sakura');
+      var distPool = mainDists.length > 1 ? mainDists.filter(function (did) { return did !== S.lastEventDist; }) : mainDists;
+      var evDist = distPool.length ? distPool[Math.floor(Math.random() * distPool.length)] : 'sakura';
+      var recent = Array.isArray(S.recentEvents) ? S.recentEvents : [];
+      var candEvs = D.STREET_EVENTS.filter(function (e) {
+        return (!e.districts || e.districts.indexOf(evDist) >= 0) && recent.indexOf(e.id) < 0;
+      });
+      if (!candEvs.length) {
+        candEvs = D.STREET_EVENTS.filter(function (e) { return recent.indexOf(e.id) < 0; });
+      }
+      if (!candEvs.length) candEvs = D.STREET_EVENTS.slice();
+      var rawEv = candEvs[Math.floor(Math.random() * candEvs.length)];
+      S.lastEventDist = evDist;
+      S.recentEvents = recent.concat([rawEv.id]).slice(-6);
       S.streetEvent = Object.assign({}, rawEv, { district: evDist });
       var evDObj = D.DISTRICTS.filter(function (d) { return d.id === evDist; })[0];
       if (opened) {
@@ -1542,7 +1552,7 @@
     var ratio = (stage && stage.eventCenterOf) ? stage.eventCenterOf(S.currentDistrict) : 0.5;
     var evX = ratio * vp.scrollWidth;
     var viewL = vp.scrollLeft + 44, viewR = vp.scrollLeft + vp.clientWidth - 44;
-    var evTag = S.streetEvent.id === 'ev1' ? '演艺快闪' : S.streetEvent.id === 'ev2' ? '流量直播' : S.streetEvent.id === 'ev3' ? '萌宠奇遇' : '街头公演';
+    var evTag = S.streetEvent.cat || (S.streetEvent.id === 'ev1' ? '演艺快闪' : S.streetEvent.id === 'ev2' ? '流量直播' : S.streetEvent.id === 'ev3' ? '萌宠奇遇' : '街头公演');
     if (evX < viewL) {
       ptr.hidden = false;
       ptr.className = 'ty-ev-pointer left';
@@ -1764,7 +1774,24 @@
       return;
     }
 
-    // 1.3) 命中街道祭典横幅或巡街评委 NPC：打开祭典面板！
+    // 1.3) 命中街道祭典横幅：打开祭典面板；命中广场祭典互动屋台/舞台/花亭/礼台：触发应援喝彩、推进进度并掉金！
+    if (hit.type === 'fest_prop' && S.activeFestival && S.activeFestival.endAt > now) {
+      var fBonus = Math.max(5, Math.round(baseGps * 2.2 * tipRelic));
+      S.gold += fBonus;
+      var fevF = addFever(6);
+      playSfx('fav', (S.activeFestival.clicks || 0) + 1);
+      flyResource('gold', e.clientX, e.clientY, 5);
+      flyResource('fever', e.clientX, e.clientY, 2);
+      var fCheers = { sakura: '🍡 祭典大卖!', akiba: '🎤 应援打Call!', harajuku: '🎀 游园打卡!', skyline: '🏆 盛典喝彩!' };
+      stage.spawnFloater(hit.x, hit.y - 36, (fCheers[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙', '#c15068');
+      bumpFestProgress(now);
+      if (fevF) {
+        playChord(3);
+        showBanner('🔥 FEVER 狂欢时刻开启！', '全街营收 +85% · 顾客涌入街区！', 'pink');
+      }
+      patchTop();
+      return;
+    }
     if (hit.type === 'festival') {
       playSfx('tick', 1);
       openFestModal();
@@ -4843,7 +4870,7 @@
       S.intelCards += ch.intel || 0;
       S.relicBoxes += ch.relicBox || 0;
       if (ch.giftId) S.gifts[ch.giftId] = (S.gifts[ch.giftId] || 0) + 1;
-      S.streetEvent = null; S.nextEventAt = Date.now() + randInt(38, 55) * 1000;
+      S.streetEvent = null; S.nextEventAt = Date.now() + randInt(28, 65) * 1000;
       addFever(ch.fever || 25);
       var seItems = [];
       if (gain2 > 0) seItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(gain2), num: gain2, fmt: 'gold', label: '事件收益' });
