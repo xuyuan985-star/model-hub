@@ -54,7 +54,7 @@ const gh='api.github.com',raw='raw.githubusercontent.com',cf='testingcf.jsdelivr
     assert(selected.newer && selected.versionCode===best.versionCode);
     assert.equal(check.requests.length,0);
   }
-  const higher=manifest('1.1.10',10115);
+  const higher=manifest('1.1.10',10116);
   const meta=client(10111,h=>({
     [gh]:api(initial),[raw]:manifest('1.1.9',10113),[cf]:higher,
     'gh-proxy.org':{...manifest('9.9.9',99999),sha256:'bad'},
@@ -76,7 +76,7 @@ const gh='api.github.com',raw='raw.githubusercontent.com',cf='testingcf.jsdelivr
   // Two signed APKs share 10113. Preserve both candidates until Android hashes the installed file.
   const {publicTag,deltaAssets}=await import('./delta-assets.mjs');
   for (const [name,code,expected] of [['1.1.8',10111,'v1.1.8'],['1.1.8',10112,'1.1.8'],
-    ['1.1.9',10113,'v1.1.9'],['1.1.9',10114,'1.1.9'],['1.1.10',10115,'v1.1.10']]) {
+    ['1.1.9',10113,'v1.1.9'],['1.1.9',10114,'1.1.9'],['1.1.10',10116,'v1.1.10']]) {
     assert.equal(publicTag(name,code),expected);
   }
   const original={...manifest('1.1.9',10113),sha256:'b'.repeat(64)};
