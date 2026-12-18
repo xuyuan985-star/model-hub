@@ -19,3 +19,7 @@
 @media (prefers-reduced-motion: reduce) {
   #newsCats .chip, .news-sclr { transition: none !important; }
 }
+
+.ld-news .news-photo { float:right; width:28%; max-width:112px; aspect-ratio:4/3; object-fit:cover; border-radius:9px; margin:4px 0 6px 12px; }
+.ld-news .news-photo.is-wide { float:none; display:block; width:100%; max-width:none; aspect-ratio:16/9; margin:8px 0 10px; }
+.ld-news .news-row .nt-bar { clear:both; }

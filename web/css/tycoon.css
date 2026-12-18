@@ -28,8 +28,6 @@
 .ty-world-viewport {
   position: absolute;
   inset: 0;
-  /* 近景可把最右侧的店铺拖到按钮左边，全景则始终留出这一列。 */
-  padding-right: var(--ty-rail-space);
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   cursor: grab;
@@ -54,7 +52,7 @@
 .ty-world-viewport.fit-all #tyStreetCanvas {
   width: auto;
   height: auto;
-  min-width: 0;
+  min-width: 100%;
   max-width: 100%;
   max-height: 100%;
 }
@@ -331,14 +329,17 @@
 /* 右侧快捷键在街区栏与经营目标之间居中，留白可拖动街景。 */
 .ty-side-rail {
   position: absolute;
-  right: var(--ty-rail-edge);
-  top: 154px;
+  right: env(safe-area-inset-right, 0px);
+  padding: 5px 10px 9px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  top: 136px;
   bottom: calc(146px + env(safe-area-inset-bottom, 0px));
   z-index: 10;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .ty-rail-btn:first-child { margin-top: auto; }
 .ty-rail-btn:last-child { margin-bottom: auto; }
@@ -407,15 +408,7 @@
   #tycoonLayer { --ty-rail-size: 44px; }
   .ty-side-rail { gap: 6px; }
 }
-/* 水街和突发事件可同时出现，第六个按钮也要能滑到。 */
 @media(max-height:690px) {
-  .ty-side-rail {
-    right: env(safe-area-inset-right, 0px);
-    padding: 5px 10px 9px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    pointer-events: auto;
-  }
   #tycoonLayer #tyWorldViewport.fit-all {
     top: 146px;
     bottom: calc(131px + env(safe-area-inset-bottom, 0px));

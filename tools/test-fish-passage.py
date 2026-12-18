@@ -33,7 +33,7 @@ def check(browser, width, height, reduce):
     tap('tune')
     before=save()
     tap('tune')
-    assert save()==before and '面部朝向' in page.inner_text('#fySignal')
+    assert save()==before and '轮廓' in page.inner_text('#fySignal')
     back()
     tap('go:rooms')
     rooms=['客厅','卧室','厨房','储藏间','浴室']
@@ -51,6 +51,19 @@ def check(browser, width, height, reduce):
                  r.left>=0 && r.right<=innerWidth && (!i || targets[i-1].getBoundingClientRect().right<=r.left)
           }) && targets.map(b=>b.querySelector('b').textContent).join(',')==='客厅,浴室,储藏间,厨房,卧室'
         }""")
+    check_hall()
+    for _ in range(6):
+        page.tap('.fw-walk button:last-child')
+    assert page.locator('.fw-target:visible b').all_text_contents()==['储藏间']
+    assert page.evaluate("document.querySelector('.fw-world').style.transform.includes('rotateY(90deg)')")
+    page.tap('.fw-walk [aria-pressed=false]')
+    tap('go:room-3')
+    assert page.locator('.fw-scope .fy-interiors[data-room="3"]').count()==1
+    back()
+    assert not page.locator('.fw-scope').count() and save()==before
+    page.tap('.fw-walk [aria-pressed=true]')
+    for _ in range(6):
+        page.tap('.fw-walk button:first-child')
     check_hall()
     if not reduce:
         tap('go:room-1')

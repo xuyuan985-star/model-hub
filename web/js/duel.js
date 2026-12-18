@@ -1288,13 +1288,13 @@
     w.DuelBoard.roll(layer);
   }
   function practiceMove(){
-    if(S.phase==='reroll')return ['[data-dl=keep]','确认骰子',S.round===1?'已备好两颗火骰和一颗万能骰，直接确认':'能量保留到新回合，确认骰子后强化爆发'];
+    if(S.phase==='reroll')return ['[data-dl=keep]','确认骰子',S.round===1?'第一关 · 红色火骰支付战技，万能骰可以补足缺口':'能量保留到新回合，确认骰子后强化爆发'];
     if(!myTurn())return [null,'观察对手行动',S.sides[0].ended?'双方结束后结算星灵':'战技会交出行动权'];
     var p=S.sides[0],me=p.chars[0];
     if(S.round===1){
       if(!me.equip)return ['[data-k=mcp-memory]','打出「能量记忆」','装备后出招多攒 1 能量'];
-      if(!me.energy)return ['[data-t=skill]','轻点「炽羽」','火遇水蒸发，伤害 +2'];
-      return ['[data-dl=end]','已蓄满 3 点能量','结束回合抢先手'];
+      if(!me.energy)return ['[data-t=skill]','轻点「炽羽」','消耗 '+costOf(S,p,{type:'act',t:'skill'}).total+' 颗骰子，蒸发伤害 +2'];
+      return ['[data-dl=end]','命中！已蓄满 3 点能量','结束回合抢先手'];
     }
     if(!p.mods.atkBonus)return ['[data-k=sk-codeinterp]','打出「强力编译」','下一次攻击伤害 +2'];
     return ['[data-t=burst]','释放「白焰龙息」','消耗 3 能量，造成 6 伤害'];
@@ -1457,7 +1457,7 @@
     fillTeam();
     var team=teamFromSel(),enemy=D.RIVALS[rival],on=w.DuelStage.audioSetting();
     return '<div class="dl-home"><div class="dl-top"><button class="dl-ib" data-dl="back" aria-label="返回">'+icon('back')+'</button>'+
-      '<button class="dl-ib dl-practice" data-dl="practice">'+icon('omni')+'连招教学</button>'+
+      '<button class="dl-ib dl-practice" data-dl="practice">'+icon('omni')+'第一关 · 连招</button>'+
       '<button class="dl-ib" data-dl="sound" aria-label="'+(on?'关闭':'开启')+'游戏音效">'+icon(on?'sound':'mute')+'</button>'+
       '<button class="dl-ib" data-dl="rewards">'+icon('trophy')+'奖励</button><button class="dl-ib" data-dl="help">规则</button></div>'+
       '<div class="dl-menu"><div class="dl-banner"><h1>模型对决</h1><p>'+stat.win+' 胜　'+stat.lose+' 负　'+stat.draw+' 平</p></div>'+

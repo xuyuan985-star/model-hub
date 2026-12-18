@@ -78,8 +78,8 @@ def full(h):
     h.pg.wait_for_timeout(310)
     assert h.js("""() => {
         const a=document.querySelector('#tyStreetCanvas').getBoundingClientRect();
-        const b=document.querySelector('#tySideRail button').getBoundingClientRect();
-        return a.x >= -1 && a.right <= b.left + 1 &&
+        const b=document.querySelector('#tyWorldViewport').getBoundingClientRect();
+        return a.x >= -1 && Math.abs(a.right - b.right) <= 1 &&
             getComputedStyle(document.querySelector('#tySideRail')).flexDirection === 'column';
     }""")
 

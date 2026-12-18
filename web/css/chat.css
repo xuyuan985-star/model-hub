@@ -1086,3 +1086,11 @@ body.ch-open #page { overflow: hidden; }
   }
   .ch-typing i, .ch-stop-sq { animation: none !important; }
 }
+
+.ch #chAliasRow[hidden],.ch .ch-input [hidden],.ch #chExtras[hidden] { display:none!important; }
+.ch-input [aria-expanded="true"] svg { transform:rotate(45deg); }
+#chExtras,.ch-camera>div { display:flex; gap:8px; padding:10px 0; }
+#chExtras button,.ch-camera button { flex:1; min-height:46px; background:var(--surface-2); color:var(--ink); border-radius:14px; }
+.ch-camera { position:absolute; inset:0; z-index:50; display:flex; flex-direction:column; background:#101216; padding:env(safe-area-inset-top) 14px calc(10px + env(safe-area-inset-bottom)); }
+.ch-camera video { flex:1; width:100%; min-height:0; object-fit:contain; }
+.ch-camera img { width:32px; height:32px; margin-right:6px; object-fit:cover; vertical-align:middle; }

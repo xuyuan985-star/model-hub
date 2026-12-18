@@ -126,13 +126,16 @@
     function doInstall(entry, btn) {
       var before = status(entry).k; // 安装前记录：'none' | 'update' | 'ok'，安装后再算就不对了
       if (btn) { btn.disabled = true; btn.textContent = w.Workshop.local(entry) ? '安装中…' : '下载中…'; }
-      w.Workshop.install(entry).then(function (r) {
+      Promise.resolve().then(function(){return w.Workshop.install(entry);}).then(function (r) {
         if (!r.ok) { toast(r.error); render(); return; }
         var isUpdate = before === 'update';
         // 更新保留开关，Mods.install 已重新应用当前配色。
         if (!isUpdate) setActive(r.mod, true);
         toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
         render();
+      }).catch(function () {
+        toast('安装未完成，请检查插件来源和本机存储后重试');
+        if (btn && btn.isConnected) render();
       });
     }
     /** 社区插件的安装：走 community.js 的下载与校验。 */
@@ -141,12 +144,15 @@
       if (!cm) { toast('社区模块还没接上'); return; }
       var before = status(entry).k;
       if (btn) { btn.disabled = true; btn.textContent = '下载中…'; }
-      cm.install(entry).then(function (r) {
+      Promise.resolve().then(function(){return cm.install(entry);}).then(function (r) {
         if (!r.ok) { toast(r.error); render(); return; }
         var isUpdate = before === 'update';
         if (!isUpdate) setActive(r.mod, true);
         toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
         render();
+      }).catch(function () {
+        toast('安装未完成，请检查插件来源和本机存储后重试');
+        if (btn && btn.isConnected) render();
       });
     }
 
@@ -454,18 +460,23 @@
         if(key==='enable')warn+='启用后可在本机运行插件代码，请确认来源可信。';
         if(key==='local')warn+='将重启本机插件服务。';
         if(key==='remove')warn+='将从本机移除此插件。';
-        if((warn||key==='stop')&&!w.confirm(titles[key]+(item?'「'+item.title+'」':'')+'？\n'+warn))return;
-        var signal=page.querySelector('.ws-state');
-        signal.textContent='正在处理，请稍候…';b.disabled=true;
-        var interval=setInterval(function(){if(signal.isConnected)signal.textContent=api.state().phase||'正在处理插件…';},800);
-        try{
-          await api.manage(key,name);
-          if(key==='install'||key==='local')st.workFilter='installed';
-          toast(key==='install'?'已安装，启用后才会运行':'插件状态已更新');
-        }catch(err){toast(err.message);}
-        finally{
-          clearInterval(interval);
-          if(page.querySelector('.ws-main')&&st.scope==='work')render();
+        if(warn||key==='stop'){
+          confirmSheet(titles[key]+(item?'「'+item.title+'」':'')+'？ '+warn,titles[key],runAction);
+        }else await runAction();
+        async function runAction(){
+          if(!b.isConnected || b.disabled || st.scope!=='work')return;
+          var signal=page.querySelector('.ws-state');
+          signal.textContent='正在处理，请稍候…';b.disabled=true;
+          var interval=setInterval(function(){if(signal.isConnected)signal.textContent=api.state().phase||'正在处理插件…';},800);
+          try{
+            await api.manage(key,name);
+            if(key==='install'||key==='local')st.workFilter='installed';
+            toast(key==='install'?'已安装，启用后才会运行':'插件状态已更新');
+          }catch(err){toast(err && err.message || '操作失败，请检查本机服务后重试');}
+          finally{
+            clearInterval(interval);
+            if(page.querySelector('.ws-main')&&st.scope==='work')render();
+          }
         }
       };
     }
@@ -508,9 +519,9 @@
           return;
         }
         var dl = e.target.closest('[data-dl]');
-        if (dl) { var en = findEntry(dl.getAttribute('data-dl')); if (en) doInstall(en, dl); return; }
+        if (dl) { var en = findEntry(dl.getAttribute('data-dl')); if (en) doInstall(en, dl); else toast('插件列表已变化，请刷新'); return; }
         var cdl = e.target.closest('[data-cdl]');
-        if (cdl) { var ce = findCm(cdl.getAttribute('data-cdl')); if (ce) doInstallCm(ce, cdl); return; }
+        if (cdl) { var ce = findCm(cdl.getAttribute('data-cdl')); if (ce) doInstallCm(ce, cdl); else toast('插件列表已变化，请刷新'); return; }
         if (e.target.closest('#wsRef')) {
           toast('正在刷新…');
           w.Workshop.refresh().then(function () { toast('列表已更新'); render(); }, function (err) { toast('刷新失败：' + (err.message || err)); render(); });

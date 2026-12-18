@@ -238,7 +238,7 @@
     sound(match.result.team?'winner':'loss');
     $('.bf-pause').disabled=true;
     var box=$('.bf-result');box.hidden=false;box.scrollTop=0;
-    if(!replay && w.Game && w.Game.recordBrawl){
+    if(!cfg.exhibition && !replay && w.Game && w.Game.recordBrawl){
       var boss=cfg.modes[mode].boss;
       w.Game.recordBrawl(mode, match.all.map(function(a){return a.pick;}),
         !!series && series.round===3, boss!=null && !!match.result.team && match.result.team!==match.all[boss].team);
@@ -338,7 +338,7 @@
       return fill && id!=null?id:bag.splice(Math.floor(Math.random()*bag.length),1)[0];
     });
     if(!fill && draft.every(function(id,i){return id===previous[i];}))draft.push(draft.shift());
-    if(rolls===3 && w.GamePacks.naiwa && cfg.naiwa && !cfg.fighters.includes(cfg.naiwa)){
+    if(!cfg.exhibition && rolls===3 && w.GamePacks.naiwa && cfg.naiwa && !cfg.fighters.includes(cfg.naiwa)){
       if(w.Game.discoverBrawlNaiwa())draft[0]=addNaiwa();
       else w.Native.toast('未能保存隐藏选手，重新随机组队可再试');
       rolls=0;
@@ -520,6 +520,12 @@
   function open(){
     if(root)return;
     cfg=w.Core.store.asset('web/seed/brawl.json');
+    // Optional local exhibition roster. Keep shared fighter ids and normal records intact.
+    if(cfg && cfg.exhibition){
+      var demo=cfg.exhibition;
+      cfg=Object.assign({},cfg,{skills:Object.assign({},cfg.skills,demo.skills),
+        fighters:cfg.fighters.map(function(f,i){return demo.replacements[i]||f;})});
+    }
     if(!cfg||!Engine||!actions||!cfg.fighters.every(function(f){return !!w.PX_MODELS[f.model];})){
       if(w.GameSound)w.GameSound.sfx('mistake');
       w.Native.toast('暂时无法载入参赛角色');return;

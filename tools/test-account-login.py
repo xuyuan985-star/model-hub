@@ -451,16 +451,22 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     if out: page.screenshot(path=out/'signed-in.png')
     check_presence(browser,page,client,vault,out,timed,dict(account=who,password=password))
     assert client('restart')['account']==who
+    page.tap('.rg-code-toggle')
     assert page.is_visible('[data-redeem]')
     assert '未绑定' in page.evaluate('AccountRoutes.news().then(x=>x.error)')
     invite=vault.issue()
-    page.fill('#rg-code',invite)
+    page.focus('#rg-code')
+    page.keyboard.insert_text(invite+'\n'+invite)
+    page.tap('[data-redeem] button')
+    assert '35 位' in page.inner_text('.rg-access') and not page.evaluate("ops.includes('redeem')")
+    page.fill('#rg-code','')
+    page.keyboard.insert_text(' '+invite+'\u200b')
     page.tap('[data-redeem] button')
     page.wait_for_selector('[data-redeem]',state='hidden')
-    assert '等待' in page.inner_text('.rg-access') and not page.input_value('#rg-code')
+    assert '邀请码已绑定' in page.inner_text('.rg-access') and not page.input_value('#rg-code')
     assert '管理员还未配置' in page.evaluate('AccountRoutes.news().then(x=>x.error)')
     page.tap('[data-rg-back]')
-    assert page.inner_text('#mineAccount')=='我的账号'
+    assert '个人资料' in page.inner_text('#mineAccount')
     page.tap('#mineAccount')
     page.wait_for_selector('.rg-profile:visible')
     assert not page.locator('[data-online]').count()
@@ -486,18 +492,29 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     page.wait_for_selector('.rg-login input[name=account]:enabled')
     with upstream(vault,tls) as (calls,secret,url):
         page.tap('[data-card-op=signUp]')
-        for field,value in dict(account='second77',nickname='绑定测试',password=secrets.token_urlsafe(20),invite=vault.issue()).items():
+        for field,value in dict(account='second77',nickname='绑定测试',password=secrets.token_urlsafe(20)).items():
             page.fill('.registration-page [name='+field+']',value)
         page.check('[name=terms]')
+        second_invite=vault.issue()
+        before_register=page.evaluate("ops.filter(x=>x==='register').length")
+        for malformed in (second_invite[:-1],second_invite+'\n'+second_invite):
+            page.fill('#rg-invite','')
+            page.keyboard.insert_text(malformed)
+            page.tap('[data-register]')
+            assert '35 位' in page.inner_text('#rg-err-invite')
+            assert page.evaluate("ops.filter(x=>x==='register').length")==before_register
+        page.fill('#rg-invite','')
+        page.keyboard.insert_text(' \u200bld-'+second_invite[3:].upper()+' ')
         page.tap('[data-register]')
         page.wait_for_selector('.rg-profile:visible')
+        print('PASS pasted invites preserved on signup and binding, incomplete and multiple codes rejected locally')
         assert not page.locator('[data-online],[data-withdraw-all]').count()
         for _ in range(100):
             if len(vault.pulses) == pulses+1: break
             page.wait_for_timeout(50)
         assert len(vault.pulses) == pulses+1 and vault.users()['online'] == 1
         print('PASS prior withdrawal sticks after login, new account automatically counted, no account mixing')
-        assert '已锁定' in page.inner_text('.rg-access') and not page.is_visible('[data-redeem]')
+        assert not page.is_visible('.rg-access') and not page.is_visible('[data-redeem]')
         if out:page.screenshot(path=out/'registered-bound.png')
         info=client('restart')
         assert info['access']['models']=={'text':'sample/locked-1'}

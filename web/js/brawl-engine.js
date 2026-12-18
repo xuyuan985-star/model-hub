@@ -77,6 +77,14 @@
         skill:skill||'',absorbed:absorb,broken:absorb>0&&!b.shield,stun:effect.stun?b.stun-match.time:0,
         push:force,damage:loss
       });
+      // Optional one-shot reversal for guest fighters. All state belongs to this match.
+      var comeback=b.spec.comeback;
+      if(b.hp && comeback && !b.reversed && b.hp<=b.max*comeback.threshold){
+        b.reversed=true;
+        b.hp=Math.min(b.max,b.hp+comeback.heal);
+        b.skills[0].next=match.time;
+        emit('buff',b,b,comeback.line,b.name+'：'+comeback.line,{effect:'heal'});
+      }
       if(b.hp && b.hp<=b.max/2 && b.spec.trait==='guard' && !b.guarded){
         b.guarded=true;b.shield+=85;
         emit('buff',b,b,'护盾 +85',b.name+' 触发护盾',{effect:'guard'});

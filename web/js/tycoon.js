@@ -1166,6 +1166,23 @@
         var shock = (Math.random() - 0.5) * 2 * sd.vol + bias * 0.34 + rev;
         mst.price = Number(Math.max(sd.base * 0.35, Math.min(sd.base * 2.8, mst.price * (1 + shock))).toFixed(1));
         mst.history.push(mst.price);
+        // One pending order per fictional listing. No funds are locked.
+        var order=mst.order;
+        if (order && (order.sell ? mst.price>=order.limit : mst.price<=order.limit)) {
+          delete mst.order;
+          var qty=order.qty, amount=qty*mst.price;
+          var ok=Number.isSafeInteger(qty) && qty>0 && (order.sell ? mst.shares>=qty : S.gold>=amount);
+          if (ok && order.sell) {
+            mst.shares-=qty; S.gold+=amount;
+            if (!mst.shares) {mst.avgCost=0; mst.divTicks=0;}
+          } else if (ok) {
+            if (!mst.shares) mst.boughtAt=now;
+            mst.avgCost=(mst.avgCost*mst.shares+amount)/(mst.shares+qty);
+            mst.shares+=qty; S.gold-=amount;
+          }
+          mst.receipt=ok ? (order.sell?'卖出':'买入')+qty+' 股 · 成交价 '+mst.price : '余额或持仓不足，委托已撤销';
+          save();
+        }
         if (mst.history.length > 26) mst.history.shift();
 
         if (mst.shares > 0 && mst.price >= mst.avgCost * (1 + th * 0.7)) {
@@ -1315,7 +1332,6 @@
     layer.id = 'tycoonLayer';
     layer.hidden = true;
     layer.innerHTML =
-      '<header class="ty-nav"><button data-ty="close" aria-label="返回游戏">‹ <span>游戏</span></button><b>星樱商业街</b><button data-ty="rewards"><span>奖励</span></button></header>' +
       '<div class="ty-world-viewport" id="tyWorldViewport">' +
         '<canvas id="tyStreetCanvas" width="740" height="720"></canvas>' +
       '</div>' +
@@ -1518,9 +1534,8 @@
     var shops = D.SHOPS.filter(function (sh) { return sh.district === S.currentDistrict; });
     var i = shops.findIndex(function (sh) { return sh.id === id; });
     if (i >= 0 && !fitAllMode) {
-      // 右侧快捷键的留白也算进 scrollWidth，店铺坐标只按街景本身换算。
       var streetWidth = doc.getElementById('tyStreetCanvas').clientWidth;
-      var visibleWidth = vp.clientWidth - parseFloat(w.getComputedStyle(vp).paddingRight);
+      var visibleWidth = vp.clientWidth;
       vp.scrollLeft = stage.centerOf(S.currentDistrict, i) * streetWidth - visibleWidth / 2;
     }
   }
@@ -1543,11 +1558,6 @@
       if (name === 'buy-prod') {
         var product = sh.products.find(function (p) { return p.id === b.dataset.p; });
         b.disabled = st.level < product.lv || S.gold < product.cost;
-      }
-      if (name === 'hawk-shop') {
-        var left = Math.ceil(((S.hawkCd[sh.id] || 0) - now) / 1000);
-        b.disabled = left > 0;
-        b.textContent = b.disabled ? '冷却 ' + left + ' 秒' : '店前揽客';
       }
       if ((name === 'recook-prod' || name === 'chef-rush') && b.disabled) {
         var seconds = Math.ceil((S.chefCd[sh.id] - now) / 1000);
@@ -1645,7 +1655,7 @@
     }
 
     var qReady = D.QUESTS.filter(function (q) { return !S.claimedQuests[q.id] && questProg(q) >= q.need; }).length;
-    var railHtml = '';
+    var railHtml = '<button class="ty-rail-btn" data-ty="close" aria-label="返回游戏"><i>‹</i><span>返回</span></button>';
     if (S.currentDistrict === 'lantern') {
       railHtml += '<button type="button" class="ty-rail-btn" data-ty="lm-enter-play" id="p2Entry" aria-label="夜巡奇谭">' +
         '<i aria-hidden="true" class="night-sprite night-7"></i><span>夜巡</span><em id="p2Dot" class="p2-dot" hidden></em></button>';
@@ -1659,6 +1669,7 @@
     }
     railHtml += '<button class="ty-rail-btn" data-ty-drawer="quests"><i>📋</i><span>委托</span>' + (qReady ? '<em class="ty-dot" id="tyDotQu">' + qReady + '</em>' : '<em class="ty-dot" id="tyDotQu" hidden></em>') + '</button>';
     railHtml += '<button class="ty-rail-btn" data-ty="goto-gacha"><i>🎴</i><span>抽卡台</span></button>';
+    railHtml += '<button class="ty-rail-btn" data-ty="rewards" aria-label="卡包奖励"><i>🎁</i><span>奖励</span></button>';
     var districtChanged = railBox.dataset.district !== S.currentDistrict;
     if (districtChanged || railBox._layout !== railHtml) {
       railBox.innerHTML = railHtml;
@@ -1702,11 +1713,38 @@
     }
   }
 
+  function hawkShop(hId, hPos) {
+    if (!S.shops[hId] || !S.shops[hId].owned) return;
+    var hNow = Date.now();
+    S.hawkCd = S.hawkCd || {};
+    var hLeft = Math.ceil(((S.hawkCd[hId] || 0) - hNow) / 1000);
+    if (hLeft > 0) { toast('📣 揽客准备中，还剩 ' + hLeft + ' 秒'); return; }
+    S.hawkCd[hId] = hNow + 12000;
+    var summoned = stage.summonCustomers ? stage.summonCustomers(3) : 0;
+    var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
+    var hGain = Math.max(3, Math.round(Math.max(2, getBaseGps()) * 1.25 * tipRelic));
+    S.gold += hGain;
+    var fevOnH = addFever(7);
+    if (stage.triggerShopFx) stage.triggerShopFx(hId, 'hawk');
+    playSfx('claim', 2);
+    flyResource('gold', hPos.x, hPos.y, 4);
+    flyResource('fever', hPos.x, hPos.y, 2);
+    spawnFloatText(hPos.x, hPos.y - 16, '+' + fmt(hGain) + '🪙', 'gold');
+    bumpFestProgress(hNow);
+    toast('📣 元气揽客成功！+' + fmt(hGain) + '🪙' + (summoned ? ' · 街上迎来 ' + summoned + ' 位心愿顾客！' : ''), 1);
+    if (fevOnH) { playChord(3); showBanner('🔥 FEVER 狂欢时刻开启！', '全街营收 +85% · 顾客涌入街区！', 'pink'); }
+    save(); renderHeader(); renderBody();
+  }
+
   function onCanvasTap(e) {
     if (didDragPan) return;
     var now = Date.now();
     var hit = stage.hitInteractive ? stage.hitInteractive(e.clientX, e.clientY, S.currentDistrict) : stage.hitShop(e.clientX, e.clientY, S.currentDistrict);
     if (!hit) return;
+    if (hit.type === 'hawk') {
+      hawkShop(hit.shop.id, {x:e.clientX, y:e.clientY});
+      return;
+    }
     var baseGps = Math.max(2, getBaseGps());
     var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
 
@@ -1790,7 +1828,6 @@
     var plan = getUpgradePlan(sh, cmap);
     var ul = S.unlockedDist[sh.district];
     var nextMs = D.MILESTONES.filter(function (ms) { return st.level < ms.lv; })[0];
-    var hawkLeft = Math.max(0, Math.ceil((((S.hawkCd && S.hawkCd[sh.id]) || 0) - now) / 1000));
     var chefLeft = Math.max(0, Math.ceil((((S.chefCd && S.chefCd[sh.id]) || 0) - now) / 1000));
 
     var h = '<div class="ty-sec-title ty-shop-title"><span>🏪 ' + esc(sh.name) + '</span>' +
@@ -1837,7 +1874,6 @@
       }
       h += '<div style="display:flex;gap:7px;">' +
         '<button class="ty-btn gold" style="flex:1.4;" data-ty="upg-shop" data-count="' + plan.count + '" data-sh="' + sh.id + '"' + (S.gold >= plan.cost ? '' : ' disabled') + '>⬆️ 升级 +' + plan.count + ' (' + fmt(plan.cost) + '金)</button>' +
-        '<button class="ty-btn pink" style="flex:1;" data-ty="hawk-shop" data-sh="' + sh.id + '"' + (hawkLeft > 0 ? ' disabled' : '') + '>' + (hawkLeft > 0 ? ('📣冷却 ' + hawkLeft + 's') : '📣 店前揽客') + '</button>' +
       '</div>';
       h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' + sh.products.map(function (p) {
         var done = st.prods.indexOf(p.id) >= 0;
@@ -1856,6 +1892,7 @@
       var ftueS = getFtueStep();
       var pulseAssign = ftueS && ftueS.id === 'assign_staff';
       var pulsedSlot = false;
+      h += '<button class="ty-btn sm cyan" data-ty="fill-staff" data-sh="' + sh.id + '">一键派遣</button>';
       h += '<div class="ty-slots">' + st.staffIds.map(function (ck, sIdx) {
         var cObj = ck ? cmap[ck] : null;
         if (!cObj) {
@@ -2205,6 +2242,12 @@
             '<span>' + esc(st.name.slice(0, 6)) + '</span><span style="color:' + (st.id === sdef.id ? '#fff' : (up ? '#059669' : '#e11d48')) + '">' + ms.price.toFixed(1) + (up ? '▲' : '▼') + '</span></button>';
         }).join('') + '</div>' +
         '<canvas id="tyStockCanvas" width="460" height="150"></canvas>' +
+        '<div class="ty-subbox sky">虚构标的 · 游戏金币　浮盈亏 '+(pnl>0?'+':'')+pnl.toFixed(1)+'<br>'+
+        (mst.order ? (mst.order.sell?'限价卖出 ≥ ':'限价买入 ≤ ')+mst.order.limit+' × '+mst.order.qty+' 股　<button class="ty-btn sm tonal" data-ty="order-stk" data-side="cancel">撤单</button>' :
+          (mst.receipt?esc(mst.receipt)+'<br>':'')+
+          '<button class="ty-btn sm tonal" data-ty="order-stk" data-side="buy">跌 3% 买三成</button> '+
+          '<button class="ty-btn sm tonal" data-ty="order-stk" data-side="sell"'+(mst.shares?'':' disabled')+'>涨 3% 卖一半</button>')+
+        '<br>委托不冻结资金，在线到价按行情成交，余额或持仓不足自动撤单。</div>' +
         '<div style="display:flex;justify-content:space-between;font-size:11.5px;">' +
           '<span>持仓：<b>' + fmt(mst.shares) + '股</b>' + (mst.shares > 0 ? ' (均价' + mst.avgCost.toFixed(1) + ')' : '') + '</span>' +
           '<span class="' + (pnl >= 0 ? 'ty-good' : 'ty-bad') + '">' +
@@ -3230,14 +3273,36 @@
     cookGame.raf = requestAnimationFrame(step);
   }
 
+  function byShopBonus(sh) {
+    return function (a, b) {
+      return calcCardShopEffect(b, sh).bonus - calcCardShopEffect(a, sh).bonus;
+    };
+  }
+
+  function fillStaff(shopId) {
+    var sh = D.SHOPS.find(function (item) { return item.id === shopId; });
+    var shop = S.shops[shopId];
+    if (!sh || !shop || !shop.owned) return;
+    if (shop.staffIds.every(Boolean)) { toast('本店岗位已满'); return; }
+    var idle = getOwnedCards().filter(function (card) { return !findCardAssignment(card.key); });
+    if (!idle.length) { toast('暂无空闲看板娘'); return; }
+    idle.sort(byShopBonus(sh));
+    var added = 0;
+    shop.staffIds.forEach(function (key, slot) {
+      if (!key && added < idle.length) shop.staffIds[slot] = idle[added++].key;
+    });
+    playSfx('claim', 1);
+    if (stage.triggerShopFx) stage.triggerShopFx(shopId, 'upgrade');
+    save(); renderHeader(); renderBody();
+    toast('已派遣 ' + added + ' 位看板娘到本店', 1);
+  }
+
   function htmlAssign(shopId, slotIdx) {
     var sh = D.SHOPS.filter(function (s) { return s.id === shopId; })[0];
     var cards = getOwnedCards();
     var curKey = S.shops[shopId].staffIds[slotIdx];
 
-    cards.sort(function (a, b) {
-      return calcCardShopEffect(b, sh).bonus - calcCardShopEffect(a, sh).bonus;
-    });
+    cards.sort(byShopBonus(sh));
 
     var h = '<div class="ty-sec-title"><span>👤 派遣看板娘 · ' + esc(sh.name) + '</span><button class="ty-btn sm" data-ty="m-close">✕</button></div>';
     if (curKey) {
@@ -3609,29 +3674,6 @@
     // 需求 ⑩：祭典改成压在当前页面之上的一层子页（原来是 activeDrawer=null 直接切回主街）
     if (act === 'fest-modal') { openFestModal(); return; }
     if (act === 'sec-modal') { openDrawer('sec'); return; }
-    if (act === 'hawk-shop') {
-      var hId = b.getAttribute('data-sh'), hNow = Date.now();
-      S.hawkCd = S.hawkCd || {};
-      var hLeft = Math.ceil(((S.hawkCd[hId] || 0) - hNow) / 1000);
-      if (hLeft > 0) { toast('📣 揽客准备中，还剩 ' + hLeft + ' 秒'); return; }
-      S.hawkCd[hId] = hNow + 12000;
-      var summoned = stage.summonCustomers ? stage.summonCustomers(3) : 0;
-      var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
-      var hGain = Math.max(3, Math.round(Math.max(2, getBaseGps()) * 1.25 * tipRelic));
-      S.gold += hGain;
-      var fevOnH = addFever(7);
-      var hPos = btnCenter(b);
-      if (stage.triggerShopFx) stage.triggerShopFx(hId, 'hawk');
-      playSfx('claim', 2);
-      flyResource('gold', hPos.x, hPos.y, 4);
-      flyResource('fever', hPos.x, hPos.y, 2);
-      spawnFloatText(hPos.x, hPos.y - 16, '+' + fmt(hGain) + '🪙', 'gold');
-      bumpFestProgress(hNow);
-      toast('📣 元气揽客成功！+' + fmt(hGain) + '🪙' + (summoned ? ' · 街上迎来 ' + summoned + ' 位心愿顾客！' : ''), 1);
-      if (fevOnH) { playChord(3); showBanner('🔥 FEVER 狂欢时刻开启！', '全街营收 +85% · 顾客涌入街区！', 'pink'); }
-      save(); renderHeader(); renderBody();
-      return;
-    }
     // 需求 ⑩：抽卡台改成层内子页（原来是 close() 关掉整层再跳 tab，上下文全丢）
     if (act === 'goto-gacha') { showModal(htmlGachaPage(), 'gacha'); return; }
 
@@ -4286,6 +4328,7 @@
       }, 740);
       return;
     }
+    if (act === 'fill-staff') { fillStaff(b.getAttribute('data-sh')); return; }
     if (act === 'assign-modal') { openAssignModal(b.getAttribute('data-sh'), Number(b.getAttribute('data-sl'))); return; }
     if (act === 'do-assign') {
       var ash = b.getAttribute('data-sh'), asl = Number(b.getAttribute('data-sl')), ak = b.getAttribute('data-k');
@@ -4400,6 +4443,19 @@
 
     // 股票与创投路演
     if (act === 'sel-stk') { S.selStock = b.getAttribute('data-id'); playSfx('tick', 1); renderBody(); return; }
+    if (act === 'order-stk') {
+      var book=S.stocks[S.selStock], side=b.dataset.side;
+      if (side==='cancel') { delete book.order; book.receipt='已撤单'; }
+      else {
+        if (book.order) return;
+        var sell=side==='sell', limit=Number((book.price*(sell?1.03:.97)).toFixed(1));
+        var qty=sell ? Math.ceil(book.shares/2) : Math.floor(S.gold*.3/limit);
+        if (!(limit>0 && qty>0)) {toast(sell?'暂无持仓':'委托金额不足');return;}
+        book.order={sell:sell,limit:limit,qty:qty};
+        book.receipt='';
+      }
+      save(); renderBody(); return;
+    }
     if (act === 'buy-stk') {
       var ratio = Number(b.getAttribute('data-r')), ms = S.stocks[S.selStock];
       var spend = Math.floor(S.gold * ratio), buyN = Math.floor(spend / ms.price);
@@ -4424,6 +4480,7 @@
         dGain = pp >= 0.25 ? randInt(12, 19) : pp >= 0.14 ? randInt(6, 11) : randInt(3, 6);
       }
       S.gold += rev; S.diamonds += dGain;
+      if(ms2.order && ms2.order.sell){delete ms2.order;ms2.receipt='已平仓，卖单已撤销';}
       ms2.shares = 0; ms2.avgCost = 0; ms2.divTicks = 0;
       var ltxt = '平仓 ' + (pp >= 0 ? '+' : '') + (pp * 100).toFixed(1) + '%' + (dGain > 0 ? ' → 斩获 +' + dGain + ' 💎!' : ' (未达止盈钻线)');
       S.investLog.unshift(ltxt);

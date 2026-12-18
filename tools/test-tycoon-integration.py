@@ -124,8 +124,8 @@ def city(browser, size, theme, reduced):
         h.water()
         h.hittable('#p2Entry', 1, 44)
         h.tap('[data-ty=toggle-zoom]')
-        assert h.js("""document.querySelector('#tyStreetCanvas').getBoundingClientRect().right <=
-            document.querySelector('#tySideRail button').getBoundingClientRect().left + 1""")
+        assert h.js("""document.querySelector('#tyStreetCanvas').getBoundingClientRect().right >=
+            document.querySelector('#tyWorldViewport').getBoundingClientRect().right - 1""")
         h.shot('02-water')
         for x, y, button in [(383, 205, 'lm-shrine-pick'), (126, 426, 'lm-alch-add'), (579, 453, 'lm-enter-play')]:
             h.building(x, y, f'[data-ty={button}]')

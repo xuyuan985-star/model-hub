@@ -513,17 +513,14 @@
     }
 
     function viewMine() {
-      var model = w.Chat && w.Chat.state();
-      var current = model && model.hasKey && model.model;
       function action(id, icon, label) {
         return '<button class="un-row mine-action" id="' + id + '">' + w.LingdaIcon(icon) +
           '<span>' + label + '</span>' + w.LingdaIcon('arrow') + '</button>';
       }
       page.innerHTML = '<div class="sp sp-page ld-mine' + navCls('mine') + '">' +
-        '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
-        '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
-        '</small></span></button>' +
-        '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : w.RegistrationPage.label()) + '</button></section>' +
+        '<button type="button" id="mineAccount" class="mine-head">' + w.RegistrationPage.avatar() +
+        '<span class="mine-identity"><span><b>' + (w.CardBackup ? '账号与隐私' : '游客') + '</b><small></small></span></span>' +
+        '<em class="mine-account-label">' + (w.CardBackup ? '' : w.RegistrationPage.label()) + '</em>' + w.LingdaIcon('arrow') + '</button>' +
         '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
         action('minePet','pet','桌宠') +
@@ -532,7 +529,8 @@
         action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
         '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
       if (w.RewardCenter) w.RewardCenter.profile();
-      $('#mineChat').onclick = function () { w.Chat.open(); };
+
+      if (!w.CardBackup) w.RegistrationPage.showIdentity($('.mine-identity'));
       $('#mineAccount').onclick = function () {
         if (w.CardBackup) w.CardBackup.open(null);
         else w.RegistrationPage.showAccount();

@@ -120,7 +120,7 @@
     if(count)btn.dataset.ready=String(count);
     else delete btn.dataset.ready;
   }
-  function cover(g){return g.cover||'assets/covers/'+g.id+'.webp';}
+  function cover(g){return '<span class="rc-cover lib-'+g.id+'" aria-hidden="true">'+w.GameLibrary.coverArt(g.id)+'</span>';}
   function profile(){
     var btn=d.getElementById('mineRewards');
     if(!btn)return;
@@ -142,7 +142,7 @@
     return hero(s)+wallet+'<div class="rc-line"><b>按游戏查看</b><small>'+(s.ready?s.ready+' 枚待领取':'玩游戏解锁徽章和称号')+'</small></div>'+
       s.books.map(function(b){
         var g=b.game;
-        return '<section class="rc-entry"><button data-app-game="'+g.id+'"><img alt="" src="'+cover(g)+'">'+
+        return '<section class="rc-entry"><button data-app-game="'+g.id+'">'+cover(g)+
           '<span><b>'+g.name+'</b><small>已达成 '+b.done+' / '+b.rows.length+(b.ready?'　<em>'+b.ready+' 可领</em>':'')+'</small></span>'+
           '<i>›</i></button><button data-achg="'+g.id+'" aria-label="'+g.name+'游戏奖励">游戏奖励</button></section>';
       }).join('');
@@ -150,7 +150,7 @@
   function appDetail(g){
     var b=book(g),tabs={all:'全部',ready:'可领取',pending:'进行中',claimed:'已领取'};
     var rows=b.rows.filter(function(r){return current.filter==='all'||current.filter===r.status;});
-    return '<section class="rc-scene" style="background-image:linear-gradient(90deg,#101a34 2%,#11192b88 66%,transparent),url('+cover(g)+')">'+
+    return '<section class="rc-scene">'+cover(g)+
       '<small>徽章与称号　·　'+b.xp+' XP</small><strong>'+g.name+'</strong><p>已达成 '+b.done+' / '+b.rows.length+'　已领取 '+b.owned+'</p></section>'+
       '<button class="rc-jump" data-achg="'+g.id+'">查看本游戏的卡包奖励 <span>›</span></button>'+
       '<div class="rc-line"><b>成就徽章</b><button class="rc-take" data-app-take="'+g.id+'" '+(b.ready?'':'disabled')+'>一键领取'+(b.ready?' · '+b.ready:'')+'</button></div>'+

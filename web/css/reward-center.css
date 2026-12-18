@@ -29,7 +29,12 @@ dialog.rc-dialog{--muted:#b4c2de;--gold:#fbe1a6;position:fixed;inset:0;width:100
 .rc-entry,.rc-list{border-radius:16px;border:1px solid #ffffff12;background:#ffffff09;margin-bottom:10px}
 .rc-entry{padding:10px;gap:6px}
 .rc-entry button:first-child{flex:1;min-width:0}
-.rc-entry img{width:56px;height:65px;border-radius:9px;object-fit:cover;object-position:50% 25%}
+.rc-entry .rc-cover{position:relative;flex:none;width:56px;height:65px;border-radius:9px}
+.rc-cover .lib-art{opacity:1;transform:none;box-shadow:none}
+.rc-cover img{width:100%;height:100%;object-fit:cover;object-position:50% 25%}
+.rc-cover.lib-fish .lib-art:before{display:none}
+.rc-scene .rc-cover{position:absolute;inset:0;z-index:-2}
+.rc-scene:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#101a34 2%,#11192b99 65%,transparent)}
 .rc-entry b,.rc-row b,#mineRewards b{font-size:16px}
 .rc-entry small,#mineRewards small{margin-top:4px}
 .rc-entry i{margin-left:auto;color:var(--muted);font:21px var(--sans)}
@@ -68,9 +73,8 @@ dialog.rc-dialog{--muted:#b4c2de;--gold:#fbe1a6;position:fixed;inset:0;width:100
 .gp-supply small{color:#e1e9ff}
 .gp-supply .btn{color:#382364;background:#f3eafa}
 .gp-supply .btn:disabled{opacity:.55}
-#tycoonLayer .ty-nav button[data-ty=rewards]{left:auto;right:0}
 @media(max-width:355px){
- .rc-scroll{padding-inline:10px}.rc-entry,.rc-row,#mineRewards{gap:7px}.rc-entry img{width:44px;height:57px}
+ .rc-scroll{padding-inline:10px}.rc-entry,.rc-row,#mineRewards{gap:7px}.rc-entry .rc-cover{width:44px;height:57px}
  .rc-entry button:first-child{gap:7px}.rc-entry button+button{padding-left:8px}.rc-entry small{font-size:11px}
  .rc-hero .rc-medal{width:76px;height:86px}.rc-hero{padding:16px}.rc-hero p{font-size:12px}
  .rc-list{padding-inline:9px}.rc-row .rc-medal{width:42px;height:48px}.rc-row b{font-size:14px}

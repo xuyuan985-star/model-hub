@@ -29,27 +29,22 @@
   if(!art.fish)games.pop();
   var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','寻找伪鱼'];
   var themes=['#374a82','#873d39','#692e75','#135753','#155147'];
-  function labelSound(){
-    var button=document.querySelector('.lib-hall [data-lib-sound]');
-    if(!button)return;
-    var on=!!(w.GameSound&&w.GameSound.isEnabled());
-    button.setAttribute('aria-pressed',String(on));
-    button.innerHTML=w.LingdaIcon('speak')+(on?'有声':'静音');
+  function coverArt(id,title){
+    var src=id==='fish'?'assets/fish/roles/deepseek.jpg':'assets/covers/hall/'+id+'.webp';
+    var cards='';
+    if(id==='duel'&&art.duel){
+      src='assets/duel/harbor.png';
+      cards='<i></i><i></i><i></i>';
+    }
+    return '<span class="lib-art"><img alt="" draggable="false" src="'+src+'">'+cards+(title?'<b>'+title+'</b>':'')+'</span>';
   }
-  w.addEventListener('game-sound-change',labelSound);
   function show(page, launch){
     if(page.querySelector('.lib-hall'))return;
     page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span><em></em>'+
-      '<button type="button" aria-label="游戏音效" data-lib-sound></button></header>'+
+      '</header>'+
       '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g,i){
-        var src=g[0]==='fish'?'assets/fish/roles/deepseek.jpg':'assets/covers/hall/'+g[0]+'.webp';
-        var cards='';
-        if(g[0]==='duel'&&art.duel){
-          src='assets/duel/harbor.png';
-          cards='<i></i><i></i><i></i>';
-        }
         return '<button type="button" data-launch="'+g[0]+'" '+g[4]+' class="lib-cover lib-'+g[0]+'" aria-label="进入'+g[1]+'">'+
-          '<span class="lib-art"><img alt="" draggable="false" src="'+src+'">'+cards+'<b>'+subtitles[i]+'</b></span></button>';
+          coverArt(g[0],subtitles[i])+'</button>';
       }).join('')+'</div><div class="lib-nav"><button aria-label="上一个游戏" data-move="-1">'+w.LingdaIcon('arrow')+'</button>'+
       '<div aria-live="polite"><strong></strong><small></small></div><button aria-label="下一个游戏" data-move="1">'+w.LingdaIcon('arrow')+'</button></div>'+
       '<div class="lib-dots" aria-hidden="true">'+games.map(function(){return '<i></i>';}).join('')+'</div>'+
@@ -57,7 +52,6 @@
       [['book','抽卡图鉴','game'],['ach','成就','rank'],['reward','抽卡补给','plugin']].map(function(p){
         return '<button data-launch="'+p[0]+'">'+w.LingdaIcon(p[2])+p[1]+'</button>';
       }).join('')+'</section></section>';
-    labelSound();
     if(w.RewardCenter)w.RewardCenter.sync();
     var box=page.firstElementChild, track=box.querySelector('.lib-track');
     var cards=Array.from(track.children), dots=box.querySelector('.lib-dots').children;
@@ -121,13 +115,6 @@
     };
     box.onclick=function(e){
       var b=e.target.closest('button');if(!b)return;
-      if(b.hasAttribute('data-lib-sound')){
-        if(w.GameSound){
-          w.GameSound.setEnabled(!w.GameSound.isEnabled());
-          if(w.GameSound.isEnabled())w.GameSound.sfx('confirm');
-        }
-        return;
-      }
       if(b.hasAttribute('data-move')){center(selected+Number(b.dataset.move));return;}
       var id=b.dataset.launch||games[selected][0];
       var i=games.findIndex(function(g){return g[0]===id;});
@@ -137,5 +124,5 @@
     };
     center(selected,true);
   }
-  w.GameLibrary={show:show,ids:games.map(function(g){return g[0];})};
+  w.GameLibrary={coverArt:coverArt,show:show,ids:games.map(function(g){return g[0];})};
 })(window);

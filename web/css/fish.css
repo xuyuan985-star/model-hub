@@ -291,7 +291,7 @@
 .fy-crop .fy-tint img{mix-blend-mode:normal;filter:sepia(.32) hue-rotate(145deg) saturate(2.7)}
 .fy-reference{z-index:1}
 .fy-reference:after{content:"图鉴";position:absolute;left:6px;top:6px;font-size:12px;letter-spacing:.14em;padding:3px 8px;background:#241508de;color:#ffebc3}
-.fy-flip{transform:scaleX(-1)}
+.fy-afterimage{transform:translateX(5%);opacity:.55;mix-blend-mode:screen;filter:grayscale(1) contrast(1.4);pointer-events:none}
 .fy-odd-shoes{clip-path:inset(35% 0 0 50%);filter:hue-rotate(110deg) saturate(1.15)}
 .fy-kind-4{background:url(../assets/fish/steps.png) center/cover}
 .fy-kind-4 .fy-plate{inset:2%;box-shadow:0 0 0 1px #e7aa6655}

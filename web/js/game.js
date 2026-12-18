@@ -583,8 +583,21 @@
     if (vendor) S.packs.v[vendor] -= 1; else S.packs[type] -= 1;
     return true;
   }
+  // Basic counts remain draw credits. Large sleeves only group existing credits.
+  function frontSize(type,vendor) {
+    if (vendor || type !== 'basic') return 1;
+    return S.packs.five && S.packs.basic >= 5 ? 5 : S.packs.three && S.packs.basic >= 3 ? 3 : 1;
+  }
+  function frontName(type,vendor) {
+    var n=frontSize(type,vendor);
+    return n>1 ? '技术大卡包 · '+n+' 张' : vendor ? vendor+' 卡包' : PACK_NAME[type];
+  }
   function grant(give) {
     if (!give) return;
+    if (Number.isInteger(give.basic) && give.basic >= 3 && Math.random() < .4) {
+      var sleeve = give.basic >= 5 && Math.random() < .5 ? 'five' : 'three';
+      S.packs[sleeve] = (S.packs[sleeve] || 0) + 1;
+    }
     ['basic', 'sr', 'ssr', 'ur'].forEach(function (k) { if (give[k]) S.packs[k] += give[k]; });
     if (give.v) Object.keys(give.v).forEach(function (v) { S.packs.v[v] = (S.packs.v[v] || 0) + give.v[v]; });
   }
@@ -612,6 +625,16 @@
       // 保底计数必须跟着抽包逐张推进：drawPack() 里的 pityFloor() 读的是「此刻」的 since，
       // 整批抽完再统一推进的话，批次内第 2..n 包看到的永远是批次开始时的值，连开时星辰保底整批失效。
       for (var c = 0; c < got.length; c++) { cards.push(got[c]); advancePity(got[c].rarity); }
+    }
+    if (!vendor && type==='basic') {
+      // Batch consumers may request only part of a sleeve. Unwrap once and
+      // leave its unused credits as singles, never award them again.
+      var spent=opened;
+      while (spent>0 && (S.packs.five || S.packs.three)) {
+        var key=S.packs.five?'five':'three';
+        spent-=key==='five'?5:3;
+        if (--S.packs[key]<=0) delete S.packs[key];
+      }
     }
     var now = new Date(), wk = weekKey(now), mk = monthKey(now), dk = dayKey(now);
     if (S.week.k !== wk) S.week = { k: wk, n: 0 };
@@ -801,7 +824,7 @@
   function claimTime() {
     if (S.timePending <= 0) return;
     var n = S.timePending;
-    S.timePending = 0; S.notified = 0; S.packs.basic += n; save();
+    S.timePending = 0; S.notified = 0; grant({basic:n}); save();
     toastFn('领取 ' + n + ' 个基础卡包');
     rerender();
   }
@@ -809,7 +832,7 @@
     var n = S.lvGift || 0;
     if (n <= 0) { toastFn('升级后会获得礼包，记得来领'); return; }
     var got = n * LV_GIFT_BASIC;
-    S.lvGift = 0; S.packs.basic += got; save();
+    S.lvGift = 0; grant({basic:got}); save();
     toastFn('领取升级礼包：基础卡包×' + got);
     rerender();
   }
@@ -2059,7 +2082,8 @@
 
   function doOpen(type, vendor, pack) {
     if (busy) { dropHolding(pack); return; }
-    var res = openPack(type, vendor);
+    var name = frontName(type,vendor);
+    var res = openPack(type, vendor, frontSize(type,vendor));
     if (!res) {
       // 没开成（卡池还没加载等）：封条复原，允许重撕
       if (pack) { pack.removeAttribute('data-done'); pack.classList.remove('torn'); resetTear(); applyTear(pack); }
@@ -2074,7 +2098,6 @@
     vib(15);
     tearSnd('tearStop');
     sfx('burst', packTier(type, vendor));
-    var name = vendor ? vendor + ' 卡包' : PACK_NAME[type];
     clearTimeout(openT);
     openT = setTimeout(function () { openT = 0; reveal(name, res); }, isReduced()?0:pack ? 498 : 60);
   }
@@ -2256,8 +2279,9 @@
     var cells = '';
     for (var i = 0; i < 10; i++) cells += '<i' + (i < S.cells ? ' class="on"' : '') + '></i>';
     var gift = S.lvGift || 0;
+    if (!cur.vendor && cur.type==='basic') cnt -= 4*(S.packs.five||0)+2*(S.packs.three||0);
     var pt = cur.vendor ? 'v' : cur.type;
-    var mainName = cur.vendor ? cur.vendor + ' 卡包' : PACK_NAME[cur.type];
+    var mainName = frontName(cur.type,cur.vendor);
     // 经验条上方的小字：还差几格升级 + 当前 x/10。满级（LV_MAX）时不再显示差值
     var need = 10 - S.cells;
     var xpTxt = S.level >= LV_MAX ? '已满级' : '还差 <b>' + need + '</b> 格升级';
@@ -2290,7 +2314,7 @@
             '<span>音效</span></button></div>' +
       '</div>' +
       '<div class="gp-stage foil-stage"><div class="gp-pack foil-pack t-' + pt + (cnt > 0 && ready ? '' : ' off') +
-        '" id="gpPack" data-tier="'+pt+'" data-vendor="'+esc(cur.vendor||'')+'" data-title="'+esc(mainName)+'" data-count="'+cnt+
+        '" id="gpPack" data-size="'+frontSize(cur.type,cur.vendor)+'" data-tier="'+pt+'" data-vendor="'+esc(cur.vendor||'')+'" data-title="'+esc(mainName)+'" data-count="'+cnt+
         '" aria-label="'+esc(mainName)+'，持有 '+cnt+' 包，横向滑动撕开，长按可连开">' +
         '<div class="foil-hull"><div class="foil-shell" id="gpPackIn">'+
           '<canvas class="foil-print"></canvas><i class="foil-shine"></i>'+
@@ -2303,7 +2327,7 @@
   // 卡包架子：拥有的卡包都在这里（基础包也在，方便切回），点一下切换主卡包，用完即从架子上消失；右侧是图鉴入口
   function shelfHtml() {
     var items = [];
-    if (S.packs.basic > 0) items.push({ key: 'basic', vendor: null, n: S.packs.basic });
+    if (S.packs.basic > 0) items.push({ key: 'basic', vendor: null, n: S.packs.basic-4*(S.packs.five||0)-2*(S.packs.three||0) });
     ['sr', 'ssr', 'ur'].forEach(function (t) { if (S.packs[t] > 0) items.push({ key: t, vendor: null, n: S.packs[t] }); });
     Object.keys(S.packs.v).forEach(function (v) { if (S.packs.v[v] > 0) items.push({ key: 'v', vendor: v, n: S.packs.v[v] }); });
     var inner = !items.length ? '<div class="gp-shelf-empty"><i></i><i></i><i></i></div>'
@@ -2391,7 +2415,7 @@
     var old = {ach:S.ach, got:S.got, packs:S.packs};
     S.ach = Object.assign({}, S.ach);
     S.got = Object.assign({}, S.got);
-    S.packs = w.Game.packCounts();
+    S.packs = Object.assign({}, S.packs, w.Game.packCounts());
     var count = 0, gained = {basic:0,sr:0,ssr:0,ur:0,v:{}};
     // 领取本身也可能达成「第一份奖励」并解锁白金，按本游戏重新计算至无可领项。
     do {
@@ -2565,6 +2589,8 @@
     if (o.naiwaPack !== undefined && (!isCount(o.naiwaPack) || o.naiwaPack % 7)) return false;
     if (!isObj(o.packs)) return false;
     if (!isObj(o.packs.v)) return false;
+    if (['three','five'].some(function(k){return o.packs[k]!==undefined && !isCount(o.packs[k]);}) ||
+        3*(o.packs.three||0)+5*(o.packs.five||0)>o.packs.basic) return false;
     var pk = ['basic', 'sr', 'ssr', 'ur'];
     for (i = 0; i < pk.length; i++) { if (!isCount(o.packs[pk[i]])) return false; }
     for (k in o.packs.v) {
@@ -2915,7 +2941,7 @@
       stopGest();
       clearShake(pk); pk.style.setProperty('--charge', '0');
       var left = packCount(cur.type, cur.vendor);
-      if (left >= 2) openBurst(pk, Math.min(10, left));
+      if (left >= 2 && frontSize(cur.type,cur.vendor)===1) openBurst(pk, Math.min(10, left));
       else openCurrent(pk);
       return;
     }
@@ -3352,12 +3378,12 @@
     var count = 0;
     if ((S.lvGift || 0) > 0) {
       var lg = S.lvGift * LV_GIFT_BASIC;
-      S.lvGift = 0; S.packs.basic += lg;
+      S.lvGift = 0; grant({basic:lg});
       addGive(gained, { basic: lg }); count++;
     }
     if ((S.timePending || 0) > 0) {
       var tp = S.timePending;
-      S.timePending = 0; S.notified = 0; S.packs.basic += tp;
+      S.timePending = 0; S.notified = 0; grant({basic:tp});
       addGive(gained, { basic: tp }); count++;
     }
     // 循环领取，自动把连续叠加解锁的下一档里程碑/等级奖励一并领完

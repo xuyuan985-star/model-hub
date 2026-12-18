@@ -466,6 +466,7 @@
       return y;
     }
 
+    var hawkTargets = [];
     function hitInteractive(clientX, clientY, distId) {
       if (!canvas) return null;
       var rect = canvas.getBoundingClientRect();
@@ -484,6 +485,10 @@
           spawnBurst(bx, by, wsh.col);
           return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
         }
+      }
+      for (i = hawkTargets.length - 1; i >= 0; i--) {
+        var target = hawkTargets[i];
+        if (target.shop.district === distId && Math.abs(cx - target.x) <= 29 && Math.abs(cy - target.y) <= 13) return target;
       }
       // 2. 第五街区「星海灯会水街」：命中手绘三大互动地标建筑！
       if (distId === 'lantern') {
@@ -745,8 +750,9 @@
       ctx.fillText('Lv.' + sst.level, r.x + r.w - 23, drawY + 18.5);
 
       var hawkCd = (getStateFn().hawkCd && getStateFn().hawkCd[sh.id]) ? Math.ceil((getStateFn().hawkCd[sh.id] - Date.now()) / 1000) : 0;
-      if (hawkCd <= 0) {
+      if (distUnlocked && hawkCd <= 0) {
         var hBob = Math.sin(nowSec * 5 + r.idx) * 1.8;
+        hawkTargets.push({type:'hawk', shop:sh, x:r.x + 28, y:drawY + 14.5 + hBob});
         roundBox(ctx, r.x + 2, drawY + 5 + hBob, 52, 19, 9.5, '#ff5c8d', '#fff', 1.5);
         ctx.fillStyle = '#fff';
         ctx.font = '700 10px ' + FONT_UI;
@@ -1655,6 +1661,7 @@
       } else {
         var distUnlocked = !!S.unlockedDist[S.currentDistrict];
         var curSlots = getSlots(S.currentDistrict);
+        hawkTargets.length = 0;
         var drawList = [];
         for (i = 0; i < curSlots.length && i < dShops.length; i++) {
           drawList.push({ type: 'shop', sh: dShops[i], slot: curSlots[i], y: curSlots[i].y + curSlots[i].h });

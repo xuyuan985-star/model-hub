@@ -93,14 +93,14 @@ def check(browser):
         assert content and '这个页面出错了' not in content, (selector, content[:160])
         print(selector, page.locator('#page .row').count())
 
-    for mode in ('price', 'cn', 'aa', 't2i', 't2v', 'scen', 'other'):
+    for mode in ('price', 'cn', 'aa', 't2i', 't2v', 'prov'):
         visit(f'.rk-tabs [data-rm="{mode}"]')
         if mode == 'price':
             for sub in ('cmp', 'plans', 'calc', 'prov'):
                 visit(f'[data-pm="{sub}"]')
         if mode in ('price', 'cn', 'aa', 't2i', 't2v'):
             assert page.locator('#page .row').count() > 0, mode
-    visit('[data-oth="prov"]')
+    assert not page.locator('[data-oth], [data-rm=scen], [data-rm=other]').count()
     assert page.locator('[data-pi]').count() > 0
     for tab in ('news', 'mine', 'game', 'rank'):
         visit(f'#tabs [data-tab="{tab}"]')
@@ -180,7 +180,7 @@ def check_public_account(browser, out=None):
             page.goto('https://app.test/web/index.html', wait_until='networkidle')
             page.tap('[data-tab=mine]')
             assert not page.evaluate('!!(window.CardBackup || window.CardSaveNative || window.AccountRoutes)')
-            assert page.is_visible('#mineAccount') and page.is_visible('#mineChat')
+            assert page.is_visible('#mineAccount') and page.is_visible('.mine-identity')
             assert page.locator('.mine-head').evaluate("""e=>e.scrollWidth<=e.clientWidth+1 &&
                 [...e.querySelectorAll('button')].every(b=>{
                     const r=b.getBoundingClientRect();
@@ -234,10 +234,10 @@ def check_public_account(browser, out=None):
             assert not page.locator('.registration-page').count()
             assert page.is_visible('#mineAccount')
             assert page.evaluate('accountRequests.length===0 && accountWrites.length===0'), page.evaluate('[accountWrites, accountRequests]')
-            page.tap('#mineChat')
+            page.tap('[data-tab=chat]')
             assert page.is_visible('.ch-top')
             assert not errors, errors
-            print('PASS account entry, disabled credentials, terms, back and AI Work shortcut', width, theme)
+            print('PASS account entry, disabled credentials, terms, back and AI Work tab', width, theme)
         finally:
             page.close()
 
@@ -2111,7 +2111,7 @@ def check_mobile_layout(browser):
                 assert pg.evaluate("""getComputedStyle(document.querySelector('.ld-news')).backgroundColor!=='rgba(0, 0, 0, 0)'""")
                 assert '**' not in pg.locator('.news-sum').first.inner_text()
             if selector == '[data-tab=mine]':
-                assert pg.is_visible('#mineChat') and pg.is_visible('#add')
+                assert pg.is_visible('.mine-identity') and pg.is_visible('#add')
         assert pg.is_visible('.wk-ranges') and pg.is_visible('#tabs [data-tab=chat].on')
         pg.evaluate('Chat.handleBack()')
         pg.click('.ch-top [data-chact=workspace]')
