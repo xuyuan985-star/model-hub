@@ -1461,9 +1461,13 @@
       detail = '点顾客气泡续接';
       progress = (S.comboUntil - now) / 5500;
       target = '';
-    } else if (S.activeFestival && S.activeFestival.endAt > now) {
-      title = '祭典已接待 ' + S.activeFestival.clicks + ' 次';
-      detail = '查看祭典'; target = 'fest';
+    } else if (S.activeFestival && S.activeFestival.endAt > now && (S.activeFestival.district || ((D.FESTIVALS || []).filter(function (f) { return f.id === S.activeFestival.id; })[0] || {}).district || 'sakura') === S.currentDistrict) {
+      var afDef = (D.FESTIVALS || []).filter(function (f) { return f.id === S.activeFestival.id; })[0];
+      var afGoal = (afDef && afDef.goalClicks) || 12;
+      title = '🎪 祭典接待 ' + S.activeFestival.clicks + '/' + afGoal;
+      detail = S.activeFestival.goalDone ? '评委金奖已达标 ›' : '点击顾客气泡 ›';
+      progress = Math.min(1, (S.activeFestival.clicks || 0) / afGoal);
+      target = 'fest';
     } else if (next) {
       title = (shops[0] === next ? '首店开业' : '扩张') + ' · ' + next.name;
       cost = next.buyCost;
@@ -1538,14 +1542,15 @@
     var ratio = (stage && stage.eventCenterOf) ? stage.eventCenterOf(S.currentDistrict) : 0.5;
     var evX = ratio * vp.scrollWidth;
     var viewL = vp.scrollLeft + 44, viewR = vp.scrollLeft + vp.clientWidth - 44;
+    var evTag = S.streetEvent.id === 'ev1' ? '演艺快闪' : S.streetEvent.id === 'ev2' ? '流量直播' : S.streetEvent.id === 'ev3' ? '萌宠奇遇' : '街头公演';
     if (evX < viewL) {
       ptr.hidden = false;
       ptr.className = 'ty-ev-pointer left';
-      ptr.textContent = '◀ ' + S.streetEvent.icon + ' 突发事件在左侧';
+      ptr.textContent = '‹ ' + S.streetEvent.icon + ' ' + evTag;
     } else if (evX > viewR) {
       ptr.hidden = false;
       ptr.className = 'ty-ev-pointer right';
-      ptr.textContent = S.streetEvent.icon + ' 突发事件在右侧 ▶';
+      ptr.textContent = S.streetEvent.icon + ' ' + evTag + ' ›';
     } else {
       ptr.hidden = true;
     }
@@ -1674,13 +1679,13 @@
     if (S.streetEvent) {
       var evDId = S.streetEvent.district || 'sakura';
       var evShort = evDId === S.currentDistrict ? '突发' : (evDId === 'akiba' ? '秋叶突发' : evDId === 'harajuku' ? '原宿突发' : evDId === 'skyline' ? '星穹突发' : '樱花突发');
-      railHtml += '<button class="ty-rail-btn event-pulse" data-ty="event-modal"><i>' + S.streetEvent.icon + '</i><span>' + evShort + '</span></button>';
+      railHtml += '<button class="ty-rail-btn event-chip" data-ty="event-modal"><i>' + S.streetEvent.icon + '</i><span>' + evShort + '</span><em class="ty-ev-dot"></em></button>';
     }
     if (ownedN >= 2 || fitAllMode) {
       railHtml += '<button class="ty-rail-btn" data-ty="toggle-zoom"><i>' + (fitAllMode ? '🔍' : '🗺️') + '</i><span>' + (fitAllMode ? '近景' : '全景') + '</span></button>';
     }
     if (ownedN >= 2 || fest) {
-      railHtml += '<button class="ty-rail-btn" data-ty="fest-modal"' + (fest ? ' style="border-color:#ec4899;color:#db2777;"' : '') + '><i>🎪</i><span>' + (fest ? Math.ceil((fest.endAt - now) / 1000) + 's' : '祭典') + '</span></button>';
+      railHtml += '<button class="ty-rail-btn' + (fest ? ' fest-live' : '') + '" data-ty="fest-modal"><i>🎪</i><span>' + (fest ? Math.ceil((fest.endAt - now) / 1000) + 's' : '祭典') + '</span></button>';
     }
     railHtml += '<button class="ty-rail-btn" data-ty-drawer="quests"><i>📋</i><span>委托</span>' + (qReady ? '<em class="ty-dot" id="tyDotQu">' + qReady + '</em>' : '<em class="ty-dot" id="tyDotQu" hidden></em>') + '</button>';
     railHtml += '<button class="ty-rail-btn" data-ty="goto-gacha"><i>🎴</i><span>抽卡台</span></button>';
@@ -1878,13 +1883,13 @@
         var pStar = (S.prodStars && S.prodStars[sh.id + ':' + p.id]) || 1;
         var canP = !done && st.level >= p.lv && S.gold >= p.cost;
         if (done) {
-          return '<button class="ty-btn sm ' + (pStar >= 3 ? 'gold' : 'tonal') + '" style="' + (pStar < 3 ? 'border-color:#6ee7b7;color:#047857;background:#ecfdf5;' : '') + '" data-ty="recook-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' +
+          return '<button class="ty-btn sm ' + (pStar >= 3 ? 'gold' : 'green') + '" data-ty="recook-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' +
             '🍳 ' + esc(p.name) + ' ' + '★'.repeat(pStar) + (pStar < 3 ? (chefLeft > 0 ? ' (' + chefLeft + 's)' : ' · 提品') : ' 极品') + '</button>';
         }
-        return '<button class="ty-btn sm tonal" style="' + (canP ? 'border-color:#7dd3fc;color:#0369a1;background:#eff8ff;' : '') + '" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (!canP ? ' disabled' : '') + '>' +
+        return '<button class="ty-btn sm ' + (canP ? 'cyan' : 'tonal') + '" data-ty="buy-prod" data-sh="' + sh.id + '" data-p="' + p.id + '"' + (!canP ? ' disabled' : '') + '>' +
           '🍳 研制 ' + esc(p.name) + ' (Lv.' + p.lv + '·' + fmt(p.cost) + '金)</button>';
       }).join('') +
-      (st.prods.length ? '<button class="ty-btn sm tonal" style="border-color:#fbcfe8;color:#be185d;background:#fff1f6;" data-ty="chef-rush" data-sh="' + sh.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' + (chefLeft > 0 ? ('🔥冷却 ' + chefLeft + 's') : '🔥主厨特调') + '</button>' : '') +
+      (st.prods.length ? '<button class="ty-btn sm pink" data-ty="chef-rush" data-sh="' + sh.id + '"' + (chefLeft > 0 ? ' disabled' : '') + '>' + (chefLeft > 0 ? ('🔥冷却 ' + chefLeft + 's') : '🔥主厨特调') + '</button>' : '') +
       '</div>';
 
       var ftueS = getFtueStep();

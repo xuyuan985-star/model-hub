@@ -912,30 +912,20 @@
       }
       ctx.restore();
 
-      // 4) 风格化分类事件缎带标牌（带分类徽章 + 点击指引，绝非普通圆角框）
-      var tagBob = Math.sin(nowSec * 5.2) * 3;
+      // 4) 清爽通透的二次元珍珠玻璃胶囊标牌（干净柔和，绝不突兀！）
+      var tagBob = Math.sin(nowSec * 3.0) * 1.8;
       var by = y - spH - 22 + tagBob;
       ctx.save();
-      // 燕尾缎带外形
-      var rw = 148, rh = 30;
-      ctx.fillStyle = evMeta.bg;
-      ctx.strokeStyle = evMeta.col2;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x - rw / 2, by);
-      ctx.lineTo(x + rw / 2, by);
-      ctx.lineTo(x + rw / 2 - 8, by + rh / 2);
-      ctx.lineTo(x + rw / 2, by + rh);
-      ctx.lineTo(x - rw / 2, by + rh);
-      ctx.lineTo(x - rw / 2 + 8, by + rh / 2);
-      ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = evMeta.col2;
-      ctx.font = '900 10px ' + FONT_UI; ctx.textAlign = 'center';
-      ctx.fillText(evMeta.cat + ' · 点我处理', x, by + 12.5);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 10px ' + FONT_UI;
-      ctx.fillText(evMeta.sub, x, by + 25);
+      var rw = 132, rh = 24;
+      ctx.shadowColor = 'rgba(43, 35, 66, 0.22)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      roundBox(ctx, x - rw / 2, by, rw, rh, 12, 'rgba(255, 252, 255, 0.94)', evMeta.col1, 1.5);
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = '#3b2b52';
+      ctx.font = '800 10.5px ' + FONT_UI;
+      ctx.textAlign = 'center';
+      ctx.fillText(evMeta.cat + ' · 点我', x, by + 15.5);
       ctx.restore();
     }
 
@@ -1002,22 +992,21 @@
           ctx.restore();
         }
       } else if (festDist === 'skyline') {
-        // 👑 星穹中央CBD · 云端高定科技峰会：星夜紫金极光 + 发光鎏金走秀红毯 + 多层星光高空礼花
+        // 👑 星穹中央CBD · 云端高定科技峰会：星夜紫金极光 + 浮空星尘光斑 + 多层星光高空礼花（绝无生硬横红条！）
         var cg = ctx.createLinearGradient(0, 0, 0, H);
-        cg.addColorStop(0, 'rgba(46, 16, 101, 0.24)');
-        cg.addColorStop(0.5, 'rgba(251, 191, 36, 0.06)');
-        cg.addColorStop(1, 'rgba(30, 27, 75, 0.24)');
+        cg.addColorStop(0, 'rgba(46, 16, 101, 0.22)');
+        cg.addColorStop(0.5, 'rgba(251, 191, 36, 0.05)');
+        cg.addColorStop(1, 'rgba(30, 27, 75, 0.20)');
         ctx.fillStyle = cg; ctx.fillRect(0, 0, W, H);
-        var rcY = 434;
-        var rg2 = ctx.createLinearGradient(70, rcY, W - 70, rcY);
-        rg2.addColorStop(0, 'rgba(159, 18, 57, 0)');
-        rg2.addColorStop(0.15, 'rgba(190, 18, 60, 0.48)');
-        rg2.addColorStop(0.5, 'rgba(225, 29, 72, 0.58)');
-        rg2.addColorStop(0.85, 'rgba(190, 18, 60, 0.48)');
-        rg2.addColorStop(1, 'rgba(159, 18, 57, 0)');
-        ctx.fillStyle = rg2; ctx.fillRect(70, rcY - 11, W - 140, 22);
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(110, rcY - 10); ctx.lineTo(W - 110, rcY - 10); ctx.moveTo(110, rcY + 10); ctx.lineTo(W - 110, rcY + 10); ctx.stroke();
+        for (var bk = 0; bk < 12; bk++) {
+          var bkx = (bk * 67 + Math.sin(nowSec * 0.9 + bk) * 18) % W;
+          var bky = 220 + ((bk * 47 + nowSec * 14) % 340);
+          ctx.save();
+          ctx.globalAlpha = 0.28 + 0.22 * Math.sin(nowSec * 2.2 + bk);
+          ctx.fillStyle = bk % 2 === 0 ? '#fde68a' : '#c4b5fd';
+          ctx.beginPath(); ctx.arc(bkx, bky, 3.5 + (bk % 3) * 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
         for (var fw = 0; fw < 3; fw++) {
           var fph = (nowSec * 0.46 + fw * 0.33) % 1;
           var fx = fw === 0 ? 155 : fw === 1 ? 370 : 585;
@@ -1078,14 +1067,15 @@
         ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(bRec.img, bx0 - bw0 / 2, by0 - bh0 / 2, bw0, bh0);
       }
-      ctx.font = '900 12.5px ' + FONT_UI; ctx.textAlign = 'center';
-      ctx.strokeStyle = 'rgba(24, 12, 42, 0.85)'; ctx.lineWidth = 3.5;
+      ctx.font = '800 12px ' + FONT_UI; ctx.textAlign = 'center';
+      ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+      ctx.strokeStyle = 'rgba(28, 16, 46, 0.78)'; ctx.lineWidth = 2.4;
       ctx.strokeText(fTitle, bx0, by0 - 2);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(fTitle, bx0, by0 - 2);
-      ctx.font = '800 10.5px ' + FONT_UI;
+      ctx.font = '700 10.5px ' + FONT_UI;
       ctx.strokeText(goalTxt, bx0, by0 + 15);
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = '#fef08a';
       ctx.fillText(goalTxt, bx0, by0 + 15);
       ctx.restore();
     }
@@ -2175,8 +2165,10 @@
         ctx.globalAlpha = Math.min(1, fl.life);
         ctx.font = 'bold 13px sans-serif';
         ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 2.6;
         ctx.strokeText(fl.txt, fl.x, fl.y);
         ctx.fillStyle = fl.col;
         ctx.fillText(fl.txt, fl.x, fl.y);
