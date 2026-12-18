@@ -534,12 +534,12 @@
     { title: '深夜女仆无人自助便利仓', founder: '极客少女·零音', sec: 45, good: '语音互动体验极佳，写字楼夜间坪效翻三倍', trap: '冷链温控模块功耗失控，电费吞噬全部利润' }
   ];
 
-  // ==================== 6. 新增玩法：次元远征团（派遣闲置抽卡角色探险！） ====================
+  // ==================== 6. 新增玩法：次元远征团（长线轻度挂机 · 5~30分钟高回报！） ====================
   var EXPEDITIONS = [
-    { id: 'exp_market', name: '秋叶原复古旧货市集', sub: '搜寻绝版街机零件与奇物盲盒', sec: 35, recFam: 'Gemini', minScore: 60, goldGpsMult: 26, relicChance: 0.65, giftChance: 0.55, voucherChance: 0.35, icon: '🏮' },
-    { id: 'exp_ranch', name: '北海道云端奶油牧场', sub: '采购特级乳源与甜点好感伴手礼', sec: 50, recFam: 'Doubao', minScore: 110, goldGpsMult: 42, relicChance: 0.72, giftChance: 0.85, voucherChance: 0.40, icon: '🥛' },
-    { id: 'exp_ruins', name: '深海珊瑚数据档案馆', sub: '打捞上古商业秘卷与创投尽调情报', sec: 65, recFam: 'DeepSeek', minScore: 170, goldGpsMult: 60, relicChance: 0.82, giftChance: 0.65, intelChance: 0.65, icon: '🫧' },
-    { id: 'exp_runway', name: '星穹巴黎高定巡礼周', sub: '顶级买手考察，满载传说奇物而归', sec: 85, recFam: 'Qwen', minScore: 240, goldGpsMult: 90, relicChance: 0.95, giftChance: 0.90, voucherChance: 0.60, icon: '✨' }
+    { id: 'exp_market', name: '秋叶原复古旧货市集', sub: '搜寻绝版街机零件与奇物盲盒', sec: 300,  recFam: 'Gemini',   minScore: 60,  goldGpsMult: 180,  relicBoxes: 1, relicChance: 1.0,  giftChance: 0.85, voucherChance: 0.65, icon: '🏮' },
+    { id: 'exp_ranch',  name: '北海道云端奶油牧场', sub: '采购特级乳源与甜点好感伴手礼', sec: 600,  recFam: 'Doubao',   minScore: 110, goldGpsMult: 380,  relicBoxes: 1, relicChance: 1.0,  bonusBoxChance: 0.45, giftChance: 1.0, voucherChance: 0.85, icon: '🥛' },
+    { id: 'exp_ruins',  name: '深海珊瑚数据档案馆', sub: '打捞上古商业秘卷与创投尽调情报', sec: 1200, recFam: 'DeepSeek', minScore: 170, goldGpsMult: 800,  relicBoxes: 2, relicChance: 1.0,  giftChance: 0.90, intelChance: 1.0, icon: '🫧' },
+    { id: 'exp_runway', name: '星穹巴黎高定巡礼周', sub: '顶级买手考察，满载传说奇物而归', sec: 1800, recFam: 'Qwen',     minScore: 240, goldGpsMult: 1350, relicBoxes: 2, relicChance: 1.0,  bonusBoxChance: 0.65, giftChance: 1.0, voucherChance: 1.0, intelChance: 0.70, icon: '✨' }
   ];
 
   // ==================== 7. 新增玩法：12件镇店奇物陈列馆（收集与升星改变全局机制！） ====================
@@ -558,11 +558,12 @@
     { id: 'r_core', icon: '💠', name: '白金龙脉算力棱镜', effectType: 'cat_tech', valPerLv: 0.22, desc: '每星使【科技旗舰】业态商铺营收 +22%' }
   ];
 
-  // ==================== 8. 新增玩法：主题商业祭典 & 秘书好感礼物 ====================
+  // ==================== 8. 新增玩法：四大街区专属主题祭典 & 秘书好感礼物 ====================
   var FESTIVALS = [
-    { id: 'f_sweet', icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'], mult: 2.2, durSec: 45, cdSec: 90, costGpsSec: 25, judge: '大胃王偶像·小春', goalClicks: 8, desc: '45秒内【美食/女仆茶饮】营收 +120%！期间接待心愿顾客或店前揽客满8次获评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
-    { id: 'f_acg', icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 2.3, durSec: 45, cdSec: 95, costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 10, desc: '45秒内【文创/潮玩演艺】营收 +130%！期间接待心愿顾客或店前揽客满10次赢评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
-    { id: 'f_cyber', icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜', goalClicks: 12, desc: '45秒内【科技/音像高定】营收 +150%！期间接待心愿顾客或店前揽客满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
+    { id: 'f_sweet',    district: 'sakura',   icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'],    mult: 2.2, durSec: 45, cdSec: 90,  costGpsSec: 25, judge: '大胃王偶像·小春',   goalClicks: 8,  desc: '【樱花通学街专属】45秒内美食/女仆茶饮营收 +120%！接待满8次赢评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
+    { id: 'f_acg',      district: 'akiba',    icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 2.3, durSec: 45, cdSec: 95,  costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 10, desc: '【秋叶霓虹街专属】45秒内文创/潮玩演艺营收 +130%！接待满10次赢评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
+    { id: 'f_harajuku', district: 'harajuku', icon: '🎀', name: '原宿洛丽塔游园嘉年华', targetCats: ['fashion', 'maid'], mult: 2.4, durSec: 45, cdSec: 95,  costGpsSec: 32, judge: '甜心主理人·露娜',   goalClicks: 10, desc: '【原宿潮玩大道专属】45秒内音像高定/女仆茶饮营收 +140%！接待满10次赢评委金奖（奇物盲盒×1 + 礼券×1 + 伴手礼×1）！' },
+    { id: 'f_cyber',    district: 'skyline',  icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜',   goalClicks: 12, desc: '【星穹中央CBD专属】45秒内科技/音像高定营收 +150%！接待满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
   ];
 
   var GIFTS = [
@@ -617,18 +618,48 @@
   ];
 
   var STREET_EVENTS = [
-    { id: 'ev1', icon: '📸', title: '学园Cosplay社团快闪借景', desc: '一群穿着华丽痛服的Coser想在你的店门口拍宣传PV，请求提供下午茶赞助！',
+    { id: 'ev1', visual: 'ev1', cat: '演艺快闪', districts: ['akiba', 'harajuku', 'sakura'], icon: '📸', title: '学园Cosplay社团快闪借景', desc: '一群穿着华丽痛服的Coser想在你的店门口拍宣传PV，请求提供下午茶赞助！',
       a: { txt: '豪华茶歇全力赞助（耗14秒收益）', costSec: 14, gainSec: 34, fever: 55, voucher: 1, res: 'PV播放破百万！大批圣地巡礼粉丝涌入消费，并获赠1张刮刮乐礼券！' },
       b: { txt: '友好开放门前街区（零消耗）', costSec: 0, gainSec: 11, fever: 25, res: 'Coser们开心地留下了返图好评，路人客流小幅提升~' } },
-    { id: 'ev2', icon: '📱', title: '超人气Vup突击探店直播', desc: '拥有五十万舰长的虚拟主播突然举着自拍杆走进你的商业街开启户外直播！',
+    { id: 'ev2', visual: 'ev2', cat: '流量直播', districts: ['akiba', 'skyline', 'sakura'], icon: '📱', title: '超人气Vup突击探店直播', desc: '拥有五十万舰长的虚拟主播突然举着自拍杆走进你的商业街开启户外直播！',
       a: { txt: '端出主厨限定隐藏特调（耗12秒收益）', costSec: 12, gainSec: 32, fever: 60, intel: 1, res: '直播间SC满屏飘红！主播私下透露了1张创投尽调情报卡！' },
       b: { txt: '标准元气看板娘接待（零消耗）', costSec: 0, gainSec: 12, fever: 25, res: '店员可爱的表现被剪成切片热传，收获一波路人粉！' } },
-    { id: 'ev3', icon: '🐈', title: '戴蝴蝶结的胖橘猫霸占收银台', desc: '一只圆滚滚的橘猫在收银机旁呼呼大睡，女高中生们围成一圈疯狂拍照。',
+    { id: 'ev3', visual: 'ev3', cat: '萌宠奇遇', districts: ['sakura', 'harajuku'], icon: '🐈', title: '戴蝴蝶结的胖橘猫霸占收银台', desc: '一只圆滚滚的橘猫在收银机旁呼呼大睡，女高中生们围成一圈疯狂拍照。',
       a: { txt: '开高级三文鱼猫罐头留客（耗10秒收益）', costSec: 10, gainSec: 26, fever: 50, giftId: 'g_daifuku', res: '猫咪翻肚皮营业引爆整条街，熟客阿姨还回赠了1盒草莓大福！' },
       b: { txt: '温柔顺毛陪它晒太阳（零消耗）', costSec: 0, gainSec: 10, fever: 30, res: '治愈的一幕登上同城热榜，商业街温馨度上升♪' } },
-    { id: 'ev4', icon: '🎆', title: '邻校吹奏部请求街头公演', desc: '女子高校吹奏乐部想在商业街广场演奏经典动画组曲。',
+    { id: 'ev4', visual: 'ev4', cat: '街头公演', districts: ['sakura', 'skyline', 'harajuku'], icon: '🎆', title: '邻校吹奏部请求街头公演', desc: '女子高校吹奏乐部想在商业街广场演奏经典动画组曲。',
       a: { txt: '搭建霓虹灯光音响舞台（耗18秒收益）', costSec: 18, gainSec: 44, fever: 75, relicBox: 1, res: '燃爆全场的ACG交响夜！观众挤满所有店铺，还收到社团回赠的1个奇物盲盒！' },
-      b: { txt: '腾出广场空地支持演出（零消耗）', costSec: 0, gainSec: 14, fever: 28, res: '悠扬的乐声留住了晚归行人的脚步，夜宵档营业额上涨！' } }
+      b: { txt: '腾出广场空地支持演出（零消耗）', costSec: 0, gainSec: 14, fever: 28, res: '悠扬的乐声留住了晚归行人的脚步，夜宵档营业额上涨！' } },
+    { id: 'ev5', visual: 'ev1', cat: '动画取景', districts: ['sakura', 'akiba'], icon: '🎬', title: '新番动画取景组突击勘景', desc: '知名动画监督带队路过街区，看中了你家门头想作为下季日常番的主舞台！',
+      a: { txt: '定制联名限定剧照杯套（耗15秒收益）', costSec: 15, gainSec: 38, fever: 60, voucher: 1, res: '番剧预告一发即爆，圣地巡礼客流暴涨并获赠1张刮卡礼券！' },
+      b: { txt: '热情指引街区绝佳机位（零消耗）', costSec: 0, gainSec: 13, fever: 30, res: '制作组在片尾鸣谢名单写上了你的商业街！' } },
+    { id: 'ev6', visual: 'ev1', cat: '时尚街拍', districts: ['harajuku', 'skyline'], icon: '👗', title: '潮流杂志封面街拍外景队', desc: '当红少女时尚杂志的摄影师想借你的橱窗背景拍摄秋冬特辑封面。',
+      a: { txt: '赞助全套主题甜品道具（耗16秒收益）', costSec: 16, gainSec: 40, fever: 55, giftId: 'g_ribbon', res: '杂志上架秒空！摄影师回赠了1条哥特丝绒发带！' },
+      b: { txt: '开放二楼露台配合取景（零消耗）', costSec: 0, gainSec: 12, fever: 26, res: '成片自带街区路标，周末打卡潮明显增加~' } },
+    { id: 'ev7', visual: 'ev4', cat: '偶像路演', districts: ['akiba', 'harajuku'], icon: '🎤', title: '地下偶像团突袭快闪打歌', desc: '五人元气女团拉着移动音箱来到广场，想借场举办出道百日免费路演！',
+      a: { txt: '承包应援荧光棒与舞台灯（耗17秒收益）', costSec: 17, gainSec: 42, fever: 80, voucher: 1, res: '全街跟着齐声打Call！路演结束后粉丝涌入周边店铺扫货！' },
+      b: { txt: '提供电源与冰镇饮品补给（零消耗）', costSec: 0, gainSec: 14, fever: 35, res: '偶像们在舞台上大力安利了你的招牌店！' } },
+    { id: 'ev8', visual: 'ev2', cat: '名家暗访', districts: ['sakura', 'skyline'], icon: '📰', title: '美食评论家匿名微服评星', desc: '戴着礼帽的知名食评主编正坐在角落仔细品鉴，似乎在决定年度榜单推荐。',
+      a: { txt: '呈上主厨压箱底限定套餐（耗14秒收益）', costSec: 14, gainSec: 36, fever: 50, intel: 1, res: '荣获五星推荐专栏！主编还留下一份独家创投尽调情报！' },
+      b: { txt: '保持一贯水准用心招待（零消耗）', costSec: 0, gainSec: 13, fever: 25, res: '真材实料赢得诚恳好评，街区口碑稳步攀升！' } },
+    { id: 'ev9', visual: 'ev2', cat: '贵宾扫货', districts: ['skyline', 'harajuku'], icon: '💎', title: '神秘大小姐微服包场扫货', desc: '乘加长礼车而来的财阀大小姐逛进了商业街，对限定周边爱不释手。',
+      a: { txt: '安排首席秘书一对一导购（耗16秒收益）', costSec: 16, gainSec: 46, fever: 55, relicBox: 1, res: '大小姐豪爽签下大单，还随手回赠了1个珍稀奇物盲盒！' },
+      b: { txt: '送上精装手提袋与问候卡（零消耗）', costSec: 0, gainSec: 16, fever: 24, res: '大小姐心情大好，留下丰厚小费并约定下周再来！' } },
+    { id: 'ev10', visual: 'ev1', cat: '痛包集市', districts: ['akiba', 'harajuku'], icon: '🎒', title: '同好限定痛包交换集市', desc: '数十位二次元同好带着闪耀痛包自发聚集在街角交换限定谷子。',
+      a: { txt: '摆出展示长桌与打卡背景板（耗12秒收益）', costSec: 12, gainSec: 30, fever: 65, voucher: 1, res: '集市人气炸裂！周边餐饮与谷子店连带爆单，还获赠1张刮卡券！' },
+      b: { txt: '提供遮阳伞与免费茶水（零消耗）', costSec: 0, gainSec: 11, fever: 30, res: '同好们把这里封为“最友好交换圣地”！' } },
+    { id: 'ev11', visual: 'ev3', cat: '柴犬寻主', districts: ['sakura', 'harajuku'], icon: '🐕', title: '网红柴犬店长溜达迷路了', desc: '邻街小有名气的围巾柴犬自己跑来商业街逛gai，正歪头盯着招牌点心。',
+      a: { txt: '准备宠物特制鸡肉干安抚（耗10秒收益）', costSec: 10, gainSec: 28, fever: 52, giftId: 'g_daifuku', res: '柴犬主人赶来连声道谢，还拍了联动短视频并送上草莓大福礼盒！' },
+      b: { txt: '广播寻主并陪它门口等主人（零消耗）', costSec: 0, gainSec: 11, fever: 28, res: '暖心寻宠记刷屏本地社区，路人好感满满♪' } },
+    { id: 'ev12', visual: 'ev3', cat: '匠人试吃', districts: ['sakura', 'skyline'], icon: '🍡', title: '百年和果子匠人限定试吃车', desc: '云游各地的和果子老爷爷推着木质手推车停在广场，现场手工捏制樱花果子。',
+      a: { txt: '采购一批樱花果子招待全街（耗13秒收益）', costSec: 13, gainSec: 34, fever: 60, giftId: 'g_daifuku', res: '香甜茶点吸引满街食客排起长龙，老匠人额外赠你1份秘制大福！' },
+      b: { txt: '请教传统工艺并切磋心得（零消耗）', costSec: 0, gainSec: 12, fever: 26, res: '老匠人赞赏你的诚意，顺带带动了整条街的雅致氛围~' } },
+    { id: 'ev13', visual: 'ev4', cat: '电音快闪', districts: ['akiba', 'skyline'], icon: '🎻', title: '赛博电音小提琴双人快闪', desc: '两位身着发光披风的街头乐手奏响燃曲，霓虹琴弓划出绚丽光轨！',
+      a: { txt: '联动街区大屏同步视觉特效（耗17秒收益）', costSec: 17, gainSec: 43, fever: 75, intel: 1, res: '震撼夜空的声光秀引来媒体争相报道，顺带收获1张创投尽调情报卡！' },
+      b: { txt: '打节拍带头鼓掌助兴（零消耗）', costSec: 0, gainSec: 14, fever: 32, res: '围观人群越聚越多，商业街夜色瞬间沸腾起来！' } },
+    { id: 'ev14', visual: 'ev4', cat: '街头魔术', districts: ['harajuku', 'sakura', 'skyline'], icon: '🎩', title: '星夜礼帽魔术师气球奇迹秀', desc: '神秘魔术师在广场变出漫天发光樱花气球，孩子们和情侣们欢呼不停。',
+      a: { txt: '赞助压轴星光彩纸大魔术（耗15秒收益）', costSec: 15, gainSec: 39, fever: 68, relicBox: 1, res: '压轴变出漫天星雨！魔术师谢幕时悄悄塞给你1个奇物盲盒！' },
+      b: { txt: '客串魔术助手互动捧场（零消耗）', costSec: 0, gainSec: 13, fever: 30, res: '欢声笑语传遍商业街，过往游客纷纷停下进店消费！' } }
   ];
 
   var EXP_EVENTS = [

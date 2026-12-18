@@ -170,7 +170,8 @@ def street(page):
         ctx.fillText = function(text,x,y,...rest) {
             if (text.includes('可揽客')) {
                 const r = c.getBoundingClientRect();
-                window.hawkPoint = [r.left+x*r.width/740, r.top+(y-4)*r.height/720];
+                const p = new DOMPoint(x,y-4).matrixTransform(ctx.getTransform());
+                window.hawkPoint = [r.left+p.x*r.width/c.width, r.top+p.y*r.height/c.height];
                 ctx.fillText = draw;
             }
             return draw.call(this,text,x,y,...rest);

@@ -86,9 +86,8 @@ def full(h):
 
 def tap_at(h, point):
     x, y = point
-    box = h.find('#tyStreetCanvas').bounding_box()
-    px, py = box['x'] + box['width'] * x / 740, box['y'] + box['height'] * y / 720
-    assert h.js('([x,y])=>document.elementFromPoint(x,y)?.id', [px, py]) == 'tyStreetCanvas', (point, box)
+    px, py = h.project(x, y)
+    assert h.js('([x,y])=>document.elementFromPoint(x,y)?.id', [px, py]) == 'tyStreetCanvas', (point, px, py)
     h.pg.touchscreen.tap(px, py)
     h.find('#tyModalMask:visible').wait_for()
 

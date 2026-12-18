@@ -38,6 +38,19 @@ class Handset:
             for (const [k, value] of Object.entries(fixtures))
               localStorage.setItem(k, typeof value === 'string' ? value : JSON.stringify(value));
         }""")
+        # Read the map's actual drawing transform, independently of the input handler.
+        p.add_init_script("""(() => {
+            const proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage;
+            proto.drawImage = function(img,...args) {
+                if (this.canvas.id === 'tyStreetCanvas' && img.src?.includes('/town_') &&
+                    args.length === 8 && args[6] === 740 && args[7] === 720) {
+                    const c = this.canvas;
+                    c.mapFrame = {matrix:this.getTransform(), fit:c.parentNode.classList.contains('fit-all'),
+                                  width:c.clientWidth, height:c.clientHeight, src:img.src};
+                }
+                return draw.call(this,img,...args);
+            };
+        })()""")
         self.js = p.evaluate
         self.tap = p.tap
         self.find = p.locator
@@ -102,9 +115,21 @@ class Handset:
         assert self.js("!Tycoon.state().unlockedDist.lantern")
         assert self.js("getComputedStyle(document.querySelector('#tySideRail')).flexDirection === 'column'")
 
+    def project(self, x, y):
+        self.pg.wait_for_function("""() => {
+            const c = document.querySelector('#tyStreetCanvas'), f = c.mapFrame;
+            return f && f.fit === c.parentNode.classList.contains('fit-all') &&
+                f.width === c.clientWidth && f.height === c.clientHeight &&
+                f.src.endsWith('town_' + Tycoon.state().currentDistrict + '_map.jpg');
+        }""")
+        return self.js("""([x,y]) => {
+            const c = document.querySelector('#tyStreetCanvas'), r = c.getBoundingClientRect();
+            const p = new DOMPoint(x,y).matrixTransform(c.mapFrame.matrix);
+            return [r.left+p.x*r.width/c.width, r.top+p.y*r.height/c.height];
+        }""", [x, y])
+
     def building(self, x, y, selector):
-        box = self.find('#tyStreetCanvas').bounding_box()
-        px, py = box['x'] + box['width']*x/740, box['y'] + box['height']*y/720
+        px, py = self.project(x, y)
         assert self.js("([x,y])=>document.elementFromPoint(x,y).id", [px, py]) == 'tyStreetCanvas'
         self.pg.touchscreen.tap(px, py)
         self.find('#tyModalBox ' + selector).first.wait_for()
