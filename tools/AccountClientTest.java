@@ -10,6 +10,8 @@ import org.json.JSONObject;
 public final class AccountClientTest {
     static class Memory implements AccountClient.Session {
         volatile String saved;
+        volatile boolean writable = true;
+        public boolean canWrite() { return writable; }
         public String read() { return saved; }
         public boolean write(String value) { saved = value; return true; }
     }
@@ -37,6 +39,11 @@ public final class AccountClientTest {
         while ((line=input.readLine()) != null) {
             JSONObject req = new JSONObject(line);
             String op = req.getString("op");
+            if ("lockStorage".equals(op) || "unlockStorage".equals(op)) {
+                session.writable = "unlockStorage".equals(op);
+                output.println(new JSONObject().put("ok", true).put("saved", session.saved != null));
+                continue;
+            }
             if ("restart".equals(op) || "coldStart".equals(op)) {
                 client.close();
                 client = new AccountClient(origin,session);

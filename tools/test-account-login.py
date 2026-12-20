@@ -599,6 +599,13 @@ def test(args,work,serve):
         browser = pw.chromium.launch()
         with running_accounts(vault,tls=tls) as port:
             client=stack.enter_context(driver(cp,work,port,cert))
+            assert client('status')['ok']
+            client('lockStorage')
+            assert client('login', json.dumps(dict(account='missing', password='unused'))) == {
+                'ok': False, 'error': 'unlock_required', 'saved': False}
+            client('unlockStorage')
+            assert client('login', json.dumps(dict(account='missing', password='unused')))['error'] == 'invalid_login'
+            print('PASS unavailable encrypted storage blocks auth and recovers after unlock')
             page,who,password=check_form(browser,serve,client,vault,args.out,tls,args.timed_online)
             page.fill('main [name=account]',who)
             page.fill('main [name=password]',password)

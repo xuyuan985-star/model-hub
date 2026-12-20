@@ -20,6 +20,7 @@ final class AccountClient {
     interface Session {
         String read();
         boolean write(String value);
+        default boolean canWrite() { return true; }
         default boolean hasSession() { return read() != null; }
     }
 
@@ -436,6 +437,7 @@ final class AccountClient {
         if (reg && (!TERMS.equals(data.opt("termsVersion")) || !(data.opt("nickname") instanceof String)
                 || !(data.opt("invite") instanceof String))) throw new Failure("invalid_registration");
         if (reg && !openRegistration && data.getString("invite").isEmpty()) throw new Failure("invalid_invite");
+        if (!session.canWrite()) throw new Failure("unlock_required");
         JSONObject reply = send("POST",reg ? "/v1/register" : "/v1/session",null,data);
         identity(reply,name);
         String token = reply.getString("token");

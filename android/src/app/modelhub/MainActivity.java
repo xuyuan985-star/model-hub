@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
             return new AccountClient(origin, new AccountClient.Session() {
                 public String read() { return store.loadAccountSession(); }
                 public boolean write(String value) { return store.saveAccountSession(value); }
+                public boolean canWrite() { return store.canSaveAccountSession(); }
                 public boolean hasSession() { return store.hasAccountSession(); }
             });
         } catch (java.io.IOException | IllegalArgumentException missing) {
