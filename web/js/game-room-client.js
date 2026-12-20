@@ -16,7 +16,7 @@
         if(!next||next.room!==room||next.game!==game||!Number.isSafeInteger(next.revision)||
            next.revision<0||next.revision<rev||(kind!=='sync'&&next.revision===rev)||
            !Array.isArray(next.actions)||!Array.isArray(next.events)||
-           (state&&state.locked&&!next.locked))throw Error('房间响应不一致，请重新同步');
+           (state&&state.seat!==next.seat)||(state&&state.locked&&!next.locked))throw Error('房间响应不一致，请重新同步');
         if(!state||next.revision>rev)state=copy(next);
         online=true;
         return copy(state);

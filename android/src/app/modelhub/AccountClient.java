@@ -197,7 +197,7 @@ final class AccountClient {
             JSONObject obj = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             if (status != 200) {
                 String code = obj.optString("error");
-                if (rooms && code.matches("friends_only|no_peer|not_member|not_recipient|already_requested|room_unavailable|wrong_game|not_waiting|revision_conflict|room_limit|friend_limit"))
+                if (rooms && code.matches("friends_only|no_peer|not_member|not_recipient|already_requested|room_unavailable|wrong_game|not_waiting|revision_conflict|room_limit|friend_limit|illegal_move|not_your_turn"))
                     throw new Failure(code);
                 if (!code.matches("invalid_(account|nickname|password|invite|registration)|account_exists|already_bound|terms_required|stats_inactive|stats_changed"))
                     code = "unavailable";
@@ -213,7 +213,7 @@ final class AccountClient {
         if (!"lingda-account".equals(meta.opt("service")) || meta.optInt("api") != 1 ||
                 !TERMS.equals(meta.opt("termsVersion"))) throw new Failure("incompatible");
         openRegistration = Boolean.TRUE.equals(meta.opt("openRegistration"));
-        friendRooms = meta.optInt("friendRooms") == 1;
+        friendRooms = meta.optInt("friendRooms") == 1 && meta.optInt("friendMatches") == 1;
         checked = true;
     }
 
@@ -228,6 +228,52 @@ final class AccountClient {
                 .put("seat",seat).put("rev",rev).put("until",until);
     }
 
+    private static JSONObject matchView(JSONObject room, JSONObject match) throws Exception {
+        boolean finished="finished".equals(room.getString("phase"));
+        boolean brawl="brawl".equals(room.getString("game"));
+        int turn=match.getInt("turn"), winner=match.getInt("winner");
+        JSONArray actions=match.getJSONArray("actions"), teams=match.getJSONArray("teams");
+        JSONArray recent=match.getJSONArray("recent"), samples=match.getJSONArray("samples");
+        int frames=match.getInt("frames"), round=match.getInt("round");
+        if ((finished ? turn!=-1 || winner < -1 || winner>1 : turn<0 || turn>1 || winner!=-2) ||
+                teams.length()!=(brawl && !finished ? 0 : 2) || actions.length()>64 ||
+                (turn==room.getInt("seat"))!=(actions.length()>0) || recent.length()>3 ||
+                frames<0 || frames>2250 || round<0 || round>100 ||
+                samples.length()!=(brawl && finished ? (frames+5)/6+1 : 0))
+            throw new Failure("incompatible");
+        String prefix=room.getString("code")+"/"+room.getInt("rev")+"/"+turn+"/";
+        for (int i=0;i<actions.length();i++) {
+            JSONObject a=actions.getJSONObject(i);
+            if (a.length()!=3 || !(prefix+i).equals(a.getString("id")) ||
+                    !a.getString("kind").matches(brawl ? "lock" : "act|card|switch|end") ||
+                    a.getString("label").length()>80) throw new Failure("incompatible");
+        }
+        for (int i=0;i<teams.length();i++) {
+            JSONObject team=teams.getJSONObject(i);
+            JSONArray units=team.getJSONArray("units");
+            if (team.length()!=(brawl?2:3) || (!brawl && (team.getInt("dice")<0 || team.getInt("dice")>100)) ||
+                    units.length()!=(brawl?1:3) || team.getInt("active")<0 ||
+                    team.getInt("active")>=units.length()) throw new Failure("incompatible");
+            for (int j=0;j<units.length();j++) {
+                JSONObject u=units.getJSONObject(j);
+                if (u.length()!=5 || u.getString("name").length()>32 || u.getInt("hp")<0 ||
+                        u.getInt("max")<1 || u.getInt("shield")<0 || u.getInt("energy")<0)
+                    throw new Failure("incompatible");
+            }
+        }
+        for (int i=0;i<recent.length();i++)
+            if (!(recent.get(i) instanceof String) || recent.getString(i).length()>120) throw new Failure("incompatible");
+        for (int i=0;i<samples.length();i++) {
+            JSONArray row=samples.getJSONArray(i);
+            if (row.length()!=6) throw new Failure("incompatible");
+            for (int j=0;j<6;j++)
+                if (row.getInt(j)<0 || row.getInt(j)>(j%3==2?5000:360)) throw new Failure("incompatible");
+        }
+        return new JSONObject().put("turn",turn).put("winner",winner).put("round",round)
+                .put("actions",actions).put("teams",teams).put("recent",recent)
+                .put("samples",samples).put("frames",frames);
+    }
+
     private JSONObject rooms(String saved, JSONObject input) throws Exception {
         if (saved==null) throw new Failure("session_expired");
         if (!friendRooms) throw new Failure("rooms_unsupported");
@@ -237,6 +283,12 @@ final class AccountClient {
         if (!game.matches("duel|brawl")) throw new Failure("incompatible");
         if (op.matches("request|accept|reject") || ("create".equals(op) && input.has("account"))) {
             if (input.length()!=3 || !input.getString("account").matches(NAME)) throw new Failure("incompatible");
+        } else if ("move".equals(op)) {
+            int rev=input.getInt("rev");
+            String code=input.getString("code");
+            if (input.length()!=5 || rev<1 || !code.matches("[a-f0-9]{12}") ||
+                    !input.getString("action").matches(code+"/"+rev+"/[01]/[0-9]{1,3}"))
+                throw new Failure("incompatible");
         } else if (op.matches("view|join")) {
             boolean join="join".equals(op);
             if (input.length()!=(join?4:3) || !input.getString("code").matches("[a-f0-9]{12}") ||
@@ -264,10 +316,16 @@ final class AccountClient {
                 }
                 result.put(key,safe);
             }
-        } else if (op.matches("create|view|join")) {
+        } else if (op.matches("create|view|join|move")) {
             result=roomInfo(reply,game);
             if (input.has("code") && !input.getString("code").equals(result.getString("code")))
                 throw new Failure("incompatible");
+            if ("move".equals(op) && result.getInt("rev")!=input.getInt("rev")+1)
+                throw new Failure("incompatible");
+            if (op.matches("view|move") && result.getString("phase").matches("playing|finished")) {
+                if (!reply.has("match")) throw new Failure("rooms_unsupported");
+                result.put("match",matchView(result,reply.getJSONObject("match")));
+            }
         } else if (!reply.getString("state").matches("friends|pending|rejected")) throw new Failure("incompatible");
         return new JSONObject().put("ok",true).put("room",result);
     }

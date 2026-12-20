@@ -26,6 +26,7 @@ TERMS = 'account-v1'
 PRESENCE = 'session-v1'
 CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True,
                     friendRooms=1 if which('node') else 0)
+CAPABILITIES['friendMatches'] = CAPABILITIES['friendRooms']
 
 
 def provider_document(url, model, key, expires):

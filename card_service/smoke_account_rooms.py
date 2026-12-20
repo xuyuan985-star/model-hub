@@ -59,12 +59,37 @@ def test(root):
             with ThreadPoolExecutor(2) as pool:
                 state, again = pool.map(lambda _:call(b, 'join', game, code=code, rev=0), range(2))
             assert state == again == dict(r, seat=1, rev=1, phase='playing')
-            assert call(a, 'view', game, code=code) == dict(state, seat=0)
+            host=call(a, 'view', game, code=code)
+            match=host.pop('match')
+            assert host == dict(state, seat=0)
+            assert match['turn']==0 and match['actions']
+            assert not call(b,'view',game,code=code)['match']['actions']
             assert call(a, 'create', game, account='bravo') == dict(state, seat=0)
+            action=match['actions'][0]['id']
+            call(b,'move',game,code=code,rev=1,action=action,status=422)
+            call(b,'move',game,code=code,rev=1,action=code+'/1/1/0',status=409)
+            call(a,'move',other,code=code,rev=1,action=action,status=409)
+            call(a,'move',game,code=code,rev=1,action=action,winner=0,status=400)
+            call(a,'move',game,code=code,rev=1,action=code+'/1/0/999',status=422)
+            call(c,'move',game,code=code,rev=1,action=action,status=403)
+            updated=call(a,'move',game,code=code,rev=1,action=action)
+            call(a,'move',game,code=code,rev=1,action=action,status=409)
+            assert updated['rev']==2 and updated==call(a,'view',game,code=code)
+            if game=='brawl':
+                guest=call(b,'view',game,code=code)['match']
+                assert not guest['teams'] and 'picks' not in guest and 'seed' not in guest
+                end=call(b,'move',game,code=code,rev=2,action=guest['actions'][1]['id'])
+                assert end['phase']=='finished' and end['match']==call(a,'view',game,code=code)['match']
+                assert end['match']['samples'] and end['match']['winner'] in (-1,0,1)
+                call(b,'move',game,code=code,rev=3,action=code+'/3/1/0',status=409)
             free = call(b, 'create', game)
-            call(c, 'join', game, code=free['code'], rev=0, status=403)
             call(a, 'join', other, code=free['code'], rev=0, status=409)
-            call(a, 'join', game, code=free['code'], rev=0)
+            call(c, 'view', game, code=free['code'],status=403)
+            assert 'bravo' not in call(c,'inbox',game)['friends']
+            call(c, 'join', game, code=free['code'], rev=0)
+            assert call(c, 'view', game, code=free['code'])['seat']==1
+            assert 'bravo' not in call(c,'inbox',game)['friends']
+            call(a, 'join', game, code=free['code'], rev=0,status=403)
             assert call(b, 'create', game)['code']==free['code']
         now[0] += 900
         call(a, 'view', 'brawl', code=code, status=404)

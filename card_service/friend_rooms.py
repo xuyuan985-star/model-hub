@@ -118,12 +118,26 @@ def handle(db, uid, op, p, now):
     return dict(code=code,game=game,phase=phase,seat=seat,rev=rev,until=row['until'],state=state)
 
 
+def match_view(reply):
+    """Expose common progress plus legal actions for this seat only."""
+    s = reply['state']
+    turn = s.get('turn', -1)
+    actions = []
+    if turn == reply['seat']:
+        for i, item in enumerate(s['choices']):
+            label, kind = (item, 'lock') if reply['game']=='brawl' else (item['label'], item['type'])
+            actions.append(dict(id=f"{reply['code']}/{reply['rev']}/{turn}/{i}", kind=kind, label=label))
+    return dict(turn=turn, actions=actions, round=s.get('round', 0), teams=s.get('teams', []),
+                recent=s.get('recent', []), samples=s.get('samples', []), frames=s.get('frames', 0),
+                winner=s.get('winner', -2))
+
+
 def account_room(db, uid, data, now):
     """Public account allowlist. No global search, arbitrary seat or client state."""
     need(type(data) is dict)
     op, game = data.get('op'), data.get('game')
     need(game in ('duel', 'brawl') and op in ('inbox', 'request', 'accept', 'reject',
-                                               'create', 'join', 'view'))
+                                               'create', 'join', 'view', 'move'))
     fields = set(data) - {'op', 'game'}
 
     def friend(other):
@@ -147,9 +161,9 @@ def account_room(db, uid, data, now):
         for r in db.execute("""SELECT r.*, a.name peer FROM rooms r LEFT JOIN accounts a
             ON a.id=CASE WHEN host=? THEN guest ELSE host END
             LEFT JOIN account_info i ON i.owner=a.id
-            WHERE (host=? OR guest=?) AND game=? AND until>? AND phase IN ('waiting','playing')
+            WHERE (host=? OR guest=?) AND game=? AND until>? AND phase IN ('waiting','playing','finished')
               AND (guest IS NULL OR i.enabled=1)
-            ORDER BY until DESC, r.rowid DESC""", (uid, uid, uid, game, now)):
+            ORDER BY phase='finished', until DESC, r.rowid DESC LIMIT 40""", (uid, uid, uid, game, now)):
             result['rooms'].append(dict(summary(r), peer=r['peer'] or ''))
         return result
 
@@ -194,7 +208,7 @@ def account_room(db, uid, data, now):
             db.execute('INSERT INTO code_rooms VALUES(?)', (new['code'],))
         return dict(game=game, seat=0, **new)
 
-    need(fields == ({'code', 'rev'} if op == 'join' else {'code'}) and
+    need(fields == {'move':{'code','rev','action'}, 'join':{'code','rev'}, 'view':{'code'}}[op] and
          type(data['code']) is str and re.fullmatch('[a-f0-9]{12}', data['code']))
     row = db.execute('SELECT * FROM rooms WHERE code=?', (data['code'],)).fetchone()
     need(row and row['until'] > now, 'room_unavailable', 404)
@@ -202,7 +216,10 @@ def account_room(db, uid, data, now):
     need(own or row['guest']==uid or (op=='join' and row['guest'] is None), 'not_member', 403)
     other = row['guest'] if own else row['host']
     if other:
-        friend(other)
+        # Only explicitly created code rooms waive friendship. Once claimed,
+        # the existing two seats remain exclusive, even if the code is shared.
+        if not db.execute('SELECT 1 FROM code_rooms WHERE code=?',(row['code'],)).fetchone():
+            friend(other)
         need(db.execute('SELECT 1 FROM account_info WHERE owner=? AND enabled=1', (other,)).fetchone(),
              'room_unavailable', 404)
     need(row['game']==game, 'wrong_game', 409)
@@ -213,6 +230,19 @@ def account_room(db, uid, data, now):
             return summary(row)
         if not row['guest']:
             has_space(uid)
-    # Do not pass the game engine's private view or choices to the lobby.
-    result = handle(db, uid, op, {k:data[k] for k in fields}, now)
-    return {k:result[k] for k in ('game','code','seat','phase','rev','until')}
+    args = {k:data[k] for k in fields}
+    if op == 'move':
+        need(type(data['rev']) is int and data['rev']==row['rev'], 'revision_conflict', 409)
+        action = args.pop('action')
+        prefix = f"{row['code']}/{row['rev']}/{int(not own)}/"
+        need(type(action) is str and action.startswith(prefix) and
+             re.fullmatch('0|[1-9][0-9]{0,2}',action[len(prefix):]), 'illegal_move', 422)
+        args['choice'] = int(action[len(prefix):])
+    result = handle(db, uid, op, args, now)
+    safe = {k:result[k] for k in ('game','code','seat','phase','rev','until')}
+    if op in ('view','move') and result['phase'] in ('playing','finished'):
+        # Lobby-only versions stored an abbreviated duel board without action labels.
+        if game=='duel' and 'recent' not in result['state']:
+            result['state'] = rules(game, row['seed'], json.loads(row['moves']))
+        safe['match'] = match_view(result)
+    return safe

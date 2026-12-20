@@ -14,9 +14,17 @@
       return w.RegistrationPage.roomRequest(scope,{op:'join',game:game,code:code,rev:0});
     },
     exchange:async function(scope,req){
-      if (req.kind!=='sync') throw Error('incompatible');
-      var r=await w.RegistrationPage.roomRequest(scope,{op:'view',game:req.game,code:req.room});
-      return {game:r.game,room:r.code,seat:r.seat,phase:r.phase,revision:r.rev,actions:[],events:[]};
+      var request={op:'view',game:req.game,code:req.room};
+      if(req.kind!=='sync'){
+        if(req.kind!==(req.game==='brawl'?'lock':'act'))throw Error('incompatible');
+        request.op='move';request.rev=req.revision;
+        request.action=req.kind==='lock'?req.payload[0]:req.payload;
+      }
+      var r=await w.RegistrationPage.roomRequest(scope,request), m=r.match;
+      return {game:r.game,room:r.code,seat:r.seat,phase:r.phase,revision:r.rev,match:m,
+        actions:m?m.actions.map(function(a){return a.id;}):[],events:m?m.samples:[],
+        result:m&&r.phase==='finished'?{winner:m.winner}:null,
+        slots:1,locked:r.game==='brawl' && !!m && (r.phase==='finished'||(r.seat===0&&m.turn===1))};
     }
   };
   var signIn='请先到「我的 → 登录 / 注册」登录，再回来打开好友房。';
@@ -29,7 +37,7 @@
     slow_down:'请求较多，请稍后刷新。',
     room_unavailable:'房间已过期或不存在，请向好友索取新房间码。',
     wrong_game:'房间属于另一款游戏，请在对应游戏首页加入。',
-    friends_only:'请先添加好友，等对方同意后再加入。',
+    friends_only:'定向邀请需要双方先成为好友。也可创建房间码，私下分享给对方。',
     not_member:'这是其他好友的专属邀请，请核对房间码。',
     not_recipient:'你不是受邀人。房主请从「我的房间」查看进度。',
     no_peer:'请核对好友的完整账号，不能添加自己。',
@@ -94,7 +102,7 @@
           '<fieldset class="room-tools"><div class="room-row"><h3>收到的邀请</h3>'+
           '<button type="button" data-refresh>刷新</button></div>'+
           '<p class="room-notice" role="status"></p><div data-invites></div>'+
-          '<h3>创建房间与邀请</h3><p>只有已确认的好友能加入，房间有效期 15 分钟。</p>'+
+          '<h3>创建房间与邀请</h3><p>选好友定向邀请，或用房间码直接加入，无需加好友。房间有效期 15 分钟。</p>'+
           '<div class="room-picker"></div><div class="room-create">'+
           '<button type="button" data-invite disabled>建房并邀请</button>'+
           '<button type="button" data-create>仅创建房间码</button></div>'+
@@ -122,7 +130,7 @@
           button(row(invites,'@'+r.peer+' 邀请你对战'),'接受邀请',function(){enter(r.code,true);},'room-primary');
         } else {
           if(!rooms.children.length)rooms.innerHTML='<h3>我的房间</h3>';
-          button(row(rooms,(r.peer?'@'+r.peer+' · ':'')+r.code),r.phase==='waiting'?'查看等待':'回到房间',
+          button(row(rooms,(r.peer?'@'+r.peer+' · ':'')+r.code),r.phase==='waiting'?'查看等待':r.phase==='finished'?'查看结算':'回到房间',
             function(){enter(r.code,false);});
         }
       });
@@ -262,7 +270,12 @@
         if (current()) { submit.disabled=false; refresh.disabled=!client; }
         if (active && wrap.isConnected) {
           wrap.scrollIntoView({block:'nearest'});
-          if (snap && snap.phase==='playing') await reload();
+          if (snap && snap.match && current()) {
+            w.RoomMatch.open(wrap.parentNode,client,snap,current,function(){
+              client=null;room=roomGame=input.value=out.textContent='';refresh.disabled=true;
+              reload();
+            });
+          }
         }
       }
     }

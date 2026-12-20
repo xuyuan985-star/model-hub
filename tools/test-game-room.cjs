@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {connect}=require('../web/js/game-room-client.js').GameRoomClient;
 (async()=>{
   for(const game of ['duel','brawl']){
-    let snapshot={room:'fixture',game,revision:0,slots:2,locked:false,actions:['a','b'],events:[]};
+    let snapshot={room:'fixture',game,seat:0,revision:0,slots:2,locked:false,actions:['a','b'],events:[]};
     let commits=0;
     async function exchange(req){
       if(req.kind==='sync')return snapshot;
@@ -13,6 +13,11 @@ const {connect}=require('../web/js/game-room-client.js').GameRoomClient;
       throw Error('lost reply');
     }
     const join=()=>connect(game,'fixture',exchange),p=join();
+    await p.resume();
+    snapshot.seat=1;
+    await assert.rejects(p.resume(),/房间响应不一致/);
+    assert.equal(p.snapshot().seat,0);
+    snapshot.seat=0;
     await p.resume();
     await assert.rejects(p.act('invented'));
     await assert.rejects(p.lock(['a','a']));
