@@ -32,6 +32,9 @@ with TemporaryDirectory() as root:
     assert pool.approve_promo('alice',authorized_admin=True)
     assert pool.approve_promo('alice',authorized_admin=True)
     assert pool.apply('bob','xp',verified_xp=True)==('xp','confirmed')
+    assert pool.apply('charlie','promo')==('promo','pending')
+    assert pool.apply('charlie','xp',verified_xp=True)==('xp','confirmed')
+    assert pool.apply('charlie','promo')==('xp','confirmed')
     reopened=Pool(path)
     assert reopened.application('alice')==('promo','confirmed')
     assert reopened.snapshot(now=1000)['fiveHour']['tokens']==500

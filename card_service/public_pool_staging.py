@@ -77,6 +77,12 @@ class Pool:
         with self.db() as db:
             db.execute('INSERT OR IGNORE INTO pool_application VALUES (?,?,?)',
                        (owner,route,'confirmed' if route=='xp' else 'pending'))
+            if route == 'xp':
+                # Either route can qualify the same account, even if the
+                # promotional application was submitted before verified XP.
+                db.execute("UPDATE pool_application SET route='xp',status='confirmed' "
+                           "WHERE account=? AND status='pending'",(owner,))
+
             return db.execute('SELECT route,status FROM pool_application WHERE account=?',(owner,)).fetchone()
 
     def application(self, authenticated_account):
