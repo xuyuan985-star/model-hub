@@ -1721,6 +1721,18 @@ def check_model_guide(browser):
 def check_update_channels(browser):
     for trial in (False, True):
         pg = new_scene(browser, trial)
+        # Load progress into the game itself so flushForUpdate saves the same session.
+        progress = {'level': 19, 'drawn': 42, 'brawlStats': {'rounds': 7}}
+        pg.add_init_script("""
+          if (!sessionStorage.updateSeeded) {
+            localStorage.setItem('game.json',JSON.stringify(""" + json.dumps(progress) + """));
+            sessionStorage.updateSeeded='yes';
+          }
+        """)
+        pg.reload(wait_until='networkidle')
+        assert pg.evaluate("Game.flushForUpdate()")
+        before = pg.evaluate("Native.readFile('game.json')")
+        assert progress.items() <= json.loads(before).items()
         pg.evaluate("""() => {
           Object.assign(Core.info, {version:'1.1.8',versionCode:10111,updateSigner:'9'.repeat(64),
             packageName:Update.privateOnly?'app.modelhub.trial':'app.modelhub'});
@@ -1737,7 +1749,13 @@ def check_update_channels(browser):
             setTimeout(()=>__trialUpdate(id,JSON.stringify(fixture)),20);
             return true;
           };
-          Core.net = async () => { checked++; return {status:200, body:JSON.stringify(fixture)}; };
+          // Other startup probes may run during the retry loop. Only serve update metadata.
+          Core.net = async url => {
+            const path=new URL(url).pathname;
+            if(!path.endsWith('/latest.json') && !path.endsWith('/releases/latest')) return {status:404,body:''};
+            checked++;
+            return {status:200, body:JSON.stringify(fixture)};
+          };
           Native.updateWifi=()=>wifi;
           Native.updateRequest=raw=>{
             const req=JSON.parse(raw);downloads.push(req);
@@ -1793,6 +1811,14 @@ def check_update_channels(browser):
             pg.wait_for_function('!Update.dl && Update.problem.includes("基线")')
             assert not pg.locator('#fullUpdate,#cpUrl,#mir,#udGo').count()
             pg.click('#dl')
+            # Feed native verification failures through the actual update card.
+            failures = ['增量包损坏或不完整', '安装包签名与当前应用不符', '安装包包名不符', '安装包版本与更新清单不符', '系统无法解析安装包']
+            for reason in failures:
+                pg.evaluate("reason=>Object.assign(job,{state:'failed',downloaded:0,message:reason})", reason)
+                pg.wait_for_function("!Update.dl && !Update.ready")
+                assert reason in pg.inner_text('#upcard') and not pg.locator('#udGo').is_visible()
+                assert pg.evaluate("!installs.length && Native.readFile('game.json')") == before
+                pg.click('#dl')
             pg.evaluate('job.state="restoring"')
             pg.wait_for_function('Update.dl.phase==="restoring"')
             assert '还原安装包' in pg.inner_text('#upcard')
@@ -1803,7 +1829,8 @@ def check_update_channels(browser):
             pg.click('#udLater')
             pg.wait_for_selector('#dlg',state='hidden')
             pg.evaluate("Update.resume();Update.autoCheck(true);document.dispatchEvent(new Event('visibilitychange'))")
-            assert pg.evaluate('exitChoices.join()==="true" && !installs.length && !checked && downloads.length===3')
+            assert pg.evaluate('exitChoices.join()==="true" && !installs.length && !checked')
+            assert pg.evaluate("downloads.length")==3+len(failures)
             assert not pg.locator('#udGo').is_visible()
             pg.click('#deferUpdate')
             assert pg.evaluate('exitChoices.join()==="true,false" && job.install===""')
@@ -1908,6 +1935,7 @@ def check_update_channels(browser):
             versionCode:prev.versionCode,sha256:prev.sha256,size:prev.apk.size,patches:prev.patches})});
           return Update.autoCheck(true);
         }""")
+        assert progress.items() <= pg.evaluate("JSON.parse(Native.readFile('game.json'))").items()
         if trial:
             assert pg.evaluate('Update.ready && Update.installPhase==="exit" && !Update.needsPrompt()')
             pg.click('[data-tab=mine]')

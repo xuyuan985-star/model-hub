@@ -22,13 +22,29 @@
     function statuses(s) {
       out.textContent = '房间已连接 · 版本 ' + s.revision + (s.result ? ' · 已结算' : ' · 连接正常');
     }
+    function matchesRoom() {
+      return choose.value===roomGame && input.value.trim().toLowerCase()===room;
+    }
+    function edited() {
+      if (!current()) { stale(); return; }
+      if (client) out.textContent=matchesRoom()?'可重连查询当前房间。':'房间码或类型已变更，请加入新房间或恢复原信息后重连。';
+    }
+    input.addEventListener('input',edited);
+    choose.addEventListener('change',edited);
+    function setBusy(value) {
+      busy=value;
+      input.disabled=choose.disabled=value;
+      var picker=wrap.querySelector('button.sel');
+      if (picker) picker.disabled=value;
+    }
     async function run(join) {
       if (!current()) { stale(); return; }
       if (busy) return;
+      if (!join && !matchesRoom()) { edited(); return; }
       var game = join ? choose.value : roomGame;
       var code = join ? input.value.trim().toLowerCase() : room;
       if (!/^[a-f0-9]{12}$/.test(code)) { out.textContent='请输入有效房间码。'; return; }
-      busy=true; submit.disabled=refresh.disabled=true; out.textContent='正在连接…';
+      setBusy(true); submit.disabled=refresh.disabled=true; out.textContent='正在连接…';
       try {
         if (join) {
           // Remember the attempted room before joining. A lost reply is reconciled
@@ -49,7 +65,7 @@
         if (current()) out.textContent='连接未确认。可点重连查询，不会自动重复加入。';
         else stale();
       } finally {
-        busy=false;
+        setBusy(false);
         if (current()) { submit.disabled=false; refresh.disabled=!client; }
       }
     }

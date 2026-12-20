@@ -59,6 +59,13 @@ final class ApkDelta {
         return s.toString();
     }
 
+    static void verifyFull(File part, String expected, Progress progress) throws IOException {
+        if (!inspect(part, progress).sha.equalsIgnoreCase(expected)) {
+            part.delete();
+            throw new Invalid("完整包 SHA-256 校验失败，请重新下载。当前版本和本机存档未改动");
+        }
+    }
+
     static Source inspect(File apk, Progress progress) throws IOException {
         long length = apk.length(), read = 0;
         if (length <= 0 || length > LIMIT) throw new Invalid("本机安装包大小异常，无法进行增量更新");

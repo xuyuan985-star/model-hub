@@ -47,10 +47,25 @@ def test(browser, port, cert):
     panel.get_by_text('重连',exact=True).click()
     panel.get_by_text('房间已连接',exact=False).wait_for()
     assert calls=={'join':1,'sync':1},calls
+    # Never show the old room as connected under another code or game.
+    reconnect=panel.get_by_text('重连',exact=True)
+    def select_game(value):
+        panel.locator('button.sel').click()
+        page.locator(f'#dlg [data-pv="{value}"]').click()
+    other=('0' if room[0]!='0' else '1')+room[1:]
+    for change,value,original in [(panel.locator('input').fill,other,room),(select_game,'brawl','duel')]:
+        change(value)
+        assert not panel.get_by_text('房间已连接',exact=False).count(), value
+        reconnect.click()
+        assert calls=={'join':1,'sync':1},calls
+        change(original)
+    reconnect.click()
+    panel.get_by_text('房间已连接',exact=False).wait_for()
+    assert calls=={'join':1,'sync':2},calls
     page.evaluate("window.epoch='staging-session-b'")
     panel.get_by_text('重连',exact=True).click()
     panel.get_by_text('账号已更换',exact=False).wait_for()
-    assert not panel.locator('input').input_value() and calls=={'join':1,'sync':1}
+    assert not panel.locator('input').input_value() and calls=={'join':1,'sync':2}
     page.close()
     print('PASS real lobby: opt-in, disposable join, lost acknowledgement, read-only reconnect and account invalidation')
 if __name__=='__main__':
