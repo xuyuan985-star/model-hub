@@ -41,7 +41,7 @@ final class ApkTransfer {
                 .put("wifiOnly",j.wifiOnly).put("stopping",j.cancel && j.busy())
                 .put("notifications",j.notifications).put("needSource",j.trial&&!TrialUpdates.hasSource(j.sha))
                 .put("canRetry",!j.mustDiscard).put("recoverable",j.recoverable)
-                .put("install",UpdateInstall.status(j))
+                .put("install",UpdateInstall.status(j)).put("installFailure",UpdateInstall.failure(j))
                 .put("delta",j.delta).put("downloadSize",j.expected).put("targetSize",j.targetSize)
                 .put("line",j.line).put("auto",j.auto).put("message",j.error).toString();
         }catch(Exception ignored){return "{}";}

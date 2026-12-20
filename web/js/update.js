@@ -308,6 +308,16 @@
     if (U.installPhase==='exit')return '已安排退出后更新。回到首页连按两次返回时提交，切屏和锁屏不会触发。';
     if (U.submitted())return '正在交给系统安装，请留意系统提示。';
     if (U.installPhase==='permission')return '系统需要安装授权，允许后可继续安装。';
+    if (U.installPhase==='manual'){
+      var hints={
+        storage:'系统报告存储空间不足。', conflict:'系统报告安装冲突。', blocked:'系统当前阻止安装。',
+        invalid:'系统拒绝这个安装包，但灵搭的完整性和签名校验已通过。',
+        aborted:'系统安装已中止。', incompatible:'系统报告此安装包不兼容。'
+      };
+      var kind=nativeState().installFailure;
+      if (Object.prototype.hasOwnProperty.call(hints,kind))
+        return hints[kind]+'已保留校验通过的安装包。';
+    }
     if (confirmation())return '安装尚未完成，已保留校验通过的安装包。';
     return U.canDefer()?'现在保存进度并更新，还是退出后更新？系统可能需要你确认安装。':'安装包和签名已核验，请按系统提示完成安装。';
   };

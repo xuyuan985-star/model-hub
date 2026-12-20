@@ -48,6 +48,10 @@ public final class UpdateInstall extends Service {
         SharedPreferences s=record(j.app);
         return same(s,j)?s.getString("phase",""):"";
     }
+    static String failure(ApkTransfer.Job j){
+        SharedPreferences s=record(j.app);
+        return same(s,j)&&MANUAL.equals(s.getString("phase",""))?s.getString("failure",""):"";
+    }
     static boolean submitted(ApkTransfer.Job j){
         String phase=status(j);
         return PREPARING.equals(phase)||SENT.equals(phase);
@@ -258,10 +262,25 @@ public final class UpdateInstall extends Service {
             if(notices(c).areNotificationsEnabled())notices(c).notify(REVIEW,notice(c,title,message,false));
         }catch(RuntimeException denied){/* A single foreground reminder remains available. */}
     }
+    private static String classify(int code){
+        switch(code){
+            case PackageInstaller.STATUS_FAILURE_STORAGE: return "storage";
+            case PackageInstaller.STATUS_FAILURE_CONFLICT: return "conflict";
+            case PackageInstaller.STATUS_FAILURE_BLOCKED: return "blocked";
+            case PackageInstaller.STATUS_FAILURE_INVALID: return "invalid";
+            case PackageInstaller.STATUS_FAILURE_ABORTED: return "aborted";
+            case PackageInstaller.STATUS_FAILURE_INCOMPATIBLE: return "incompatible";
+            default: return "other";
+        }
+    }
+
     private static synchronized void review(Context c,String phase){
+        review(c,phase,"");
+    }
+    private static synchronized void review(Context c,String phase,String failure){
         SharedPreferences prefs=record(c);
         if(!prefs.contains("sha"))return;
-        prefs.edit().putString("phase",phase).commit();
+        prefs.edit().putString("phase",phase).putString("failure",failure).commit();
         String detail=PERMISSION.equals(phase)?"需要系统安装授权，点按回到更新页":
             CONFIRM.equals(phase)?"等待系统确认，点按回到更新页":"安装未完成，已保留安装包";
         MainActivity a=visible();
@@ -326,7 +345,7 @@ public final class UpdateInstall extends Service {
                     review(c,CONFIRM);
                 }else if(code!=PackageInstaller.STATUS_SUCCESS){
                     pendingAction=null;pendingId=null;
-                    review(c,MANUAL);
+                    review(c,MANUAL,classify(code));
                 }
             }
         }
