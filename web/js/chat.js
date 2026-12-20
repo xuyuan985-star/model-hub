@@ -959,12 +959,11 @@
   }
   function openCamera(){
     if(!canSee())return visionHelp();
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return toast('相机不可用，可从相册选图');
     closeCamera();
     var panel=cameraPanel=doc.createElement('div');
     var selection=picking={thread:cur(),model:capabilityKey()};
     panel.className='ch-camera';
-    panel.innerHTML='<video playsinline autoplay muted></video><div><button>取消</button><button disabled>拍照</button><button>相册</button></div>';
+    panel.innerHTML='<video playsinline autoplay muted></video><div><button>取消</button><button disabled>拍照</button><button aria-label="打开相册">相册</button></div>';
     layer.appendChild(panel);
     var v=panel.querySelector('video'),buttons=panel.querySelectorAll('button'),draft=drafts.get(cur());
     buttons[0].onclick=closeCamera;
@@ -984,14 +983,30 @@
         onFilePick(new File([blob],'camera.jpg',{type:'image/jpeg'}));
       },'image/jpeg',.91);
     };
-    withPerm('camera',async function(ok){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+      toast('相机不可用，可从相册选图');
+      return;
+    }
+    withPerm('camera', function(ok){
       if(panel!==cameraPanel)return;
-      if(!ok||!valid()){closeCamera();if(!ok)toast('未授权相机');return;}
-      try{
-        var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-        if(valid())v.srcObject=stream;
-        else stream.getTracks().forEach(function(t){t.stop();});
-      }catch(e){if(panel===cameraPanel){closeCamera();toast('无法打开相机，请检查权限或选择相册');}}
+      if(!ok){toast('未授权相机，仍可从相册选图');return;}
+      async function startPreview(){
+        if(!valid())return;
+        try{
+          var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+          if(valid())v.srcObject=stream;
+          else stream.getTracks().forEach(function(t){t.stop();});
+        }catch(e){if(panel===cameraPanel)toast('无法打开相机，请检查权限或选择相册');}
+      }
+      if(doc.hidden){
+        var onVisible=function(){
+          if(!doc.hidden){
+            doc.removeEventListener('visibilitychange',onVisible);
+            startPreview();
+          }
+        };
+        doc.addEventListener('visibilitychange',onVisible);
+      }else startPreview();
     });
   }
   function pickFile(album){
@@ -1205,7 +1220,9 @@
     speechTimer=setTimeout(nextSpeech,320);
   };
   function pauseForBackground(){
-    closeCamera();
+    // Android temporarily pauses the Activity for the camera permission dialog.
+    // Stop any actual preview; keep its pending permission UI and album shortcut.
+    if(cameraPanel&&cameraPanel.querySelector('video').srcObject)closeCamera();
     // 系统麦克风权限弹窗也会触发 onPause，真正隐藏或已开始录音才取消。
     if(voiceInput&&(doc.hidden||voiceInput.native||voiceInput.rec))cancelVoiceInput();
     if(callThread)holdCall();else if(reading)endCall();

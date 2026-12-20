@@ -260,12 +260,25 @@ public class MainActivity extends Activity {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
                 }
                 MainActivity.this.filePathCallback = callback;
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                String[] types=params==null?null:params.getAcceptTypes();
-                intent.setType(types!=null && types.length==1 && "image/*".equals(types[0])?"image/*":"*/*");
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                String[] types = params == null ? null : params.getAcceptTypes();
+                boolean photos = types != null && types.length == 1 && "image/*".equals(types[0]);
                 try {
-                    startActivityForResult(intent, REQ_FILE);
+                    if (photos) {
+                        // Prefer Android's selectable-media picker, including supported backports.
+                        Intent picker = new Intent("android.provider.action.PICK_IMAGES").setType("image/*");
+                        try {
+                            startActivityForResult(picker, REQ_FILE);
+                        } catch (android.content.ActivityNotFoundException unavailable) {
+                            // Older devices can still use their gallery picker, never the document picker.
+                            Intent gallery = new Intent(Intent.ACTION_PICK,
+                                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                            startActivityForResult(gallery, REQ_FILE);
+                        }
+                    } else {
+                        Intent document = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                                .addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(document, REQ_FILE);
+                    }
                 } catch (Exception e) {
                     warn("MainActivity onShowFileChooser: " + e);
                     MainActivity.this.filePathCallback = null;
