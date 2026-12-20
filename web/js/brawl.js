@@ -415,7 +415,7 @@
        '青红两队各选两人，队友会自动配合。击败对方全队即可获胜。',
        '三位挑战者合力挑战一位擂主。擂主拥有更高的生命、伤害和眩晕抗性。'][draftMode];
     var ready=full && $('[data-bf=single]').disabled;
-    $('.bf-submit').querySelectorAll('button').forEach(function(b){b.disabled=!full;});
+    $('[data-bf=single]').disabled=$('[data-bf=series]').disabled=!full;
     if(!animate)return;
     // 对调时从原来的席位出发。新选中的角色从下方角色栏升到目标位。
     moves.forEach(function(img,i){
@@ -482,6 +482,7 @@
   function click(e){
     var b=e.target.closest('button');if(!b)return;
     if(b.disabled)return;
+    if(b.dataset.bf==='friends')return w.GameRoomPilotView.open('brawl');
     if(b.dataset.bf!=='back'&&!/^(single|series|replay)$/.test(b.dataset.bf||''))
       sound(/^(clear|dismiss|pause)$/.test(b.dataset.bf)?'cancel':b.hasAttribute('data-pick')?'cell':'nav');
     rolls=b.dataset.bf==='random'?rolls+1:0;
@@ -545,6 +546,7 @@
           '<b>'+esc(spec.name)+'</b><small>0'+(id+1)+'</small></button>';
       }).join('')+'</div><div class="bf-detail" aria-live="polite"></div>'+
       '<div class="bf-submit"><button data-bf="single">单局开赛</button><button data-bf="series">三局积分赛</button>'+
+      '<button data-bf="friends" aria-haspopup="dialog">和好友对战</button>'+
       '<small>积分赛固定阵容打三局，每胜一局得一分</small></div></section>'+
       '<div class="bf-wrap" hidden><header><button data-bf="back" aria-label="退出擂台">‹</button><b>电子斗蛐蛐</b><span class="bf-time"></span><button data-bf="draft">选人</button><button data-bf="log">战报</button></header>'+
       '<div class="bf-format"></div>'+

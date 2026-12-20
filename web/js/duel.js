@@ -1626,9 +1626,10 @@
         '<small>'+deck.length+' 张</small>'+icon('next')+'</button>'+
       '<button class="dl-deck-link" data-dl="rivals"><i>'+icon('burst')+'</i><span>对手<b>'+enemy.name+'</b></span>'+
         headshots(enemy.team.map(function(i){return D.CAST[i];}))+icon('next')+'</button></div>'+
-      '<div class="dl-menu-btns">'+(saved?'<button class="dl-btn" data-dl="start">另开新局</button>':'')+
-      '<button class="dl-btn dl-main" data-dl="'+(saved?'resume':'start')+'">'+(saved?(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合'):'开始对战')+icon('next')+'</button></div>'+
-      (saved?'<p class="dl-stat">另开新局会替换当前对局</p>':'')+'</div></div>';
+      '<div class="dl-menu-btns"><button class="dl-btn dl-main" data-dl="'+(saved?'resume':'start')+'">'+
+      (saved?(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合'):'开始对战')+'</button>'+
+      '<button class="dl-btn" data-dl="friends" aria-haspopup="dialog">和好友对战</button></div>'+
+      (saved?'<p class="dl-stat"><button data-dl="start">另开新局</button>会替换当前对局</p>':'')+'</div></div>';
   }
   function rivalsHtml(){
     return header('选择对手')+'<div class="dl-rivals">'+D.RIVALS.map(function(r,i){
@@ -1777,6 +1778,7 @@
     var t = e.target && e.target.closest ? e.target.closest('[data-dl]') : null;
     if (!t || t.disabled) return;
     var k = t.getAttribute('data-dl');
+    if(k==='friends')return w.GameRoomPilotView.open('duel');
     if(k==='skip'){w.DuelSound.close();render();return;}
     if(k==='coach'){
       coaching=!coaching;
@@ -1915,6 +1917,7 @@
 
   function handleBack() {
     if (!opened) return false;
+    if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
     if (sub) { sub = null; render(); return true; }
     if (S) { saveGame(); S = null; marks = {}; render(); return true; }   // P2-17：回菜单也不丢这一局
     close();

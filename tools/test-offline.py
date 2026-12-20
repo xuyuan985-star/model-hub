@@ -2888,6 +2888,57 @@ def check_library(browser):
     print('Game library, covers, legacy inventory, navigation and back OK')
 
 
+def check_friend_entry(browser):
+    for game, entry, title in [('brawl','[data-bf=friends]','电子斗蛐蛐'),('duel','[data-dl=friends]','模型对决')]:
+        pg = new_scene(browser)
+        pg.set_viewport_size({'width':320, 'height':568})
+        pg.tap('[data-tab=game]')
+        assert pg.is_hidden('.lib-friend') and not pg.locator('.lib-room-pilot').count()
+        for _ in range(2 if game == 'brawl' else 3):
+            pg.tap('[data-move="1"]')
+        pg.tap('.lib-friend')
+        assert title in pg.inner_text('.friend-room h2')
+        assert pg.evaluate('window.__onBack()')
+        pg.tap('[data-start]')
+        if game == 'brawl':
+            assert pg.is_disabled('[data-bf=single]')
+        assert pg.inner_text(entry) == '和好友对战'
+        pg.tap(entry)
+        panel = pg.locator('.friend-room')
+        assert title in panel.inner_text() and '版本更新' in panel.inner_text()
+        assert not panel.locator('input').count()
+        assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
+        pg.evaluate("""window.LingdaRoomPilotHost = {
+            enabled:true,session:()=>null,join:()=>{},exchange:()=>{}
+        }""")
+        pg.tap(entry)
+        assert '登录 / 注册' in panel.inner_text()
+        panel.locator('header button').tap()
+        pg.evaluate("""() => {
+            window.joins=[];
+            Object.assign(LingdaRoomPilotHost, {
+              session:()=>'fixture',join:(_,game,code)=>joins.push([game,code]),
+              exchange:(_,r)=>({...r,revision:1,actions:[],events:[]})
+            });
+        }""")
+        if game == 'duel':
+            pg.set_viewport_size({'width':770, 'height':360})
+        pg.tap(entry)
+        assert not panel.locator('select').count()
+        panel.locator('input').tap()
+        if game == 'duel':
+            # The immersive WebView may keep its full height under the keyboard.
+            assert panel.locator('[type=submit]').bounding_box()['y'] < 90
+        panel.locator('input').fill('ABCDEF123456')
+        panel.locator('[type=submit]').tap()
+        panel.get_by_text('房间已连接',exact=False).wait_for()
+        panel.get_by_text('重连',exact=True).tap()
+        assert pg.evaluate('joins') == [[game,'abcdef123456']]
+        assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
+        pg.close()
+    print('Friend entry, offline/login guidance, game binding and back OK')
+
+
 def check_brawl(browser):
     pg=new_scene(browser)
     pg.click('[data-tab=game]')
@@ -2940,6 +2991,7 @@ if __name__ == '__main__':
             check_tool_states(chromium)
             check_library_swipes(chromium)
             check_library(chromium)
+            check_friend_entry(chromium)
             check_pack_touch(chromium)
             check_brawl(chromium)
             check_remote(chromium)

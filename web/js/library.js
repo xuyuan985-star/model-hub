@@ -48,7 +48,8 @@
       }).join('')+'</div><div class="lib-nav"><button aria-label="上一个游戏" data-move="-1">'+w.LingdaIcon('arrow')+'</button>'+
       '<div aria-live="polite"><strong></strong><small></small></div><button aria-label="下一个游戏" data-move="1">'+w.LingdaIcon('arrow')+'</button></div>'+
       '<div class="lib-dots" aria-hidden="true">'+games.map(function(){return '<i></i>';}).join('')+'</div>'+
-      '<button class="lib-start" data-start></button><section class="lib-extra" aria-label="我的收藏">'+
+      '<div class="lib-actions"><button class="lib-start" data-start></button>'+
+      '<button class="lib-friend" aria-haspopup="dialog" hidden>和好友对战</button></div><section class="lib-extra" aria-label="我的收藏">'+
       [['book','抽卡图鉴','game'],['ach','成就','rank'],['reward','抽卡补给','plugin']].map(function(p){
         return '<button data-launch="'+p[0]+'">'+w.LingdaIcon(p[2])+p[1]+'</button>';
       }).join('')+'</section></section>';
@@ -68,6 +69,7 @@
       box.querySelector('.lib-nav strong').textContent=games[i][3];
       box.querySelector('.lib-nav small').textContent=games[i][2];
       start.innerHTML='进入'+games[i][1]+w.LingdaIcon('arrow');
+      box.querySelector('.lib-friend').hidden=!['duel','brawl'].includes(games[i][0]);
     }
     function position(i){
       return cards[i].offsetLeft-(track.clientWidth-cards[i].offsetWidth)/2;
@@ -116,6 +118,7 @@
     box.onclick=function(e){
       var b=e.target.closest('button');if(!b)return;
       if(b.hasAttribute('data-move')){center(selected+Number(b.dataset.move));return;}
+      if(b.classList.contains('lib-friend'))return w.GameRoomPilotView.open(games[selected][0]);
       var id=b.dataset.launch||games[selected][0];
       var i=games.findIndex(function(g){return g[0]===id;});
       if(i>=0)center(i,true);

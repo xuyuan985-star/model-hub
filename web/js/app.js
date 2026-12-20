@@ -289,6 +289,7 @@
     }, 'wide');
   }
   w.__onBack = function () {
+    if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
     if (w.RegistrationPage && w.RegistrationPage.back()) return true;
     if (w.CardBackup && w.CardBackup.close()) return true;
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) { w.Duel.close(); return true; }
