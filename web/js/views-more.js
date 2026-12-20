@@ -512,6 +512,39 @@
       $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData('清空全部数据'); toast('已清空，请重新打开应用'); }); };
     }
 
+    function publicPoolSheet() {
+      var xp = w.RewardCenter && w.RewardCenter.claimedXp ? w.RewardCenter.claimedXp() : 0;
+      var config = w.LingdaPublicPoolPreview || {};
+      var confirmed = config.promo === 'confirmed';
+      var pending = config.promo === 'pending';
+      var eligible = xp >= 15 || confirmed;
+      function windowRow(label, item) {
+        var known = item && Number.isSafeInteger(item.tokens) && item.tokens >= 0 &&
+          Number.isFinite(item.remaining) && item.remaining >= 0 && item.remaining <= 100;
+        return '<div class="kv"><span>' + label + '</span><span>' +
+          (known ? '约 ' + item.tokens.toLocaleString('zh-CN') + ' token' : '待更新') + '</span></div>' +
+          (known ? '<progress style="width:100%" aria-label="' + label + '" max="100" value="' +
+            item.remaining + '"></progress>' : '');
+      }
+      openSheet('<div class="sp sp-sheet"><h2>公益 API 申请</h2>' +
+        '<p class="sp-sub">所有参与者共用同一份额度</p><div class="card">' +
+        windowRow('五小时额度', config.fiveHour) + windowRow('七天额度', config.sevenDay) +
+        '</div><div class="card">' +
+        '<div class="kv"><span>小游戏成就</span><span>' + xp + ' / 15 XP</span></div>' +
+        '<div class="kv"><span>申领流量卡（推广）</span><span>' +
+          (confirmed ? '已确认' : pending ? '待确认' : '申领后由管理员确认') + '</span></div>' +
+        '<button class="btn" id="ldPoolPromo">查看流量卡推广</button></div>' +
+        '<p class="sp-note" id="ldPoolStatus">' +
+          (eligible ? '已符合申请条件；申请暂未开放。' : '满足其中一项即可申请。') +
+        '</p><div class="btns"><button class="btn main" disabled>申请暂未开放</button>' +
+        '<button class="btn" id="ldPoolClose">返回</button></div></div>', function () {
+          $('#ldPoolClose').onclick = closeSheet;
+          $('#ldPoolPromo').onclick = function () {
+            w.Native.openUrl('https://www.haokaxinyao.com/#/pages/sales_index/my_store?mall_id=PPz0PTlF3DIwX49AxPhqKg%3D%3D');
+          };
+        });
+    }
+
     function viewMine() {
       function action(id, icon, label) {
         return '<button class="un-row mine-action" id="' + id + '">' + w.LingdaIcon(icon) +
@@ -525,6 +558,7 @@
         '<div class="sec">工作与工具</div><div class="list boxed">' +
         action('minePet','pet','桌宠') +
         (w.CardBackup&&w.CardBackup.openPoints?action('minePoints','rank','积分与用量'):'')+
+        action('minePublicPool','approve','公益 API 申请') +
         action('mineUsage','rank',w.CardBackup&&w.CardBackup.openPoints?'API 用量统计':'用量统计') + action('phoneOpen','phone','手机助手') +
         action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
         '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
@@ -536,6 +570,7 @@
         else w.RegistrationPage.showAccount();
       };
       if($('#minePoints'))$('#minePoints').onclick=w.CardBackup.openPoints;
+      $('#minePublicPool').onclick = publicPoolSheet;
       $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
       $('#minePet').onclick = function () { w.Chat.open({panel:'pet'}); };
       bindUsage(page);

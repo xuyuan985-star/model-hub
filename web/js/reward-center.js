@@ -281,7 +281,7 @@
   w.addEventListener('keydown',function(e){
     if(dialog&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back();}
   },true);
-  w.RewardCenter={sync:sync,profile:profile,open:function(){open();},openGame:open,
+  w.RewardCenter={sync:sync,profile:profile,claimedXp:function(){return summary().xp;},open:function(){open();},openGame:open,
     fishStats:function(){return Object.assign({},state.fishBest);}};
   sync();profile();
 })(window,document);
