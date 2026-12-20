@@ -9,3 +9,5 @@ Current worktree adds the in-App entry and a non-live preview. It does not issue
 - Provider step still needed: confirm approved quota sourcing and permitted redistribution, provider capability, distinct revocable restricted keys and zero unintended paid fallback before any issuance. Do not assume a public balance endpoint or scrape production from this branch.
 
 Run the entry-point smoke test via python -X utf8 -B tools/test-public-pool.py with Playwright. Set LINGDA_TEST_BROWSER only if using an already available local browser binary instead of the Playwright default.
+
+Local server boundary: card_service/public_pool_staging.py implements SQLite snapshots and application/approval records. No routes import it. Run python -B card_service/smoke_public_pool.py to exercise persistence, stale/replay protection and account/admin boundaries.
