@@ -19,19 +19,24 @@ const get = async (url, headers = {}) => {
   return r;
 };
 
-const t0 = Date.now();
-const aaText = await (await get(AAParse.SOURCES.leaderboard.url, AAParse.SOURCES.leaderboard.headers)).text();
-const aa = AAParse.parseAA(aaText);
-if (!aa.ok) throw new Error('AA 解析失败: ' + aa.errorMessage);
-const aaOut = { fetchedAt: Date.now(), data: { models: aa.models, evals: aa.evals, meta: aa.meta } };
-fs.writeFileSync(path.join(seedDir, 'aa.json'), JSON.stringify(aaOut));
-
-const md = await (await get('https://models.dev/api.json')).json();
-const prices = trimModelsDev(md);
-fs.writeFileSync(path.join(seedDir, 'prices.json'), JSON.stringify({ fetchedAt: Date.now(), data: prices }));
-
-const fx = await (await get('https://open.er-api.com/v6/latest/USD')).json();
-fs.writeFileSync(path.join(seedDir, 'fx.json'), JSON.stringify({ fetchedAt: Date.now(), data: { CNY: fx.rates.CNY, date: fx.time_last_update_utc } }));
+const loaders = {
+  async aa() {
+    const input = await get(AAParse.SOURCES.leaderboard.url, AAParse.SOURCES.leaderboard.headers);
+    const { ok, models, evals, meta, errorMessage } = AAParse.parseAA(await input.text());
+    if (!ok || !models?.length) throw new Error(errorMessage || 'Empty AA board');
+    return { models, evals, meta };
+  },
+  async prices() {
+    const result = trimModelsDev(await (await get('https://models.dev/api.json')).json());
+    if (!Object.keys(result.providers).length) throw new Error('Empty prices');
+    return result;
+  },
+  async fx() {
+    const fx = await (await get('https://open.er-api.com/v6/latest/USD')).json();
+    if (!(fx.rates.CNY > 0)) throw new Error('Invalid exchange rate');
+    return { CNY: fx.rates.CNY, date: fx.time_last_update_utc };
+  }
+};
 
 globalThis.window = globalThis;
 globalThis.Core = { settings: { aaMode: 'scrape' }, defSource() {} };
@@ -41,9 +46,26 @@ for (const [id, url, fn] of [
   ['aa_t2i', 'https://artificialanalysis.ai/image/leaderboard/text-to-image', t => globalThis.AaExtra.parseMediaRsc(t, 't2i')],
   ['aa_t2v', 'https://artificialanalysis.ai/video/leaderboard/text-to-video', t => globalThis.AaExtra.parseMediaRsc(t, 't2v')]
 ]) {
-  const txt = await (await get(url, { RSC: '1' })).text();
-  fs.writeFileSync(path.join(seedDir, id + '.json'), JSON.stringify({ fetchedAt: Date.now(), data: fn(txt) }));
+  loaders[id] = async () => fn(await (await get(url, { RSC: '1' })).text());
 }
 
-for (const f of ['aa', 'prices', 'fx', 'aa_providers', 'aa_t2i', 'aa_t2v']) console.log(f, (fs.statSync(path.join(seedDir, f + '.json')).size / 1024).toFixed(0) + ' KB');
-console.log('models', aa.models.length, 'providers', Object.keys(prices.providers).length, 'price models', Object.values(prices.providers).reduce((a, p) => a + p.models.length, 0), 'ms', Date.now() - t0);
+for (const id of Object.keys(loaders)) {
+  if (process.argv.length > 2 && !process.argv.slice(2).includes(id)) continue;
+  try {
+    const data = await loaders[id]();
+    const file = path.join(seedDir, id + '.json');
+    let previous;
+    try { previous = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (err) { if (err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err; }
+    if (JSON.stringify(previous?.data) === JSON.stringify(data)) {
+      console.log(id, 'unchanged');
+      continue;
+    }
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ fetchedAt: Date.now(), data }));
+    fs.renameSync(file + '.tmp', file);
+    console.log(id, 'updated');
+  } catch (err) {
+    console.error(id, err.message);
+    process.exitCode = 1;
+  }
+}
