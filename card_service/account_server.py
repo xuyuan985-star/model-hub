@@ -17,12 +17,15 @@ import threading
 from archive import Problem, decode
 from server import API, LocalServer, running
 from storage import Vault
+from friend_rooms import SCHEMA, account_room
+from shutil import which
 from features import WINDOW, cleanup, consent_state, invite_key
 
 PORT = 38119
 TERMS = 'account-v1'
 PRESENCE = 'session-v1'
-CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True)
+CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True,
+                    friendRooms=1 if which('node') else 0)
 
 
 def provider_document(url, model, key, expires):
@@ -48,6 +51,8 @@ class AccountVault(Vault):
     def init(self):
         super().init()
         with self.connection(write=True) as db:
+            for statement in SCHEMA:
+                db.execute(statement)
             db.execute('''CREATE TABLE IF NOT EXISTS invite_access(
                 owner INTEGER PRIMARY KEY REFERENCES accounts(id),
                 binding TEXT NOT NULL UNIQUE, claimed INTEGER NOT NULL)''')
@@ -70,6 +75,7 @@ class AccountVault(Vault):
         with self.connection(write=True) as db:
             now = int(self.clock())
             cleanup(db, now)
+            db.execute('DELETE FROM rooms WHERE until<=?', (now,))
             self._clear_presence(db, now)
 
     @staticmethod
@@ -208,6 +214,18 @@ class AccountAPI(API):
         if key == ('GET', '/v1/capabilities'):
             return CAPABILITIES
         auth = self.headers.get_all('Authorization', [])
+        if key == ('POST', '/v1/rooms') and CAPABILITIES['friendRooms']:
+            raw = self.body(512)
+            if len(auth) != 1 or not auth[0].startswith('Bearer '):
+                raise Problem(401, 'session_expired')
+            self.server.limit('rooms', 600)
+            data = decode(raw)
+            read = type(data) is dict and data.get('op') in ('view', 'inbox')
+            with vault.connection(write=not read) as db:
+                owner = vault.owner(db, auth[0][7:])
+                if type(data) is dict and data.get('op') == 'request':
+                    self.server.limit('friend_request', 20)
+                return account_room(db, owner, data, int(vault.clock()))
         if key in (('POST', '/v1/register'), ('POST', '/v1/session')):
             raw = self.body(2048)
             if auth:

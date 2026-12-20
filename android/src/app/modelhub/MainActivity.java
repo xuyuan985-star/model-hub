@@ -721,6 +721,10 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
+        @JavascriptInterface public String roomSession() {
+            AccountClient client = accountClient;
+            return client == null ? "" : client.roomSession();
+        }
         @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
         @JavascriptInterface public void cancelAccountText() {
             AccountClient client=accountClient;
@@ -730,7 +734,7 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText") ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms") ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {

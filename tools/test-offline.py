@@ -2908,28 +2908,32 @@ def check_friend_entry(browser):
         assert title in panel.inner_text() and '版本更新' in panel.inner_text()
         assert not panel.locator('input').count()
         assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
-        pg.evaluate("""window.LingdaRoomPilotHost = {
-            enabled:true,session:()=>null,join:()=>{},exchange:()=>{}
-        }""")
+        pg.evaluate("() => {Object.assign(Native,{accountConfigured:()=>true,roomSession:()=>''})}")
         pg.tap(entry)
         assert '登录 / 注册' in panel.inner_text()
         panel.locator('header button').tap()
         pg.evaluate("""() => {
             window.joins=[];
-            Object.assign(LingdaRoomPilotHost, {
-              session:()=>'fixture',join:(_,game,code)=>joins.push([game,code]),
-              exchange:(_,r)=>({...r,revision:1,actions:[],events:[]})
+            Object.assign(Native, {
+              roomSession:()=>'fixture',accountSaved:()=>true,
+              accountRequest:(id,op,raw)=>{
+                const r=JSON.parse(raw);
+                if(r.op==='join')joins.push([r.game,r.code]);
+                const room={...r,rev:1,phase:'playing',seat:1,rooms:[],friends:[],incoming:[],outgoing:[]};
+                __accountDone(id,JSON.stringify({ok:true,room}));
+                return true;
+              }
             });
         }""")
         if game == 'duel':
             pg.set_viewport_size({'width':770, 'height':360})
         pg.tap(entry)
         assert not panel.locator('select').count()
-        panel.locator('input').tap()
+        panel.locator('.friend-join input').tap()
         if game == 'duel':
             # The immersive WebView may keep its full height under the keyboard.
             assert panel.locator('[type=submit]').bounding_box()['y'] < 90
-        panel.locator('input').fill('ABCDEF123456')
+        panel.locator('.friend-join input').fill('ABCDEF123456')
         panel.locator('[type=submit]').tap()
         panel.get_by_text('房间已连接',exact=False).wait_for()
         panel.get_by_text('重连',exact=True).tap()

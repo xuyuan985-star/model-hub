@@ -39,6 +39,10 @@ public final class AccountClientTest {
         while ((line=input.readLine()) != null) {
             JSONObject req = new JSONObject(line);
             String op = req.getString("op");
+            if ("roomSession".equals(op)) {
+                output.println(new JSONObject().put("scope",client.roomSession()));
+                continue;
+            }
             if ("lockStorage".equals(op) || "unlockStorage".equals(op)) {
                 session.writable = "unlockStorage".equals(op);
                 output.println(new JSONObject().put("ok", true).put("saved", session.saved != null));

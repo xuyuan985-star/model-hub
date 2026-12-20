@@ -2,6 +2,14 @@
 
 允许无邀请码注册。邀请码用于领取专属模型配置。Ubuntu 22.04 自带的 Python 3.10 与 SQLite 即可运行。服务只绑定 `127.0.0.1:38119`。它与存档试验共用鉴权代码，使用不同的数据库标识、目录、systemd 单元、API 版本和条款。不能互换数据库。没有公网管理员接口、积分、云存档或模型中转。包中没有客户端证书、密码或用户数据。
 
+## 好友房
+
+账号接口沿用原有登录会话。好友房另需 Node.js 运行包内的两款游戏规则。服务启动时找不到 `node` 会返回 `friendRooms=0`，旧版未声明该能力时客户端也会提示暂不可用。包含好友房的独立包验证会实际启动规则引擎。
+
+`POST /v1/rooms` 只接受当前登录账号的请求。每次指定 `game` 为 `duel` 或 `brawl`。用 `inbox` 查看自己的好友、申请和本游戏的房间。必须提供完整账号才能发出好友申请，收件人通过 `accept` 或 `reject` 处理。双方成为好友后，`create` 可指定受邀账号，也可省略账号创建好友凭码房。定向邀请只有指定好友能接受。接受和输码加入都使用 `join` 和等待版本 0。重连使用只读 `view`。不开放用户搜索、管理员功能、落子或存档接口。
+
+好友关系和未处理的好友申请保存在账号库。房间从创建起有效 15 分钟，同一房主、游戏与邀请目标复用有效房间。到期后拒绝访问，定时清理。每个账号最多 100 条好友关系及申请，每款游戏最多同时保留 20 个有效房间。
+
 ## 在主机验证
 
 仅通过获准的私有渠道传入归档和校验文件。比对独立留存的 SHA-256。在只含本次交付文件的空目录检查，解压后以普通用户先运行前两组命令。
@@ -98,8 +106,8 @@ sudo -u lingda-svc /usr/bin/python3 -BEs /opt/lingda/account/current/admin.py \
 优先使用自己控制的子域名，解析到本机公网 IPv4。也可以使用有对应受信任 IP 证书的固定公网 IPv4。确认签发、自动续签和代理重载机制，确保证书 SAN 与最终地址相符。不要以明文、跳过证书验证或打包私钥的方式联调。
 
 1. 核对现有站点、证书路径和端口占用。`account-nginx.conf.example` 仅作模板。替换两处示例主机名和证书文件路径，按现有 Nginx 结构置于 http 上下文内，先执行 `nginx -t`。不要覆盖其他站点。独立 IP 接入时须确认无 SNI 的默认站点也会出示该 IP 证书。
-2. 代理仅允许 `/v1/capabilities`、`/v1/register`、`/v1/session`、`/v1/stats` 和 `/v1/heartbeat` 五条路径，按源 IP 限流，并关闭访问日志和上游重试。服务自身也限制注册与登录速率。不要转发 /health、存档、数据库或后台。联调先仅向测试来源开放 TCP 443。调整安全组和生产代理需另行确认。
-3. 设 `ORIGIN` 为无末尾斜线的正式 HTTPS 地址。运行 `curl --fail --silent --show-error --max-time 8 "$ORIGIN/v1/capabilities"`，预期内容为 `{"service":"lingda-account","api":1,"termsVersion":"account-v1","openRegistration":true}`。以新的虚构账号完成手机 Wi-Fi、移动网络、第二台手机登录、退出和撤销测试。上线前还需确认条款、隐私及保留期限、找回流程、备份恢复和监控。
+2. 代理仅允许 `/v1/capabilities`、`/v1/register`、`/v1/session`、`/v1/stats`、`/v1/heartbeat` 和 `/v1/rooms` 六条路径，按源 IP 限流，并关闭访问日志和上游重试。服务自身也限制注册与登录速率。不要转发 /health、存档、数据库或后台。联调先仅向测试来源开放 TCP 443。调整安全组和生产代理需另行确认。
+3. 设 `ORIGIN` 为无末尾斜线的正式 HTTPS 地址。运行 `curl --fail --silent --show-error --max-time 8 "$ORIGIN/v1/capabilities"`，启用好友房时预期内容为 `{"service":"lingda-account","api":1,"termsVersion":"account-v1","openRegistration":true,"friendRooms":1}`。以新的虚构账号完成手机 Wi-Fi、移动网络、第二台手机登录、退出和撤销测试。上线前还需确认条款、隐私及保留期限、找回流程、备份恢复和监控。
 
 ## 安卓构建和本机复验
 

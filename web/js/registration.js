@@ -255,6 +255,7 @@
       '请使用自己的账号和独立密码，妥善保管凭据，昵称不要包含私人信息。</p>'+
       '<h2>账号数据</h2><p>账号服务在中国香港处理注册和登录请求，保存账号名、昵称、注册时间、条款版本、加盐的密码验证值和会话验证信息。密码和邀请码通过 HTTPS 传输，不保存明文。</p>'+
       '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
+      '<h2>好友房</h2><p>发送好友申请会向对方显示你的账号名。服务保存双方的好友关系。建房和加入时记录参与账号、游戏和房间状态，房间 15 分钟后失效。</p>'+
       '<h2>隐私</h2><p>登录后，应用在前台定期确认会话在线状态，服务端只短时保留最近一次时间，用于汇总在线人数。游客不参与。不会上传聊天、模型密钥或游戏存档。不同账号在同一安装中共用本机内容。退出账号不会清除这些内容。</p>'+
       '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
   }
@@ -284,6 +285,16 @@
       if(w.Native.accountRequest(id,op,JSON.stringify(data))===false)
         w.__accountDone(id,'{"error":"slow_down"}');
     } catch(_){w.__accountDone(id,'{"error":"offline"}');}
+  }
+  function roomRequest(scope, data) {
+    return new Promise(function(resolve,reject){
+      if (!saved() || !scope || scope!==w.Native.roomSession()) return reject(Error('account_changed'));
+      request('rooms',Object.assign({},data,{scope:scope}),function(r){
+        if (!r.ok || !r.room) return reject(Error(r.error||'offline'));
+        if (scope!==w.Native.roomSession()) return reject(Error('account_changed'));
+        resolve(r.room);
+      });
+    });
   }
   function direct(action,raw) {
     var pending=false;
@@ -501,5 +512,5 @@
     w.addEventListener('pagehide',close);
     refresh();
   }
-  w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
+  w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,roomRequest:roomRequest,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
 })(window);

@@ -36,6 +36,12 @@ final class AccountClient {
             .connectTimeout(5, TimeUnit.SECONDS).callTimeout(9, TimeUnit.SECONDS).build();
     private boolean checked;
     private boolean openRegistration;
+    private boolean friendRooms;
+    // Opaque UI generation. Never expose the account token, even to identify a login.
+    private String roomScope = java.util.UUID.randomUUID().toString();
+    synchronized String roomSession() {
+        return closed || !session.hasSession() ? "" : roomScope;
+    }
     private boolean closed;
     private final ScheduledExecutorService beats = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> scheduled;
@@ -68,6 +74,7 @@ final class AccountClient {
         due = System.nanoTime();
         inactive = true;
         if (!session.write(token == null ? null : origin + "\n" + token)) return false;
+        roomScope = java.util.UUID.randomUUID().toString();
         inactive = token == null;
         if (!inactive) schedule();
         return true;
@@ -183,11 +190,15 @@ final class AccountClient {
             if (response.isRedirect() || response.body() == null ||
                     !response.header("Content-Type", "").split(";")[0].trim().equalsIgnoreCase("application/json"))
                 throw new Failure("incompatible");
-            byte[] bytes = response.peekBody(4097).bytes();
-            if (bytes.length > 4096) throw new Failure("incompatible");
+            boolean rooms = "/v1/rooms".equals(path);
+            int limit = rooms ? 16384 : 4096;
+            byte[] bytes = response.peekBody(limit+1).bytes();
+            if (bytes.length > limit) throw new Failure("incompatible");
             JSONObject obj = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             if (status != 200) {
                 String code = obj.optString("error");
+                if (rooms && code.matches("friends_only|no_peer|not_member|not_recipient|already_requested|room_unavailable|wrong_game|not_waiting|revision_conflict|room_limit|friend_limit"))
+                    throw new Failure(code);
                 if (!code.matches("invalid_(account|nickname|password|invite|registration)|account_exists|already_bound|terms_required|stats_inactive|stats_changed"))
                     code = "unavailable";
                 throw new Failure(code);
@@ -202,7 +213,63 @@ final class AccountClient {
         if (!"lingda-account".equals(meta.opt("service")) || meta.optInt("api") != 1 ||
                 !TERMS.equals(meta.opt("termsVersion"))) throw new Failure("incompatible");
         openRegistration = Boolean.TRUE.equals(meta.opt("openRegistration"));
+        friendRooms = meta.optInt("friendRooms") == 1;
         checked = true;
+    }
+
+    private static JSONObject roomInfo(JSONObject item, String game) throws Exception {
+        String code=item.getString("code"), phase=item.getString("phase");
+        int seat=item.getInt("seat"), rev=item.getInt("rev");
+        long until=item.getLong("until");
+        if (!game.equals(item.opt("game")) || !code.matches("[a-f0-9]{12}") ||
+                !phase.matches("waiting|playing|closed|finished|declined") ||
+                (seat!=0 && seat!=1) || rev<0 || until<=0) throw new Failure("incompatible");
+        return new JSONObject().put("game",game).put("code",code).put("phase",phase)
+                .put("seat",seat).put("rev",rev).put("until",until);
+    }
+
+    private JSONObject rooms(String saved, JSONObject input) throws Exception {
+        if (saved==null) throw new Failure("session_expired");
+        if (!friendRooms) throw new Failure("rooms_unsupported");
+        String scope=roomSession();
+        if (scope.isEmpty() || !scope.equals(input.remove("scope"))) throw new Failure("account_changed");
+        String op=input.getString("op"), game=input.getString("game");
+        if (!game.matches("duel|brawl")) throw new Failure("incompatible");
+        if (op.matches("request|accept|reject") || ("create".equals(op) && input.has("account"))) {
+            if (input.length()!=3 || !input.getString("account").matches(NAME)) throw new Failure("incompatible");
+        } else if (op.matches("view|join")) {
+            boolean join="join".equals(op);
+            if (input.length()!=(join?4:3) || !input.getString("code").matches("[a-f0-9]{12}") ||
+                    (join && input.getInt("rev")!=0)) throw new Failure("incompatible");
+        } else if (!op.matches("inbox|create") || input.length()!=2) throw new Failure("incompatible");
+        JSONObject reply=send("POST","/v1/rooms",saved,input);
+        if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
+        if (!game.equals(reply.opt("game"))) throw new Failure("incompatible");
+        JSONObject result=new JSONObject().put("game",game);
+        if ("inbox".equals(op)) {
+            for (String key : new String[]{"friends","incoming","outgoing","rooms"}) {
+                JSONArray list=reply.getJSONArray(key), safe=new JSONArray();
+                if (list.length()>100) throw new Failure("incompatible");
+                for (int i=0; i<list.length(); i++) {
+                    if ("rooms".equals(key)) {
+                        JSONObject item=list.getJSONObject(i);
+                        String peer=item.getString("peer");
+                        if (!peer.isEmpty() && !peer.matches(NAME)) throw new Failure("incompatible");
+                        safe.put(roomInfo(item,game).put("peer",peer));
+                    } else {
+                        String name=list.getString(i);
+                        if (!name.matches(NAME)) throw new Failure("incompatible");
+                        safe.put(name);
+                    }
+                }
+                result.put(key,safe);
+            }
+        } else if (op.matches("create|view|join")) {
+            result=roomInfo(reply,game);
+            if (input.has("code") && !input.getString("code").equals(result.getString("code")))
+                throw new Failure("incompatible");
+        } else if (!reply.getString("state").matches("friends|pending|rejected")) throw new Failure("incompatible");
+        return new JSONObject().put("ok",true).put("room",result);
     }
 
     private JSONObject identity(JSONObject reply, String requested) throws Exception {
@@ -405,8 +472,9 @@ final class AccountClient {
             return ok.put("localOnly",true);
         }
         // Opening or retrying the page must actually check the live endpoint.
-        if ("status".equals(op)) checked = false;
+        if ("status".equals(op) || ("rooms".equals(op) && !friendRooms)) checked = false;
         check();
+        if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
         if ("status".equals(op)) {
             ok.put("openRegistration", openRegistration);
             if (saved == null) return ok;

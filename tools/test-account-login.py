@@ -43,6 +43,12 @@ def driver(cp, work, port, cert=None):
             line = process.stdout.readline()
             assert line, 'JVM ended before returning a response'
             value=json.loads(line)
+            if op=='roomSession':
+                assert set(value)=={'scope'}
+                return value
+            if op=='rooms':
+                assert not (set(value)-{'ok','saved','room','error'})
+                return value
             assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning'})
             return value
         try:

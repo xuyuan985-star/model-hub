@@ -1,9 +1,11 @@
-// Loopback pilot. The history is server-owned. Clients can only choose a legal index.
+// Server-owned history. The standalone account bundle has a flat file layout.
 'use strict';
-const data = require('../web/seed/brawl.json');
-const {BrawlEngine} = require('../web/js/brawl-engine.js');
-require('../web/js/duel-data.js');
-require('../web/js/duel.js');
+const flat = require('fs').existsSync(require('path').join(__dirname, 'brawl.json'));
+const js = flat ? './' : '../web/js/';
+const data = require(flat ? './brawl.json' : '../web/seed/brawl.json');
+const {BrawlEngine} = require(js+'brawl-engine.js');
+require(js+'duel-data.js');
+require(js+'duel.js');
 const {game, seed, moves} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const send = x => process.stdout.write(JSON.stringify(x));
 function solve() {
