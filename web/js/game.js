@@ -3050,6 +3050,7 @@
         page.scrollTop = 0;
         if (!w.PageMotion.running(page)) w.PageMotion.enter(page,1,true);
       });
+      if (w.GameRoomPilotView) w.GameRoomPilotView.mount(page);
       return;
     }
     // 不只是换包会走到这里：app.js 的 C.on('data') 一收到后台数据（arena-live 合并完成、
