@@ -49,6 +49,9 @@ def driver(cp, work, port, cert=None):
             if op=='rooms':
                 assert not (set(value)-{'ok','saved','room','error'})
                 return value
+            if op=='poolUrl':
+                assert not (set(value)-{'ok','saved','base','error'})
+                return value
             assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning'})
             return value
         try:

@@ -527,26 +527,26 @@
           (known ? '<progress style="width:100%" aria-label="' + label + '" max="100" value="' +
             item.remaining + '"></progress>' : '');
       }
-      openSheet('<div class="sp sp-sheet"><h2>公益 API 申请</h2>' +
+      openSheet('<div class="sp sp-sheet"><div class="pool-heading"><h2>公益 API 申请</h2>' +
+        '<button id="ldPoolClose" type="button" aria-label="关闭">×</button></div>' +
         '<p class="sp-sub">所有参与者共用同一份额度</p><div class="card">' +
         windowRow('五小时额度', config.fiveHour) + windowRow('七天额度', config.sevenDay) +
-        '</div><div class="card">' +
+        '</div><div class="card" id="ldPoolEligibility">' +
         '<div class="kv"><span>小游戏成就</span><span>' + xp + ' / 15 XP</span></div>' +
         '<div class="kv"><span>申领流量卡（推广）</span><span id="ldPoolPromoState">' +
           (confirmed ? '已确认' : pending ? '待确认' : '申领后由管理员确认') + '</span></div>' +
         '<button class="btn" id="ldPoolPromo">查看流量卡推广</button></div>' +
         '<p class="sp-note" id="ldPoolStatus" role="status" aria-live="polite"></p>' +
-        '<div id="ldPoolActions" class="btns"></div><p id="ldPoolCopyStatus" role="status" class="sp-note" hidden></p><div class="btns">' +
-        '<button class="btn" id="ldPoolClose">返回</button></div></div>', function () {
+        '<div id="ldPoolActions"></div><p id="ldPoolCopyStatus" role="status" hidden></p></div>', function () {
           var status=$('#ldPoolStatus'), actions=$('#ldPoolActions'), promo=$('#ldPoolPromoState');
-          var copyStatus=$('#ldPoolCopyStatus');
+          var copyStatus=$('#ldPoolCopyStatus'), eligibility=$('#ldPoolEligibility');
           $('#ldPoolClose').onclick = closeSheet;
           $('#ldPoolPromo').onclick = function () {
             w.Native.openUrl('https://www.haokaxinyao.com/#/pages/sales_index/my_store?mall_id=PPz0PTlF3DIwX49AxPhqKg%3D%3D');
           };
           function button(id,label,action) {
             var el=document.createElement('button');
-            el.className='btn'+(actions.childElementCount?'':' main');
+            el.className='btn'+(actions.querySelector('.btn')?'':' main');
             el.id=id;el.textContent=label;el.disabled=!action;el.onclick=action;
             actions.appendChild(el);
           }
@@ -568,8 +568,25 @@
             return;
           }
           function refresh(){load('');}
-          function offerCopy(item,field,label){
-            button('ldPoolCopy'+field,'复制'+label,function(){
+          function offerCopy(item,field,label,value){
+            var row=document.createElement('div');
+            row.className='pool-field';
+            var title=document.createElement('label'), box=document.createElement('div');
+            var input=document.createElement('input'), copy=document.createElement('button');
+            input.id='ldPoolValue'+field;
+            input.readOnly=true;
+            input.value=value;
+            title.htmlFor=input.id;
+            title.textContent=label;
+            box.className='pool-box';
+            copy.type='button';
+            copy.id='ldPoolCopy'+field;
+            copy.textContent='复制';
+            copy.setAttribute('aria-label','复制 '+label);
+            box.append(input,copy);
+            row.append(title,box);
+            actions.appendChild(row);
+            copy.onclick=function(){
               var controls=actions.querySelectorAll('button');
               controls.forEach(function(b){b.disabled=true;});
               copyStatus.hidden=false;
@@ -577,17 +594,19 @@
               auth.copyPool(scope,item.binding,field,function(error){
                 if(!status.isConnected)return;
                 controls.forEach(function(b){b.disabled=false;});
-                copyStatus.textContent=error||('已复制'+label+(field==='key'?'，请仅粘贴到可信客户端。':'。'));
+                copyStatus.textContent=error||('已复制 '+label);
               });
-            });
+            };
           }
           function load(route){
             if(!status.isConnected)return;
             actions.textContent='';
             copyStatus.hidden=true;
+            status.hidden=false;
             status.textContent=route==='xp'?'本机 XP 已达标，正在领取…':route?'正在提交申请…':'正在查询申请状态…';
             auth.publicPool(scope,route,function(item,error){
               if(!status.isConnected)return;
+              eligibility.hidden=!!item&&item.state==='active';
               if(error){
                 status.textContent=error;
                 if(!auth.saved())login();
@@ -598,11 +617,10 @@
                   if(item.autoXp)return load('xp');
                   status.textContent='本机 XP 已达标，当前服务暂不支持自动发放，请联系管理员更新服务。';
                 }else if(item.state==='active'){
-                  status.textContent='已发放 · '+item.models.text+' · '+item.host+'。可粘贴到兼容 OpenAI 的客户端使用。请勿分享密钥。';
-                  offerCopy(item,'key',' API Key');
-                  offerCopy(item,'base','接口地址');
-                  offerCopy(item,'model','模型名');
-                  button('ldPoolUse','去选择公益 API',function(){closeSheet();w.Chat.open({panel:'models'});});
+                  status.hidden=true;
+                  status.textContent='';
+                  offerCopy(item,'key','API Key','••••••••••••••••');
+                  offerCopy(item,'base','固定 URL',item.base);
                 }else if(item.state==='empty'){
                   status.textContent='本机 XP 已达标，暂时没有可发放的密钥。补充后点刷新即可领取，无需审核。';
                 }else if(item.state==='pending'){
@@ -617,7 +635,7 @@
                   button('ldPoolApplyPromo','已申领流量卡，提交审核',function(){load('promo');});
                 }
               }
-              button('ldPoolRefresh','刷新状态',refresh);
+              button('ldPoolRefresh','刷新',refresh);
             });
           }
           refresh();

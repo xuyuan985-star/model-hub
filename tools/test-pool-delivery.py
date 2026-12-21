@@ -23,7 +23,7 @@ from server import tls_context
 def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     errors = []
     def bridge(op, raw):
-        assert op in ('status','poolApply','poolCopy','assignedText')
+        assert op in ('status','poolApply','poolUrl','poolCopy','assignedText')
         result = rpc(op, raw)
         assert secret not in str(result) and 'credential' not in str(result)
         return result
@@ -62,13 +62,25 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
         page.tap('#minePublicPool')
     def status(text):
         page.locator('#ldPoolStatus').filter(has_text=text).wait_for()
+    def ready():
+        page.locator('#ldPoolCopykey').wait_for()
+        assert page.locator('#ldPoolActions button').all_text_contents()==['复制','复制','刷新']
+        assert page.locator('#ldPoolActions input').count()==2
+        assert not page.locator('#ldPoolEligibility').is_visible()
+        assert page.locator('#ldPoolValuebase').input_value()==url
+        assert set(page.locator('#ldPoolValuekey').input_value())=={'•'}
+        assert page.locator('#ldPoolActions .pool-box').evaluate_all('''rows=>rows.length===2 && rows.every(row=>{
+          const [field,copy]=row.children, a=field.getBoundingClientRect(),b=copy.getBoundingClientRect();
+          return field.readOnly && a.width>0 && b.width>=44 && b.height>=44 && a.right<=b.left+1 &&
+                 Math.abs(a.top-b.top)<2 && b.right<=row.getBoundingClientRect().right+1;
+        })''')
     if invite:
         sheet()
         status('暂时没有可发放')
         assert not page.locator('#ldPoolCopykey').count()
         vault.stock_pool(url,'pool-chat',secret,1)
         page.tap('#ldPoolRefresh')
-        status('已发放')
+        ready()
         assert page.evaluate('RewardCenter.claimedXp()')==15 and not vault.pool_pending()
     else:
         sheet()
@@ -81,23 +93,23 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     assert page.evaluate("ops.filter(x=>x==='poolApply').length") == (2 if invite else 1)
     assert not calls
     page.tap('#ldPoolRefresh')
-    status('已发放')
+    ready()
     assert page.evaluate("ops.filter(x=>x==='poolApply').length") == (2 if invite else 1)
     assert not page.locator('#ldPoolActions').evaluate('el=>el.scrollWidth>el.clientWidth+1')
     if out:page.screenshot(path=out/(route+'-ready.png'))
     values={}
-    for field,label in [('key',' API Key'),('base','接口地址'),('model','模型名')]:
-        page.get_by_role('button',name='复制'+label,exact=True).tap()
-        page.locator('#ldPoolCopyStatus').filter(has_text='已复制'+label).wait_for()
+    for field,label in [('key','API Key'),('base','固定 URL')]:
+        page.get_by_role('button',name='复制 '+label,exact=True).tap()
+        page.locator('#ldPoolCopyStatus').filter(has_text='已复制 '+label).wait_for()
         values[field]=rpc('testPaste')['text']
-    assert values==dict(base=url,model='pool-chat',key=secret)
+    assert values==dict(base=url,key=secret)
     assert secret not in page.evaluate('JSON.stringify([document.body.innerHTML,localStorage,sessionStorage])')
-    # A separate HTTP client consumes only the three copied fields and the test TLS root.
+    # A separate HTTP client uses both copied fields and its configured model.
     target=urlsplit(values['base'])
     assert target.scheme=='https' and target.hostname=='127.0.0.1'
     client=HTTPSConnection(target.hostname,target.port,timeout=5,context=ssl.create_default_context(cafile=str(cert)))
     try:
-        payload=dict(model=values['model'],messages=[dict(role='user',content='External client')],stream=False)
+        payload=dict(model='pool-chat',messages=[dict(role='user',content='External client')],stream=False)
         client.request('POST',target.path+'/chat/completions',json.dumps(payload),
                        {'Authorization':'Bearer '+values['key'],'Content-Type':'application/json'})
         response=client.getresponse()
@@ -106,14 +118,19 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     finally:
         client.close()
     calls.clear()
-    print('PASS',route,'three exact clipboard fields consumed by independent local HTTPS client')
+    print('PASS',route,'two inline copy controls, masked key and exact URL consumed by local HTTPS client')
     binding=rpc('status')['access']['pool']['binding']
     copy=dict(binding=binding,field='key',scope=scope)
     assert rpc('poolCopy',json.dumps(dict(copy,field='invalid')))['error']=='incompatible'
     assert rpc('poolCopy',json.dumps(dict(copy,scope='old')))['error']=='account_changed'
     assert rpc('poolCopy',json.dumps(dict(copy,binding='0'*32)))['error']=='assignment_expired'
-    assert rpc('testPaste')['text']=='pool-chat'
-    page.tap('#ldPoolUse')
+    assert rpc('poolCopy',json.dumps(dict(copy,field='model')))['error']=='incompatible'
+    assert rpc('poolUrl',json.dumps(dict(scope='old',binding=binding)))['error']=='account_changed'
+    assert rpc('poolUrl',json.dumps(dict(scope=scope,binding='0'*32)))['error']=='assignment_expired'
+    assert rpc('testPaste')['text']==url
+    page.tap('#ldPoolClose')
+    page.tap('[data-tab=chat]')
+    page.tap('.ch-ttl')
     pool = page.locator('[data-chpick=assigned][data-chpv=pool]')
     assert '公益 API' in pool.inner_text() and 'pool-chat' in pool.inner_text()
     regular=page.locator('[data-chpick=assigned][data-chpv=text]')
@@ -137,12 +154,12 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     print('PASS',route,'refresh, model picker, credential absent from WebView, in-app chat, invite present:',invite)
     vault.revoke_pool(name)
     assert rpc('poolCopy',json.dumps(copy))['error']=='assignment_expired'
-    assert rpc('testPaste')['text']=='pool-chat'
+    assert rpc('testPaste')['text']==url
     chat('Stop on revoke')
     assert len(calls)==1 and page.evaluate('!AccountRoutes.capture()')
     sheet()
     status('撤销')
-    assert not page.locator('#ldPoolUse:visible,#ldPoolCopykey:visible').count()
+    assert not page.locator('#ldPoolCopybase:visible,#ldPoolCopykey:visible').count()
     CAPABILITIES.pop('publicPool')
     try:
         sheet()

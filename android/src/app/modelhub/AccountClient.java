@@ -399,6 +399,9 @@ final class AccountClient {
             .put("models",new JSONObject().put("text",next.model)).put("now",now).put("expires",end);
     }
 
+    private static final String POOL_HOST = "amr-link.open-design.ai";
+    private static final String POOL_URL = "https://" + POOL_HOST + "/v1";
+
     // Never forward raw configuration, even if a server sends more than the display fields.
     private JSONObject poolSummary(JSONObject reply) throws Exception {
         JSONObject pool=reply.getJSONObject("pool");
@@ -415,6 +418,7 @@ final class AccountClient {
         if (!binding.matches("[a-f0-9]{32}") || !model.matches("[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}") ||
                 !host.matches("[a-z0-9][a-z0-9.-]{1,382}[a-z0-9]") || now<=0 || end<=now || end-now>86400)
             throw new Failure("incompatible");
+        if (POOL_HOST.equals(host)) safe.put("base",POOL_URL);
         return safe.put("active",true).put("binding",binding).put("host",host)
                 .put("models",new JSONObject().put("text",model)).put("now",now).put("expires",end)
                 .put("phoneTools",false).put("newsTranslation",false);
@@ -473,16 +477,22 @@ final class AccountClient {
             throw new Failure("assignment_expired");
         long now=granted.getLong("now"), until=Math.min(reply.getLong("expiresAt"),granted.getLong("expires"));
         if (now<=0 || until<=now || until-now>86400) throw new Failure("assignment_expired");
-        return new Direct(granted);
+        Direct grant=new Direct(granted);
+        if (POOL_HOST.equals(granted.getString("host")) && !POOL_URL.equals(grant.base))
+            throw new Failure("incompatible");
+        return grant;
     }
 
-    private JSONObject copyPool(String saved, JSONObject input) throws Exception {
-        String scope=poolScope(saved,input), field=input.getString("field");
-        if (input.length()!=3 || !field.matches("key|base|model")) throw new Failure("incompatible");
+    private JSONObject poolValue(String saved, JSONObject input, boolean copy) throws Exception {
+        String scope=poolScope(saved,input);
+        String field=copy ? input.getString("field") : "base";
+        if (input.length()!=(copy?3:2) || !field.matches("key|base")) throw new Failure("incompatible");
         Direct grant=poolGrant(saved,input.getString("binding"));
         if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
         if (System.nanoTime()>=grant.deadline) throw new Failure("assignment_expired");
-        String text="key".equals(field)?grant.key:"base".equals(field)?grant.base:grant.model;
+        // The public URL includes the provider's exact port and path. The key stays native.
+        if (!copy) return new JSONObject().put("ok",true).put("base",grant.base);
+        String text="key".equals(field)?grant.key:grant.base;
         if (!session.copyPoolValue(field,text)) throw new Failure("clipboard_failed");
         return new JSONObject().put("ok",true);
     }
@@ -643,7 +653,8 @@ final class AccountClient {
         check();
         if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
         if ("poolApply".equals(op)) return applyPool(saved,new JSONObject(raw));
-        if ("poolCopy".equals(op)) return copyPool(saved,new JSONObject(raw));
+        if ("poolUrl".equals(op) || "poolCopy".equals(op))
+            return poolValue(saved,new JSONObject(raw),"poolCopy".equals(op));
         if ("status".equals(op)) {
             ok.put("openRegistration", openRegistration);
             if (saved == null) return ok;

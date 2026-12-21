@@ -311,6 +311,14 @@
         return done(null,reasons[r.error]||'请求未确认，请刷新查看结果。');
       var pool=r.access&&r.access.pool;
       if(!pool)return done(null,'当前账号服务暂不支持公益 API，请联系管理员更新服务。');
+      if(pool.state==='active'&&!pool.base){
+        request('poolUrl',{scope:scope,binding:pool.binding},function(reply){
+          if(!current())return done(null,'登录状态已变化，请重新登录后再试。');
+          if(!reply.ok||!reply.base)return done(null,reasons[reply.error]||'未能获取固定 URL，请刷新重试。');
+          done(Object.assign({},pool,{base:reply.base}));
+        });
+        return;
+      }
       done(pool);
     }
     if(route)request('poolApply',{scope:scope,route:route},finish);
