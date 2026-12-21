@@ -66,6 +66,8 @@ account invite --minutes 15
 ```sh
 # 预存一把供 XP 达标者自动领取的子密钥
 account pool-stock --base https://provider.example/v1 --model MODEL
+# 仅指定已注册账号可凭本机 XP 领取这一把，其他账号不会消耗它
+account pool-stock --base https://provider.example/v1 --model MODEL --reserve-for NAME
 # 查看待审申请。核实流量卡资格后给指定账号发放
 account pool-pending
 account pool-approve NAME --route promo --base https://provider.example/v1 --model MODEL

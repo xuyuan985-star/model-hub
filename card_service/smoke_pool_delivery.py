@@ -121,6 +121,16 @@ def smoke():
             assert next(r['model'] for r in race if r['state']=='active')=='last'
             print('PASS two accounts contest last grant, expired and damaged inventory skipped')
 
+            target, other = signup('reserved'), signup('other')
+            vault.stock_pool(url, 'private', secrets.token_urlsafe(20), reserve_for='reserved')
+            assert claim(other)['state']=='empty'
+            grant=claim(target)
+            assert grant['state']=='active' and grant['model']=='private'
+            assert claim(target)['binding']==grant['binding']
+            with vault.connection() as db:
+                assert not db.execute('SELECT 1 FROM pool_reservations').fetchone()
+            print('PASS reserved XP inventory is claimed once by its intended account')
+
 
 if __name__ == '__main__':
     smoke()

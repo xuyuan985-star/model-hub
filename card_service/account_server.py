@@ -70,6 +70,9 @@ class AccountVault(Vault):
                 binding TEXT PRIMARY KEY NOT NULL, expires INTEGER NOT NULL,
                 checksum BLOB NOT NULL, broken INTEGER NOT NULL DEFAULT 0)''')
             db.execute('''CREATE INDEX IF NOT EXISTS pool_next ON pool_stock(broken,expires)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS pool_reservations(
+                binding TEXT PRIMARY KEY NOT NULL REFERENCES pool_stock(binding) ON DELETE CASCADE,
+                owner INTEGER NOT NULL REFERENCES accounts(id))''')
             # Operational liveness is aggregate-only. Do not create legacy
             # opt-in records or expose timestamps on individual user rows.
             db.execute('''CREATE TABLE IF NOT EXISTS session_presence(
@@ -239,8 +242,9 @@ class AccountVault(Vault):
                 return dict(pool=current)
             # BEGIN IMMEDIATE serializes retries and claims for the last available key.
             while True:
-                row = db.execute("""SELECT * FROM pool_stock WHERE broken=0 AND expires>?
-                    ORDER BY expires,rowid LIMIT 1""", (int(self.clock()),)).fetchone()
+                row = db.execute("""SELECT s.* FROM pool_stock s LEFT JOIN pool_reservations r
+                    ON r.binding=s.binding WHERE s.broken=0 AND s.expires>? AND (r.owner IS NULL OR r.owner=?)
+                    ORDER BY r.owner IS NULL,s.expires,s.rowid LIMIT 1""", (int(self.clock()), owner)).fetchone()
                 if not row:
                     return dict(pool=dict(state='empty',route='xp'))
                 try:
@@ -283,11 +287,11 @@ class AccountVault(Vault):
             raise ValueError('Invalid application')
         self._provide_pool(url, model, key, days, account, route)
 
-    def stock_pool(self, url, model, key, days=None):
+    def stock_pool(self, url, model, key, days=None, *, reserve_for=None):
         """One provider-issued restricted subkey for one future eligible account."""
-        self._provide_pool(url, model, key, days, None, None)
+        self._provide_pool(url, model, key, days, None, None, reserve_for)
 
-    def _provide_pool(self, url, model, key, days, account, route):
+    def _provide_pool(self, url, model, key, days, account, route, reserve_for=None):
         if days is not None and (type(days) is not int or not 1 <= days <= 365):
             raise ValueError('Invalid expiry')
         expiry = POOL_PERMANENT if days is None else int(self.clock()) + days*86400
@@ -322,6 +326,11 @@ class AccountVault(Vault):
                 values = (binding, cfg['expires'], hashlib.sha256(raw).digest())
                 if row is None:
                     db.execute('INSERT INTO pool_stock(binding,expires,checksum) VALUES(?,?,?)', values)
+                    if reserve_for is not None:
+                        if not db.execute("""INSERT INTO pool_reservations(binding,owner)
+                            SELECT ?,a.id FROM accounts a JOIN account_info i ON i.owner=a.id
+                            WHERE a.name=? AND i.enabled=1""", (binding, reserve_for)).rowcount:
+                            raise ValueError('Unknown or disabled reservation account')
                 else:
                     db.execute("""UPDATE pool_requests SET status='active',binding=?,expires=?,checksum=?
                         WHERE owner=?""", (*values, row['owner']))
@@ -498,7 +507,9 @@ def main():
     approval = commands.add_parser('pool-approve')
     approval.add_argument('account')
     approval.add_argument('--route', required=True, choices=('xp','promo'))
-    for target in (approval, commands.add_parser('pool-stock')):
+    stock = commands.add_parser('pool-stock')
+    stock.add_argument('--reserve-for', help='Only this existing account can claim this subkey via XP')
+    for target in (approval, stock):
         target.add_argument('--base', required=True)
         target.add_argument('--model', required=True)
         target.add_argument('--days', type=int, help='Optional 1-365 day limit. Omit for permanent access.')
@@ -530,7 +541,7 @@ def main():
         try:
             key = getpass.getpass('Exportable, unique, restricted provider subkey: ')
             if args.action == 'pool-stock':
-                vault.stock_pool(args.base, args.model, key, args.days)
+                vault.stock_pool(args.base, args.model, key, args.days, reserve_for=args.reserve_for)
             else:
                 vault.approve_pool(args.account, args.route, args.base, args.model, key, args.days)
         except ValueError:
