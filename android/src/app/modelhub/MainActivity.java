@@ -129,6 +129,24 @@ public class MainActivity extends Activity {
                 public boolean write(String value) { return store.saveAccountSession(value); }
                 public boolean canWrite() { return store.canSaveAccountSession(); }
                 public boolean hasSession() { return store.hasAccountSession(); }
+                public String localRewards() { return store.read("app-rewards.json"); }
+                public boolean copyPoolValue(String field, String value) {
+                    if (!accountForeground || webDead || isFinishing()) return false;
+                    try {
+                        ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm==null) return false;
+                        // Only the authenticated account client can supply this exact value.
+                        // Never pass the key through JS, text filters or diagnostic messages.
+                        ClipData clip=ClipData.newPlainText("灵搭公益 API",value);
+                        if ("key".equals(field) && Build.VERSION.SDK_INT>=24) {
+                            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                            extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+                            clip.getDescription().setExtras(extras);
+                        }
+                        cm.setPrimaryClip(clip);
+                        return true;
+                    } catch (RuntimeException ignored) { return false; }
+                }
             });
         } catch (java.io.IOException | IllegalArgumentException missing) {
             return null;
@@ -734,7 +752,8 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms|poolApply") ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms|poolApply|poolCopy") ||
+                    ("poolCopy".equals(op) && (!accountForeground || !touchWithin(2500))) ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {

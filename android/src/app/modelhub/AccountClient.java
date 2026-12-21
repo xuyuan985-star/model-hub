@@ -22,6 +22,8 @@ final class AccountClient {
         boolean write(String value);
         default boolean canWrite() { return true; }
         default boolean hasSession() { return read() != null; }
+        default String localRewards() { return null; }
+        default boolean copyPoolValue(String field, String value) { return false; }
     }
 
     private static final String NAME = "[a-z][a-z0-9_-]{3,23}";
@@ -38,6 +40,7 @@ final class AccountClient {
     private boolean openRegistration;
     private boolean friendRooms;
     private boolean publicPool;
+    private boolean poolXp;
     // Opaque UI generation. Never expose the account token, even to identify a login.
     private String roomScope = java.util.UUID.randomUUID().toString();
     synchronized String roomSession() {
@@ -220,6 +223,7 @@ final class AccountClient {
                 !TERMS.equals(meta.opt("termsVersion"))) throw new Failure("incompatible");
         openRegistration = Boolean.TRUE.equals(meta.opt("openRegistration"));
         publicPool = meta.optInt("publicPool") == 1;
+        poolXp = meta.optInt("poolXp") == 1;
         friendRooms = meta.optInt("friendRooms") == 1 && meta.optInt("friendMatches") == 1;
         checked = true;
     }
@@ -399,8 +403,8 @@ final class AccountClient {
     private JSONObject poolSummary(JSONObject reply) throws Exception {
         JSONObject pool=reply.getJSONObject("pool");
         String state=pool.getString("state");
-        if (!state.matches("none|pending|active|expired|revoked|unavailable")) throw new Failure("incompatible");
-        JSONObject safe=new JSONObject().put("state",state);
+        if (!state.matches("none|pending|active|expired|revoked|unavailable|empty")) throw new Failure("incompatible");
+        JSONObject safe=new JSONObject().put("state",state).put("autoXp",poolXp);
         if ("none".equals(state)) return safe;
         String route=pool.getString("route");
         if (!route.matches("xp|promo")) throw new Failure("incompatible");
@@ -416,15 +420,71 @@ final class AccountClient {
                 .put("phoneTools",false).put("newsTranslation",false);
     }
 
-    private JSONObject applyPool(String saved, JSONObject input) throws Exception {
+    // RewardCenter awards at least 15 XP for each claimed badge. Ignore unclaimed
+    // progress, arbitrary totals and unknown IDs. No reward history leaves the device.
+    private boolean hasPoolXp() {
+        try {
+            String raw=session.localRewards();
+            if (raw==null) return false;
+            JSONObject rewards=new JSONObject(raw);
+            if (rewards.optInt("version")!=1) return false;
+            JSONObject claimed=rewards.getJSONObject("claimed");
+            java.util.Iterator<String> ids=claimed.keys();
+            while (ids.hasNext()) {
+                String id=ids.next();
+                if (!id.matches("pack[.](first|shelf|ten|vault|atlas)|tycoon[.](start|lane|voyage|city|capital)|"+
+                        "brawl[.](seat|scout|season|master|legend)|duel[.](first|chain|guard|victory|peak)|"+
+                        "fish[.](air|light|verify|dawn|watch)")) continue;
+                Object stamp=claimed.opt(id);
+                if ((stamp instanceof Long || stamp instanceof Integer) && ((Number)stamp).longValue()>0) return true;
+            }
+        } catch (Exception ignored) { /* Malformed local record. */ }
+        return false;
+    }
+
+    private String poolScope(String saved, JSONObject input) throws Exception {
         if (saved==null) throw new Failure("session_expired");
         String scope=roomSession();
         if (scope.isEmpty() || !scope.equals(input.opt("scope"))) throw new Failure("account_changed");
         if (!publicPool) throw new Failure("pool_unsupported");
+        return scope;
+    }
+
+    private JSONObject applyPool(String saved, JSONObject input) throws Exception {
+        String scope=poolScope(saved,input);
         if (input.length()!=2 || !input.getString("route").matches("xp|promo")) throw new Failure("incompatible");
-        JSONObject response=send("POST","/v1/session",saved,new JSONObject().put("applyPool",input.getString("route")));
+        JSONObject body=new JSONObject();
+        if ("xp".equals(input.getString("route"))) {
+            if (!poolXp) throw new Failure("pool_unsupported");
+            if (!hasPoolXp()) throw new Failure("xp_required");
+            body.put("claimPoolXp",true);
+        } else body.put("applyPool","promo");
+        JSONObject response=send("POST","/v1/session",saved,body);
         if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
         return new JSONObject().put("ok",true).put("access",new JSONObject().put("pool",poolSummary(response)));
+    }
+
+    private Direct poolGrant(String saved, String binding) throws Exception {
+        if (!publicPool || !binding.matches("[0-9a-f]{32}")) throw new Failure("unsupported_feature");
+        JSONObject reply=send("GET","/v1/session",saved,null,-1,binding);
+        JSONObject granted=reply.optJSONObject("access");
+        if (granted==null || !"active".equals(granted.opt("state")) || !Boolean.TRUE.equals(granted.opt("active")) ||
+                !binding.equals(granted.opt("binding")) || !granted.optString("route").matches("xp|promo"))
+            throw new Failure("assignment_expired");
+        long now=granted.getLong("now"), until=Math.min(reply.getLong("expiresAt"),granted.getLong("expires"));
+        if (now<=0 || until<=now || until-now>86400) throw new Failure("assignment_expired");
+        return new Direct(granted);
+    }
+
+    private JSONObject copyPool(String saved, JSONObject input) throws Exception {
+        String scope=poolScope(saved,input), field=input.getString("field");
+        if (input.length()!=3 || !field.matches("key|base|model")) throw new Failure("incompatible");
+        Direct grant=poolGrant(saved,input.getString("binding"));
+        if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
+        if (System.nanoTime()>=grant.deadline) throw new Failure("assignment_expired");
+        String text="key".equals(field)?grant.key:"base".equals(field)?grant.base:grant.model;
+        if (!session.copyPoolValue(field,text)) throw new Failure("clipboard_failed");
+        return new JSONObject().put("ok",true);
     }
 
     private JSONObject current(String saved, String requested) throws Exception {
@@ -454,14 +514,12 @@ final class AccountClient {
                 !input.getString("requestId").matches("[A-Za-z0-9_-]{8,96}"))
             throw new Failure("incompatible");
         if (pool) {
-            if (phone || news || !publicPool || !input.getString("binding").matches("[0-9a-f]{32}"))
-                throw new Failure("unsupported_feature");
-            JSONObject reply=send("GET","/v1/session",saved,null,-1,input.getString("binding"));
-            JSONObject granted=reply.optJSONObject("access");
-            if (granted==null || !"active".equals(granted.opt("state")) ||
-                    !input.getString("binding").equals(granted.opt("binding")))
-                throw new Failure("assignment_expired");
-            access(reply);
+            if (phone || news) throw new Failure("unsupported_feature");
+            Direct grant=poolGrant(saved,input.getString("binding"));
+            synchronized(this) {
+                if (closed) throw new Failure("offline");
+                direct=grant;
+            }
         } else current(saved,null);
         Direct route=direct;
         if (route==null || !route.binding.equals(input.opt("binding")) || !route.model.equals(input.opt("model")))
@@ -585,6 +643,7 @@ final class AccountClient {
         check();
         if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
         if ("poolApply".equals(op)) return applyPool(saved,new JSONObject(raw));
+        if ("poolCopy".equals(op)) return copyPool(saved,new JSONObject(raw));
         if ("status".equals(op)) {
             ok.put("openRegistration", openRegistration);
             if (saved == null) return ok;

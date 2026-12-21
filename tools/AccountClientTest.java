@@ -11,6 +11,9 @@ public final class AccountClientTest {
     static class Memory implements AccountClient.Session {
         volatile String saved;
         volatile boolean writable = true;
+        String rewards, clipboard;
+        public String localRewards() { return rewards; }
+        public boolean copyPoolValue(String field, String value) { clipboard=value; return true; }
         public boolean canWrite() { return writable; }
         public String read() { return saved; }
         public boolean write(String value) { saved = value; return true; }
@@ -39,6 +42,14 @@ public final class AccountClientTest {
         while ((line=input.readLine()) != null) {
             JSONObject req = new JSONObject(line);
             String op = req.getString("op");
+            // Desktop-only fixture control. Never part of the Android WebView bridge.
+            if ("testRewards".equals(op) || "testPaste".equals(op)) {
+                if ("testRewards".equals(op)) session.rewards=req.getString("raw");
+                JSONObject test=new JSONObject().put("ok",true);
+                if ("testPaste".equals(op)) test.put("text",session.clipboard);
+                output.println(test);
+                continue;
+            }
             if ("roomSession".equals(op)) {
                 output.println(new JSONObject().put("scope",client.roomSession()));
                 continue;

@@ -256,7 +256,7 @@
       '<h2>账号数据</h2><p>账号服务在中国香港处理注册和登录请求，保存账号名、昵称、注册时间、条款版本、加盐的密码验证值和会话验证信息。密码和邀请码通过 HTTPS 传输，不保存明文。</p>'+
       '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
       '<h2>好友房</h2><p>发送好友申请会向对方显示你的账号名。服务保存双方的好友关系。建房和加入时记录参与账号、游戏和房间状态，房间 15 分钟后失效。</p>'+
-      '<h2>公益 API</h2><p>主动申请后，账号服务记录申请途径与审核结果。选择已发放的公益模型后，对话会发给所示服务商。</p>'+
+      '<h2>公益 API</h2><p>打开公益 API 申请页时，本机已领取的成就达到 15 XP 即自动领取。只提交达标结果，不上传游戏存档。流量卡申请由管理员审核。密钥可复制到其他客户端，请妥善保管。使用时，对话会发给所示服务商。</p>'+
       '<h2>隐私</h2><p>登录后，应用在前台定期确认会话在线状态，服务端只短时保留最近一次时间，用于汇总在线人数。游客不参与。不会上传聊天、模型密钥或游戏存档。不同账号在同一安装中共用本机内容。退出账号不会清除这些内容。</p>'+
       '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
   }
@@ -268,6 +268,10 @@
     slow_down:'操作频繁，请稍后再试',
     unlock_required:'请用手机锁屏 PIN、密码或图案解锁后重试；仅用人脸解锁可能不够',
     storage:'无法保存登录状态，请检查设备存储后重试',
+    xp_required:'尚未读到已领取的本机徽章，请先在成就页领取，再回来刷新。',
+    pool_unsupported:'当前账号服务暂不支持自动发放，请联系管理员更新服务。',
+    assignment_expired:'公益 API 授权已变更或失效，请刷新状态。',
+    clipboard_failed:'未能写入剪贴板，请在应用前台重新点复制。',
     locked:'无法读取已有登录，请解锁设备后重试，或退出本机登录',
     refresh:'登录状态已变化，请重新进入账号页'
   };
@@ -303,7 +307,7 @@
     function finish(r){
       if(!current()||r.expired||r.error==='session_expired'||r.error==='account_changed')
         return done(null,'登录状态已变化，请重新登录后再试。');
-      if(!r.ok&&r.error!=='pool_unsupported')
+      if(!r.ok)
         return done(null,reasons[r.error]||'请求未确认，请刷新查看结果。');
       var pool=r.access&&r.access.pool;
       if(!pool)return done(null,'当前账号服务暂不支持公益 API，请联系管理员更新服务。');
@@ -311,6 +315,14 @@
     }
     if(route)request('poolApply',{scope:scope,route:route},finish);
     else checkStatus(finish);
+  }
+  function copyPool(scope,binding,field,done){
+    function current(){return saved()&&scope&&scope===w.Native.roomSession();}
+    if(!current())return done('登录已变化，请重新打开申请页。');
+    request('poolCopy',{scope:scope,binding:binding,field:field},function(r){
+      if(!current())return done('登录已变化，请重新打开申请页。');
+      done(r.ok?null:reasons[r.error]||'复制未完成，请刷新状态后重试。');
+    });
   }
   function direct(action,raw) {
     var pending=false;
@@ -528,5 +540,5 @@
     w.addEventListener('pagehide',close);
     refresh();
   }
-  w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,roomRequest:roomRequest,publicPool:publicPool,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
+  w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,roomRequest:roomRequest,publicPool:publicPool,copyPool:copyPool,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
 })(window);

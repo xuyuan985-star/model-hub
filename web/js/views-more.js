@@ -513,7 +513,8 @@
     }
 
     function publicPoolSheet() {
-      var xp = w.RewardCenter && w.RewardCenter.claimedXp ? w.RewardCenter.claimedXp() : 0;
+      function claimed(){return w.RewardCenter && w.RewardCenter.claimedXp ? w.RewardCenter.claimedXp() : 0;}
+      var xp = claimed();
       var config = w.LingdaPublicPoolPreview || {};
       var auth = w.RegistrationPage;
       var preview = !auth.configured(), confirmed = preview && config.promo === 'confirmed';
@@ -535,9 +536,10 @@
           (confirmed ? '已确认' : pending ? '待确认' : '申领后由管理员确认') + '</span></div>' +
         '<button class="btn" id="ldPoolPromo">查看流量卡推广</button></div>' +
         '<p class="sp-note" id="ldPoolStatus" role="status" aria-live="polite"></p>' +
-        '<div id="ldPoolActions" class="btns"></div><div class="btns">' +
+        '<div id="ldPoolActions" class="btns"></div><p id="ldPoolCopyStatus" role="status" class="sp-note" hidden></p><div class="btns">' +
         '<button class="btn" id="ldPoolClose">返回</button></div></div>', function () {
           var status=$('#ldPoolStatus'), actions=$('#ldPoolActions'), promo=$('#ldPoolPromoState');
+          var copyStatus=$('#ldPoolCopyStatus');
           $('#ldPoolClose').onclick = closeSheet;
           $('#ldPoolPromo').onclick = function () {
             w.Native.openUrl('https://www.haokaxinyao.com/#/pages/sales_index/my_store?mall_id=PPz0PTlF3DIwX49AxPhqKg%3D%3D');
@@ -566,10 +568,24 @@
             return;
           }
           function refresh(){load('');}
+          function offerCopy(item,field,label){
+            button('ldPoolCopy'+field,'复制'+label,function(){
+              var controls=actions.querySelectorAll('button');
+              controls.forEach(function(b){b.disabled=true;});
+              copyStatus.hidden=false;
+              copyStatus.textContent='正在核对授权…';
+              auth.copyPool(scope,item.binding,field,function(error){
+                if(!status.isConnected)return;
+                controls.forEach(function(b){b.disabled=false;});
+                copyStatus.textContent=error||('已复制'+label+(field==='key'?'，请仅粘贴到可信客户端。':'。'));
+              });
+            });
+          }
           function load(route){
             if(!status.isConnected)return;
             actions.textContent='';
-            status.textContent=route?'正在提交申请…':'正在查询申请状态…';
+            copyStatus.hidden=true;
+            status.textContent=route==='xp'?'本机 XP 已达标，正在领取…':route?'正在提交申请…':'正在查询申请状态…';
             auth.publicPool(scope,route,function(item,error){
               if(!status.isConnected)return;
               if(error){
@@ -577,18 +593,27 @@
                 if(!auth.saved())login();
               }else{
                 promo.textContent=item.route==='promo'?(item.state==='pending'?'待确认':item.state==='active'?'已确认':'请重新确认'):'申领后由管理员确认';
-                if(item.state==='active'){
-                  status.textContent='已发放 · '+item.models.text+'。选用后，对话会发送到 '+item.host+'。仅支持文字对话。';
+                var eligible=claimed()>=15;
+                if(!route&&eligible&&['none','pending','expired'].includes(item.state)){
+                  if(item.autoXp)return load('xp');
+                  status.textContent='本机 XP 已达标，当前服务暂不支持自动发放，请联系管理员更新服务。';
+                }else if(item.state==='active'){
+                  status.textContent='已发放 · '+item.models.text+' · '+item.host+'。可粘贴到兼容 OpenAI 的客户端使用。请勿分享密钥。';
+                  offerCopy(item,'key',' API Key');
+                  offerCopy(item,'base','接口地址');
+                  offerCopy(item,'model','模型名');
                   button('ldPoolUse','去选择公益 API',function(){closeSheet();w.Chat.open({panel:'models'});});
+                }else if(item.state==='empty'){
+                  status.textContent='本机 XP 已达标，暂时没有可发放的密钥。补充后点刷新即可领取，无需审核。';
                 }else if(item.state==='pending'){
                   status.textContent=(item.route==='xp'?'游戏成就':'流量卡申领')+'申请已提交，待审核。审核通过后刷新即可使用。';
                 }else if(item.state==='unavailable'){
                   status.textContent='已审核，授权配置暂不可用。请联系管理员核对后刷新。';
+                }else if(item.state==='revoked'){
+                  status.textContent='授权已撤销，请联系管理员。';
                 }else{
-                  var reason=item.state==='expired'?'授权已到期。':item.state==='revoked'?'授权已撤销。':'';
-                  status.textContent=reason+(xp>=15?'已达 15 XP，可提交审核。':'获得 15 XP 或已申领推广流量卡后可提交审核。')+
-                    '只提交申请途径，不上传存档或办卡资料。';
-                  if(xp>=15)button('ldPoolApply','用游戏成就申请',function(){load('xp');});
+                  var reason=item.state==='expired'?'授权已到期。':'';
+                  status.textContent=reason+'在成就页领取徽章，满 15 XP 后回到这里直接领取。已申领推广流量卡也可提交审核。';
                   button('ldPoolApplyPromo','已申领流量卡，提交审核',function(){load('promo');});
                 }
               }
