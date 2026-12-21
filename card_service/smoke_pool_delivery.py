@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import hashlib
 import secrets
 import time
 
@@ -130,6 +131,39 @@ def smoke():
             with vault.connection() as db:
                 assert not db.execute('SELECT 1 FROM pool_reservations').fetchone()
             print('PASS reserved XP inventory is claimed once by its intended account')
+
+        # Separate the rotation suite from the previous HTTP rate-limit window.
+        with running_accounts(vault) as port:
+            shared = [secrets.token_urlsafe(26) for _ in range(5)]
+            for key in shared:
+                vault.stock_pool(url, 'shared', key)
+            tokens = [signup('round%02d' % i) for i in range(11)]
+            first = claim(tokens[0])
+            ids = {hashlib.sha256(key.encode()).digest() for key in shared}
+            deny(lambda: vault.share_xp_keys(ids | {b'unknown'}))
+            with vault.connection() as db:
+                assert not db.execute('SELECT 1 FROM pool_rotation').fetchone()
+            vault.share_xp_keys(ids)
+            assert claim(tokens[0])['binding'] == first['binding']
+            with ThreadPoolExecutor(2) as workers:
+                double = list(workers.map(claim, [tokens[1]]*2))
+            assert double[0] == double[1]
+            bindings = [claim(t)['binding'] for t in tokens]
+            assert len(set(bindings)) == len(tokens)
+            vault.init()
+            for i, (t, binding) in enumerate(zip(tokens, bindings)):
+                assert claim(t)['binding'] == binding == status(t)['binding']
+                assert vault.current(t, True, binding)['access']['credential'] == shared[i%5]
+                assert not vault.current(t, True, bindings[i-1])['access']['active']
+            with vault.connection() as db:
+                assert [r[0] for r in db.execute('SELECT assigned FROM pool_rotation ORDER BY rowid')] == [3,2,2,2,2]
+            vault.revoke_pool('round00')
+            assert claim(tokens[0])['state']=='revoked'
+            assert vault.current(tokens[5],True,bindings[5])['access']['credential']==shared[0]
+            deny(lambda: vault.stock_pool(url,'bad',secrets.token_urlsafe(22),shared=True,reserve_for='other'))
+            vault.stock_pool(url,'extra',secrets.token_urlsafe(22),shared=True)
+            assert claim(other)['model']=='extra'
+            print('PASS 5 shared keys, 11 accounts, stable refresh, double tap, restart, owner isolation and revocation')
 
 
 if __name__ == '__main__':

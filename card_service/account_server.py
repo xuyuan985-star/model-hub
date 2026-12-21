@@ -73,6 +73,11 @@ class AccountVault(Vault):
             db.execute('''CREATE TABLE IF NOT EXISTS pool_reservations(
                 binding TEXT PRIMARY KEY NOT NULL REFERENCES pool_stock(binding) ON DELETE CASCADE,
                 owner INTEGER NOT NULL REFERENCES accounts(id))''')
+            db.execute('''CREATE TABLE IF NOT EXISTS pool_rotation(
+                binding TEXT PRIMARY KEY NOT NULL, expires INTEGER NOT NULL, checksum BLOB NOT NULL,
+                assigned INTEGER NOT NULL DEFAULT 0, broken INTEGER NOT NULL DEFAULT 0)''')
+            if 'slot' not in {r[1] for r in db.execute('PRAGMA table_info(pool_requests)')}:
+                db.execute('ALTER TABLE pool_requests ADD COLUMN slot TEXT REFERENCES pool_rotation(binding)')
             # Operational liveness is aggregate-only. Do not create legacy
             # opt-in records or expose timestamps on individual user rows.
             db.execute('''CREATE TABLE IF NOT EXISTS session_presence(
@@ -199,7 +204,9 @@ class AccountVault(Vault):
         return Path(self.path).parent / ('pool-' + binding + '.json')
 
     def _pool_document(self, row):
-        path = self._pool_file(row['binding'])
+        # The client sees its own opaque grant, never another account's handle.
+        slot = row['slot'] if 'slot' in row.keys() else None
+        path = self._pool_file(slot or row['binding'])
         if path.is_symlink() or (os.name != 'nt' and path.stat().st_mode & 0o077):
             raise ValueError('Invalid pool file')
         with path.open('rb') as f:
@@ -233,31 +240,66 @@ class AccountVault(Vault):
                           phoneTools=False, newsTranslation=False)
         return result
 
+    def share_xp_keys(self, fingerprints):
+        """Operator migration for an explicit set of permanent, distributable XP keys."""
+        with self.connection(write=True) as db:
+            pending = set(fingerprints)
+            for table, condition, issued in (
+                ('pool_requests', "route='xp' AND status='active' AND slot IS NULL", 1),
+                ('pool_stock', 'broken=0 AND binding NOT IN (SELECT binding FROM pool_reservations)', 0),
+            ):
+                rows = db.execute(f'SELECT * FROM {table} WHERE {condition} AND expires=? ORDER BY rowid',
+                                  (POOL_PERMANENT,)).fetchall()
+                for row in rows:
+                    cfg = self._pool_document(row)
+                    fp = hashlib.sha256(cfg['key'].encode()).digest()
+                    if fp not in pending:
+                        continue
+                    db.execute('INSERT INTO pool_rotation(binding,expires,checksum,assigned) VALUES(?,?,?,?)',
+                               (row['binding'], row['expires'], row['checksum'], issued))
+                    if issued:
+                        db.execute('UPDATE pool_requests SET slot=binding WHERE owner=?', (row['owner'],))
+                    else:
+                        db.execute('DELETE FROM pool_stock WHERE binding=?', (row['binding'],))
+                    pending.remove(fp)
+            if pending:
+                raise ValueError('Missing or ineligible XP keys')
+
     def claim_pool_xp(self, token):
-        """Local eligibility is a client assertion. Only pre-restricted stock can be spent."""
+        """Serialize XP assignments. Reading an existing grant never advances rotation."""
         with self.connection(write=True) as db:
             owner = self.owner(db, token)
             current = self._pool(db, owner)
             if current['state'] not in ('none', 'pending', 'expired'):
                 return dict(pool=current)
-            # BEGIN IMMEDIATE serializes retries and claims for the last available key.
+            # Explicit reservations are private. Rotation only considers shared keys.
             while True:
-                row = db.execute("""SELECT s.* FROM pool_stock s LEFT JOIN pool_reservations r
+                now = int(self.clock())
+                row = db.execute("""SELECT s.*,0 shared FROM pool_stock s LEFT JOIN pool_reservations r
                     ON r.binding=s.binding WHERE s.broken=0 AND s.expires>? AND (r.owner IS NULL OR r.owner=?)
-                    ORDER BY r.owner IS NULL,s.expires,s.rowid LIMIT 1""", (int(self.clock()), owner)).fetchone()
+                    ORDER BY r.owner IS NULL,s.expires,s.rowid LIMIT 1""", (now, owner)).fetchone()
+                if not row:
+                    row = db.execute("""SELECT *,1 shared FROM pool_rotation WHERE broken=0 AND expires>?
+                        ORDER BY assigned,rowid LIMIT 1""", (now,)).fetchone()
                 if not row:
                     return dict(pool=dict(state='empty',route='xp'))
                 try:
                     self._pool_document(row)
                     break
                 except (OSError, ValueError, TypeError, KeyError):
-                    db.execute('UPDATE pool_stock SET broken=1 WHERE binding=?', (row['binding'],))
-            old = db.execute('SELECT binding FROM pool_requests WHERE owner=?', (owner,)).fetchone()
-            db.execute("""INSERT INTO pool_requests(owner,route,status,binding,expires,checksum)
-                VALUES(?,'xp','active',?,?,?) ON CONFLICT(owner) DO UPDATE SET
+                    table = 'pool_rotation' if row['shared'] else 'pool_stock'
+                    db.execute(f'UPDATE {table} SET broken=1 WHERE binding=?', (row['binding'],))
+            old = db.execute('SELECT binding FROM pool_requests WHERE owner=? AND slot IS NULL', (owner,)).fetchone()
+            slot = row['binding'] if row['shared'] else None
+            binding = secrets.token_hex(16) if slot else row['binding']
+            db.execute("""INSERT INTO pool_requests(owner,route,status,binding,expires,checksum,slot)
+                VALUES(?,'xp','active',?,?,?,?) ON CONFLICT(owner) DO UPDATE SET
                 route='xp',status='active',binding=excluded.binding,expires=excluded.expires,
-                checksum=excluded.checksum""", (owner, row['binding'], row['expires'], row['checksum']))
-            db.execute('DELETE FROM pool_stock WHERE binding=?', (row['binding'],))
+                checksum=excluded.checksum,slot=excluded.slot""", (owner, binding, row['expires'], row['checksum'], slot))
+            if slot:
+                db.execute('UPDATE pool_rotation SET assigned=assigned+1 WHERE binding=?', (slot,))
+            else:
+                db.execute('DELETE FROM pool_stock WHERE binding=?', (binding,))
             result = self._pool(db, owner)
         if old and old['binding']:
             self._pool_file(old['binding']).unlink(missing_ok=True)
@@ -287,11 +329,13 @@ class AccountVault(Vault):
             raise ValueError('Invalid application')
         self._provide_pool(url, model, key, days, account, route)
 
-    def stock_pool(self, url, model, key, days=None, *, reserve_for=None):
-        """One provider-issued restricted subkey for one future eligible account."""
-        self._provide_pool(url, model, key, days, None, None, reserve_for)
+    def stock_pool(self, url, model, key, days=None, *, reserve_for=None, shared=False):
+        """A shared slot is permanent and cannot be reserved for one account."""
+        if shared and (reserve_for is not None or days is not None):
+            raise ValueError('Shared slots cannot be temporary or reserved')
+        self._provide_pool(url, model, key, days, None, None, reserve_for, shared)
 
-    def _provide_pool(self, url, model, key, days, account, route, reserve_for=None):
+    def _provide_pool(self, url, model, key, days, account, route, reserve_for=None, shared=False):
         if days is not None and (type(days) is not int or not 1 <= days <= 365):
             raise ValueError('Invalid expiry')
         expiry = POOL_PERMANENT if days is None else int(self.clock()) + days*86400
@@ -304,7 +348,7 @@ class AccountVault(Vault):
             with self.connection(write=True) as db:
                 row = None
                 if account is not None:
-                    row = db.execute("""SELECT p.owner,p.binding FROM pool_requests p
+                    row = db.execute("""SELECT p.owner,p.binding,p.slot FROM pool_requests p
                         JOIN accounts a ON a.id=p.owner JOIN account_info i ON i.owner=a.id
                         WHERE a.name=? AND p.route=? AND i.enabled=1 AND p.status='pending'""",
                                      (account, route)).fetchone()
@@ -324,7 +368,9 @@ class AccountVault(Vault):
                     f.flush()
                     os.fsync(f.fileno())
                 values = (binding, cfg['expires'], hashlib.sha256(raw).digest())
-                if row is None:
+                if shared:
+                    db.execute('INSERT INTO pool_rotation(binding,expires,checksum) VALUES(?,?,?)', values)
+                elif row is None:
                     db.execute('INSERT INTO pool_stock(binding,expires,checksum) VALUES(?,?,?)', values)
                     if reserve_for is not None:
                         if not db.execute("""INSERT INTO pool_reservations(binding,owner)
@@ -332,24 +378,24 @@ class AccountVault(Vault):
                             WHERE a.name=? AND i.enabled=1""", (binding, reserve_for)).rowcount:
                             raise ValueError('Unknown or disabled reservation account')
                 else:
-                    db.execute("""UPDATE pool_requests SET status='active',binding=?,expires=?,checksum=?
+                    db.execute("""UPDATE pool_requests SET status='active',binding=?,expires=?,checksum=?,slot=NULL
                         WHERE owner=?""", (*values, row['owner']))
         except Exception:
             if created:
                 path.unlink(missing_ok=True)
             raise
-        if row and row['binding']:
+        if row and row['binding'] and not row['slot']:
             self._pool_file(row['binding']).unlink(missing_ok=True)
 
     def revoke_pool(self, account):
         with self.connection(write=True) as db:
-            row = db.execute("""SELECT p.owner,p.binding FROM pool_requests p
+            row = db.execute("""SELECT p.owner,p.binding,p.slot FROM pool_requests p
                 JOIN accounts a ON a.id=p.owner WHERE a.name=?""", (account,)).fetchone()
             if not row:
                 raise Problem(404, 'no_application')
-            db.execute("""UPDATE pool_requests SET status='revoked',binding=NULL,expires=NULL,
+            db.execute("""UPDATE pool_requests SET status='revoked',binding=NULL,expires=NULL,slot=NULL,
                 checksum=NULL WHERE owner=?""", (row['owner'],))
-        if row['binding']:
+        if row['binding'] and not row['slot']:
             self._pool_file(row['binding']).unlink(missing_ok=True)
 
     def reopen_pool(self, account):
@@ -508,6 +554,7 @@ def main():
     approval.add_argument('account')
     approval.add_argument('--route', required=True, choices=('xp','promo'))
     stock = commands.add_parser('pool-stock')
+    stock.add_argument('--shared', action='store_true', help='Permanent reusable key for XP rotation')
     stock.add_argument('--reserve-for', help='Only this existing account can claim this subkey via XP')
     for target in (approval, stock):
         target.add_argument('--base', required=True)
@@ -541,7 +588,7 @@ def main():
         try:
             key = getpass.getpass('Exportable, unique, restricted provider subkey: ')
             if args.action == 'pool-stock':
-                vault.stock_pool(args.base, args.model, key, args.days, reserve_for=args.reserve_for)
+                vault.stock_pool(args.base, args.model, key, args.days, reserve_for=args.reserve_for, shared=args.shared)
             else:
                 vault.approve_pool(args.account, args.route, args.base, args.model, key, args.days)
         except ValueError:
