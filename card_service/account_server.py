@@ -24,7 +24,7 @@ from features import WINDOW, cleanup, consent_state, invite_key
 PORT = 38119
 TERMS = 'account-v1'
 PRESENCE = 'session-v1'
-CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True,
+CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True, publicPool=1,
                     friendRooms=1 if which('node') else 0)
 CAPABILITIES['friendMatches'] = CAPABILITIES['friendRooms']
 
@@ -57,6 +57,13 @@ class AccountVault(Vault):
             db.execute('''CREATE TABLE IF NOT EXISTS invite_access(
                 owner INTEGER PRIMARY KEY REFERENCES accounts(id),
                 binding TEXT NOT NULL UNIQUE, claimed INTEGER NOT NULL)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS pool_requests(
+                owner INTEGER PRIMARY KEY REFERENCES accounts(id),
+                route TEXT NOT NULL CHECK(route IN ('xp','promo')),
+                status TEXT NOT NULL CHECK(status IN ('pending','active','revoked')),
+                binding TEXT UNIQUE, expires INTEGER, checksum BLOB)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS pool_used_keys(
+                fingerprint BLOB PRIMARY KEY NOT NULL)''')
             # Operational liveness is aggregate-only. Do not create legacy
             # opt-in records or expose timestamps on individual user rows.
             db.execute('''CREATE TABLE IF NOT EXISTS session_presence(
@@ -127,23 +134,34 @@ class AccountVault(Vault):
         data.update(phoneTools=phone_tools, newsTranslation=news_translation)
         data['revision'] = secrets.token_hex(16)
         path = self.provider_file
-        with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as out:
-            json.dump(data, out)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(out.name, path)
+        # Serialize both operator commands so simultaneous changes cannot reuse a pool key.
+        with self.connection(write=True) as db:
+            if db.execute('SELECT 1 FROM pool_used_keys WHERE fingerprint=?',
+                          (hashlib.sha256(key.encode()).digest(),)).fetchone():
+                raise ValueError('Already assigned to the public pool')
+            with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as out:
+                json.dump(data, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(out.name, path)
+
+    def _invite_provider(self):
+        path = self.provider_file
+        if path.is_symlink() or (os.name != 'nt' and path.stat().st_mode & 0o077):
+            raise ValueError('Unsafe provider file')
+        with path.open(encoding='utf8') as f:
+            data = json.loads(f.read(4096))
+        if not isinstance(data, dict) or not isinstance(data.get('key'), str):
+            raise ValueError('Invalid provider file')
+        return data
 
     def _access(self, db, owner, direct):
         row = db.execute('SELECT binding FROM invite_access WHERE owner=?', (owner,)).fetchone()
         if not row:
             return {'active': False}
         now = int(self.clock())
-        path = self.provider_file
         try:
-            if path.is_symlink() or (os.name != 'nt' and path.stat().st_mode & 0o077):
-                raise ValueError()
-            with path.open(encoding='utf8') as f:
-                data = json.loads(f.read(4096))
+            data = self._invite_provider()
             cfg = provider_document(data['base'], data['model'], data['key'], data['expires'])
             phone, news = data.get('phoneTools', False), data.get('newsTranslation', True)
             if type(phone) is not bool or type(news) is not bool:
@@ -166,6 +184,111 @@ class AccountVault(Vault):
     def _bind(self, db, owner, now):
         db.execute('INSERT INTO invite_access VALUES(?,?,?)', (owner, secrets.token_hex(16), now))
 
+    def _pool_file(self, binding):
+        if not re.fullmatch('[0-9a-f]{32}', binding):
+            raise ValueError('Invalid binding')
+        return Path(self.path).parent / ('pool-' + binding + '.json')
+
+    def _pool(self, db, owner, requested=None):
+        """Read public metadata, or one exact live binding for a native text request."""
+        row = db.execute('SELECT * FROM pool_requests WHERE owner=?', (owner,)).fetchone()
+        if not row:
+            return dict(state='none')
+        result = dict(state=row['status'], route=row['route'])
+        if row['status'] != 'active':
+            return result
+        now = int(self.clock())
+        if row['expires'] <= now:
+            return dict(result, state='expired')
+        try:
+            path = self._pool_file(row['binding'])
+            if path.is_symlink() or (os.name != 'nt' and path.stat().st_mode & 0o077):
+                raise ValueError()
+            with path.open('rb') as f:
+                raw = f.read(4097)
+            if len(raw) > 4096 or hashlib.sha256(raw).digest() != row['checksum']:
+                raise ValueError()
+            cfg = provider_document(**json.loads(raw))
+            if cfg['expires'] != row['expires']:
+                raise ValueError()
+        except (OSError, ValueError, TypeError, KeyError):
+            return dict(result, state='unavailable')
+        result.update(binding=row['binding'], model=cfg['model'], host=urlsplit(cfg['base']).hostname,
+                      now=now, expires=min(now+86400, cfg['expires']))
+        if requested == row['binding']:
+            result.update(active=True, base=cfg['base'], credential=cfg['key'],
+                          phoneTools=False, newsTranslation=False)
+        return result
+
+    def apply_pool(self, token, route):
+        if route not in ('xp', 'promo'):
+            raise Problem(400, 'invalid_registration')
+        with self.connection(write=True) as db:
+            owner = self.owner(db, token)
+            # A WebView claim is never evidence. A repeated tap cannot change a review
+            # in progress, replace an active key or bring back an old binding.
+            db.execute("""INSERT INTO pool_requests(owner,route,status) VALUES(?,?,'pending')
+                ON CONFLICT(owner) DO UPDATE SET route=excluded.route,status='pending'
+                WHERE status='revoked' OR (status='active' AND expires<=?)""",
+                       (owner, route, int(self.clock())))
+            return dict(pool=self._pool(db, owner))
+
+    def pool_pending(self):
+        with self.connection() as db:
+            return [tuple(r) for r in db.execute("""SELECT a.name,p.route FROM pool_requests p
+                JOIN accounts a ON a.id=p.owner JOIN account_info i ON i.owner=a.id
+                WHERE p.status='pending' AND i.enabled=1 ORDER BY a.name""")]
+
+    def approve_pool(self, account, route, url, model, key, days):
+        """Private operator only. Each reviewed request gets its own restricted key."""
+        if type(days) is not int or not 1 <= days <= 365:
+            raise ValueError('Invalid expiry')
+        cfg = provider_document(url.rstrip('/'), model, key, int(self.clock()) + days*86400)
+        raw = json.dumps(dict(url=cfg['base'], model=model, key=key, expires=cfg['expires'])).encode()
+        binding = secrets.token_hex(16)
+        path = self._pool_file(binding)
+        created = False
+        try:
+            with self.connection(write=True) as db:
+                row = db.execute("""SELECT p.owner,p.binding FROM pool_requests p
+                    JOIN accounts a ON a.id=p.owner JOIN account_info i ON i.owner=a.id
+                    WHERE a.name=? AND p.route=? AND i.enabled=1 AND p.status='pending'""",
+                                 (account, route)).fetchone()
+                if not row:
+                    raise Problem(409, 'no_matching_pending_application')
+                try:
+                    if self._invite_provider()['key'] == key:
+                        raise Problem(409, 'invite_key_not_allowed')
+                except FileNotFoundError:
+                    pass
+                if not db.execute('INSERT OR IGNORE INTO pool_used_keys VALUES(?)',
+                                  (hashlib.sha256(key.encode()).digest(),)).rowcount:
+                    raise Problem(409, 'pool_key_already_used')
+                with open(path, 'xb', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+                    created = True
+                    f.write(raw)
+                    f.flush()
+                    os.fsync(f.fileno())
+                db.execute("""UPDATE pool_requests SET status='active',binding=?,expires=?,checksum=?
+                    WHERE owner=?""", (binding, cfg['expires'], hashlib.sha256(raw).digest(), row['owner']))
+        except Exception:
+            if created:
+                path.unlink(missing_ok=True)
+            raise
+        if row['binding']:
+            self._pool_file(row['binding']).unlink(missing_ok=True)
+
+    def revoke_pool(self, account):
+        with self.connection(write=True) as db:
+            row = db.execute("""SELECT p.owner,p.binding FROM pool_requests p
+                JOIN accounts a ON a.id=p.owner WHERE a.name=?""", (account,)).fetchone()
+            if not row:
+                raise Problem(404, 'no_application')
+            db.execute("""UPDATE pool_requests SET status='revoked',binding=NULL,expires=NULL,
+                checksum=NULL WHERE owner=?""", (row['owner'],))
+        if row['binding']:
+            self._pool_file(row['binding']).unlink(missing_ok=True)
+
     def _registered(self, db, owner, account, code, now):
         if code is not None:
             self._bind(db, owner, now)
@@ -187,14 +310,21 @@ class AccountVault(Vault):
         result['access'] = self._access(db, owner, False)
         return result
 
-    def current(self, token, direct=False):
+    def current(self, token, direct=False, pool_binding=None):
         with self.connection() as db:
             owner = self.owner(db, token)
             row = db.execute('''SELECT a.name, i.nickname, s.expires
                 FROM accounts a JOIN account_info i ON i.owner=a.id
                 JOIN sessions s ON s.owner=a.id WHERE a.id=? AND s.key=?''',
                 (owner, self.key(token))).fetchone()
+            if pool_binding is not None:
+                pool = self._pool(db, owner, pool_binding if direct else None)
+                # Never substitute invitation access for a missing or changed public grant.
+                access = pool if pool.get('active') else dict(active=False)
+                return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'],
+                            access=access)
             return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'],
+                        pool=self._pool(db, owner),
                         stats=consent_state(db, owner, self.key(token)),
                         access=self._access(db, owner, direct))
 
@@ -232,8 +362,11 @@ class AccountAPI(API):
             if auth:
                 if self.path != '/v1/session' or len(auth) != 1 or not auth[0].startswith('Bearer '):
                     raise Problem(400, 'unexpected_authorization')
-                self.server.limit('redeem', 30)
                 params = decode(raw)
+                if type(params) is dict and set(params) == {'applyPool'}:
+                    self.server.limit('pool_apply', 30)
+                    return vault.apply_pool(auth[0][7:], params['applyPool'])
+                self.server.limit('redeem', 30)
                 if type(params) is not dict or set(params) != {'redeemInvite'}:
                     raise Problem(400, 'invalid_registration')
                 return vault.redeem(auth[0][7:], params['redeemInvite'])
@@ -271,7 +404,15 @@ class AccountAPI(API):
                     self.body(256)
                     raise Problem(400, 'unexpected_body')
                 return vault.stats(token, 'withdraw' if self.command == 'DELETE' else 'read')
-            return vault.current(token, direct=self.headers.get('X-Lingda-Direct') == '1') if self.command == 'GET' else vault.logout(token)
+            if self.command == 'DELETE':
+                return vault.logout(token)
+            direct = self.headers.get_all('X-Lingda-Direct', []) == ['1']
+            bindings = self.headers.get_all('X-Lingda-Pool', [])
+            if bindings:
+                if not direct or len(bindings) != 1 or not re.fullmatch('[0-9a-f]{32}', bindings[0]):
+                    raise Problem(400, 'invalid_binding')
+                return vault.current(token, True, bindings[0])
+            return vault.current(token, direct=direct)
         raise Problem(404, 'not_found')
 
 
@@ -288,6 +429,14 @@ def main():
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('init')
     commands.add_parser('invite').add_argument('--minutes', type=int, default=15)
+    commands.add_parser('pool-pending')
+    commands.add_parser('pool-revoke').add_argument('account')
+    approval = commands.add_parser('pool-approve')
+    approval.add_argument('account')
+    approval.add_argument('--route', required=True, choices=('xp','promo'))
+    approval.add_argument('--base', required=True)
+    approval.add_argument('--model', required=True)
+    approval.add_argument('--days', required=True, type=int)
     provider = commands.add_parser('provider')
     provider.add_argument('--base', required=True)
     provider.add_argument('--model', required=True)
@@ -307,6 +456,21 @@ def main():
         print('Account database ready')
     elif args.action == 'invite':
         print(vault.issue(args.minutes*60))
+    elif args.action == 'pool-pending':
+        for name, route in vault.pool_pending():
+            print(name, route)
+    elif args.action == 'pool-approve':
+        if not sys.stdin.isatty():
+            parser.error('Use a private interactive terminal for the restricted key')
+        try:
+            vault.approve_pool(args.account, args.route, args.base, args.model,
+                               getpass.getpass('Verified application only. Unique restricted subkey: '), args.days)
+        except ValueError:
+            parser.error('Invalid pool provider settings')
+        print('Approved one account for text chat')
+    elif args.action == 'pool-revoke':
+        vault.revoke_pool(args.account)
+        print('Delivery stopped. Revoke any previously distributed subkey at the provider.')
     elif args.action == 'provider':
         if not sys.stdin.isatty():
             parser.error('Use a private interactive terminal for the provider key')

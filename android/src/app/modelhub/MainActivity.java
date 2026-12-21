@@ -734,7 +734,7 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms") ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms|poolApply") ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {

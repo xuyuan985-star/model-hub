@@ -256,6 +256,7 @@
       '<h2>账号数据</h2><p>账号服务在中国香港处理注册和登录请求，保存账号名、昵称、注册时间、条款版本、加盐的密码验证值和会话验证信息。密码和邀请码通过 HTTPS 传输，不保存明文。</p>'+
       '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
       '<h2>好友房</h2><p>发送好友申请会向对方显示你的账号名。服务保存双方的好友关系。建房和加入时记录参与账号、游戏和房间状态，房间 15 分钟后失效。</p>'+
+      '<h2>公益 API</h2><p>主动申请后，账号服务记录申请途径与审核结果。选择已发放的公益模型后，对话会发给所示服务商。</p>'+
       '<h2>隐私</h2><p>登录后，应用在前台定期确认会话在线状态，服务端只短时保留最近一次时间，用于汇总在线人数。游客不参与。不会上传聊天、模型密钥或游戏存档。不同账号在同一安装中共用本机内容。退出账号不会清除这些内容。</p>'+
       '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
   }
@@ -295,6 +296,21 @@
         resolve(r.room);
       });
     });
+  }
+  function publicPool(scope,route,done){
+    function current(){return saved()&&scope&&scope===w.Native.roomSession();}
+    if(!current())return done(null,'登录状态已变化，请重新登录后再试。');
+    function finish(r){
+      if(!current()||r.expired||r.error==='session_expired'||r.error==='account_changed')
+        return done(null,'登录状态已变化，请重新登录后再试。');
+      if(!r.ok&&r.error!=='pool_unsupported')
+        return done(null,reasons[r.error]||'请求未确认，请刷新查看结果。');
+      var pool=r.access&&r.access.pool;
+      if(!pool)return done(null,'当前账号服务暂不支持公益 API，请联系管理员更新服务。');
+      done(pool);
+    }
+    if(route)request('poolApply',{scope:scope,route:route},finish);
+    else checkStatus(finish);
   }
   function direct(action,raw) {
     var pending=false;
@@ -512,5 +528,5 @@
     w.addEventListener('pagehide',close);
     refresh();
   }
-  w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,roomRequest:roomRequest,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
+  w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,roomRequest:roomRequest,publicPool:publicPool,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};
 })(window);

@@ -16,8 +16,8 @@ if grep -q '  lingda-account\.service$' SHA256SUMS; then
     db=accounts.sqlite3
     program=account_server.py
     port=38119
-    tests=(smoke_account.py smoke_account_rooms.py)
-    extra=(account_server.py smoke_account.py account-nginx.conf.example admin.py admin.html admin.js admin.css
+    tests=(smoke_account.py smoke_account_rooms.py smoke_pool_delivery.py)
+    extra=(account_server.py smoke_account.py smoke_pool_delivery.py account-nginx.conf.example admin.py admin.html admin.js admin.css
            friend_rooms.py smoke_account_rooms.py room_rules.cjs brawl.json brawl-engine.js duel-data.js duel.js)
 else
     grep -q '  lingda-card-lab\.service$' SHA256SUMS || fail 'Unknown bundle'

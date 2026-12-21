@@ -515,9 +515,9 @@
     function publicPoolSheet() {
       var xp = w.RewardCenter && w.RewardCenter.claimedXp ? w.RewardCenter.claimedXp() : 0;
       var config = w.LingdaPublicPoolPreview || {};
-      var confirmed = config.promo === 'confirmed';
-      var pending = config.promo === 'pending';
-      var eligible = xp >= 15 || confirmed;
+      var auth = w.RegistrationPage;
+      var preview = !auth.configured(), confirmed = preview && config.promo === 'confirmed';
+      var pending = preview && config.promo === 'pending';
       function windowRow(label, item) {
         var known = item && Number.isSafeInteger(item.tokens) && item.tokens >= 0 &&
           Number.isFinite(item.remaining) && item.remaining >= 0 && item.remaining <= 100;
@@ -531,17 +531,71 @@
         windowRow('五小时额度', config.fiveHour) + windowRow('七天额度', config.sevenDay) +
         '</div><div class="card">' +
         '<div class="kv"><span>小游戏成就</span><span>' + xp + ' / 15 XP</span></div>' +
-        '<div class="kv"><span>申领流量卡（推广）</span><span>' +
+        '<div class="kv"><span>申领流量卡（推广）</span><span id="ldPoolPromoState">' +
           (confirmed ? '已确认' : pending ? '待确认' : '申领后由管理员确认') + '</span></div>' +
         '<button class="btn" id="ldPoolPromo">查看流量卡推广</button></div>' +
-        '<p class="sp-note" id="ldPoolStatus">' +
-          (eligible ? '已符合申请条件；申请暂未开放。' : '满足其中一项即可申请。') +
-        '</p><div class="btns"><button class="btn main" disabled>申请暂未开放</button>' +
+        '<p class="sp-note" id="ldPoolStatus" role="status" aria-live="polite"></p>' +
+        '<div id="ldPoolActions" class="btns"></div><div class="btns">' +
         '<button class="btn" id="ldPoolClose">返回</button></div></div>', function () {
+          var status=$('#ldPoolStatus'), actions=$('#ldPoolActions'), promo=$('#ldPoolPromoState');
           $('#ldPoolClose').onclick = closeSheet;
           $('#ldPoolPromo').onclick = function () {
             w.Native.openUrl('https://www.haokaxinyao.com/#/pages/sales_index/my_store?mall_id=PPz0PTlF3DIwX49AxPhqKg%3D%3D');
           };
+          function button(id,label,action) {
+            var el=document.createElement('button');
+            el.className='btn'+(actions.childElementCount?'':' main');
+            el.id=id;el.textContent=label;el.disabled=!action;el.onclick=action;
+            actions.appendChild(el);
+          }
+          function login(){
+            button('ldPoolLogin','登录 / 注册',function(){closeSheet();auth.showAccount();});
+          }
+          if(preview){
+            status.textContent=(xp>=15||confirmed?'已符合申请条件。':'')+'此版本未配置账号服务，请使用已接入账号服务的版本。';
+            button('ldPoolOffline','申请暂未开放',null);
+            return;
+          }
+          if(!auth.saved()){
+            status.textContent='登录灵搭账号后可提交申请、查看审核结果和领取公益 API。';
+            login();return;
+          }
+          var scope=w.Native.roomSession&&w.Native.roomSession();
+          if(!scope){
+            status.textContent='当前版本暂不支持公益 API，请更新灵搭后重新登录。';
+            return;
+          }
+          function refresh(){load('');}
+          function load(route){
+            if(!status.isConnected)return;
+            actions.textContent='';
+            status.textContent=route?'正在提交申请…':'正在查询申请状态…';
+            auth.publicPool(scope,route,function(item,error){
+              if(!status.isConnected)return;
+              if(error){
+                status.textContent=error;
+                if(!auth.saved())login();
+              }else{
+                promo.textContent=item.route==='promo'?(item.state==='pending'?'待确认':item.state==='active'?'已确认':'请重新确认'):'申领后由管理员确认';
+                if(item.state==='active'){
+                  status.textContent='已发放 · '+item.models.text+'。选用后，对话会发送到 '+item.host+'。仅支持文字对话。';
+                  button('ldPoolUse','去选择公益 API',function(){closeSheet();w.Chat.open({panel:'models'});});
+                }else if(item.state==='pending'){
+                  status.textContent=(item.route==='xp'?'游戏成就':'流量卡申领')+'申请已提交，待审核。审核通过后刷新即可使用。';
+                }else if(item.state==='unavailable'){
+                  status.textContent='已审核，授权配置暂不可用。请联系管理员核对后刷新。';
+                }else{
+                  var reason=item.state==='expired'?'授权已到期。':item.state==='revoked'?'授权已撤销。':'';
+                  status.textContent=reason+(xp>=15?'已达 15 XP，可提交审核。':'获得 15 XP 或已申领推广流量卡后可提交审核。')+
+                    '只提交申请途径，不上传存档或办卡资料。';
+                  if(xp>=15)button('ldPoolApply','用游戏成就申请',function(){load('xp');});
+                  button('ldPoolApplyPromo','已申领流量卡，提交审核',function(){load('promo');});
+                }
+              }
+              button('ldPoolRefresh','刷新状态',refresh);
+            });
+          }
+          refresh();
         });
     }
 

@@ -3456,6 +3456,7 @@
       } catch (e) {}
     }
     if (opts.panel === 'usage') showUsagePage(false);
+    if (opts.panel === 'models') showModels();
     if (opts.panel === 'pet') { fromMinePet=true;showWorkspace('voice',2); }
     return Chat;
   }

@@ -7,6 +7,7 @@
   if(!liveAccount && (!N||!N.assignedAvailable||!N.assignedAvailable()))return;
   var esc=w.Core.esc, labels={text:'对话',image:'生图',video:'视频'};
   var session=null, assignment=null, selected='', invalid=false, timer, choiceTurn=0, fetchSeq=0, loginSeq=0;
+  var standard=null, pool=null;
   var outstanding=new Set(), textCall=null, notify=function(){};
   var changed='专属模型已更新或失效，请重新选择。';
   var failed='未能完成专属请求。请检查连接和模型分配，未重复提交。';
@@ -19,17 +20,18 @@
     slow_down:'已有请求正在处理，请稍后再试。',
     offline:'无法连接账号或专属模型服务，请检查网络。'
   };
-  function expired(){return !assignment || Date.now()>=assignment.until || performance.now()>=assignment.tick;}
+  function stale(item){return !item || Date.now()>=item.until || performance.now()>=item.tick;}
+  function expired(){return stale(assignment);}
   function valid(){return !!session&&!expired();}
   function active(){return !!selected||invalid;}
   function label(){
-    return active()?(valid()&&selected?'专属 · '+assignment.models[selected]:'重新选择模型'):'';
+    return active()?(valid()&&selected?(assignment.pool?'公益 API · ':'专属 · ')+assignment.models[selected]:'重新选择模型'):'';
   }
   function discard(block){
     clearTimeout(timer);choiceTurn++;fetchSeq++;
     outstanding.forEach(function(x){if(x.cancel)x.cancel();});
     outstanding.clear();textCall=null;
-    assignment=null;invalid=!!block;selected='';
+    assignment=standard=pool=null;invalid=!!block;selected='';
   }
   function invalidate(){
     var had=active();
@@ -74,7 +76,6 @@
       connect(auth.direct,result.expiresAt,reset);
       session.name=result.account;
     }
-    if(assignment&&assignment.binding!==(result.access||{}).binding)invalidate();
     if(session){
       session.expires=result.expiresAt;
       try{update(session,result.access||{},performance.now(),Date.now());}catch(_){invalidate();}
@@ -82,37 +83,52 @@
   }
   function paint(slot,error){
     if(!slot||!slot.isConnected)return;
-    var ready=valid();
+    var ready=!stale(standard)||!stale(pool);
     var html='<div class="wk-line"><b>账号专属</b><button class="wk-link" data-chpick="assignedRefresh">刷新</button></div>';
     if(error)html+='<p role="status" class="wk-hint">'+esc(error)+'</p>';
     else if(!ready)html+='<p class="wk-hint">'+(session&&session.state==='pending'?'邀请码已绑定，等待配置':session&&session.state==='expired'?'专属接口已到期':'当前账号没有可用分配')+'</p>';
-    else Object.keys(labels).forEach(function(kind){
-      var name=assignment.models[kind],on=selected===kind;
-      if(!name)return;
-      html+='<button type="button" data-chpick="assigned" data-chpv="'+kind+'" aria-pressed="'+on+
-        '" class="wk-option'+(on?' selected':'')+'"><span>'+esc(name)+'<small>'+labels[kind]+
-        (liveAccount?' · 已锁定 · '+esc(assignment.host)+(assignment.phone?' · 手机助手':''):' · 仅本次登录')+'</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
+    else [pool,standard].forEach(function(item){
+      if(stale(item))return;
+      Object.keys(labels).forEach(function(kind){
+        var name=item.models[kind],on=assignment===item&&selected===kind;
+        if(!name)return;
+        html+='<button type="button" data-chpick="assigned" data-chpv="'+(item.pool?'pool':kind)+'" aria-pressed="'+on+
+          '" class="wk-option'+(on?' selected':'')+'"><span>'+(item.pool?'公益 API · ':'')+esc(name)+'<small>'+labels[kind]+
+          (liveAccount?' · 已锁定 · '+esc(item.host)+(item.phone?' · 手机助手':''):' · 仅本次登录')+'</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
+      });
     });
     if(active())html+='<button class="wk-link" data-chpick="assignedOwn">切回我的设置</button>';
     slot.innerHTML=html;
   }
-  function update(owner,r,t,wall,slot){
-      owner.state=r.state;
-      if(!r.active){
-        invalidate();
-        return;
-      }
+  function option(owner,r,t,wall,publicApi){
+      if(!r||!r.active)return null;
       var span=(Math.min(r.expires,owner.expires)-r.now)*1000;
       if(!/^[a-f0-9]{32}$/.test(r.binding)||!(span>0&&span<=86400000)||!r.models||
           !Object.keys(r.models).length||Object.keys(r.models).some(function(k){
             return !Object.prototype.hasOwnProperty.call(labels,k)||!(liveAccount?/^[a-zA-Z0-9][a-zA-Z0-9_.\/:-]{0,127}$/:/^[a-zA-Z0-9_.-]{1,100}$/).test(r.models[k]);
           }))throw Error();
-      var phone=liveAccount&&r.phoneTools===true;
-      var news=liveAccount&&(r.newsTranslation===undefined||r.newsTranslation===true);
-      if(assignment&&(assignment.binding!==r.binding||assignment.phone!==phone||assignment.news!==news))invalidate();
-      clearTimeout(timer);
-      assignment={binding:r.binding,models:r.models,host:r.host||'',until:wall+span,tick:t+span,phone:phone,news:news};
-      timer=setTimeout(function(){owner.state='expired';invalidate();paint(slot,changed);},Math.max(0,span-(performance.now()-t)));
+      if(publicApi&&(!r.models.text||Object.keys(r.models).length!==1))throw Error();
+      return {binding:r.binding,models:r.models,host:r.host||'',until:wall+span,tick:t+span,pool:publicApi,
+        phone:!publicApi&&liveAccount&&r.phoneTools===true,
+        news:!publicApi&&liveAccount&&(r.newsTranslation===undefined||r.newsTranslation===true)};
+  }
+  function activate(item,slot){
+    clearTimeout(timer);assignment=item;
+    if(item)timer=setTimeout(function(){
+      if(session&&!item.pool)session.state='expired';
+      invalidate();paint(slot,changed);
+    },Math.max(0,item.tick-performance.now()));
+  }
+  function update(owner,r,t,wall,slot){
+    owner.state=r.state;
+    var first=option(owner,r,t,wall,false), second=liveAccount?option(owner,r.pool,t,wall,true):null;
+    var next=assignment&&assignment.pool?second:first;
+    if(assignment&&(!next||assignment.binding!==next.binding||assignment.phone!==next.phone||assignment.news!==next.news)){
+      invalidate();
+      next=first;
+    }
+    standard=first;pool=second;
+    activate(next,slot);
   }
   async function refresh(slot){
     if(!session)return;
@@ -123,7 +139,7 @@
       var t=performance.now(),wall=Date.now(),r=await run('assignedList');
       if(owner!==session||seq!==fetchSeq)return;
       update(owner,r,t,wall,slot);
-      if(slot&&liveAccount&&!r.active&&!r.state&&!active()){slot.remove();return;}
+      if(slot&&liveAccount&&!r.active&&!r.state&&!pool&&!active()){slot.remove();return;}
       paint(slot);
     }catch(e){
       if(!session){if(slot)slot.remove();else throw e;return;}
@@ -134,11 +150,14 @@
     }
   }
   function pick(kind){
-    if(!valid()||!Object.prototype.hasOwnProperty.call(labels,kind)||!assignment.models[kind])return false;
+    var item=kind==='pool'?pool:standard;
+    if(kind==='pool')kind='text';
+    if(!session||stale(item)||!Object.prototype.hasOwnProperty.call(labels,kind)||!item.models[kind])return false;
+    activate(item);
     choiceTurn++;selected=kind;invalid=false;return true;
   }
   function own(){
-    if(active()){choiceTurn++;invalid=false;selected='';}
+    if(active()){choiceTurn++;invalid=false;selected='';activate(stale(standard)?null:standard);}
   }
   function route(kind){
     if(!valid()||!selected||!assignment.models[kind]||!['text','image','video'].includes(kind))return null;
@@ -235,8 +254,10 @@
       }
       if(!messages.length)throw Error('消息过长，请分段发送。');
       var tool=ticket?'generate_'+ticket.kind:'';
-      var request=run('assignedText',{binding:choice.id.slice(9),kind:'text',model:choice.model,
-        requestId:w.WorkServices.requestId(),messages:messages,tool:tool});
+      var data={binding:choice.id.slice(9),kind:'text',model:choice.model,
+        requestId:w.WorkServices.requestId(),messages:messages,tool:tool};
+      if(assignment.pool)data.pool=true;
+      var request=run('assignedText',data);
       textCall=request;
       var r=await request;
       if(!live())throw Error(changed);

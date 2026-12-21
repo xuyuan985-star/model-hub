@@ -37,6 +37,7 @@ final class AccountClient {
     private boolean checked;
     private boolean openRegistration;
     private boolean friendRooms;
+    private boolean publicPool;
     // Opaque UI generation. Never expose the account token, even to identify a login.
     private String roomScope = java.util.UUID.randomUUID().toString();
     synchronized String roomSession() {
@@ -167,10 +168,15 @@ final class AccountClient {
     }
 
     private JSONObject send(String method, String path, String token, JSONObject data, long ticket) throws Exception {
+        return send(method, path, token, data, ticket, null);
+    }
+
+    private JSONObject send(String method, String path, String token, JSONObject data, long ticket, String poolBinding) throws Exception {
         Request.Builder req = new Request.Builder().url(origin + path)
                 .header("Accept", "application/json").header("Cache-Control","no-store");
         if (token != null) req.header("Authorization", "Bearer " + token);
         if ("GET".equals(method) && "/v1/session".equals(path) && token!=null) req.header("X-Lingda-Direct","1");
+        if (poolBinding!=null) req.header("X-Lingda-Pool", poolBinding);
         RequestBody body = data == null ? null : RequestBody.create(
                 data.toString().getBytes(StandardCharsets.UTF_8), MediaType.get("application/json"));
         req.method(method, body);
@@ -213,6 +219,7 @@ final class AccountClient {
         if (!"lingda-account".equals(meta.opt("service")) || meta.optInt("api") != 1 ||
                 !TERMS.equals(meta.opt("termsVersion"))) throw new Failure("incompatible");
         openRegistration = Boolean.TRUE.equals(meta.opt("openRegistration"));
+        publicPool = meta.optInt("publicPool") == 1;
         friendRooms = meta.optInt("friendRooms") == 1 && meta.optInt("friendMatches") == 1;
         checked = true;
     }
@@ -388,9 +395,43 @@ final class AccountClient {
             .put("models",new JSONObject().put("text",next.model)).put("now",now).put("expires",end);
     }
 
+    // Never forward raw configuration, even if a server sends more than the display fields.
+    private JSONObject poolSummary(JSONObject reply) throws Exception {
+        JSONObject pool=reply.getJSONObject("pool");
+        String state=pool.getString("state");
+        if (!state.matches("none|pending|active|expired|revoked|unavailable")) throw new Failure("incompatible");
+        JSONObject safe=new JSONObject().put("state",state);
+        if ("none".equals(state)) return safe;
+        String route=pool.getString("route");
+        if (!route.matches("xp|promo")) throw new Failure("incompatible");
+        safe.put("route",route);
+        if (!"active".equals(state)) return safe;
+        String binding=pool.getString("binding"), model=pool.getString("model"), host=pool.getString("host");
+        long now=pool.getLong("now"), end=pool.getLong("expires");
+        if (!binding.matches("[a-f0-9]{32}") || !model.matches("[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}") ||
+                !host.matches("[a-z0-9][a-z0-9.-]{1,382}[a-z0-9]") || now<=0 || end<=now || end-now>86400)
+            throw new Failure("incompatible");
+        return safe.put("active",true).put("binding",binding).put("host",host)
+                .put("models",new JSONObject().put("text",model)).put("now",now).put("expires",end)
+                .put("phoneTools",false).put("newsTranslation",false);
+    }
+
+    private JSONObject applyPool(String saved, JSONObject input) throws Exception {
+        if (saved==null) throw new Failure("session_expired");
+        String scope=roomSession();
+        if (scope.isEmpty() || !scope.equals(input.opt("scope"))) throw new Failure("account_changed");
+        if (!publicPool) throw new Failure("pool_unsupported");
+        if (input.length()!=2 || !input.getString("route").matches("xp|promo")) throw new Failure("incompatible");
+        JSONObject response=send("POST","/v1/session",saved,new JSONObject().put("applyPool",input.getString("route")));
+        if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
+        return new JSONObject().put("ok",true).put("access",new JSONObject().put("pool",poolSummary(response)));
+    }
+
     private JSONObject current(String saved, String requested) throws Exception {
         JSONObject reply=send("GET","/v1/session",saved,null);
-        return identity(reply,requested).put("access",access(reply));
+        JSONObject safe=access(reply);
+        if (publicPool && reply.has("pool")) safe.put("pool",poolSummary(reply));
+        return identity(reply,requested).put("access",safe);
     }
 
     private JSONObject afterAuth(JSONObject reply, String saved) throws Exception {
@@ -407,11 +448,21 @@ final class AccountClient {
 
     private JSONObject assignedText(String saved, JSONObject input) throws Exception {
         boolean phone="phone".equals(input.opt("tool")), news="news".equals(input.opt("tool"));
-        if (input.length()!=(phone?7:6) || !"text".equals(input.opt("kind")) ||
+        boolean pool=Boolean.TRUE.equals(input.opt("pool"));
+        if (input.length()!=(phone||pool?7:6) || !"text".equals(input.opt("kind")) ||
                 (!phone && !news && !"".equals(input.opt("tool"))) ||
                 !input.getString("requestId").matches("[A-Za-z0-9_-]{8,96}"))
             throw new Failure("incompatible");
-        current(saved,null);
+        if (pool) {
+            if (phone || news || !publicPool || !input.getString("binding").matches("[0-9a-f]{32}"))
+                throw new Failure("unsupported_feature");
+            JSONObject reply=send("GET","/v1/session",saved,null,-1,input.getString("binding"));
+            JSONObject granted=reply.optJSONObject("access");
+            if (granted==null || !"active".equals(granted.opt("state")) ||
+                    !input.getString("binding").equals(granted.opt("binding")))
+                throw new Failure("assignment_expired");
+            access(reply);
+        } else current(saved,null);
         Direct route=direct;
         if (route==null || !route.binding.equals(input.opt("binding")) || !route.model.equals(input.opt("model")))
             throw new Failure("assignment_expired");
@@ -533,6 +584,7 @@ final class AccountClient {
         if ("status".equals(op) || ("rooms".equals(op) && !friendRooms)) checked = false;
         check();
         if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
+        if ("poolApply".equals(op)) return applyPool(saved,new JSONObject(raw));
         if ("status".equals(op)) {
             ok.put("openRegistration", openRegistration);
             if (saved == null) return ok;
@@ -547,7 +599,10 @@ final class AccountClient {
         if ("redeem".equals(op) || "assignedText".equals(op)) {
             if (saved==null) throw new Failure("session_expired");
             JSONObject in=new JSONObject(raw);
-            if ("assignedText".equals(op)) return assignedText(saved,in);
+            if ("assignedText".equals(op)) {
+                try { return assignedText(saved,in); }
+                finally { direct=null; }
+            }
             if (!openRegistration || in.length()!=1 || !in.getString("invite").matches("LD-[a-f0-9]{32}"))
                 throw new Failure("invalid_invite");
             JSONObject reply=send("POST","/v1/session",saved,new JSONObject().put("redeemInvite",in.getString("invite")));

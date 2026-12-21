@@ -6,7 +6,7 @@ from private_bundle import package
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = ROOT/'card_service'
 FILES = ('account_server.py','server.py','archive.py','storage.py','features.py','catalog.py',
-         'friend_rooms.py','room_rules.cjs','smoke_account_rooms.py',
+         'friend_rooms.py','room_rules.cjs','smoke_account_rooms.py','smoke_pool_delivery.py',
          'admin.py','admin.html','admin.js','admin.css',
          'smoke.py','smoke_account.py','deploy.sh','lingda-account.service','account-nginx.conf.example')
 
@@ -18,4 +18,4 @@ if __name__ == '__main__':
     for name in ('duel.js','duel-data.js','brawl-engine.js'):
         files[name] = ROOT/'web/js'/name
     files['README.md'] = SERVICE/'ACCOUNT.md'
-    package('lingda-account', files, ('smoke_account.py','smoke_account_rooms.py'), __doc__, allow_parts=True)
+    package('lingda-account', files, ('smoke_account.py','smoke_account_rooms.py','smoke_pool_delivery.py'), __doc__, allow_parts=True)
