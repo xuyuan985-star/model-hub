@@ -1,18 +1,28 @@
 {
   "packageName": "app.modelhub",
-  "version": "1.1.11",
-  "versionCode": 10117,
+  "version": "1.1.12",
+  "versionCode": 10118,
   "signerSha256": "4d2e03687796019adbf5c152f7c753b2f9bb10d8c3bdb92d6fa0116d73cbff52",
-  "size": 754016957,
-  "sha256": "30d8288179373a13d9c30bd8e3a840325637b99d4bfab95cafc21539dc724984",
-  "notes": "## 灵搭 1.1.11\n- 星樱商业街：普通和全景镜头铺满画面，接入街区祭典、随机事件、远征和批量开箱，保留揽客和单店派遣。\n- 模型对决：新增「一回合试玩」，可对比抢攻与上盾，不计入正式战绩，也不改存档。\n- 适用于 ARM64 Android 7.0 及以上。同签名版本可覆盖安装。",
-  "tag": "v1.1.11",
+  "size": 754074621,
+  "sha256": "1fb53f8c6b52a1589bce61a60ee33de906f7965a38739327aa94e8fe583cefdf",
+  "notes": "## 灵搭 1.1.12\n\n- 「我的 → 公益 API 申请」支持本机 XP 达标后直接领取，新账号轮流领取共享密钥。同一账号刷新或重新登录时沿用原密钥。已领取的授权在灵搭内不设到期时间，密钥和固定 URL 均可在文本框末尾复制。\n- 《模型对决》和《电子斗蛐蛐》首页新增「和好友对战」，支持好友邀请、房间码加入与断线重连。\n- 改进 AI 工作相机与相册选择、应用更新失败提示和榜单分项刷新。\n\n适用于 ARM64 Android 7.0 及以上。请用正式版安装包覆盖升级，或在应用内检查更新。请妥善保管自己的密钥。",
+  "tag": "v1.1.12",
   "patches": [
     {
       "format": "ld-apk-v1",
-      "name": "delta-10116-703390d0226a6694-30d8288179373a13.ldp",
-      "size": 2808435,
-      "sha256": "5613bb4f8d4537e66ede652ad13352bdc648613086396be510c3c7a7fa5bee24",
+      "name": "delta-10117-30d8288179373a13-1fb53f8c6b52a158.ldp",
+      "size": 3690565,
+      "sha256": "4473b061f54b418a06bc185a9392b0ee2c20fa1f4305122eeee42ff74fbd0eed",
+      "fromVersion": "1.1.11",
+      "fromVersionCode": 10117,
+      "fromSize": 754016957,
+      "fromSha256": "30d8288179373a13d9c30bd8e3a840325637b99d4bfab95cafc21539dc724984"
+    },
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10116-703390d0226a6694-1fb53f8c6b52a158.ldp",
+      "size": 3861119,
+      "sha256": "811e6d3b217de62c1bdb7814af2a984b8dbcac655ab8db0093005e1d30028814",
       "fromVersion": "1.1.10",
       "fromVersionCode": 10116,
       "fromSize": 751644067,
@@ -20,29 +30,19 @@
     },
     {
       "format": "ld-apk-v1",
-      "name": "delta-10111-b5cbed32a8fd3149-30d8288179373a13.ldp",
-      "size": 6174401,
-      "sha256": "c5bb7a94824ddd0e8d2dc20db5dcd229de5bf50f292e5078007eba0f5acb204b",
-      "fromVersion": "1.1.8",
-      "fromVersionCode": 10111,
-      "fromSize": 749480333,
-      "fromSha256": "b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23"
-    },
-    {
-      "format": "ld-apk-v1",
-      "name": "delta-10112-d8a1d59a9d6f2b25-30d8288179373a13.ldp",
-      "size": 3955608,
-      "sha256": "beb63183ff6b7c0e0ecc9b54af09cd8933bc46cb5badec187eee2302fa8ef1ac",
-      "fromVersion": "1.1.8",
-      "fromVersionCode": 10112,
+      "name": "delta-10114-9da81b92b821e0b2-1fb53f8c6b52a158.ldp",
+      "size": 3993151,
+      "sha256": "e539d6e2f90a885575025145b231491407258fd03cb11d2731dbc3f7d48a2501",
+      "fromVersion": "1.1.9",
+      "fromVersionCode": 10114,
       "fromSize": 751627683,
-      "fromSha256": "d8a1d59a9d6f2b252ad6999d7ef073652fea8bc599b88033017e82b86595822f"
+      "fromSha256": "9da81b92b821e0b29d5836cc4c68e996fc8540e3f543599a06189d1af1af8ca0"
     },
     {
       "format": "ld-apk-v1",
-      "name": "delta-10113-70a06e06583278c2-30d8288179373a13.ldp",
-      "size": 3862583,
-      "sha256": "da6b952c1d9f392478dbe2a94db9f29e9e8dbe427d449459f58218d1d64c6390",
+      "name": "delta-10113-70a06e06583278c2-1fb53f8c6b52a158.ldp",
+      "size": 3993161,
+      "sha256": "7d9b13fe91e429f37003e5324263bc29f96ed02703b1673d0a47de70aed8c05f",
       "fromVersion": "1.1.9",
       "fromVersionCode": 10113,
       "fromSize": 751644067,
@@ -50,9 +50,9 @@
     },
     {
       "format": "ld-apk-v1",
-      "name": "delta-10113-37638f0c16718363-30d8288179373a13.ldp",
-      "size": 3500840,
-      "sha256": "84612ae0bcac736c9ff303a9a48bdbae9d90c0fcadbd0605aaa5b2180294cd7f",
+      "name": "delta-10113-37638f0c16718363-1fb53f8c6b52a158.ldp",
+      "size": 3993154,
+      "sha256": "f8feec54f9b59499f652060d7410bc0d111e4eea514ff94cf8661e52680be1ab",
       "fromVersion": "1.1.9",
       "fromVersionCode": 10113,
       "fromSize": 751627683,
@@ -60,16 +60,26 @@
     },
     {
       "format": "ld-apk-v1",
-      "name": "delta-10114-9da81b92b821e0b2-30d8288179373a13.ldp",
-      "size": 3500842,
-      "sha256": "fda51c7c6585d285f626d52edff152b727a4e3cc0bcdf60db6c050a5c614f3cf",
-      "fromVersion": "1.1.9",
-      "fromVersionCode": 10114,
+      "name": "delta-10112-d8a1d59a9d6f2b25-1fb53f8c6b52a158.ldp",
+      "size": 4077656,
+      "sha256": "a648bb6e00674b34425a4067fdc7b4227e901cf4d213f3cd42cf49edbda590b8",
+      "fromVersion": "1.1.8",
+      "fromVersionCode": 10112,
       "fromSize": 751627683,
-      "fromSha256": "9da81b92b821e0b29d5836cc4c68e996fc8540e3f543599a06189d1af1af8ca0"
+      "fromSha256": "d8a1d59a9d6f2b252ad6999d7ef073652fea8bc599b88033017e82b86595822f"
+    },
+    {
+      "format": "ld-apk-v1",
+      "name": "delta-10111-b5cbed32a8fd3149-1fb53f8c6b52a158.ldp",
+      "size": 6285622,
+      "sha256": "2d0de9896d75438ceda39f9ba6dacb49e2dbdd5f16db3c0f88204bed4acbafdc",
+      "fromVersion": "1.1.8",
+      "fromVersionCode": 10111,
+      "fromSize": 749480333,
+      "fromSha256": "b5cbed32a8fd3149eca21a847595e270fae1cf8e17694a075ce229e364002a23"
     }
   ],
-  "publishedAt": "2026-12-18T15:20:49Z",
+  "publishedAt": "2026-12-21T06:57:50Z",
   "apkName": "modelhub.apk",
-  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.11/modelhub.apk"
+  "apkUrl": "https://github.com/xuyuan985-star/model-hub/releases/download/v1.1.12/modelhub.apk"
 }
