@@ -24,6 +24,8 @@ from features import WINDOW, cleanup, consent_state, invite_key
 PORT = 38119
 TERMS = 'account-v1'
 PRESENCE = 'session-v1'
+# SQLite INTEGER sentinel for permanent pool stock and grants. Never sent as a client timestamp.
+POOL_PERMANENT = (1 << 63) - 1
 CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True, publicPool=1, poolXp=1,
                     friendRooms=1 if which('node') else 0)
 CAPABILITIES['friendMatches'] = CAPABILITIES['friendRooms']
@@ -275,20 +277,21 @@ class AccountVault(Vault):
                 JOIN accounts a ON a.id=p.owner JOIN account_info i ON i.owner=a.id
                 WHERE p.status='pending' AND i.enabled=1 ORDER BY a.name""")]
 
-    def approve_pool(self, account, route, url, model, key, days):
+    def approve_pool(self, account, route, url, model, key, days=None):
         """Handle promotion reviews and applications left pending by older releases."""
         if not account or route not in ('xp','promo'):
             raise ValueError('Invalid application')
         self._provide_pool(url, model, key, days, account, route)
 
-    def stock_pool(self, url, model, key, days):
+    def stock_pool(self, url, model, key, days=None):
         """One provider-issued restricted subkey for one future eligible account."""
         self._provide_pool(url, model, key, days, None, None)
 
     def _provide_pool(self, url, model, key, days, account, route):
-        if type(days) is not int or not 1 <= days <= 365:
+        if days is not None and (type(days) is not int or not 1 <= days <= 365):
             raise ValueError('Invalid expiry')
-        cfg = provider_document(url.rstrip('/'), model, key, int(self.clock()) + days*86400)
+        expiry = POOL_PERMANENT if days is None else int(self.clock()) + days*86400
+        cfg = provider_document(url.rstrip('/'), model, key, expiry)
         raw = json.dumps(dict(url=cfg['base'], model=model, key=key, expires=cfg['expires'])).encode()
         binding = secrets.token_hex(16)
         path = self._pool_file(binding)
@@ -498,7 +501,7 @@ def main():
     for target in (approval, commands.add_parser('pool-stock')):
         target.add_argument('--base', required=True)
         target.add_argument('--model', required=True)
-        target.add_argument('--days', required=True, type=int)
+        target.add_argument('--days', type=int, help='Optional 1-365 day limit. Omit for permanent access.')
     provider = commands.add_parser('provider')
     provider.add_argument('--base', required=True)
     provider.add_argument('--model', required=True)

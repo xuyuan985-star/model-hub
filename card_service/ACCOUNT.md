@@ -61,21 +61,21 @@ account invite --minutes 15
 
 发放后，分别点击「API Key」和「固定 URL」文本框右侧的「复制」，粘贴到兼容 OpenAI 的客户端的 API Key 和 Base URL 栏。请先粘贴一项，再复制下一项。固定 URL 保留端口和服务商路径前缀，不含 `/chat/completions`。密钥在页面上始终以圆点显示。「刷新」重新查询授权状态，有效期内沿用同一把密钥。灵搭内仍可从 AI 工作页的模型选择器使用公益模型。
 
-在受控私有终端使用上文的 `account` 函数。服务商须允许分发，每个名额需要一把可导出、可单独撤销且限定模型、额度和期限的服务商子密钥，关闭超额付费。不要使用主密钥。下列命令使用占位地址和模型，每次在隐藏提示中输入一把新的子密钥。有效期从入库时起算，范围为 1 到 365 天。
+在受控私有终端使用上文的 `account` 函数。服务商须允许分发，每个名额需要一把可导出、可单独撤销且限定模型和额度的服务商子密钥，关闭超额付费。不要使用主密钥。下列命令使用占位地址和模型，每次在隐藏提示中输入一把新的子密钥。公益库存和发放默认永久有效，直到撤销。仅在需要限时时指定 `--days 1` 到 `--days 365`。客户端定期重新确认授权，登录会话过期不会回收密钥。服务商设置的限制独立生效。
 
 ```sh
 # 预存一把供 XP 达标者自动领取的子密钥
-account pool-stock --base https://provider.example/v1 --model MODEL --days 7
+account pool-stock --base https://provider.example/v1 --model MODEL
 # 查看待审申请。核实流量卡资格后给指定账号发放
 account pool-pending
-account pool-approve NAME --route promo --base https://provider.example/v1 --model MODEL --days 7
+account pool-approve NAME --route promo --base https://provider.example/v1 --model MODEL
 # 停止下发并锁定领取资格可用 account pool-revoke NAME
 # 如需允许重新领取，可用 account pool-reopen NAME
 ```
 
 账号服务通过 `publicPool=1`、`poolXp=1` 声明能力。沿用 `/v1/session` 鉴权，XP 发送 `{"claimPoolXp":true}`，流量卡发送 `{"applyPool":"promo"}`。本地达标结果可以被修改过的客户端伪造，服务端不能证明游戏进度。服务端按会话绑定，限制请求频率，独占分配库存，跳过过期和损坏的配置。库存为空时补充后刷新即可。旧服遗留的 XP 待审记录也能转为自动领取。
 
-服务端保留受限的私有配置文件 `pool-<绑定标识>.json`。普通查询只展示公益授权摘要，原生端每次复制或发起对话前都通过 `X-Lingda-Direct: 1` 和 `X-Lingda-Pool` 核对当前绑定。密钥不会经 WebView 回传。停止下发无法清除已复制到其他客户端的密钥，务必同时在上游撤销，且在上游设置对应的到期时间。
+服务端保留受限的私有配置文件 `pool-<绑定标识>.json`。普通查询只展示公益授权摘要，原生端每次复制或发起对话前都通过 `X-Lingda-Direct: 1` 和 `X-Lingda-Pool` 核对当前绑定。密钥不会经 WebView 回传。停止下发无法清除已复制到其他客户端的密钥，务必同时在上游撤销。
 
 ## 配置邀请专属模型
 
