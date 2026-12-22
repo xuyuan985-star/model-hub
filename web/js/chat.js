@@ -29,11 +29,11 @@
   /** 接口网址归一：去首尾空白 + 去掉结尾斜杠。baseUrl() / 落盘 / 比对都走这一份。 */
   function normBaseUrl(v) { return String(v == null ? '' : v).trim().replace(/\/+$/, ''); }
 
-  var DEF = { provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', stream: false, system: '', verified: false, models: [], rememberedModels: [], activeAccountId: '', personas: [], defaultPersonaId: '', memoryNote: '', localRules: [], agentReturnSave: false, agentReturnSend: false };
+  var DEF = { provider: '', baseUrl: '', model: '', stream: false, system: '', verified: false, models: [], rememberedModels: [], activeAccountId: '', personas: [], defaultPersonaId: '', memoryNote: '', localRules: [], agentReturnSave: false, agentReturnSend: false };
   var S = C.store.get(FILE, null) || {};
   var cfg = Object.assign({}, DEF, S.cfg || {});
   // 需求 16：save() 里「从未设置」落盘成 null，读回来补默认地址，但不算「用户设置过」
-  if (cfg.baseUrl == null) cfg.baseUrl = DEF.baseUrl;
+  if (cfg.baseUrl == null) cfg.baseUrl = cfg.provider==='deepseek' && N && N.hasSecret && N.hasSecret(SECRET_ID) ? 'https://api.deepseek.com' : '';
   if (!Array.isArray(cfg.personas)) cfg.personas = [];
   if (!Array.isArray(cfg.rememberedModels)) cfg.rememberedModels = [];
   if (!Array.isArray(cfg.localRules)) cfg.localRules = [];
@@ -103,7 +103,7 @@
     setBaseUrl(address, 'account');
     cfg.models = (a.models || []).slice();
     cfg.rememberedModels = (a.rememberedModels || []).slice();
-    cfg.model = a.defaultModel || cfg.rememberedModels[0] || cfg.models[0] || preset(provider).models[0] || '';
+    cfg.model = a.defaultModel || cfg.rememberedModels[0] || cfg.models[0] || '';
     cfg.verified = false; cfg.pendingFlags = null; cfg.stream = !!features().stream;
     switchDevice('');
     save();
@@ -322,6 +322,13 @@
     var headers = authHeaders();
     if(path==='/chat/completions'){
       if(JSON.stringify(payload).includes('{'+'{secret:'))return Promise.resolve({status:0,error:'请移除密钥引用后再发送。'});
+      var limits=features(payload.model);
+      if(limits.output) payload.max_tokens=Math.min(payload.max_tokens||limits.output,limits.output);
+      if(limits.context){
+        var room=limits.context-estTokens(JSON.stringify(payload.messages))-estTokens(JSON.stringify(payload.tools||[]));
+        if(room<1)return Promise.resolve({status:400,body:JSON.stringify({error:{message:'预计已超过模型上下文，请缩短对话'}})});
+        payload.max_tokens=Math.min(payload.max_tokens||room,room);
+      }
       effort.apply(payload);
     }
     return C.net(url, { method: 'POST', headers: headers, body: payload, timeoutMs: timeoutMs || 60000 }).then(function (r) {
@@ -713,13 +720,14 @@
         '<div class="ch-pop" hidden role="menu"></div>' +
         '<div class="ch-input">' +
           '<input type="file" id="chFile" hidden accept="image/jpeg,image/png,image/webp,.txt,.md,.json,.js,.ts,.py,.java,.css,.html,.csv,.log">' +
-          '<button class="ch-in-ico" type="button" data-chact="attach" aria-label="添加图片或文本附件">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05l-8.49 8.49a5 5 0 0 1-7.07-7.07l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a2 2 0 0 1-2.83-2.83l7.78-7.78"/></svg></button>' +
+          '<button type="button" class="ch-in-ico" data-chact="camera" aria-label="拍照"><svg viewBox="0 0 24 24"><path d="M3 6h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></svg></button>' +
           '<textarea rows="1" placeholder="发消息或输入需求…" autocomplete="off"></textarea>' +
           '<button class="ch-in-ico" type="button" data-chact="voice" aria-label="语音输入">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></button>' +
           '<button class="ch-action" type="button" aria-label="发送"><span class="ch-act-ico">↑</span></button>' +
+          '<button type="button" class="ch-in-ico" data-chact="attach" aria-label="更多操作" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M6 12h12"/></svg></button>' +
         '</div>' +
+        '<div id="chExtras" hidden><button data-chact="camera">相机</button><button data-chact="album">相册</button><button data-chact="document">文件</button><button data-chact="callChat">打电话</button></div>' +
       '</footer>' +
       '<div class="ch-mask" hidden></div>' +
       '<div class="ch-sub" hidden role="dialog" aria-modal="true"></div>' +
@@ -848,6 +856,9 @@
     if (!sendBtn || !inputEl) return;
     var hasTxt = String(inputEl.value || '').trim().length > 0;
     var mode = busy && (cfg.localId || !hasTxt) ? 'stop' : hasTxt ? 'send' : 'idle';
+    sendBtn.hidden=mode==='idle';
+    $('.ch-input [data-chact="voice"]',layer).hidden=mode!=='idle';
+    if(hasTxt)setExtras(false);
     sendBtn.setAttribute('data-state', mode);
     sendBtn.classList.toggle('ready', hasTxt);
     sendBtn.classList.toggle('busy', mode === 'stop');
@@ -899,17 +910,18 @@
   }
 
   function usageSummary() {
-    var U = w.Usage;
-    if (!U || !U.accounts || !U.accounts.length) return isReady() ? '按量计费' : '未配置';
-    var n = U.accounts.length;
-    for (var i = 0; i < n; i++) {
-      var r = U.results && U.results[U.accounts[i].id];
-      if (r && r.ok && r.fields && r.fields.remaining != null) {
-        var sym = (r.unit === 'CNY') ? '¥' : '$';
-        return sym + (+r.fields.remaining).toFixed(2);
-      }
-    }
-    return n + ' 个账号';
+    if (accountMode()) return '账号专属 · 额度未提供';
+    if (cfg.localId) return '本机运行';
+    var a=activeUsageAccount();
+    if (!a || accountBase(a)!==baseUrl()) return hasKey() ? '个人 API · 未关联余额' : '未配置';
+    var r=w.Usage.results && w.Usage.results[a.id], name=a.label || a.providerId;
+    if (!r || !r.ok || !r.fields) return name+' · '+(r?'查询失败':'尚未查询');
+    var fields=r.fields, parts=[name], unit=r.unit || '';
+    if (Number.isFinite(fields.remaining)) parts.push('剩余 '+fields.remaining+' '+unit);
+    if (Number.isFinite(fields.used)) parts.push('已用 '+fields.used+' '+unit);
+    if(parts.length===1)parts.push('未返回余额');
+    if(r.at)parts.push(C.ago(r.at)+'刷新');
+    return parts.join(' · ');
   }
   function hidePop() {
     popOpen = false;
@@ -934,9 +946,74 @@
     note('<div class="ws-tip"><span>请在对话模式中选择已开启视觉理解的云端模型，再选图片。</span>'+
       '<button data-chact="model">选模型</button><button data-ws="closeNote">收起</button></div>');
   }
-  function pickFile(){
+  var cameraPanel=null;
+  function setExtras(open){
+    $('#chExtras',layer).hidden=!open;
+    $('[data-chact="attach"]',layer).setAttribute('aria-expanded',String(open));
+  }
+  function closeCamera(){
+    if(!cameraPanel)return;
+    var stream=cameraPanel.querySelector('video').srcObject;
+    if(stream)stream.getTracks().forEach(function(t){t.stop();});
+    cameraPanel.remove();cameraPanel=null;
+  }
+  function openCamera(){
+    if(!canSee())return visionHelp();
+    closeCamera();
+    var panel=cameraPanel=doc.createElement('div');
+    var selection=picking={thread:cur(),model:capabilityKey()};
+    panel.className='ch-camera';
+    panel.innerHTML='<video playsinline autoplay muted></video><div><button>取消</button><button disabled>拍照</button><button aria-label="打开相册">相册</button></div>';
+    layer.appendChild(panel);
+    var v=panel.querySelector('video'),buttons=panel.querySelectorAll('button'),draft=drafts.get(cur());
+    buttons[0].onclick=closeCamera;
+    if(draft&&draft.key===selection.model){var img=doc.createElement('img');img.src=draft.src;img.alt='';buttons[2].prepend(img);}
+    buttons[2].onclick=function(){closeCamera();pickFile(true);};
+    function valid(){return panel===cameraPanel&&opened&&!doc.hidden&&selection===picking&&selection.thread===cur()&&selection.model===capabilityKey();}
+    v.onloadeddata=function(){buttons[1].disabled=false;};
+    buttons[1].onclick=function(){
+      if(!valid()||!v.videoWidth)return closeCamera();
+      var canvas=doc.createElement('canvas'),scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
+      canvas.width=v.videoWidth*scale;canvas.height=v.videoHeight*scale;
+      canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);
+      closeCamera();
+      canvas.toBlob(function(blob){
+        if(!opened||picking!==selection)return;
+        if(!blob)return toast('拍照失败');
+        onFilePick(new File([blob],'camera.jpg',{type:'image/jpeg'}));
+      },'image/jpeg',.91);
+    };
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+      toast('相机不可用，可从相册选图');
+      return;
+    }
+    withPerm('camera', function(ok){
+      if(panel!==cameraPanel)return;
+      if(!ok){toast('未授权相机，仍可从相册选图');return;}
+      async function startPreview(){
+        if(!valid())return;
+        try{
+          var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+          if(valid())v.srcObject=stream;
+          else stream.getTracks().forEach(function(t){t.stop();});
+        }catch(e){if(panel===cameraPanel)toast('无法打开相机，请检查权限或选择相册');}
+      }
+      if(doc.hidden){
+        var onVisible=function(){
+          if(!doc.hidden){
+            doc.removeEventListener('visibilitychange',onVisible);
+            startPreview();
+          }
+        };
+        doc.addEventListener('visibilitychange',onVisible);
+      }else startPreview();
+    });
+  }
+  function pickFile(album){
     cancelVoiceInput();
     if(!fileEl)return;
+    if(album&&!canSee())return visionHelp();
+    fileEl.accept=album?'image/*':'.txt,.md,.json,.js,.ts,.py,.java,.css,.html,.csv,.log';
     coach.dismiss('attach');note('');picking={thread:cur(),model:capabilityKey()};fileEl.click();
   }
   function photoBubble(m){
@@ -998,8 +1075,8 @@
       {role:'assistant',localList:true,items:items,done:[],at:Date.now(),content:items.join('\n')});
     coach.dismiss('home');closeExample();touch(s);save();forceStick=true;render();
   }
-  function onFilePick() {
-    var f = fileEl && fileEl.files && fileEl.files[0];
+  function onFilePick(photo) {
+    var f = photo instanceof File ? photo : fileEl && fileEl.files && fileEl.files[0];
     if (!f) return;
     var selection=picking;
     fileEl.value='';
@@ -1143,6 +1220,9 @@
     speechTimer=setTimeout(nextSpeech,320);
   };
   function pauseForBackground(){
+    // Android temporarily pauses the Activity for the camera permission dialog.
+    // Stop any actual preview; keep its pending permission UI and album shortcut.
+    if(cameraPanel&&cameraPanel.querySelector('video').srcObject)closeCamera();
     // 系统麦克风权限弹窗也会触发 onPause，真正隐藏或已开始录音才取消。
     if(voiceInput&&(doc.hidden||voiceInput.native||voiceInput.rec))cancelVoiceInput();
     if(callThread)holdCall();else if(reading)endCall();
@@ -1368,11 +1448,13 @@
       if (k === 'pop') { togglePop(); return; }
       hidePop();
       if (k === 'closepop') return;
-      if (k === 'attach') {
-        if(callThread)endCall();
-        if(!coach.seen('attach')){
-          note('<div class="ws-tip"><span>只读取你选的文件。图片需视觉模型，发送前可移除。文本会填入输入框。</span><button data-ws="pick">选文件</button><button data-ws-hide="attach">跳过</button></div>');
-        }else pickFile();
+      if (k === 'attach') {endCall();setExtras($('#chExtras',layer).hidden);return;}
+      setExtras(false);
+      if(k==='camera'||k==='document'||k==='album'||k==='callChat'){
+        endCall();cancelVoiceInput();
+        if(k==='camera')openCamera();
+        else if(k==='callChat')voiceMode('start');
+        else pickFile(k==='album');
         return;
       }
       if (k === 'voice') {if(callThread)endCall();else startVoice(); return; }
@@ -1666,6 +1748,39 @@
     cfg.budgetUsd = v; save(); showUsagePage();
     toast(v ? '已保存每月预算' : '已关闭预算提醒');
   }
+  function usageCalendar(box, totals) {
+    var today = daily(0), first = today, peak = 1;
+    Object.keys(totals).forEach(function (key) {
+      var date = new Date(key);
+      if (date < first) first = date;
+      peak = Math.max(peak, totals[key]);
+    });
+    var month = new Date(monthStart());
+    function draw() {
+      var y = month.getFullYear(), m = month.getMonth();
+      var cells = '一二三四五六日'.split('').map(function (v) { return '<small>' + v + '</small>'; }).join('');
+      for (var i = 1; i <= 31; i++) {
+        var date = new Date(y, m, i);
+        if (date > today || date.getMonth() !== m) break;
+        var value = totals[date.toDateString()] || 0;
+        var label = y + '/' + (m+1) + '/' + i + ' · ' + value.toLocaleString() + ' Token';
+        cells += '<button aria-label="' + label + '" style="grid-column:' + ((date.getDay()+6)%7+1) +
+          ';--heat:' + (value ? .18 + .52*Math.sqrt(value/peak) : 0) + '">' + i + '</button>';
+      }
+      box.innerHTML = '<div class="wk-line"><button aria-label="上月" data-step="-1"' +
+        (month <= first ? ' disabled' : '') + '>‹</button><b>' + y + ' 年 ' + (m+1) + ' 月</b>' +
+        '<button aria-label="下月" data-step="1"' + (+month >= monthStart() ? ' disabled' : '') +
+        '>›</button></div><div class="wk-calendar">' + cells + '</div>';
+      $('#wkDay',pageEl).textContent = '点日期查看当日用量';
+    }
+    draw();
+    box.onclick = function (e) {
+      var b = e.target.closest('button');
+      if (!b || b.disabled) return;
+      if (b.dataset.step) { month.setMonth(month.getMonth() + Number(b.dataset.step)); draw(); return; }
+      $('#wkDay',pageEl).textContent = b.getAttribute('aria-label');
+    };
+  }
   function showUsagePage(rangeOnly) {
     hideSub(); settingsOpen = false; personaOpen = true; personaEditOpen = false;
     var month = usageStats(monthStart()), budget = +cfg.budgetUsd || 0;
@@ -1674,8 +1789,9 @@
     var t = statsRange === 'month' ? month : usageStats(days ? +daily(1-days) : 0);
     var n = function (v) { return v.toLocaleString(); };
     var trend = [], high = 1;
-    for (var i = 1 - (days || 30); i <= 0; i++) {
+    for (var i = 1 - days; i <= 0; i++) {
       var d = daily(i), count = t.days[d.toDateString()] || 0;
+      if (!trend.length && !count && (statsRange === 'month' || statsRange === '30d')) continue;
       trend.push({date:(d.getMonth()+1) + '/' + d.getDate(), count:count});
       high = Math.max(count, high);
     }
@@ -1694,10 +1810,11 @@
       '<p class="wk-hint">本机 ' + t.local + ' 次　云端 ' + t.remote + ' 次' + (t.est ? '　含 ' + t.est + ' 次估算' : '') + '</p>' +
       (trial ? '<p class="wk-hint">内测费用按公开单价估算，活动期间的实际扣费以服务端为准。</p>' : '') +
       (t.unknown ? '<p class="wk-warn">' + t.unknown + ' 次缺少价格，未计入费用</p>' : '') +
-      '<div class="wk-line"><b>' + (days ? '每日 Token' : '近 30 天 Token') + '</b><small id="wkDay">点柱查看当日用量</small></div>' +
+      '<div class="wk-line"><b>每日 Token</b><small id="wkDay">' + (trend.length ? '点柱查看当日用量' : '') + '</small></div>' +
+      (!days ? '<div class="wk-heat"></div>' : !trend.length ? '<p class="wk-hint">暂无用量</p>' :
       '<div class="wk-bars">' + trend.map(function (v) {
         return '<button aria-label="' + v.date + ' · ' + n(v.count) + ' Token"><i style="height:' + (v.count / high * 100) + '%"></i></button>';
-      }).join('') + '</div><div class="wk-axis"><span>' + trend[0].date + '</span><span>今天</span></div></div>' +
+      }).join('') + '</div><div class="wk-axis"><span>' + trend[0].date + '</span><span>今天</span></div>') + '</div>' +
       '<h3>每月预算</h3><div class="wk-card"><div class="wk-line"><b>本月已计 ' + esc(fmtCost(month.usd)) + '</b>' +
       (budget ? '<strong class="' + (pct >= 80 ? 'wk-warn' : '') + '">' + pct + '% ' + (pct >= 100 ? '已达预算' : pct >= 80 ? '接近预算' : '') + '</strong>' : '') +
       '</div><div class="wk-line"><input type="number" inputmode="decimal" min="0" step="any" id="wkBudget" aria-label="每月预算（美元）" placeholder="美元金额" value="' +
@@ -1716,10 +1833,12 @@
       });
       var live = $$('.wk-card', root), next = $$('.wk-card', temp);
       live[0].innerHTML = next[0].innerHTML;
-      if (rangeOnly) $('.wk-bars',live[0]).classList.add('changed');
+      if (rangeOnly && trend.length) $('.wk-bars',live[0]).classList.add('changed');
       if (!rangeOnly) live[1].innerHTML = next[1].innerHTML;
       live[2].innerHTML = next[2].innerHTML;
     } else panel('用量统计', usageBody);
+    if (!days) return usageCalendar($('.wk-heat',pageEl), t.days);
+    if (!trend.length) return;
     $('.wk-bars', pageEl).onclick = function (e) {
       var b = e.target.closest('button');
       if (b) $('#wkDay', pageEl).textContent = b.getAttribute('aria-label');
@@ -2664,8 +2783,9 @@
     if (busy) { toast('请先停止生成'); return; }
     if(trial){showSub('models',coach.hint('model','点模型切换对话。需要看图时，选择已声明视觉能力的模型。')+trial.menu(cfg));return;}
     var devices = w.Llm && w.Llm.installed ? w.Llm.installed() : [];
-    var ready = hasKey(), ac = activeUsageAccount();
+    var ready = hasKey(), ac = activeUsageAccount() || services.direct(activeSecretId());
     showSub('models', '<div class="wk-line"><h2>选择模型</h2><button class="wk-link" data-chact="close">完成</button></div>' +
+      '<p class="wk-hint">运行位置 · '+(accountMode()?'账号专属':cfg.localId?'本机':ready?'云端':'未选择')+'<br>'+esc(usageSummary())+'</p>'+
       coach.hint('model','本机模型先下载，云端模型先配置 API。支持思考的模型可在这里调节深度。')+
       '<input class="wk-search" type="search" id="chModelSearch" placeholder="搜索名称或输入模型 ID" autocomplete="off" autocapitalize="off">' +
       '<div class="wk-line"><b>本机</b><button class="wk-link" data-chact="localModels">管理与下载 ›</button></div>' +
@@ -2683,7 +2803,7 @@
       $('#chDevices', subEl).innerHTML = devices.filter(function (m) { return (m.name+' '+m.id).toLowerCase().includes(q); })
         .map(function (m) { return row(m.id, m.name, true, cfg.localId === m.id); }).join('') ||
         '<p class="wk-hint">' + (devices.length ? '没有匹配的本地模型' : '下载后可离线使用，无需 API Key') + '</p>';
-      var list = Array.from(new Set([cfg.model].concat(cfg.models || [], cfg.rememberedModels, preset(cfg.provider).models)))
+      var list = Array.from(new Set([cfg.model].concat(cfg.models || [], cfg.rememberedModels)))
         .filter(function (m) { return m && m.toLowerCase().includes(q); });
       var manual = services.safeModel(raw) && !list.includes(raw);
       $('#chCloud', subEl).innerHTML = !ready ? '<p class="wk-hint">在 API 设置里关联账号或添加接口</p>' :
@@ -2702,6 +2822,8 @@
       cfg.models = list; cfg.verified = true; saveModelList();
       $('#chModelSearch', subEl).oninput();
       toast('已更新 ' + list.length + ' 个模型');
+    }).catch(function(){
+      if (btn.isConnected) { btn.disabled=false; btn.textContent='刷新模型'; toast('刷新失败，请重试或手动输入模型 ID'); }
     });
   }
   Chat.useLocal = function (id) {
@@ -3183,14 +3305,20 @@
       (standalones?'<h3>独立接口</h3><div class="wk-card">'+standalones+'</div>':'')+
       (accounts ? '<h3>已保存的额度账号</h3><div class="wk-card">' + accounts + '</div>' : '') +
       '<h3>云端接口</h3><div class="wk-card wk-form"><label>服务商<select id="chProvider">' +
-      PRESETS.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('') +
-      '</select></label><label>接口地址<input type="url" id="chBase" autocomplete="off" placeholder="https://…/v1"></label>' +
+      '<option value="">请选择服务商</option><optgroup label="预设接口">' +
+      PRESETS.slice(0,-1).map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('') +
+      '</optgroup><option value="custom">自定义接口</option></select></label>' +
+      '<label id="chAliasRow" hidden>接口名称<input id="chAlias" maxlength="40" autocomplete="off" placeholder="例如：工作接口"></label>' +
+      '<label>接口地址<input type="url" id="chBase" autocomplete="off" placeholder="https://…/v1"></label>' +
       '<label>API Key<input type="password" id="chKey" autocomplete="new-password"></label>' +
       '<label>默认模型<input id="chModel" autocomplete="off" placeholder="可留空，保存后选择模型"></label>' +
       '<fieldset class="wk-features"><legend>当前模型能力</legend>' +
       '<label><input type="checkbox" id="chStream">流式输出</label>' +
       '<label><input type="checkbox" id="chVision">视觉理解</label>' +
-      '<label><input type="checkbox" id="chTools">工具调用</label></fieldset></div>' +
+      '<label><input type="checkbox" id="chTools">工具调用</label>' +
+      '<label><input type="checkbox" id="chThink">思考深度</label></fieldset>' +
+      '<label>上下文上限（Token）<input type="number" min="1" step="1" id="chContext" placeholder="按模型默认"></label>' +
+      '<label>输出上限（Token）<input type="number" min="1" step="1" id="chOutput" placeholder="按模型默认"></label></div>' +
       '<p class="wk-hint">视觉理解用于看图。启用工具调用后，明确要求生图或视频时将直接使用对应服务，可能计费。能力按接口和模型保存。</p>' +
       '<p role="status" id="chMsg" class="wk-hint"></p><button class="wk-primary" data-chpick="save">保存并选择模型</button>';
     panel('API 设置',services.html(textForm));
@@ -3198,36 +3326,56 @@
     if(trial)return;
     if(assigned&&assigned.liveAccount)assigned.refresh($('[data-account-models]',pageEl));
     var sel = $('#chProvider', pageEl), base = $('#chBase', pageEl), key = $('#chKey', pageEl), model = $('#chModel', pageEl);
-    var drafts = Object.create(null), current = sel.value = preset(cfg.provider).id;
+    var alias=$('#chAlias',pageEl), existing=services.direct(activeSecretId());
+    var drafts = Object.create(null), current = sel.value = cfg.provider ? preset(cfg.provider).id : '';
+    if (existing && current==='custom') alias.value=existing.label;
+    function mode(){
+      $('#chAliasRow',pageEl).hidden=current!=='custom';
+      base.readOnly=!!current && current!=='custom';
+    }
+    mode();
     base.value = baseUrl(); model.value = cfg.model;
     function loadFlags(flags) {
       $('#chStream', pageEl).checked = !!flags.stream;
       $('#chVision', pageEl).checked = !!flags.vision;
       $('#chTools', pageEl).checked = !!flags.tools;
+      var think=$('#chThink',pageEl);
+      think.disabled=!w.WorkEffort.supports(normBaseUrl(base.value),model.value.trim());
+      think.checked=!think.disabled && flags.thinking!==false;
+      think.parentNode.hidden=think.disabled;
+      $('#chContext',pageEl).value=flags.context||'';
+      $('#chOutput',pageEl).value=flags.output||'';
     }
     function updateFlags() {
       var same = normBaseUrl(base.value) === baseUrl();
-      loadFlags(same ? features(model.value.trim()) : {});
+      loadFlags(same && !key.value && model.value.trim() ? features(model.value.trim()) : {});
     }
     loadFlags(Object.assign({stream:cfg.stream}, features()));
     model.oninput = updateFlags;
+    var newSlot=false;
+    key.oninput=function(){
+      if(newSlot!==!!key.value){newSlot=!!key.value;updateFlags();}
+    };
     function hint() {
       var reuse = normBaseUrl(base.value) === baseUrl() && hasKey();
       key.placeholder = reuse ? '已保存，留空沿用' : '填写此接口的密钥';
       $('#chMsg', pageEl).textContent = reuse && cfg.activeAccountId ? '沿用已关联账号。填写新密钥会另存为独立接口。' : '密钥仅存于本机。保存时不会发送测试消息。';
     }
     sel.onchange = function () {
-      drafts[current] = {base:base.value, model:model.value, key:key.value, flags:formFlags()};
+      drafts[current] = {alias:alias.value,base:base.value, model:model.value, key:key.value, flags:formFlags()};
       current = sel.value;
       var p = preset(current), d = drafts[current];
-      base.value = d ? d.base : p.baseUrl; model.value = d ? d.model : p.models[0] || '';
-      key.value = d ? d.key : ''; loadFlags(d ? d.flags : {}); hint();
+      alias.value=d?d.alias:'';mode();
+      base.value = d ? d.base : p.baseUrl; model.value = d ? d.model : '';
+      key.value = d ? d.key : ''; newSlot=!!key.value; loadFlags(d ? d.flags : {}); hint();
     };
-    base.oninput = function () { key.value = ''; updateFlags(); hint(); };
+    base.oninput = function () { key.value = ''; newSlot=false; updateFlags(); hint(); };
     hint();
   }
   function formFlags() {
-    return {stream:$('#chStream', pageEl).checked, vision:$('#chVision', pageEl).checked, tools:$('#chTools', pageEl).checked};
+    return {context:Number($('#chContext',pageEl).value),output:Number($('#chOutput',pageEl).value),
+      thinking:$('#chThink',pageEl).disabled ? undefined : $('#chThink',pageEl).checked,
+      stream:$('#chStream', pageEl).checked, vision:$('#chVision', pageEl).checked, tools:$('#chTools', pageEl).checked};
   }
   function saveKey() {
     if(trial||busy)return;
@@ -3235,15 +3383,22 @@
     var key = $('#chKey', pageEl).value.trim(), model = $('#chModel', pageEl).value.trim();
     var provider = $('#chProvider', pageEl).value;
     function fail(msg) { $('#chMsg', pageEl).textContent = msg; }
+    var label=$('#chAlias',pageEl).value.trim(), flags=formFlags();
+    if (!provider && address) provider='custom';
+    if (!provider) return fail('请选择服务商或自定义接口。');
+    if (!['#chContext','#chOutput'].every(function(id){var el=$(id,pageEl);return el.validity.valid && Number.isSafeInteger(+el.value);}) ||
+        (flags.context && flags.output>flags.context)) return fail('上限须为正整数，输出不能超过上下文。');
     if (!validAddress(address)||!services.root(address)) return fail('请使用完整的 HTTPS 接口地址，去掉查询参数。');
     if (key&&model.includes(key))return fail('模型 ID 里不能包含密钥。');
     if (model&&!services.safeModel(model)) return fail('请填写有效的模型 ID，不要包含空格或密钥。');
     var changed = address !== baseUrl();
+    var currentService=services.direct(activeSecretId());
+    if (!key && provider==='custom' && label && (!currentService || currentService.label!==label)) return fail('新接口需单独填写 API Key。');
     if (!key && (changed || !hasKey())) return fail('请填写此接口的 API Key。');
     services.remember();
     var previous=Object.assign({},cfg,{apiServices:cfg.apiServices.slice()}),service=null;
     if (key) {
-      try { service=services.add(address,key,provider); }
+      try { service=services.add(address,key,provider,provider==='custom'?label:''); }
       catch (e) { return fail(e.message); }
       cfg.directId=service.id;
       cfg.activeAccountId = '';
@@ -3301,10 +3456,12 @@
       } catch (e) {}
     }
     if (opts.panel === 'usage') showUsagePage(false);
+    if (opts.panel === 'models') showModels();
     if (opts.panel === 'pet') { fromMinePet=true;showWorkspace('voice',2); }
     return Chat;
   }
   function close(switchingTab) {
+    closeCamera();if(layer)setExtras(false);
     endCall();
     if (!layer || !opened) return false;
     fromMinePet=false;
@@ -3333,6 +3490,8 @@
   function isOpen() { return !!(layer && !layer.hidden); }
   /** 系统返回键：侧边栏 → 模式菜单 → 人格卡 / 设置页 → 子面板 → 对话图层 */
   function handleBack() {
+    if(cameraPanel){closeCamera();return true;}
+    if(opened&&!$('#chExtras',layer).hidden){setExtras(false);return true;}
     if(opened&&!sideOpen&&!settingsOpen&&!personaOpen&&!subKind&&exampleThread){closeExample();return true;}
     if (!opened) return false;
     var shop=pageEl&&pageEl.querySelector('.wk-shop');

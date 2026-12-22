@@ -262,7 +262,7 @@
       var start=0,flight=0;
       if(main){
         if(fx.burst&&!reduced){cinematic(root,src,fx,ink);start=1150;}
-        flight=reduced?0:fx.burst?380:fx.el==='phys'?258:355;
+        flight=reduced?0:fx.burst?380:fx.el==='phys'?195:355;
         if(fx.burst&&reduced)sound('ready',.66);
         if(fx.reaction==='星灵')start=reduced?0:Math.max(0,impact+78);
         impact=start+flight;
@@ -284,7 +284,7 @@
       if(!reduced){
         if(!field)field=w.DuelFX.socket(root);
         if(field)field.add({from:from,to:to,el:fx.el,kind:fx.kind,burst:fx.burst,minor:minor,ink:ink,
-          start:start,flight:flight,life:fx.burst?850:minor?434:575});
+          start:start,flight:flight,life:fx.burst?850:minor?434:fx.el==='phys'?330:575});
         damage(root,to,fx,ink,at);
       }
       later(at,function(){
@@ -339,7 +339,7 @@
       var result=root.querySelector('.dl-result'),wait=reduced?0:Math.max(360,endAt-125);
       move(result,[{opacity:0,transform:'translate(-50%,-50%) scale(.74)'},{opacity:1,transform:'translate(-50%,-50%) scale(1.04)',offset:.7},
         {opacity:1,transform:'translate(-50%,-50%)'}],446,wait);
-      later(wait,function(){sound(S.winner===0?'win':'loss');});
+      later(wait,function(){sound(S.trial?'ready':S.winner===0?'win':'loss');});
     }
     if(phase==='reroll'&&(prev==='action'||prev==='opening')){
       var delay=reduced?0:prev==='action'?Math.max(665,endAt-80):515;

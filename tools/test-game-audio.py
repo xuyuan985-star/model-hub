@@ -61,8 +61,9 @@ def play(browser, reduced):
         page.tap(f'[data-fish-action="{cmd}"]')
 
     page.tap('[data-tab=game]')
-    page.tap('[data-lib-sound]')
-    assert page.get_attribute('[data-lib-sound]', 'aria-pressed') == 'false'
+    assert not page.locator('[data-lib-sound]').count()
+    assert page.evaluate("GameSound.isEnabled()")
+    page.evaluate("""Native.writeFile('game-sound.json',JSON.stringify({on:false}))""")
     page.reload(wait_until='networkidle')
     page.tap('[data-tab=game]')
     assert not page.evaluate("GameSound.isEnabled()")
@@ -74,8 +75,8 @@ def play(browser, reduced):
     }""")
     page.tap('[data-move="-1"]')
     assert 'cell' not in cues()
-    page.tap('[data-lib-sound]')
-    assert 'confirm' in cues()
+    assert page.evaluate("JSON.parse(Native.readFile('game-sound.json')).on === false")
+    page.evaluate("GameSound.setEnabled(true)")
     if offline['HAS_FISH']:
         page.wait_for_function("document.querySelector('[data-launch=fish]').getAttribute('aria-current')==='true'")
         page.tap('[data-start]')

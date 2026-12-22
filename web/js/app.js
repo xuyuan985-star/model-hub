@@ -8,7 +8,6 @@
   var sheetOpen = false;
   /** sheet 开着时收到了新数据：先记账，等 sheet 关掉再补一次 render()（见 C.on('data') / flushData） */
   var dataDirty = false;
-  var RANK_OTHER_MODES = ['scen', 'cn', 'aa', 'prov', 't2i', 't2v'];
   var RANK_SOURCES = { llm: 'arena', price: 'prices', cn: 'cn_bench', aa: 'aa', prov: 'aa_providers', t2i: 'aa_t2i', t2v: 'aa_t2v' };
 
   // ---------- 主题 ----------
@@ -290,6 +289,7 @@
     }, 'wide');
   }
   w.__onBack = function () {
+    if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
     if (w.RegistrationPage && w.RegistrationPage.back()) return true;
     if (w.CardBackup && w.CardBackup.close()) return true;
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) { w.Duel.close(); return true; }
@@ -310,9 +310,7 @@
     if (st.tab === 'workshop' && page.querySelector('#back')) { page.querySelector('#back').click(); return true; }
     if (st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage') { go('misc'); return true; }
     if (st.tab === 'thanks' || st.tab === 'workshop' || st.tab === 'misc') { go('mine'); return true; }
-    // 榜单页回退：五个子榜与智能体 / 价格平级，返回键一律直接回智能体榜（不再经过「全部榜单」中转）
     if (st.tab === 'rank') {
-      if (st.rankMode === 'other') { st.rankMode = 'llm'; render(); page.scrollTop = 0; return true; }
       // 价格是榜单页的次级页：先退价格自己的子页（比价 / 套餐 / 算费用 → 按平台），再退到智能体榜
       if (st.rankMode === 'price' && st.priceMode !== 'prov') { st.priceMode = 'prov'; render(); page.scrollTop = 0; return true; }
       if (st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); page.scrollTop = 0; return true; }
@@ -604,7 +602,7 @@
       w.Game.enter(sub === 'library' ? 'library' : sub === 'book' ? 'book' : 'pack', sub === 'book');
     }
     // 从底栏点「榜单」回到榜单页时，子榜层级一并归位到智能体榜；返回键退回来的路径在 __onBack 里已先置 llm
-    if (tab === 'rank' && sub !== 'other') st.rankMode = 'llm';
+    if (tab === 'rank') st.rankMode = 'llm';
     st.tab = tab;
     var hi = (tab === 'game' && sub === 'book' || tab === 'workshop' || tab === 'setting' || tab === 'update' || tab === 'aasrc' || tab === 'storage' || tab === 'misc' || tab === 'thanks') ? 'mine' : tab;
     navDirection = selectTab(hi);
@@ -1012,42 +1010,8 @@
     openSheet(html, mount);
   }
 
-  /**
-   * 「全部榜单」入口页：包含只从目录进入的供应商速度榜。
-   * 行结构与主榜完全一致（.seal + .mid/.nm/.sub + 右侧箭头），通栏 .list，不再用内联卡片样式。
-   */
-  function otherSheetHtml() {
-    var items = [
-      ['cn', '中文评测', '非线智能 ReLE 中文能力', '中'],
-      ['aa', '大语言榜', 'Artificial Analysis 综合智能指数', '大'],
-      ['prov', '供应商速度', '比较托管商的吐字速度、首字延迟与报价', '速'],
-      ['t2i', '生图', '文生图排名', '图'],
-      ['t2v', '视频', '文生视频排名', '视'],
-      ['scen', '设计场景', '各设计场景的模型得分（数据更新较慢）', '场']
-    ];
-    return '<div class="list oth-list">' + items.map(function (it) {
-      return '<button class="row oth-row" data-oth="' + it[0] + '">' +
-        '<span class="seal oth-ic">' + it[3] + '</span>' +
-        '<div class="mid"><div class="nm"><span class="nt">' + it[1] + '</span></div><div class="sub">' + it[2] + '</div></div>' +
-        '<span class="oth-go" aria-hidden="true">›</span></button>';
-    }).join('') + '</div>';
-  }
-  function bindOther() {
-    page.onclick = function (e) {
-      var b = e.target.closest('[data-oth]');
-      if (b) {
-        var m = b.getAttribute('data-oth');
-        if (RANK_OTHER_MODES.indexOf(m) < 0) return;
-        st.rankMode = m; render(); page.scrollTop = 0; return;
-      }
-      var seg = e.target.closest('[data-rm]');
-      if (seg) { st.rankMode = seg.getAttribute('data-rm'); render(); }
-    };
-  }
-
-  /** 顶部分段：智能体 / 价格 / 五个子榜全部平级；最后一段「全部榜单」是总览目录（t5 依赖 [data-rm=other] / [data-oth]） */
-  var RANK_TABS = [['llm', '智能体'], ['price', '价格'], ['cn', '中文'], ['aa', '大语言'], ['t2i', '生图'], ['t2v', '视频'], ['scen', '场景'], ['other', '全部榜单']];
-  /** 分段在 360px 下放不下八段：整条横滚（样式在 subpage-rank.css），渲染完把当前段滚到中间 */
+  var RANK_TABS = [['llm', '智能体'], ['price', '价格'], ['cn', '中文'], ['aa', '大语言'], ['t2i', '生图'], ['t2v', '视频'], ['prov', '供应商速度']];
+  /** 分段在 360px 下放不下所有分段：整条横滚（样式在 subpage-rank.css），渲染完把当前段滚到中间 */
   function centerRankSeg() {
     var seg = page.querySelector('.rk-tabs .seg'), on = seg && seg.querySelector('button.on');
     if (!seg || !on) return;
@@ -1056,7 +1020,8 @@
   }
 
   VIEWS.rank = function () {
-    var topSeg = subMod.segHtml(RANK_TABS, st.rankMode === 'prov' ? 'other' : st.rankMode, 'data-rm');
+    if (st.rankMode === 'scen' || st.rankMode === 'other') st.rankMode = 'llm';
+    var topSeg = subMod.segHtml(RANK_TABS, st.rankMode, 'data-rm');
     var id = RANK_SOURCES[st.rankMode], src = id && C.sources[id];
     if (src && !src.data && src.error && !src.def.lazy && !(st.rankMode === 'price' && st.priceMode !== 'prov')) {
       page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' +
@@ -1067,7 +1032,6 @@
       centerRankSeg();
       return;
     }
-    if (st.rankMode === 'other') { page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + otherSheetHtml(); bindOther(); centerRankSeg(); return; }
     // 价格页降为榜单页的次级页：与智能体榜保持完全一致的头部节奏（搜索框+操作钮 → 榜单切换 → 轻量价格切换 → 通栏列表）
     if (st.rankMode === 'price') {
       st.rankSeg = '<div class="rk-tabs">' + topSeg + '</div>';
@@ -1078,7 +1042,6 @@
     }
     // 默认：Agent Arena 智能体榜（综合指数 + 分项 + 使用信号 + 每任务成本）
     if (st.rankMode === 'llm' && w.Arena) { w.Arena.view(topSeg); centerRankSeg(); return; }
-    if (st.rankMode === 'scen' && VIEWS.scen) { VIEWS.scen(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); centerRankSeg(); return; }
     if (st.rankMode === 'cn' && VIEWS.cn) { VIEWS.cn(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); centerRankSeg(); return; }
     if (st.rankMode === 'value') { st.rankMode = 'aa'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言榜
     if (st.rankMode === 'prov') { subMod.viewProviders(topSeg); centerRankSeg(); return; }
@@ -1331,7 +1294,6 @@
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
   if (w.CnBench && w.CnBench.registerView) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, render: render, debounce: debounce, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg, bindSeg: subMod.bindSeg });
   if (w.Arena) w.Arena.registerView({ page: page, st: st, render: render, debounce: debounce, bindSeg: subMod.bindSeg, isFav: isFav, toggleFav: toggleFav, findPrice: findPrice, toast: toast, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg });
-  if (w.Scenario) VIEWS.scen = w.Scenario.registerView({ page: page, toast: toast, render: render, openSheet: openSheet, closeSheet: closeSheet }).view;
   if (w.TokenCalc) {
     VIEWS.token = w.TokenCalc.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce, pickDlg: pickDlg, setCalcMode: subMod.setCalcMode });
     subMod.setTokenView(VIEWS.token);

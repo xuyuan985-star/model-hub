@@ -413,7 +413,7 @@ def controls(pg,width=360,height=760):
     back()
     tap('go:radio')
     pg.locator('#fyDial').fill('963')
-    assert '面部朝向' in pg.inner_text('#fySignal')
+    assert '轮廓' in pg.inner_text('#fySignal')
     back()
     tap('go:phone')
     tap('supply:0')

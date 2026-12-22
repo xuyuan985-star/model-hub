@@ -71,7 +71,7 @@
     }
     rect(ramp(0,583,0,865,[p[0]+'00',p[0]+'dd',p[0]+'ef',p[1]]),0,583,width,287);
     text(pack.dataset.title,320,724,'bold 60px sans-serif','#f4fbff',500);
-    text('内 含  1  张       ·       持 有  '+pack.dataset.count+'  包',320,796,'500 26px sans-serif',p[2]);
+    text('内 含  '+(pack.dataset.size||1)+'  张       ·       持 有  '+pack.dataset.count+'  包',320,796,'500 26px sans-serif',p[2]);
     // Fold highlights gather near the side gussets. Fixed seed keeps idle frames stable.
     for(var edge=0;edge<2;edge++){
       ctx.save();if(edge){ctx.translate(width,0);ctx.scale(-1,1);}

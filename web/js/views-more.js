@@ -512,32 +512,162 @@
       $('#cc').onclick = function () { confirmSheet('清空所有缓存和密钥？', '清空', function () { w.Native.clearData('清空全部数据'); toast('已清空，请重新打开应用'); }); };
     }
 
+    function publicPoolSheet() {
+      function claimed(){return w.RewardCenter && w.RewardCenter.claimedXp ? w.RewardCenter.claimedXp() : 0;}
+      var xp = claimed();
+      var config = w.LingdaPublicPoolPreview || {};
+      var auth = w.RegistrationPage;
+      var preview = !auth.configured(), confirmed = preview && config.promo === 'confirmed';
+      var pending = preview && config.promo === 'pending';
+      function windowRow(label, item) {
+        var known = item && Number.isSafeInteger(item.tokens) && item.tokens >= 0 &&
+          Number.isFinite(item.remaining) && item.remaining >= 0 && item.remaining <= 100;
+        return '<div class="kv"><span>' + label + '</span><span>' +
+          (known ? '约 ' + item.tokens.toLocaleString('zh-CN') + ' token' : '待更新') + '</span></div>' +
+          (known ? '<progress style="width:100%" aria-label="' + label + '" max="100" value="' +
+            item.remaining + '"></progress>' : '');
+      }
+      openSheet('<div class="sp sp-sheet"><div class="pool-heading"><h2>公益 API 申请</h2>' +
+        '<button id="ldPoolClose" type="button" aria-label="关闭">×</button></div>' +
+        '<p class="sp-sub">所有参与者共用同一份额度</p><div class="card">' +
+        windowRow('五小时额度', config.fiveHour) + windowRow('七天额度', config.sevenDay) +
+        '</div><div class="card" id="ldPoolEligibility">' +
+        '<div class="kv"><span>小游戏成就</span><span>' + xp + ' / 15 XP</span></div>' +
+        '<div class="kv"><span>申领流量卡（推广）</span><span id="ldPoolPromoState">' +
+          (confirmed ? '已确认' : pending ? '待确认' : '申领后由管理员确认') + '</span></div>' +
+        '<button class="btn" id="ldPoolPromo">查看流量卡推广</button></div>' +
+        '<p class="sp-note" id="ldPoolStatus" role="status" aria-live="polite"></p>' +
+        '<div id="ldPoolActions"></div><p id="ldPoolCopyStatus" role="status" hidden></p></div>', function () {
+          var status=$('#ldPoolStatus'), actions=$('#ldPoolActions'), promo=$('#ldPoolPromoState');
+          var copyStatus=$('#ldPoolCopyStatus'), eligibility=$('#ldPoolEligibility');
+          $('#ldPoolClose').onclick = closeSheet;
+          $('#ldPoolPromo').onclick = function () {
+            w.Native.openUrl('https://www.haokaxinyao.com/#/pages/sales_index/my_store?mall_id=PPz0PTlF3DIwX49AxPhqKg%3D%3D');
+          };
+          function button(id,label,action) {
+            var el=document.createElement('button');
+            el.className='btn'+(actions.querySelector('.btn')?'':' main');
+            el.id=id;el.textContent=label;el.disabled=!action;el.onclick=action;
+            actions.appendChild(el);
+          }
+          function login(){
+            button('ldPoolLogin','登录 / 注册',function(){closeSheet();auth.showAccount();});
+          }
+          if(preview){
+            status.textContent=(xp>=15||confirmed?'已符合申请条件。':'')+'此版本未配置账号服务，请使用已接入账号服务的版本。';
+            button('ldPoolOffline','申请暂未开放',null);
+            return;
+          }
+          if(!auth.saved()){
+            status.textContent='登录灵搭账号后可提交申请、查看审核结果和领取公益 API。';
+            login();return;
+          }
+          var scope=w.Native.roomSession&&w.Native.roomSession();
+          if(!scope){
+            status.textContent='当前版本暂不支持公益 API，请更新灵搭后重新登录。';
+            return;
+          }
+          function refresh(){load('');}
+          function offerCopy(item,field,label,value){
+            var row=document.createElement('div');
+            row.className='pool-field';
+            var title=document.createElement('label'), box=document.createElement('div');
+            var input=document.createElement('input'), copy=document.createElement('button');
+            input.id='ldPoolValue'+field;
+            input.readOnly=true;
+            input.value=value;
+            title.htmlFor=input.id;
+            title.textContent=label;
+            box.className='pool-box';
+            copy.type='button';
+            copy.id='ldPoolCopy'+field;
+            copy.textContent='复制';
+            copy.setAttribute('aria-label','复制 '+label);
+            box.append(input,copy);
+            row.append(title,box);
+            actions.appendChild(row);
+            copy.onclick=function(){
+              var controls=actions.querySelectorAll('button');
+              controls.forEach(function(b){b.disabled=true;});
+              copyStatus.hidden=false;
+              copyStatus.textContent='正在核对授权…';
+              auth.copyPool(scope,item.binding,field,function(error){
+                if(!status.isConnected)return;
+                controls.forEach(function(b){b.disabled=false;});
+                copyStatus.textContent=error||('已复制 '+label);
+              });
+            };
+          }
+          function load(route){
+            if(!status.isConnected)return;
+            actions.textContent='';
+            copyStatus.hidden=true;
+            status.hidden=false;
+            status.textContent=route==='xp'?'本机 XP 已达标，正在领取…':route?'正在提交申请…':'正在查询申请状态…';
+            auth.publicPool(scope,route,function(item,error){
+              if(!status.isConnected)return;
+              eligibility.hidden=!!item&&item.state==='active';
+              if(error){
+                status.textContent=error;
+                if(!auth.saved())login();
+              }else{
+                promo.textContent=item.route==='promo'?(item.state==='pending'?'待确认':item.state==='active'?'已确认':'请重新确认'):'申领后由管理员确认';
+                var eligible=claimed()>=15;
+                if(!route&&eligible&&['none','pending','expired'].includes(item.state)){
+                  if(item.autoXp)return load('xp');
+                  status.textContent='本机 XP 已达标，当前服务暂不支持自动发放，请联系管理员更新服务。';
+                }else if(item.state==='active'){
+                  status.hidden=true;
+                  status.textContent='';
+                  offerCopy(item,'key','API Key','••••••••••••••••');
+                  offerCopy(item,'base','固定 URL',item.base);
+                }else if(item.state==='empty'){
+                  status.textContent='本机 XP 已达标，暂时没有可发放的密钥。补充后点刷新即可领取，无需审核。';
+                }else if(item.state==='pending'){
+                  status.textContent=(item.route==='xp'?'游戏成就':'流量卡申领')+'申请已提交，待审核。审核通过后刷新即可使用。';
+                }else if(item.state==='unavailable'){
+                  status.textContent='已审核，授权配置暂不可用。请联系管理员核对后刷新。';
+                }else if(item.state==='revoked'){
+                  status.textContent='授权已撤销，请联系管理员。';
+                }else{
+                  var reason=item.state==='expired'?'授权已到期。':'';
+                  status.textContent=reason+'在成就页领取徽章，满 15 XP 后回到这里直接领取。已申领推广流量卡也可提交审核。';
+                  button('ldPoolApplyPromo','已申领流量卡，提交审核',function(){load('promo');});
+                }
+              }
+              button('ldPoolRefresh','刷新',refresh);
+            });
+          }
+          refresh();
+        });
+    }
+
     function viewMine() {
-      var model = w.Chat && w.Chat.state();
-      var current = model && model.hasKey && model.model;
       function action(id, icon, label) {
         return '<button class="un-row mine-action" id="' + id + '">' + w.LingdaIcon(icon) +
           '<span>' + label + '</span>' + w.LingdaIcon('arrow') + '</button>';
       }
       page.innerHTML = '<div class="sp sp-page ld-mine' + navCls('mine') + '">' +
-        '<section class="mine-head"><button id="mineChat"><img src="assets/lingda.svg" alt="">' +
-        '<span><b>灵搭</b><small>' + (current ? '当前模型 · ' + esc(current) : '前往 AI 工作选择模型') +
-        '</small></span></button>' +
-        '<button type="button" id="mineAccount">' + (w.CardBackup ? '账号与隐私' : w.RegistrationPage.label()) + '</button></section>' +
+        '<button type="button" id="mineAccount" class="mine-head">' + w.RegistrationPage.avatar() +
+        '<span class="mine-identity"><span><b>' + (w.CardBackup ? '账号与隐私' : '游客') + '</b><small></small></span></span>' +
+        '<em class="mine-account-label">' + (w.CardBackup ? '' : w.RegistrationPage.label()) + '</em>' + w.LingdaIcon('arrow') + '</button>' +
         '<button id="mineRewards"></button>' +
         '<div class="sec">工作与工具</div><div class="list boxed">' +
         action('minePet','pet','桌宠') +
         (w.CardBackup&&w.CardBackup.openPoints?action('minePoints','rank','积分与用量'):'')+
+        action('minePublicPool','approve','公益 API 申请') +
         action('mineUsage','rank',w.CardBackup&&w.CardBackup.openPoints?'API 用量统计':'用量统计') + action('phoneOpen','phone','手机助手') +
         action('wsOpen','plugin','插件工坊') + action('miscOpen','settings','设置') +
         '</div><div class="sec">账户余额</div>' + usageHtml() + '</div>';
       if (w.RewardCenter) w.RewardCenter.profile();
-      $('#mineChat').onclick = function () { w.Chat.open(); };
+
+      if (!w.CardBackup) w.RegistrationPage.showIdentity($('.mine-identity'));
       $('#mineAccount').onclick = function () {
         if (w.CardBackup) w.CardBackup.open(null);
         else w.RegistrationPage.showAccount();
       };
       if($('#minePoints'))$('#minePoints').onclick=w.CardBackup.openPoints;
+      $('#minePublicPool').onclick = publicPoolSheet;
       $('#mineUsage').onclick = function () { w.Chat.open({panel:'usage'}); };
       $('#minePet').onclick = function () { w.Chat.open({panel:'pet'}); };
       bindUsage(page);

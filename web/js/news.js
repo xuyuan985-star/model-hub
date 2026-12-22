@@ -57,6 +57,24 @@
     var m = block.match(new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + tag + '>', 'i'));
     return m ? decodeXml(m[1]) : '';
   }
+  // Only explicit article media on a known publisher's image host.
+  var mediaHosts = {
+    'www.ithome.com':'img.ithome.com', 'x.com':'pbs.twimg.com',
+    'techcrunch.com':'techcrunch.com', 'www.qbitai.com':'www.qbitai.com',
+    'deepmind.google':'deepmind.google',
+    'huggingface.co':'huggingface.co'
+  };
+  function articleImage(item) {
+    var raw = item.thumbnail || item.image;
+    if (typeof raw !== 'string' || !raw || raw.length > 2048) return '';
+    try {
+      var article = new URL(item.url), image = new URL(raw);
+      if (article.protocol !== 'https:' || image.protocol !== 'https:' || image.username || image.password ||
+          mediaHosts[article.host] !== image.host || !/\.(?:png|jpe?g|webp)$/i.test(image.pathname)) return '';
+      if (image.host === 'pbs.twimg.com' && !image.pathname.startsWith('/media/')) return '';
+      return '<img class="news-photo" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(image.href) + '">';
+    } catch (_) { return ''; }
+  }
   function parseCustomRss(xml, feed) {
     var blocks = xml.match(/<item\b[\s\S]*?<\/item>|<entry\b[\s\S]*?<\/entry>/gi) || [];
     var out = [];
@@ -71,6 +89,7 @@
       out.push({
         id: 'rss_' + feed.id + '_' + i,
         cat: 'custom',
+        thumbnail: media ? media[1].replace(/&amp;/g, '&') : '',
         src: feed.name || '自定义源',
         title: title.slice(0, 120),
         summary: desc,
@@ -281,15 +300,16 @@
       // 分类时 rows 里一条 pin 都没有，红点就永远熄不掉。
       if (all.some(function (x) { return !!x.pin; })) NS.markPinsSeen();
 
-      // 顶部：搜索栏 + 分类 chip（「X 大佬」筛 kind === 'x'）
+      // 顶部：搜索栏 + 分类 chip + 手机卡推广（「X 大佬」筛 kind === 'x'）
       var html = '<div class="tools ld-news-search"><div class="sbox"><input class="search" id="newsQ" aria-label="搜索快讯" placeholder="搜索快讯、来源或模型" value="' + esc(st.newsQ || '') + '">' +
         (st.newsQ ? '<button class="sclr news-sclr" data-clr="newsQ" aria-label="清空">×</button>' : '') + '</div></div>' +
         '<div class="chips" id="newsCats">' + NEWS_CATS.map(function (c) {
-          var n = counts[c.k] || 0;
-          return '<button class="chip' + (cat === c.k ? ' on' : '') + '" type="button" data-ncat="' + c.k + '">' + esc(c.n) +
-            (c.k === 'all' ? '' : ' <span style="opacity:.6;font-size:11.5px">' + n + '</span>') + '</button>';
+          return '<button class="chip' + (cat === c.k ? ' on' : '') + '" type="button" data-ncat="' + c.k + '">' + esc(c.n) + '</button>';
         }).join('') + '</div>';
 
+      html += '<button type="button" id="newsStore" aria-label="推广 · 选购手机卡，前往店铺">' +
+          '<span><small>推广</small><b>选购手机卡</b><em>到店查看可选套餐　›</em></span>' +
+          '<i aria-hidden="true"><i></i></i></button>';
       if (cat === 'x') {
         var newest = remote.filter(isX).reduce(function (t, x) { return Math.max(t, tsOf(x)); }, 0);
         html += '<div class="x-freshness"><span>' + (newest ? '最新原帖 · ' + esc(C.ago(newest)) : '等待原帖更新') +
@@ -319,6 +339,7 @@
               '</span>' +
               '<span class="news-time">' + esc(ts ? C.ago(ts) : xr ? '时间未知' : '') + '</span>' +
             '</div>' +
+            articleImage(x) +
             '<div class="news-title">' + esc(ct) + '</div>' +
             (cs ? '<div class="news-sum">' + esc(cs) + '</div>' : '') +
             (w.NewsTranslate && w.NewsTranslate.english(ct+' '+cs)?'<div class="nt-bar compact"></div>':'') +
@@ -331,6 +352,20 @@
       var oldBar = page.querySelector('#newsCats');
       var previousX = oldBar && oldBar.scrollLeft || 0;
       page.innerHTML = html;
+      $('#newsStore').onclick = function () {
+        try { w.Native.openUrl('https://www.haokaxinyao.com/#/pages/sales_index/my_store?mall_id=PPz0PTlF3DIwX49AxPhqKg%3D%3D'); }
+        catch (_) { toast('暂时无法打开店铺'); }
+      };
+      page.querySelectorAll('.news-photo').forEach(function (img) {
+        function settle() {
+          if (img.naturalWidth < 64 || img.naturalHeight < 48) img.remove();
+          else if (img.naturalWidth >= 480 && img.naturalWidth / img.naturalHeight >= 1.6)
+            img.classList.add('is-wide');
+        }
+        img.onload = settle;
+        img.onerror = function () { img.remove(); };
+        if (img.complete) settle();
+      });
       var strip = page.querySelector('#newsCats'), current = strip.querySelector('.on');
       strip.scrollLeft = previousX;
       if (current) {

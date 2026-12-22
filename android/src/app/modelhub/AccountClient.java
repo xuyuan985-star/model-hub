@@ -20,7 +20,10 @@ final class AccountClient {
     interface Session {
         String read();
         boolean write(String value);
+        default boolean canWrite() { return true; }
         default boolean hasSession() { return read() != null; }
+        default String localRewards() { return null; }
+        default boolean copyPoolValue(String field, String value) { return false; }
     }
 
     private static final String NAME = "[a-z][a-z0-9_-]{3,23}";
@@ -35,6 +38,14 @@ final class AccountClient {
             .connectTimeout(5, TimeUnit.SECONDS).callTimeout(9, TimeUnit.SECONDS).build();
     private boolean checked;
     private boolean openRegistration;
+    private boolean friendRooms;
+    private boolean publicPool;
+    private boolean poolXp;
+    // Opaque UI generation. Never expose the account token, even to identify a login.
+    private String roomScope = java.util.UUID.randomUUID().toString();
+    synchronized String roomSession() {
+        return closed || !session.hasSession() ? "" : roomScope;
+    }
     private boolean closed;
     private final ScheduledExecutorService beats = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> scheduled;
@@ -67,6 +78,7 @@ final class AccountClient {
         due = System.nanoTime();
         inactive = true;
         if (!session.write(token == null ? null : origin + "\n" + token)) return false;
+        roomScope = java.util.UUID.randomUUID().toString();
         inactive = token == null;
         if (!inactive) schedule();
         return true;
@@ -159,10 +171,15 @@ final class AccountClient {
     }
 
     private JSONObject send(String method, String path, String token, JSONObject data, long ticket) throws Exception {
+        return send(method, path, token, data, ticket, null);
+    }
+
+    private JSONObject send(String method, String path, String token, JSONObject data, long ticket, String poolBinding) throws Exception {
         Request.Builder req = new Request.Builder().url(origin + path)
                 .header("Accept", "application/json").header("Cache-Control","no-store");
         if (token != null) req.header("Authorization", "Bearer " + token);
         if ("GET".equals(method) && "/v1/session".equals(path) && token!=null) req.header("X-Lingda-Direct","1");
+        if (poolBinding!=null) req.header("X-Lingda-Pool", poolBinding);
         RequestBody body = data == null ? null : RequestBody.create(
                 data.toString().getBytes(StandardCharsets.UTF_8), MediaType.get("application/json"));
         req.method(method, body);
@@ -182,11 +199,15 @@ final class AccountClient {
             if (response.isRedirect() || response.body() == null ||
                     !response.header("Content-Type", "").split(";")[0].trim().equalsIgnoreCase("application/json"))
                 throw new Failure("incompatible");
-            byte[] bytes = response.peekBody(4097).bytes();
-            if (bytes.length > 4096) throw new Failure("incompatible");
+            boolean rooms = "/v1/rooms".equals(path);
+            int limit = rooms ? 16384 : 4096;
+            byte[] bytes = response.peekBody(limit+1).bytes();
+            if (bytes.length > limit) throw new Failure("incompatible");
             JSONObject obj = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             if (status != 200) {
                 String code = obj.optString("error");
+                if (rooms && code.matches("friends_only|no_peer|not_member|not_recipient|already_requested|room_unavailable|wrong_game|not_waiting|revision_conflict|room_limit|friend_limit|illegal_move|not_your_turn"))
+                    throw new Failure(code);
                 if (!code.matches("invalid_(account|nickname|password|invite|registration)|account_exists|already_bound|terms_required|stats_inactive|stats_changed"))
                     code = "unavailable";
                 throw new Failure(code);
@@ -201,7 +222,123 @@ final class AccountClient {
         if (!"lingda-account".equals(meta.opt("service")) || meta.optInt("api") != 1 ||
                 !TERMS.equals(meta.opt("termsVersion"))) throw new Failure("incompatible");
         openRegistration = Boolean.TRUE.equals(meta.opt("openRegistration"));
+        publicPool = meta.optInt("publicPool") == 1;
+        poolXp = meta.optInt("poolXp") == 1;
+        friendRooms = meta.optInt("friendRooms") == 1 && meta.optInt("friendMatches") == 1;
         checked = true;
+    }
+
+    private static JSONObject roomInfo(JSONObject item, String game) throws Exception {
+        String code=item.getString("code"), phase=item.getString("phase");
+        int seat=item.getInt("seat"), rev=item.getInt("rev");
+        long until=item.getLong("until");
+        if (!game.equals(item.opt("game")) || !code.matches("[a-f0-9]{12}") ||
+                !phase.matches("waiting|playing|closed|finished|declined") ||
+                (seat!=0 && seat!=1) || rev<0 || until<=0) throw new Failure("incompatible");
+        return new JSONObject().put("game",game).put("code",code).put("phase",phase)
+                .put("seat",seat).put("rev",rev).put("until",until);
+    }
+
+    private static JSONObject matchView(JSONObject room, JSONObject match) throws Exception {
+        boolean finished="finished".equals(room.getString("phase"));
+        boolean brawl="brawl".equals(room.getString("game"));
+        int turn=match.getInt("turn"), winner=match.getInt("winner");
+        JSONArray actions=match.getJSONArray("actions"), teams=match.getJSONArray("teams");
+        JSONArray recent=match.getJSONArray("recent"), samples=match.getJSONArray("samples");
+        int frames=match.getInt("frames"), round=match.getInt("round");
+        if ((finished ? turn!=-1 || winner < -1 || winner>1 : turn<0 || turn>1 || winner!=-2) ||
+                teams.length()!=(brawl && !finished ? 0 : 2) || actions.length()>64 ||
+                (turn==room.getInt("seat"))!=(actions.length()>0) || recent.length()>3 ||
+                frames<0 || frames>2250 || round<0 || round>100 ||
+                samples.length()!=(brawl && finished ? (frames+5)/6+1 : 0))
+            throw new Failure("incompatible");
+        String prefix=room.getString("code")+"/"+room.getInt("rev")+"/"+turn+"/";
+        for (int i=0;i<actions.length();i++) {
+            JSONObject a=actions.getJSONObject(i);
+            if (a.length()!=3 || !(prefix+i).equals(a.getString("id")) ||
+                    !a.getString("kind").matches(brawl ? "lock" : "act|card|switch|end") ||
+                    a.getString("label").length()>80) throw new Failure("incompatible");
+        }
+        for (int i=0;i<teams.length();i++) {
+            JSONObject team=teams.getJSONObject(i);
+            JSONArray units=team.getJSONArray("units");
+            if (team.length()!=(brawl?2:3) || (!brawl && (team.getInt("dice")<0 || team.getInt("dice")>100)) ||
+                    units.length()!=(brawl?1:3) || team.getInt("active")<0 ||
+                    team.getInt("active")>=units.length()) throw new Failure("incompatible");
+            for (int j=0;j<units.length();j++) {
+                JSONObject u=units.getJSONObject(j);
+                if (u.length()!=5 || u.getString("name").length()>32 || u.getInt("hp")<0 ||
+                        u.getInt("max")<1 || u.getInt("shield")<0 || u.getInt("energy")<0)
+                    throw new Failure("incompatible");
+            }
+        }
+        for (int i=0;i<recent.length();i++)
+            if (!(recent.get(i) instanceof String) || recent.getString(i).length()>120) throw new Failure("incompatible");
+        for (int i=0;i<samples.length();i++) {
+            JSONArray row=samples.getJSONArray(i);
+            if (row.length()!=6) throw new Failure("incompatible");
+            for (int j=0;j<6;j++)
+                if (row.getInt(j)<0 || row.getInt(j)>(j%3==2?5000:360)) throw new Failure("incompatible");
+        }
+        return new JSONObject().put("turn",turn).put("winner",winner).put("round",round)
+                .put("actions",actions).put("teams",teams).put("recent",recent)
+                .put("samples",samples).put("frames",frames);
+    }
+
+    private JSONObject rooms(String saved, JSONObject input) throws Exception {
+        if (saved==null) throw new Failure("session_expired");
+        if (!friendRooms) throw new Failure("rooms_unsupported");
+        String scope=roomSession();
+        if (scope.isEmpty() || !scope.equals(input.remove("scope"))) throw new Failure("account_changed");
+        String op=input.getString("op"), game=input.getString("game");
+        if (!game.matches("duel|brawl")) throw new Failure("incompatible");
+        if (op.matches("request|accept|reject") || ("create".equals(op) && input.has("account"))) {
+            if (input.length()!=3 || !input.getString("account").matches(NAME)) throw new Failure("incompatible");
+        } else if ("move".equals(op)) {
+            int rev=input.getInt("rev");
+            String code=input.getString("code");
+            if (input.length()!=5 || rev<1 || !code.matches("[a-f0-9]{12}") ||
+                    !input.getString("action").matches(code+"/"+rev+"/[01]/[0-9]{1,3}"))
+                throw new Failure("incompatible");
+        } else if (op.matches("view|join")) {
+            boolean join="join".equals(op);
+            if (input.length()!=(join?4:3) || !input.getString("code").matches("[a-f0-9]{12}") ||
+                    (join && input.getInt("rev")!=0)) throw new Failure("incompatible");
+        } else if (!op.matches("inbox|create") || input.length()!=2) throw new Failure("incompatible");
+        JSONObject reply=send("POST","/v1/rooms",saved,input);
+        if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
+        if (!game.equals(reply.opt("game"))) throw new Failure("incompatible");
+        JSONObject result=new JSONObject().put("game",game);
+        if ("inbox".equals(op)) {
+            for (String key : new String[]{"friends","incoming","outgoing","rooms"}) {
+                JSONArray list=reply.getJSONArray(key), safe=new JSONArray();
+                if (list.length()>100) throw new Failure("incompatible");
+                for (int i=0; i<list.length(); i++) {
+                    if ("rooms".equals(key)) {
+                        JSONObject item=list.getJSONObject(i);
+                        String peer=item.getString("peer");
+                        if (!peer.isEmpty() && !peer.matches(NAME)) throw new Failure("incompatible");
+                        safe.put(roomInfo(item,game).put("peer",peer));
+                    } else {
+                        String name=list.getString(i);
+                        if (!name.matches(NAME)) throw new Failure("incompatible");
+                        safe.put(name);
+                    }
+                }
+                result.put(key,safe);
+            }
+        } else if (op.matches("create|view|join|move")) {
+            result=roomInfo(reply,game);
+            if (input.has("code") && !input.getString("code").equals(result.getString("code")))
+                throw new Failure("incompatible");
+            if ("move".equals(op) && result.getInt("rev")!=input.getInt("rev")+1)
+                throw new Failure("incompatible");
+            if (op.matches("view|move") && result.getString("phase").matches("playing|finished")) {
+                if (!reply.has("match")) throw new Failure("rooms_unsupported");
+                result.put("match",matchView(result,reply.getJSONObject("match")));
+            }
+        } else if (!reply.getString("state").matches("friends|pending|rejected")) throw new Failure("incompatible");
+        return new JSONObject().put("ok",true).put("room",result);
     }
 
     private JSONObject identity(JSONObject reply, String requested) throws Exception {
@@ -262,9 +399,109 @@ final class AccountClient {
             .put("models",new JSONObject().put("text",next.model)).put("now",now).put("expires",end);
     }
 
+    private static final String POOL_HOST = "amr-link.open-design.ai";
+    private static final String POOL_URL = "https://" + POOL_HOST + "/v1";
+
+    // Never forward raw configuration, even if a server sends more than the display fields.
+    private JSONObject poolSummary(JSONObject reply) throws Exception {
+        JSONObject pool=reply.getJSONObject("pool");
+        String state=pool.getString("state");
+        if (!state.matches("none|pending|active|expired|revoked|unavailable|empty")) throw new Failure("incompatible");
+        JSONObject safe=new JSONObject().put("state",state).put("autoXp",poolXp);
+        if ("none".equals(state)) return safe;
+        String route=pool.getString("route");
+        if (!route.matches("xp|promo")) throw new Failure("incompatible");
+        safe.put("route",route);
+        if (!"active".equals(state)) return safe;
+        String binding=pool.getString("binding"), model=pool.getString("model"), host=pool.getString("host");
+        long now=pool.getLong("now"), end=pool.getLong("expires");
+        if (!binding.matches("[a-f0-9]{32}") || !model.matches("[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}") ||
+                !host.matches("[a-z0-9][a-z0-9.-]{1,382}[a-z0-9]") || now<=0 || end<=now || end-now>86400)
+            throw new Failure("incompatible");
+        if (POOL_HOST.equals(host)) safe.put("base",POOL_URL);
+        return safe.put("active",true).put("binding",binding).put("host",host)
+                .put("models",new JSONObject().put("text",model)).put("now",now).put("expires",end)
+                .put("phoneTools",false).put("newsTranslation",false);
+    }
+
+    // RewardCenter awards at least 15 XP for each claimed badge. Ignore unclaimed
+    // progress, arbitrary totals and unknown IDs. No reward history leaves the device.
+    private boolean hasPoolXp() {
+        try {
+            String raw=session.localRewards();
+            if (raw==null) return false;
+            JSONObject rewards=new JSONObject(raw);
+            if (rewards.optInt("version")!=1) return false;
+            JSONObject claimed=rewards.getJSONObject("claimed");
+            java.util.Iterator<String> ids=claimed.keys();
+            while (ids.hasNext()) {
+                String id=ids.next();
+                if (!id.matches("pack[.](first|shelf|ten|vault|atlas)|tycoon[.](start|lane|voyage|city|capital)|"+
+                        "brawl[.](seat|scout|season|master|legend)|duel[.](first|chain|guard|victory|peak)|"+
+                        "fish[.](air|light|verify|dawn|watch)")) continue;
+                Object stamp=claimed.opt(id);
+                if ((stamp instanceof Long || stamp instanceof Integer) && ((Number)stamp).longValue()>0) return true;
+            }
+        } catch (Exception ignored) { /* Malformed local record. */ }
+        return false;
+    }
+
+    private String poolScope(String saved, JSONObject input) throws Exception {
+        if (saved==null) throw new Failure("session_expired");
+        String scope=roomSession();
+        if (scope.isEmpty() || !scope.equals(input.opt("scope"))) throw new Failure("account_changed");
+        if (!publicPool) throw new Failure("pool_unsupported");
+        return scope;
+    }
+
+    private JSONObject applyPool(String saved, JSONObject input) throws Exception {
+        String scope=poolScope(saved,input);
+        if (input.length()!=2 || !input.getString("route").matches("xp|promo")) throw new Failure("incompatible");
+        JSONObject body=new JSONObject();
+        if ("xp".equals(input.getString("route"))) {
+            if (!poolXp) throw new Failure("pool_unsupported");
+            if (!hasPoolXp()) throw new Failure("xp_required");
+            body.put("claimPoolXp",true);
+        } else body.put("applyPool","promo");
+        JSONObject response=send("POST","/v1/session",saved,body);
+        if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
+        return new JSONObject().put("ok",true).put("access",new JSONObject().put("pool",poolSummary(response)));
+    }
+
+    private Direct poolGrant(String saved, String binding) throws Exception {
+        if (!publicPool || !binding.matches("[0-9a-f]{32}")) throw new Failure("unsupported_feature");
+        JSONObject reply=send("GET","/v1/session",saved,null,-1,binding);
+        JSONObject granted=reply.optJSONObject("access");
+        if (granted==null || !"active".equals(granted.opt("state")) || !Boolean.TRUE.equals(granted.opt("active")) ||
+                !binding.equals(granted.opt("binding")) || !granted.optString("route").matches("xp|promo"))
+            throw new Failure("assignment_expired");
+        long now=granted.getLong("now"), until=Math.min(reply.getLong("expiresAt"),granted.getLong("expires"));
+        if (now<=0 || until<=now || until-now>86400) throw new Failure("assignment_expired");
+        Direct grant=new Direct(granted);
+        if (POOL_HOST.equals(granted.getString("host")) && !POOL_URL.equals(grant.base))
+            throw new Failure("incompatible");
+        return grant;
+    }
+
+    private JSONObject poolValue(String saved, JSONObject input, boolean copy) throws Exception {
+        String scope=poolScope(saved,input);
+        String field=copy ? input.getString("field") : "base";
+        if (input.length()!=(copy?3:2) || !field.matches("key|base")) throw new Failure("incompatible");
+        Direct grant=poolGrant(saved,input.getString("binding"));
+        if (!scope.equals(roomSession()) || !saved.equals(token())) throw new Failure("account_changed");
+        if (System.nanoTime()>=grant.deadline) throw new Failure("assignment_expired");
+        // The public URL includes the provider's exact port and path. The key stays native.
+        if (!copy) return new JSONObject().put("ok",true).put("base",grant.base);
+        String text="key".equals(field)?grant.key:grant.base;
+        if (!session.copyPoolValue(field,text)) throw new Failure("clipboard_failed");
+        return new JSONObject().put("ok",true);
+    }
+
     private JSONObject current(String saved, String requested) throws Exception {
         JSONObject reply=send("GET","/v1/session",saved,null);
-        return identity(reply,requested).put("access",access(reply));
+        JSONObject safe=access(reply);
+        if (publicPool && reply.has("pool")) safe.put("pool",poolSummary(reply));
+        return identity(reply,requested).put("access",safe);
     }
 
     private JSONObject afterAuth(JSONObject reply, String saved) throws Exception {
@@ -281,11 +518,19 @@ final class AccountClient {
 
     private JSONObject assignedText(String saved, JSONObject input) throws Exception {
         boolean phone="phone".equals(input.opt("tool")), news="news".equals(input.opt("tool"));
-        if (input.length()!=(phone?7:6) || !"text".equals(input.opt("kind")) ||
+        boolean pool=Boolean.TRUE.equals(input.opt("pool"));
+        if (input.length()!=(phone||pool?7:6) || !"text".equals(input.opt("kind")) ||
                 (!phone && !news && !"".equals(input.opt("tool"))) ||
                 !input.getString("requestId").matches("[A-Za-z0-9_-]{8,96}"))
             throw new Failure("incompatible");
-        current(saved,null);
+        if (pool) {
+            if (phone || news) throw new Failure("unsupported_feature");
+            Direct grant=poolGrant(saved,input.getString("binding"));
+            synchronized(this) {
+                if (closed) throw new Failure("offline");
+                direct=grant;
+            }
+        } else current(saved,null);
         Direct route=direct;
         if (route==null || !route.binding.equals(input.opt("binding")) || !route.model.equals(input.opt("model")))
             throw new Failure("assignment_expired");
@@ -404,8 +649,12 @@ final class AccountClient {
             return ok.put("localOnly",true);
         }
         // Opening or retrying the page must actually check the live endpoint.
-        if ("status".equals(op)) checked = false;
+        if ("status".equals(op) || ("rooms".equals(op) && !friendRooms)) checked = false;
         check();
+        if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
+        if ("poolApply".equals(op)) return applyPool(saved,new JSONObject(raw));
+        if ("poolUrl".equals(op) || "poolCopy".equals(op))
+            return poolValue(saved,new JSONObject(raw),"poolCopy".equals(op));
         if ("status".equals(op)) {
             ok.put("openRegistration", openRegistration);
             if (saved == null) return ok;
@@ -420,7 +669,10 @@ final class AccountClient {
         if ("redeem".equals(op) || "assignedText".equals(op)) {
             if (saved==null) throw new Failure("session_expired");
             JSONObject in=new JSONObject(raw);
-            if ("assignedText".equals(op)) return assignedText(saved,in);
+            if ("assignedText".equals(op)) {
+                try { return assignedText(saved,in); }
+                finally { direct=null; }
+            }
             if (!openRegistration || in.length()!=1 || !in.getString("invite").matches("LD-[a-f0-9]{32}"))
                 throw new Failure("invalid_invite");
             JSONObject reply=send("POST","/v1/session",saved,new JSONObject().put("redeemInvite",in.getString("invite")));
@@ -436,6 +688,7 @@ final class AccountClient {
         if (reg && (!TERMS.equals(data.opt("termsVersion")) || !(data.opt("nickname") instanceof String)
                 || !(data.opt("invite") instanceof String))) throw new Failure("invalid_registration");
         if (reg && !openRegistration && data.getString("invite").isEmpty()) throw new Failure("invalid_invite");
+        if (!session.canWrite()) throw new Failure("unlock_required");
         JSONObject reply = send("POST",reg ? "/v1/register" : "/v1/session",null,data);
         identity(reply,name);
         String token = reply.getString("token");

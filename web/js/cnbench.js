@@ -21,7 +21,7 @@
 
   function orgLogo(org) {
     var map = { 'Anthropic': 'Anthropic', 'OpenAI': 'OpenAI', 'Google': 'Google', 'DeepSeek': 'DeepSeek', 'Meta': 'Meta', 'Mistral': 'Mistral', 'NVIDIA': 'NVIDIA', '微软': 'Microsoft' };
-    var zh = { '阿里巴巴': 'Alibaba', '阿里': 'Alibaba', '月之暗面': 'Kimi', '智谱': 'Z AI', '腾讯': 'Tencent', '百度': 'Baidu', '字节': 'ByteDance Seed', '小米': 'Xiaomi', '商汤': 'SenseTime' };
+    var zh = { '阿里巴巴': 'Alibaba', '阿里': 'Alibaba', '月之暗面': 'Kimi', '智谱': 'Z AI', '智谱AI': 'Z AI', '腾讯': 'Tencent', '百度': 'Baidu', '字节': 'ByteDance Seed', '小米': 'Xiaomi', '商汤': 'SenseTime' };
     var key = map[org] || zh[org] || org;
     var f = w.LOGOS && w.LOGOS[key];
     if (!f) return '<i class="lg ph">' + esc(String(org || '?').slice(0, 1)) + '</i>';
@@ -106,7 +106,10 @@
       }
       var key = st.cnSort || 'total';
       var q = String(st.cnQ || '').toLowerCase(), org = st.cnOrg || '', dom = !!st.cnDom;
-      var all = d.rows.filter(function (r) { return r[key] != null; });
+      var all = d.rows.filter(function (r) { return r[key] != null; }).map(function (r) {
+        if (!/^glm[- ]5[.]4(?:$|[ (])/i.test(r.name) || /^智谱(?:AI)?$/.test(r.org)) return r;
+        return Object.assign({}, r, {org:'智谱AI'});
+      });
       var rows = all.filter(function (r) {
         if (org && r.org !== org) return false;
         if (dom && !CN_ORG.test(r.org || '')) return false;

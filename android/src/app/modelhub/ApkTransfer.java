@@ -8,7 +8,6 @@ import android.os.Build;
 import org.json.*;
 import java.io.*;
 import java.net.*;
-import java.util.Arrays;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -41,7 +40,7 @@ final class ApkTransfer {
                 .put("wifiOnly",j.wifiOnly).put("stopping",j.cancel && j.busy())
                 .put("notifications",j.notifications).put("needSource",j.trial&&!TrialUpdates.hasSource(j.sha))
                 .put("canRetry",!j.mustDiscard).put("recoverable",j.recoverable)
-                .put("install",UpdateInstall.status(j))
+                .put("install",UpdateInstall.status(j)).put("installFailure",UpdateInstall.failure(j))
                 .put("delta",j.delta).put("downloadSize",j.expected).put("targetSize",j.targetSize)
                 .put("line",j.line).put("auto",j.auto).put("message",j.error).toString();
         }catch(Exception ignored){return "{}";}
@@ -163,13 +162,11 @@ final class ApkTransfer {
         PackageManager pm=app.getPackageManager();
         PackageInfo here=pm.getPackageInfo(app.getPackageName(),PackageManager.GET_SIGNATURES);
         PackageInfo next=pm.getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);
-        if(next==null||!here.packageName.equals(next.packageName)||next.versionCode<=here.versionCode||
-           (versionCode>0&&next.versionCode!=versionCode)||!version.equals(next.versionName)||
-           here.signatures==null||here.signatures.length==0||
-           !Arrays.equals(here.signatures,next.signatures)){
-            file.delete();return "安装包的包名、版本或签名不符，已取消更新";
-        }
-        return null;
+        String problem=ApkIdentity.problem(here.packageName,here.versionCode,here.signatures,
+            next==null?null:next.packageName,next==null?0:next.versionCode,
+            next==null?null:next.versionName,next==null?null:next.signatures,versionCode,version);
+        if(problem!=null)file.delete();
+        return problem;
     }
     private static final class Stop extends IOException {
         final String state;
@@ -413,9 +410,7 @@ final class ApkTransfer {
             phase="verifying";save(false);
             if(!delta){
                 got=0;
-                if(!ApkDelta.inspect(part,this::progress).sha.equalsIgnoreCase(sha)){
-                    part.delete();throw new Stop("failed","完整包 SHA-256 校验失败，已删除损坏文件");
-                }
+                ApkDelta.verifyFull(part,sha,this::progress);
             }
             String bad=verifyIdentity(app,candidate,version,versionCode);
             if(bad!=null){part.delete();throw new Stop("failed",bad);}

@@ -93,14 +93,14 @@ def check(browser):
         assert content and '这个页面出错了' not in content, (selector, content[:160])
         print(selector, page.locator('#page .row').count())
 
-    for mode in ('price', 'cn', 'aa', 't2i', 't2v', 'scen', 'other'):
+    for mode in ('price', 'cn', 'aa', 't2i', 't2v', 'prov'):
         visit(f'.rk-tabs [data-rm="{mode}"]')
         if mode == 'price':
             for sub in ('cmp', 'plans', 'calc', 'prov'):
                 visit(f'[data-pm="{sub}"]')
         if mode in ('price', 'cn', 'aa', 't2i', 't2v'):
             assert page.locator('#page .row').count() > 0, mode
-    visit('[data-oth="prov"]')
+    assert not page.locator('[data-oth], [data-rm=scen], [data-rm=other]').count()
     assert page.locator('[data-pi]').count() > 0
     for tab in ('news', 'mine', 'game', 'rank'):
         visit(f'#tabs [data-tab="{tab}"]')
@@ -180,7 +180,7 @@ def check_public_account(browser, out=None):
             page.goto('https://app.test/web/index.html', wait_until='networkidle')
             page.tap('[data-tab=mine]')
             assert not page.evaluate('!!(window.CardBackup || window.CardSaveNative || window.AccountRoutes)')
-            assert page.is_visible('#mineAccount') and page.is_visible('#mineChat')
+            assert page.is_visible('#mineAccount') and page.is_visible('.mine-identity')
             assert page.locator('.mine-head').evaluate("""e=>e.scrollWidth<=e.clientWidth+1 &&
                 [...e.querySelectorAll('button')].every(b=>{
                     const r=b.getBoundingClientRect();
@@ -234,10 +234,10 @@ def check_public_account(browser, out=None):
             assert not page.locator('.registration-page').count()
             assert page.is_visible('#mineAccount')
             assert page.evaluate('accountRequests.length===0 && accountWrites.length===0'), page.evaluate('[accountWrites, accountRequests]')
-            page.tap('#mineChat')
+            page.tap('[data-tab=chat]')
             assert page.is_visible('.ch-top')
             assert not errors, errors
-            print('PASS account entry, disabled credentials, terms, back and AI Work shortcut', width, theme)
+            print('PASS account entry, disabled credentials, terms, back and AI Work tab', width, theme)
         finally:
             page.close()
 
@@ -305,7 +305,7 @@ def check_work(browser, read_asset=None):
 
     page.click('[data-chact=attach]')
     with page.expect_file_chooser() as chooser:
-        page.click('[data-ws=pick]')
+        page.click('[data-chact=album]')
     chooser.value.set_files(portrait)
     page.wait_for_selector('#wsDraft img')
     assert not page.evaluate('calls.length')
@@ -316,8 +316,9 @@ def check_work(browser, read_asset=None):
     assert page.evaluate('__onBack()')
     page.click('[data-ws=remove]')
     assert not page.is_visible('#wsDraft')
+    page.click('[data-chact=attach]')
     with page.expect_file_chooser() as chooser:
-        page.click('[data-chact=attach]')
+        page.click('[data-chact=album]')
     chooser.value.set_files(portrait)
     page.wait_for_selector('#wsDraft img')
     send()
@@ -1721,6 +1722,18 @@ def check_model_guide(browser):
 def check_update_channels(browser):
     for trial in (False, True):
         pg = new_scene(browser, trial)
+        # Load progress into the game itself so flushForUpdate saves the same session.
+        progress = {'level': 19, 'drawn': 42, 'brawlStats': {'rounds': 7}}
+        pg.add_init_script("""
+          if (!sessionStorage.updateSeeded) {
+            localStorage.setItem('game.json',JSON.stringify(""" + json.dumps(progress) + """));
+            sessionStorage.updateSeeded='yes';
+          }
+        """)
+        pg.reload(wait_until='networkidle')
+        assert pg.evaluate("Game.flushForUpdate()")
+        before = pg.evaluate("Native.readFile('game.json')")
+        assert progress.items() <= json.loads(before).items()
         pg.evaluate("""() => {
           Object.assign(Core.info, {version:'1.1.8',versionCode:10111,updateSigner:'9'.repeat(64),
             packageName:Update.privateOnly?'app.modelhub.trial':'app.modelhub'});
@@ -1737,7 +1750,13 @@ def check_update_channels(browser):
             setTimeout(()=>__trialUpdate(id,JSON.stringify(fixture)),20);
             return true;
           };
-          Core.net = async () => { checked++; return {status:200, body:JSON.stringify(fixture)}; };
+          // Other startup probes may run during the retry loop. Only serve update metadata.
+          Core.net = async url => {
+            const path=new URL(url).pathname;
+            if(!path.endsWith('/latest.json') && !path.endsWith('/releases/latest')) return {status:404,body:''};
+            checked++;
+            return {status:200, body:JSON.stringify(fixture)};
+          };
           Native.updateWifi=()=>wifi;
           Native.updateRequest=raw=>{
             const req=JSON.parse(raw);downloads.push(req);
@@ -1793,6 +1812,14 @@ def check_update_channels(browser):
             pg.wait_for_function('!Update.dl && Update.problem.includes("基线")')
             assert not pg.locator('#fullUpdate,#cpUrl,#mir,#udGo').count()
             pg.click('#dl')
+            # Feed native verification failures through the actual update card.
+            failures = ['增量包损坏或不完整', '安装包签名与当前应用不符', '安装包包名不符', '安装包版本与更新清单不符', '系统无法解析安装包']
+            for reason in failures:
+                pg.evaluate("reason=>Object.assign(job,{state:'failed',downloaded:0,message:reason})", reason)
+                pg.wait_for_function("!Update.dl && !Update.ready")
+                assert reason in pg.inner_text('#upcard') and not pg.locator('#udGo').is_visible()
+                assert pg.evaluate("!installs.length && Native.readFile('game.json')") == before
+                pg.click('#dl')
             pg.evaluate('job.state="restoring"')
             pg.wait_for_function('Update.dl.phase==="restoring"')
             assert '还原安装包' in pg.inner_text('#upcard')
@@ -1803,7 +1830,8 @@ def check_update_channels(browser):
             pg.click('#udLater')
             pg.wait_for_selector('#dlg',state='hidden')
             pg.evaluate("Update.resume();Update.autoCheck(true);document.dispatchEvent(new Event('visibilitychange'))")
-            assert pg.evaluate('exitChoices.join()==="true" && !installs.length && !checked && downloads.length===3')
+            assert pg.evaluate('exitChoices.join()==="true" && !installs.length && !checked')
+            assert pg.evaluate("downloads.length")==3+len(failures)
             assert not pg.locator('#udGo').is_visible()
             pg.click('#deferUpdate')
             assert pg.evaluate('exitChoices.join()==="true,false" && job.install===""')
@@ -1908,6 +1936,7 @@ def check_update_channels(browser):
             versionCode:prev.versionCode,sha256:prev.sha256,size:prev.apk.size,patches:prev.patches})});
           return Update.autoCheck(true);
         }""")
+        assert progress.items() <= pg.evaluate("JSON.parse(Native.readFile('game.json'))").items()
         if trial:
             assert pg.evaluate('Update.ready && Update.installPhase==="exit" && !Update.needsPrompt()')
             pg.click('[data-tab=mine]')
@@ -2111,7 +2140,7 @@ def check_mobile_layout(browser):
                 assert pg.evaluate("""getComputedStyle(document.querySelector('.ld-news')).backgroundColor!=='rgba(0, 0, 0, 0)'""")
                 assert '**' not in pg.locator('.news-sum').first.inner_text()
             if selector == '[data-tab=mine]':
-                assert pg.is_visible('#mineChat') and pg.is_visible('#add')
+                assert pg.is_visible('.mine-identity') and pg.is_visible('#add')
         assert pg.is_visible('.wk-ranges') and pg.is_visible('#tabs [data-tab=chat].on')
         pg.evaluate('Chat.handleBack()')
         pg.click('.ch-top [data-chact=workspace]')
@@ -2515,6 +2544,7 @@ def check_shop(browser):
     pg.click('[data-seg=installed]')
     pg.click('[data-scope=work]')
     pg.click('[data-plugin-op=local]')
+    pg.click('#okDo')
     pg.wait_for_selector('[data-use]')
     pg.click('[data-scope=work]')
     pg.click('[data-wfilter=all]')
@@ -2524,12 +2554,15 @@ def check_shop(browser):
     pg.click('[data-wcat=search]')
     assert pg.locator('.ws-package').count()==1
     pg.locator('[data-plugin-op=install]').first.click()
+    pg.click('#okDo')
     pg.wait_for_selector('[data-plugin-op=enable]')
     pg.click('[data-plugin-op=enable]')
+    pg.click('#okDo')
     pg.wait_for_selector('[data-plugin-op=disable]')
     pg.click('[data-plugin-op=disable]')
     pg.wait_for_selector('[data-plugin-op=enable]')
     pg.click('[data-plugin-op=remove]')
+    pg.click('#okDo')
     pg.wait_for_function('entries.length===1')
     pg.click('[data-clearfilters]')
     pg.evaluate("entries.push({name:'unclassified',enabled:false,removable:true})")
@@ -2538,6 +2571,7 @@ def check_shop(browser):
     pg.click('[data-wcat=other]')
     pg.wait_for_selector('.ws-package:has-text("unclassified")')
     pg.click('[data-plugin-op=stop]')
+    pg.click('#okDo')
     pg.wait_for_selector('[data-wfilter=all][aria-pressed=true]')
     pg.click('[data-plugin-op=start]')
     pg.wait_for_selector('[data-plugin-op=stop]')
@@ -2860,6 +2894,61 @@ def check_library(browser):
     print('Game library, covers, legacy inventory, navigation and back OK')
 
 
+def check_friend_entry(browser):
+    for game, entry, title in [('brawl','[data-bf=friends]','电子斗蛐蛐'),('duel','[data-dl=friends]','模型对决')]:
+        pg = new_scene(browser)
+        pg.set_viewport_size({'width':320, 'height':568})
+        pg.tap('[data-tab=game]')
+        assert pg.is_hidden('.lib-friend') and not pg.locator('.lib-room-pilot').count()
+        for _ in range(2 if game == 'brawl' else 3):
+            pg.tap('[data-move="1"]')
+        pg.tap('.lib-friend')
+        assert title in pg.inner_text('.friend-room h2')
+        assert pg.evaluate('window.__onBack()')
+        pg.tap('[data-start]')
+        if game == 'brawl':
+            assert pg.is_disabled('[data-bf=single]')
+        assert pg.inner_text(entry) == '和好友对战'
+        pg.tap(entry)
+        panel = pg.locator('.friend-room')
+        assert title in panel.inner_text() and '版本更新' in panel.inner_text()
+        assert not panel.locator('input').count()
+        assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
+        pg.evaluate("() => {Object.assign(Native,{accountConfigured:()=>true,roomSession:()=>''})}")
+        pg.tap(entry)
+        assert '登录 / 注册' in panel.inner_text()
+        panel.locator('header button').tap()
+        pg.evaluate("""() => {
+            window.joins=[];
+            Object.assign(Native, {
+              roomSession:()=>'fixture',accountSaved:()=>true,
+              accountRequest:(id,op,raw)=>{
+                const r=JSON.parse(raw);
+                if(r.op==='join')joins.push([r.game,r.code]);
+                const room={...r,rev:1,phase:'playing',seat:1,rooms:[],friends:[],incoming:[],outgoing:[]};
+                __accountDone(id,JSON.stringify({ok:true,room}));
+                return true;
+              }
+            });
+        }""")
+        if game == 'duel':
+            pg.set_viewport_size({'width':770, 'height':360})
+        pg.tap(entry)
+        assert not panel.locator('select').count()
+        panel.locator('.friend-join input').tap()
+        if game == 'duel':
+            # The immersive WebView may keep its full height under the keyboard.
+            assert panel.locator('[type=submit]').bounding_box()['y'] < 90
+        panel.locator('.friend-join input').fill('ABCDEF123456')
+        panel.locator('[type=submit]').tap()
+        panel.get_by_text('房间已连接',exact=False).wait_for()
+        panel.get_by_text('重连',exact=True).tap()
+        assert pg.evaluate('joins') == [[game,'abcdef123456']]
+        assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
+        pg.close()
+    print('Friend entry, offline/login guidance, game binding and back OK')
+
+
 def check_brawl(browser):
     pg=new_scene(browser)
     pg.click('[data-tab=game]')
@@ -2912,6 +3001,7 @@ if __name__ == '__main__':
             check_tool_states(chromium)
             check_library_swipes(chromium)
             check_library(chromium)
+            check_friend_entry(chromium)
             check_pack_touch(chromium)
             check_brawl(chromium)
             check_remote(chromium)

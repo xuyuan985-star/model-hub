@@ -64,6 +64,8 @@
 }
 .dl-drill{color:#ffe9ad;font-size:12px;margin-right:6px}
 .dl-home .dl-top .dl-practice{background:#16334c;color:#ffedbd;padding:0 10px}
+.dl-home .dl-top .dl-trial-entry{background:#234c66;border-color:#ffd79a}
+.dl-badges i.dl-threat{background:#c83e3b;color:#fff7e8;border:1px solid #ffd5b8}
 .dl-card.dl-recommend{outline:2px solid #ffcc65;outline-offset:1px}
 .duel:not(.dl-resolving) .dl-hand .dl-card:disabled{filter:brightness(.8)}
 .dl-hand .dl-card.dl-recommend:enabled{filter:brightness(1.09)}

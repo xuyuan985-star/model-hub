@@ -1,9 +1,5 @@
-/* tycoon-play.css — 星樱幽巷 · 夜巡奇谭（暗夜灯笼二次元沉浸视觉 + 全套战斗/强化/结算演出）
- * 全部 .p2- 前缀，与 tycoon.css 完全解耦；背景采用手绘二次元夜巷原画 night_alley_bg.jpg。
- */
-
-.p2-layer,
-.p2-rail {
+/* 星樱幽巷 · 夜巡奇谭 */
+.p2-layer {
   --p2-ink: #f8f4ff;
   --p2-ink2: #cbbde2;
   --p2-ink3: #9586b2;
@@ -15,77 +11,14 @@
   --p2-cyan: #38bdf8;
 }
 
-/* ==================== 1. 入口按钮（第五街道「星海灯会」专属 · 精致夜灯横牌） ==================== */
-#tycoonLayer:not([data-dist="lantern"]) .p2-rail {
-  display: none !important;
+/* 夜巡入口在灯会水街右侧，随应用其他游戏入口一起滚动。 */
+.night-sprite {
+  display: inline-block;
+  flex: none;
+  background: url('../assets/tycoon/night-patrol.png') no-repeat 0 0 / 400% 200%;
+  image-rendering: pixelated;
 }
-.p2-rail {
-  position: absolute;
-  left: 12px;
-  bottom: calc(144px + env(safe-area-inset-bottom, 0px));
-  z-index: 12;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: none;
-  animation: p2EntryIn 0.28s cubic-bezier(0.2, 1.25, 0.35, 1) both;
-}
-@keyframes p2EntryIn {
-  from { opacity: 0; transform: translateY(10px) scale(0.94); }
-  to { opacity: 1; transform: none; }
-}
-.p2-entry {
-  pointer-events: auto;
-  position: relative;
-  min-height: 46px;
-  border-radius: 16px;
-  border: 1.5px solid #fde047;
-  background: linear-gradient(135deg, rgba(34, 17, 74, 0.94), rgba(118, 24, 78, 0.92));
-  box-shadow: 0 5px 16px rgba(15, 8, 36, 0.52), 0 0 14px rgba(253, 224, 71, 0.3);
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 6px 8px;
-  cursor: pointer;
-  color: #fff;
-  font-family: var(--sans, system-ui, sans-serif);
-  transition: transform 0.16s cubic-bezier(0.2, 1.3, 0.4, 1), box-shadow 0.2s ease;
-}
-.p2-entry-ic {
-  width: 32px;
-  height: 32px;
-  border-radius: 11px;
-  background: radial-gradient(circle, rgba(254, 240, 138, 0.28), rgba(46, 16, 101, 0.65));
-  border: 1px solid rgba(253, 224, 71, 0.65);
-  display: grid;
-  place-items: center;
-  font-style: normal;
-  font-size: 18px;
-  line-height: 1;
-  flex: 0 0 auto;
-}
-.p2-entry-tx {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  text-align: left;
-}
-.p2-entry-tx b {
-  font-size: 12.5px;
-  font-weight: 900;
-  color: #fef08a;
-  line-height: 1.15;
-  letter-spacing: 0.4px;
-}
-.p2-entry-tx span {
-  font-size: 10px;
-  font-weight: 800;
-  color: #fbcfe8;
-  line-height: 1.15;
-}
-.p2-entry:active { transform: translateY(2px) scale(0.96); }
+.night-7 { background-position: 100% 100%; width: 22px; height: 22px; }
 .p2-dot {
   position: absolute;
   top: -3px;
@@ -462,7 +395,7 @@ body.p2-open { overflow: hidden; }
   position: relative;
   overflow: hidden;
   border-radius: 18px;
-  padding: 14px 12px;
+  padding: 6px 12px;
   min-height: 112px;
   background:
     radial-gradient(circle at 22% 55%, rgba(244, 114, 182, 0.24), transparent 55%),
@@ -762,9 +695,8 @@ body.p2-open { overflow: hidden; }
 }
 .p2-step-pip { font-size: 8.5px !important; }
 .p2-intent-pill {
-  position: absolute;
-  top: -8px;
-  right: 0;
+  position: relative;
+  flex: none;
   z-index: 4;
   padding: 2px 8px;
   border-radius: 99px;
@@ -1847,4 +1779,89 @@ body.p2-open { overflow: hidden; }
   opacity: 0.68;
   border-style: dashed !important;
   border-color: rgba(251, 146, 60, 0.65) !important;
+}
+
+.p2-layer[hidden], .p2-dot[hidden], .p2-foot[hidden] { display: none; }
+.p2-layer.out { pointer-events: none; }
+.p2-layer button { touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  .p2-layer *, .p2-layer *::before, .p2-layer *::after { animation: none !important; transition: none !important; }
+  .p2-ambient, .p2-env-particles { display: none; }
+}
+
+.p2-layer .p2-body > * { flex-shrink: 0; }
+.p2-layer .p2-title-acts .ty-btn, .p2-foot .ty-btn { min-height: 44px; }
+.p2-layer .p2-hero .ty-muted { font-size: 12px; line-height: 1.55; }
+.p2-layer .p2-seg { min-height: 38px; }
+.p2-layer .p2-back { min-height: 42px; min-width: 42px; }
+.p2-layer .p2-top { gap: 8px; }
+.p2-layer .p2-top-t { font-size: 16px; }
+.p2-layer .p2-top-chips .p2-chip { padding-inline: 8px; }
+.p2-layer .p2-top .p2-chip { min-width: 0; }
+.p2-layer .p2-title, .p2-layer .p2-body { overscroll-behavior-y: contain; }
+.p2-layer .p2-body { overflow-x: hidden; }
+@media (max-width: 360px) {
+  .p2-layer .p2-lantern-row { flex-wrap: wrap; }
+  .p2-layer .p2-title .p2-hero-stats { gap: 4px 8px; }
+  .p2-layer .p2-top-t { font-size: 15px; }
+}
+
+#p2ActBtns {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 6px;
+}
+#p2ActBtns .p2-act {
+  padding: 6px 1px;
+  min-width: 0;
+  min-height: 54px;
+  white-space: normal;
+  border-radius: 14px;
+}
+#p2ActBtns .p2-act b { font-size: 13px; }
+#p2Foot .p2-sp-bar { margin-bottom: 6px; padding: 0 0 0 8px; }
+#p2Foot .p2-sp-left { flex-direction: row; align-items: center; gap: 6px; }
+#p2Foot .p2-oc-btn { min-height: 40px; min-width: 102px; }
+@media (max-width: 350px) {
+  #p2ActBtns .p2-act b { font-size: 12px; }
+  #p2ActBtns .p2-act small { font-size: 10px; }
+}
+#p2ActBtns .p2-act small { font-size: 10.5px; overflow-wrap: anywhere; }
+#p2ActBtns[aria-busy=true] { pointer-events: none; }
+.p2-layer .p2-foot .p2-settle { margin: 0; }
+.p2-layer .p2-body .p2-fight { gap: 8px; }
+.p2-layer .p2-body .p2-foe { padding: 9px; }
+.p2-layer .p2-hero-stats { display: grid; grid-template-columns: repeat(4, auto); font-size: 11px; }
+.p2-layer .p2-fight .p2-arena { min-height: 136px; }
+.p2-layer .p2-env-bar { flex-wrap: wrap; }
+.p2-layer .p2-turn-log { font-size: 12px; line-height: 1.5; }
+.p2-layer .p2-turn-log b { display: inline; }
+@media (max-height: 480px) and (orientation: landscape) {
+  .p2-layer .p2-top { min-height: 42px; padding-block: 4px; }
+  .p2-layer .p2-segs { padding-block: 2px; }
+  .p2-layer .p2-body { padding-block: 6px; }
+  .p2-layer .p2-foot { padding-block: 6px; }
+  .p2-layer .p2-fight, .p2-layer .p2-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: start;
+  }
+  .p2-layer .p2-arena, .p2-layer .p2-foe, .p2-layer .p2-nodes { grid-column: 2; }
+  .p2-layer .p2-fight .p2-foe, .p2-layer .p2-map .ty-sec-title { grid-column: 1; grid-row: 2; }
+  .p2-layer .p2-map .p2-env-bar { grid-column: 1; }
+  .p2-layer .p2-nodes { grid-row: 1 / span 3; }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .p2-layer .p2-fight {
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "hud weather" "hud arena" "foe arena";
+    row-gap: 6px;
+  }
+  .p2-layer .p2-fight .p2-hud { grid-area: hud; }
+  .p2-layer .p2-fight .p2-env-bar { grid-area: weather; }
+  .p2-layer .p2-fight .p2-arena { grid-area: arena; }
+  .p2-layer .p2-fight .p2-foe { grid-area: foe; }
+  .p2-layer .p2-fight .p2-acts { grid-column: 1 / 3; }
 }

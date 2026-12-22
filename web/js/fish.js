@@ -451,7 +451,7 @@
   }
   function sample(i,j,flag){
     if(j===1||j===3)return faceCrop(i,j,flag);
-    if(j===0||j===2||j===9)return plate(i,'speakers',j===0&&flag?'fy-flip':'');
+    if(j===0||j===2||j===9)return plate(i,'speakers')+(j===0&&flag?plate(i,'speakers','fy-afterimage'):'');
     var overlay='';
     if(j===6||j===7)overlay='<div class="fy-wave'+(flag?' fy-double':'')+'"></div>';
     if(j===5)overlay='<i class="fy-glint"></i><i class="fy-breath"></i>'+(flag?'<i class="fy-glyph"></i>':'');
@@ -464,7 +464,7 @@
     var ask=j===2||j===9,visual=j<=4&&!ask;
     var qa=ask?C.checks.question(g,j,flag):null;
     var report=ask?tip(qa[0])+storyReply(qa[1])+tip(j===9?'入住记录　·　第 '+g.joined+' 夜':role[0]==='claude'?'本局暗号　·　Claude 若格外热情，就是伪鱼。':'对照她的角色设定。'):
-      visual?tip(j===0?'留意发梢与朝向。':j===4?'对照鞋履的颜色和样式。':'对照图鉴，留意'+test+'的颜色。'):tip(flag?F.traits[j][1]:C.clear[j]);
+      visual?tip(j===0?'只亮一盏灯。对照发梢和脸缘，看看是否多出一层轮廓。':j===4?'对照鞋履的颜色和样式。':'对照图鉴，留意'+test+'的颜色。'):tip(flag?F.traits[j][1]:C.clear[j]);
     return '<div class="fy-detail"><div class="fy-specimen fy-kind-'+j+'">'+sample(g.id,j,flag)+
       (visual?'<div class="fy-reference" hidden>'+(j===0?plate(g.id,'speakers'):faceCrop(g.id,j,false))+'</div>':'')+
       '</div><section><div class="fy-label">'+esc(role[1])+'　／　精力 '+state.energy+
@@ -643,6 +643,8 @@
   }
   function back(){
     if(!layer)return false;
+    var peek=layer.querySelector('.fw-scope');
+    if(peek){peek.remove();return true;}
     if(w.FishWalk && w.FishWalk.stop(screen()!=='rooms'))return true;
     if(preview){preview=null;sound('cancel');paint();return true;}
     if(pending){pending=null;sound('cancel');paint(true);return true;}
@@ -670,6 +672,16 @@
     return '';
   }
   function act(cmd){
+    var hall=layer.querySelector('.fw-scene.fw-peeking:not(.fy-passage)');
+    if(hall && /^go:room-[0-4]$/.test(cmd)){
+      var k=Number(cmd.slice(-1)), lens=document.createElement('div');
+      lens.className='fw-scope';
+      lens.innerHTML='<div inert>'+room(k)+'</div><button data-fish-action="back">离开猫眼</button>';
+      hall.appendChild(lens);
+      drawStanding(lens);
+      sound('look');
+      return;
+    }
     if(w.FishWalk && w.FishWalk.busy()){
       if(cmd==='skip')w.FishWalk.stop(true);
       else if(cmd==='back')back();

@@ -416,6 +416,115 @@
     switch(me.talent){
       case 'draw':draw(S,p,1);break;
       case 'heal':heal(S,p,1);break;
+      case 'guard':me.shield++;if(S.trial)pushFx(S,{kind:'shield',toSide:p.idx,toIdx:p.active,val:1});break;
+      case 'charge':me.energy=Math.min(B.ENERGY_MAX,me.energy+1);break;
+      case 'rotate':p.mods.freeSwitch++;break;
+      case 'tax':o.tax++;break;
+      case 'convert':
+        var j=p.dice.findIndex(function(_,i){return canTune(p,i);});
+        if(j<0)return;
+        p.dice[j]=D.OMNI;break;
+      case 'splash':
+        var index=-1;
+        o.chars.forEach(function(ch,i){
+          if(i!==o.active&&!ch.dead&&(index<0||ch.hp<o.chars[index].hp))index=i;
+        });
+        if(index<0)return;
+        secondaryHit(S,o,index,1,'追击',me.el,true);break;
+      default:return;
+    }
+    log(S,me.name+' · '+D.TALENTS[me.talent]);
+  }
+  function attack(S, p, a) {
+    var o = S.sides[1 - p.idx], me = p.chars[p.active], tg = o.chars[o.active];
+    var f = forecast(S, p, a), sk = f.sk, el = f.el, dmg = f.dmg, rx = f.rx;
+    if (p.idx === 0) {
+      if (rx) S.reactions = (S.reactions || 0) + 1;
+      if (a.t === 'burst') S.bursts = (S.bursts || 0) + 1;
+    }
+    if (a.t === 'burst') me.energy = 0;
+    p.mods.atkBonus = 0;
+    if(f.shatter)tg.frozen=0;
+    if(f.seed)p.seed=0;
+    if(f.quicken)p.quicken--;
+    if (rx) tg.aura = null;
+    else if (D.AURA_ELS.indexOf(el) >= 0) tg.aura = el;
+    log(S, p.name + (forced ? ' 被迫切换到 ' : ' 切换到 ') + p.chars[to].name);
+    pushFx(S, { kind: 'switch', fromSide: p.idx, fromIdx: to, toSide: p.idx, toIdx: to, el: p.chars[to].el });
+    return true;
+  }
+
+  /* ============================ 摸牌 / 支援 ============================ */
+  function draw(S, p, n) {
+    for (var i = 0; i < n; i++) {
+      if (!p.deck.length) {
+        if (!p.discard.length) return;
+        p.deck = shuffle(p.discard, S.rng);
+        p.discard = [];
+      }
+      var k = p.deck.pop();
+      if (p.hand.length >= B.HAND_MAX) { p.discard.push(k); continue; }
+      p.hand.push(k);
+      if(S.phase==='action')pushFx(S,{kind:'draw',fromSide:p.idx,index:p.hand.length-1});
+    }
+  }
+  function supFx(S, p, when) {
+    for (var i = 0; i < p.supports.length; i++) {
+      var s = p.supports[i];
+      switch (s.fx) {
+        case 'omniPerRound': if (when === 'start' && p.dice.length < 12) p.dice.push(D.OMNI); break;
+        case 'omniAv': if (when === 'start') { if (p.dice.length < 12) p.dice.push(D.OMNI); p.rerolls++; } break;
+        case 'omniOne':
+          if (when === 'start') {
+            var act = p.chars[p.active].el, j, done = false;
+            for (j = 0; j < p.dice.length && !done; j++) {
+              if (p.dice[j] !== D.OMNI && p.dice[j] !== act) { p.dice[j] = D.OMNI; done = true; }
+            }
+            if (!done) for (j = 0; j < p.dice.length && !done; j++) if (p.dice[j] !== D.OMNI) { p.dice[j] = D.OMNI; done = true; }
+          }
+          break;
+        case 'extraReroll': if (when === 'start') p.rerolls++; break;
+        case 'recycle':
+          if (when === 'start' && p.hand.length) { p.discard.push(p.hand.shift()); draw(S, p, 1); }
+          break;
+        case 'drawLow': if (when === 'draw' && p.hand.length <= 3) draw(S, p, 1); break;
+        case 'drawEnd': if (when === 'end') draw(S, p, 1); break;
+      }
+    }
+  }
+
+  /* ============================ 行动 ============================ */
+  // 展示与结算共用当前目标、增伤及元素反应。仅结算时消耗增益。
+  function forecast(S, p, a) {
+    var o = S.sides[1 - p.idx], me = p.chars[p.active], tg = o.chars[o.active];
+    var sk = me.skills[a.t === 'atk' ? 0 : (a.t === 'skill' ? 1 : 2)];
+    var el = sk.el, dmg = sk.dmg + p.mods.atkBonus;
+    if (a.t === 'atk' && me.equip && me.equip.fx === 'atkAttach') el = me.el;
+    if (a.t === 'atk' && hasSup(p, 'atkUp')) dmg++;
+    if (a.t === 'skill' && hasSup(p, 'skillPing')) dmg++;
+    if (a.t === 'burst' && me.equip && me.equip.fx === 'burstUp') dmg += 2;
+    var shatter=tg.frozen&&(el==='pyro'||el===D.PHYS);
+    var quicken=p.quicken&&(el==='electro'||el==='dendro');
+    var seed=p.seed&&(el==='pyro'||el==='electro');
+    if(shatter)dmg+=2;
+    if(seed)dmg+=2;
+    if(quicken)dmg++;
+    var rx = D.reactionOf(tg.aura, el);
+    if (rx) dmg += rx.dmg + (hasSup(p, 'reactUp') ? 1 : 0);
+    var net = Math.max(0, damageAfterArmor(tg, dmg) - tg.shield);
+    return { shatter:shatter,seed:seed,quicken:quicken,sk: sk, aura: tg.aura, el: el, dmg: dmg, rx: rx, net: net, loss: Math.min(tg.hp, net) };
+  }
+  function secondaryHit(S,side,i,n,label,el,piercing){
+    var loss=dealDmg(S,side,i,n,piercing);
+    pushFx(S,{kind:'attack',toSide:side.idx,toIdx:i,el:el,dmg:loss,reaction:label});
+  }
+  function triggerTalent(S,p,me){
+    if(!me.talent||me.usedRound===S.round)return;
+    me.usedRound=S.round;
+    var o=S.sides[1-p.idx];
+    switch(me.talent){
+      case 'draw':draw(S,p,1);break;
+      case 'heal':heal(S,p,1);break;
       case 'guard':me.shield++;break;
       case 'charge':me.energy=Math.min(B.ENERGY_MAX,me.energy+1);break;
       case 'rotate':p.mods.freeSwitch++;break;
@@ -709,6 +818,7 @@
       p.chars.forEach(function(c){c.frozen=0;});
       p.dice=[];p.locks=[];
     }
+    if(S.trial){S.over=true;S.winner=-1;return;}
     startRound(S);
   }
 
@@ -1041,7 +1151,7 @@
   }
   /** P2-17：关层 / 回菜单前把整局写回存档。内存里没有对局时别碰存档里的快照（换个阵容不等于放弃上一局）。 */
   function saveGame() {
-    if(S&&S.practice)return;
+    if(S&&(S.practice||S.trial))return;
     if (!S) { persist(); return; }
     persist(S.over ? null : snapNow());
   }
@@ -1139,6 +1249,9 @@
     if(ch.frozen)badges+='<i>冻</i>';
     if(ch.burn)badges+='<i>燃'+ch.burn+'</i>';
     if(ch.equip)badges+='<i>装</i>';
+    if(S&&S.trial&&!mine&&act&&!ch.dead){
+      if(ch.energy>=B.ENERGY_MAX&&canPay(p,costOf(S,p,{type:'act',t:'burst'})))badges+='<i class="dl-threat">下步打4</i>';
+    }
     for(var j=0;j<B.ENERGY_MAX;j++)energy+='<i class="'+(j<ch.energy?'f':'')+'"></i>';
     var target=!mine&&sub&&sub.kind==='target';
     return '<button class="dl-ch'+(act?' on':'')+(ch.dead?' dead':'')+'" style="--el:'+el+'" data-side="'+p.idx+'" data-i="'+i+'" '+
@@ -1249,6 +1362,7 @@
   }
   function resultHtml(){
     var win=S.winner===0,draw=S.winner<0;
+    if(S.trial)return trialResultHtml();
     if(S.practice)return '<div class="dl-result"><b>练习完成</b>'+headshots(S.sides[0].chars)+
       '<span>蒸发 · 蓄能 · 爆发</span><span>正式对局和战绩已保留</span>'+
       '<span class="dl-result-btns"><button class="dl-btn" data-dl="practice">再练一次</button>'+
@@ -1288,13 +1402,13 @@
     w.DuelBoard.roll(layer);
   }
   function practiceMove(){
-    if(S.phase==='reroll')return ['[data-dl=keep]','确认骰子',S.round===1?'已备好两颗火骰和一颗万能骰，直接确认':'能量保留到新回合，确认骰子后强化爆发'];
+    if(S.phase==='reroll')return ['[data-dl=keep]','确认骰子',S.round===1?'第一关 · 红色火骰支付战技，万能骰可以补足缺口':'能量保留到新回合，确认骰子后强化爆发'];
     if(!myTurn())return [null,'观察对手行动',S.sides[0].ended?'双方结束后结算星灵':'战技会交出行动权'];
     var p=S.sides[0],me=p.chars[0];
     if(S.round===1){
       if(!me.equip)return ['[data-k=mcp-memory]','打出「能量记忆」','装备后出招多攒 1 能量'];
-      if(!me.energy)return ['[data-t=skill]','轻点「炽羽」','火遇水蒸发，伤害 +2'];
-      return ['[data-dl=end]','已蓄满 3 点能量','结束回合抢先手'];
+      if(!me.energy)return ['[data-t=skill]','轻点「炽羽」','消耗 '+costOf(S,p,{type:'act',t:'skill'}).total+' 颗骰子，蒸发伤害 +2'];
+      return ['[data-dl=end]','命中！已蓄满 3 点能量','结束回合抢先手'];
     }
     if(!p.mods.atkBonus)return ['[data-k=sk-codeinterp]','打出「强力编译」','下一次攻击伤害 +2'];
     return ['[data-t=burst]','释放「白焰龙息」','消耗 3 能量，造成 6 伤害'];
@@ -1314,6 +1428,43 @@
   }
   function practiceAI(){
     return S.sides[1].spent?{type:'end'}:{type:'act',t:'skill'};
+  }
+  // A local, replayable one-round trial with no official saves, rewards or records.
+  function trial(){
+    function byId(id){return D.CAST.find(function(m){return m.portrait===id;});}
+    S=newGame({team0:[byId('llama'),byId('gpt'),byId('claude')],team1:[byId('grok'),byId('deepseek'),byId('kimi')],
+      seed:108,first:0,deck0:preset(0),deck1:preset(0),name1:'试玩对手',mode1:'rush'});
+    var me=S.sides[0],op=S.sides[1];
+    S.trial=true;S.phase='action';S.turn=0;S.aiRolled=true;marks={};sub=null;
+    me.chars[0].hp=4;me.chars[1].hp=7;me.chars[1].energy=2;me.chars[2].dead=true;me.chars[2].hp=0;
+    me.dice=['geo','geo','pyro','hydro','electro','omni'];me.hand=['sk-shell','sk-shell'];
+    op.chars[0].hp=5;op.chars[0].energy=3;op.dice=['electro','electro','electro','omni','omni'];op.hand=[];
+    S.log=['Grok 已蓄满能量，下步爆发打 4 伤。'];
+    render();w.DuelBoard.roll(layer);
+  }
+  function trialGuide(){
+    var box=layer.querySelector('.dl-guide span'),p=S.sides[0],grok=S.sides[1].chars[0];
+    if(!box)return;
+    box.className='dl-advice';box.setAttribute('role','status');
+    var h=pendingOf(S,0)?'前排倒下，点亮起的替补接战':grok.energy===B.ENERGY_MAX?'Grok 下步打 4 伤：两张终端冲击抢攻，或用战技上盾':'点「结束回合」查看取舍';
+    box.textContent=h;
+  }
+  function trialAI(){
+    var op=S.sides[1],ch=op.chars[op.active];
+    if(ch.energy>=B.ENERGY_MAX&&canPay(op,costOf(S,op,{type:'act',t:'burst'})))return {type:'act',t:'burst'};
+    return {type:'end'};
+  }
+  function trialResultHtml(){
+    var p=S.sides[0],grok=S.sides[1].chars[0],llama=p.chars[0];
+    var rush=grok.hp===1&&llama.dead,shield=grok.hp===3&&!llama.dead&&llama.hp===1;
+    var title=rush?'抢攻换血':shield?'护盾稳守':'试玩结算';
+    var line=rush?'抢攻压掉 Grok 4 血（仅剩 1 血） · Llama 倒下，GPT 免费接战'
+      :shield?'Llama 靠 1 点护盾吸收伤害，剩余 1 血存活 · 对手仍留 3 血'
+      :'Grok 剩余 '+grok.hp+' 血 · Llama 剩余 '+llama.hp+' 血';
+    return '<div class="dl-result"><b>'+title+'</b>'+headshots(p.chars)+
+      '<span>'+esc(line)+'</span><span>试玩不计战绩，正式对局与存档保持不变</span>'+
+      '<span class="dl-result-btns"><button class="dl-btn dl-main" data-dl="trial">重试另一选项</button>'+
+      '<button class="dl-btn" data-dl="menu">返回游戏入口</button></span></div>';
   }
   function nextHint(){
     var p=S.sides[0],ch=p.chars[p.active],o=S.sides[1],target=o.chars[o.active];
@@ -1342,6 +1493,7 @@
   function guide(){
     if(!S||S.over||sub)return;
     if(S.practice){lesson();return;}
+    if(S.trial){trialGuide();return;}
     if(!coaching)return;
     function mark(sel){
       if(sel)layer.querySelectorAll(sel).forEach(function(n){n.classList.add('dl-recommend');});
@@ -1363,7 +1515,7 @@
   }
   function header(title,view,target){
     return '<div class="dl-top"><button class="dl-ib" aria-label="返回" data-dl="back">'+icon('back')+'</button><b class="dl-title">'+title+'</b>'+
-      (S&&!sub&&!S.over?(S.practice?'<b class="dl-drill">连招教学</b>':coachButton())+'<button class="dl-ib" data-dl="sound" aria-label="游戏音效">'+icon(w.DuelStage.audioSetting()?'sound':'mute')+'</button>':'')+
+      (S&&!sub&&!S.over?(S.practice?'<b class="dl-drill">连招教学</b>':S.trial?'<b class="dl-drill">一回合试玩</b><button class="dl-ib" data-dl="trial">重开</button>':coachButton())+'<button class="dl-ib" data-dl="sound" aria-label="游戏音效">'+icon(w.DuelStage.audioSetting()?'sound':'mute')+'</button>':'')+
       (view?'<button class="dl-ib" data-dl="view"></button>':'')+
       (target?'<button class="dl-ib" data-dl="subback">取消</button>':'<button class="dl-ib" data-dl="help">规则</button>')+'</div>';
   }
@@ -1457,7 +1609,8 @@
     fillTeam();
     var team=teamFromSel(),enemy=D.RIVALS[rival],on=w.DuelStage.audioSetting();
     return '<div class="dl-home"><div class="dl-top"><button class="dl-ib" data-dl="back" aria-label="返回">'+icon('back')+'</button>'+
-      '<button class="dl-ib dl-practice" data-dl="practice">'+icon('omni')+'连招教学</button>'+
+      '<button class="dl-ib dl-practice" data-dl="practice">'+icon('omni')+'第一关 · 连招</button>'+
+      '<button class="dl-ib dl-practice dl-trial-entry" data-dl="trial">'+icon('shield')+'一回合试玩</button>'+
       '<button class="dl-ib" data-dl="sound" aria-label="'+(on?'关闭':'开启')+'游戏音效">'+icon(on?'sound':'mute')+'</button>'+
       '<button class="dl-ib" data-dl="rewards">'+icon('trophy')+'奖励</button><button class="dl-ib" data-dl="help">规则</button></div>'+
       '<div class="dl-menu"><div class="dl-banner"><h1>模型对决</h1><p>'+stat.win+' 胜　'+stat.lose+' 负　'+stat.draw+' 平</p></div>'+
@@ -1473,9 +1626,10 @@
         '<small>'+deck.length+' 张</small>'+icon('next')+'</button>'+
       '<button class="dl-deck-link" data-dl="rivals"><i>'+icon('burst')+'</i><span>对手<b>'+enemy.name+'</b></span>'+
         headshots(enemy.team.map(function(i){return D.CAST[i];}))+icon('next')+'</button></div>'+
-      '<div class="dl-menu-btns">'+(saved?'<button class="dl-btn" data-dl="start">另开新局</button>':'')+
-      '<button class="dl-btn dl-main" data-dl="'+(saved?'resume':'start')+'">'+(saved?(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合'):'开始对战')+icon('next')+'</button></div>'+
-      (saved?'<p class="dl-stat">另开新局会替换当前对局</p>':'')+'</div></div>';
+      '<div class="dl-menu-btns"><button class="dl-btn dl-main" data-dl="'+(saved?'resume':'start')+'">'+
+      (saved?(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合'):'开始对战')+'</button>'+
+      '<button class="dl-btn" data-dl="friends" aria-haspopup="dialog">和好友对战</button></div>'+
+      (saved?'<p class="dl-stat"><button data-dl="start">另开新局</button>会替换当前对局</p>':'')+'</div></div>';
   }
   function rivalsHtml(){
     return header('选择对手')+'<div class="dl-rivals">'+D.RIVALS.map(function(r,i){
@@ -1561,10 +1715,11 @@
     if (hand) hand.scrollLeft = scroll;
     lastPhase = phaseOf();
     w.DuelStage.arrival(layer,lastPhase,prevPhase,S);
-    if(sub&&S&&S.practice&&sub.kind==='card'){
+    if(sub&&S&&(S.practice||S.trial)&&sub.kind==='card'){
       layer.querySelectorAll('[data-dl=tune]').forEach(function(btn){btn.disabled=true;});
-      layer.querySelector('.dl-sheet h3').textContent='教学中请点「打出」，使用手牌后仍可出招。';
-      layer.querySelector('.dl-sheet .dl-dice').remove();
+      layer.querySelector('.dl-sheet h3').textContent=S.trial?'试玩中请点「打出」，使用手牌后仍可继续行动。':'教学中请点「打出」，使用手牌后仍可出招。';
+      var tuneBox=layer.querySelector('.dl-sheet .dl-dice, .dl-sheet h3 + p');
+      if(tuneBox)tuneBox.remove();
     }
     if(!S||sub)return;
     guide();
@@ -1575,7 +1730,7 @@
       // 一次展示一步，关闭页面或查看战报即暂停。读档时从同一个随机数位置继续。
       aiTimer=w.setTimeout(function(){
         if(!opened||sub||!S||S.turn!==1)return;
-        afterStep(step(S,null,S.practice?practiceAI():aiAction(S,S.sides[1])));
+        afterStep(step(S,null,S.practice?practiceAI():S.trial?trialAI():aiAction(S,S.sides[1])));
       },w.matchMedia('(prefers-reduced-motion: reduce)').matches?85:Math.max(910,duration+80));
     }
   }
@@ -1595,7 +1750,7 @@
     render();
   }
   function settle(){
-    if (S && S.over && !S.practice && !S.tallied) {
+    if (S && S.over && !S.practice && !S.trial && !S.tallied) {
       S.tallied = true;
       if (S.winner === 0) stat.win++; else if (S.winner === 1) stat.lose++; else stat.draw++;
       stat.reactions += S.reactions || 0;
@@ -1623,6 +1778,7 @@
     var t = e.target && e.target.closest ? e.target.closest('[data-dl]') : null;
     if (!t || t.disabled) return;
     var k = t.getAttribute('data-dl');
+    if(k==='friends')return w.GameRoomPilotView.open('duel');
     if(k==='skip'){w.DuelSound.close();render();return;}
     if(k==='coach'){
       coaching=!coaching;
@@ -1632,6 +1788,7 @@
     if(k==='sound'){w.DuelStage.audioSetting(true);w.DuelStage.sound(k);render();return;}
     if(!/^(act|play|end|switch|tune)$/.test(k))w.DuelStage.sound(k);
     if(k==='practice'){practice();return;}
+    if(k==='trial'){trial();return;}
     if (k === 'view') { w.DuelBoard.toggle(layer); return; }
     if (k === 'rewards') { w.RewardCenter.openGame('duel'); return; }
     if (S && S.over && k !== 'again' && k !== 'menu' && k !== 'back') return;
@@ -1760,6 +1917,7 @@
 
   function handleBack() {
     if (!opened) return false;
+    if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
     if (sub) { sub = null; render(); return true; }
     if (S) { saveGame(); S = null; marks = {}; render(); return true; }   // P2-17：回菜单也不丢这一局
     close();

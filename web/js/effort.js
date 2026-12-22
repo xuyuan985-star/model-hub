@@ -21,9 +21,13 @@
     function selected(list,k){
       return list.includes(prefs[k])?prefs[k]:'high';
     }
+    function enabled(model){
+      var flags=(cfg.capabilities||{})[key(model)];
+      return !flags || flags.thinking!==false;
+    }
     function apply(payload){
       var list=choices(baseUrl(),payload.model);
-      if(!list||cfg.localId)return;
+      if(!list||cfg.localId||!enabled(payload.model))return;
       payload.reasoning_effort=selected(list,key(payload.model));
     }
     var track,thumb,fill,drag=null,frame=0,fraction=0,lastIndex=-1;
@@ -111,7 +115,7 @@
     }
     function sync(show,busy,label){
       if(!root)return false;
-      var list=show&&!cfg.localId&&choices(baseUrl(),cfg.model);
+      var list=show&&!cfg.localId&&enabled(cfg.model)&&choices(baseUrl(),cfg.model);
       root.hidden=!list;
       slider.disabled=!!busy||!list;
       if(!list){if(drag)restore();levels=null;return false;}
@@ -132,5 +136,5 @@
     }
     return {mount:mount,unmount:unmount,sync:sync,apply:apply};
   }
-  w.WorkEffort={create:create};
+  w.WorkEffort={create:create,supports:function(url,model){return !!choices(url,model);}};
 })(window);

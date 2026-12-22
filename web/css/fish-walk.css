@@ -16,7 +16,7 @@
 .fw-crossing .fy-interiors{pointer-events:none}
 .fw-camera,.fw-glass{pointer-events:none}
 .fw-world{position:absolute;top:50%;left:50%;width:0;height:0;transform:translateZ(var(--f));transform-style:preserve-3d;will-change:transform}
-.fw-world>div{position:absolute;transform-origin:0 0;box-sizing:border-box}
+.fw-world>div,.fw-wing>div{position:absolute;transform-origin:0 0;box-sizing:border-box}
 .fw-world canvas[data-tex]{display:block;width:100%;height:100%;pointer-events:none}
 .fw-world>.fw-door{transform-style:preserve-3d}
 .fw-floor{background:#63371c}
@@ -76,3 +76,17 @@
   @keyframes fw-threshold{from{transform:scale(1)}to{transform:scale(6.4);visibility:hidden}}
   @keyframes fw-name{from{opacity:0}to{opacity:1}}
 }
+
+.fw-wing .fw-door{transform-style:preserve-3d}
+.fw-door section:before{content:"";position:absolute;top:37%;left:48%;width:7px;height:7px;border:2px solid #ae9062;border-radius:50%;background:radial-gradient(circle at 32% 26%,#cce4df,#172721 28%,#080805 70%);box-shadow:0 2px 3px #180b06;z-index:2}
+.fw-walk{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);display:flex;align-items:center;white-space:nowrap;background:#170f0bea;border:1px solid #a48656;border-radius:6px;color:#ead2a8;font-size:12px}
+#fishGame .fw-walk button{padding:10px 14px;min-height:44px;background:transparent;color:inherit;border:0;font-size:14px}
+.fw-walk button:disabled{opacity:.38}
+.fy-passage .fw-walk{display:none}
+@media(prefers-reduced-motion:no-preference){.fw-scene:not(.fy-passage) .fw-world{transition:transform .48s ease-in-out}}
+
+#fishGame .fw-walk [aria-pressed=true]{color:#ffcc7a;background:#543216}
+.fw-scope{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:#080706}
+.fw-scope>[inert]{position:absolute;inset:0;pointer-events:none;clip-path:circle(42vmin at 50% 50%);filter:sepia(.27) brightness(.83)}
+.fw-scope:after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,#15120d00 25vmin,#0b0907c4 41vmin,#c79451 42vmin,#281908 43vmin,#080706 46vmin)}
+#fishGame .fw-scope>button{position:absolute;bottom:3%;z-index:1;background:#201708ed;border:1px solid #b49860;color:#ffdfae;border-radius:4px;padding:11px 18px}

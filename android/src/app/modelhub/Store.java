@@ -182,10 +182,11 @@ public class Store implements CardRestore.Files {
      * 没有用 setUserAuthenticationRequired(true)：联网注入密钥跑在后台线程池里，
      * 逐次要求生物识别 / 锁屏口令会让所有带密钥的请求直接失败。
      */
-    private SecretKey key(String alias) throws Exception {
+    private SecretKey key(String alias, boolean create) throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);
         if (ks.containsAlias(alias)) return (SecretKey) ks.getKey(alias, null);
+        if (!create) throw new java.security.KeyStoreException("Existing key unavailable");
         KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         KeyGenParameterSpec.Builder b = new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -200,18 +201,47 @@ public class Store implements CardRestore.Files {
 
     /** 旧格式兼容入口（老代码路径只用它）。 */
     private SecretKey key() throws Exception {
-        return key(KEY_ALIAS);
+        return key(KEY_ALIAS, true);
     }
 
     public boolean setSecret(String id, String value) {
         return encryptPreference("s_" + id, value);
     }
 
+    // Verify the same unlock-bound cipher needed for persistence, without writing a preference.
+    // A weak biometric on some Android 12–14 devices does not reauthorize this key.
+    synchronized boolean canSaveAccountSession() {
+        try {
+            accountSessionCipher();
+            return true;
+        } catch (Exception unavailable) {
+            return false;
+        }
+    }
+
+    private Cipher accountSessionCipher() throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key(KEY_ALIAS_V2, true));
+        return c;
+    }
+
     // Separate namespace from all WebView service keys and HTTP template substitutions.
     synchronized boolean saveAccountSession(String value) {
         // Retire the old per-login switch without touching the encrypted session.
         if (prefs.contains("account_online_v1")) prefs.edit().remove("account_online_v1").apply();
-        return encryptPreference("account_session_v1", value);
+        if (value == null || value.isEmpty()) {
+            return prefs.edit().remove("account_session_v1").commit();
+        }
+        try {
+            Cipher c = accountSessionCipher();
+            byte[] encrypted = c.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            String stored = V2_TAG + ":" + Base64.encodeToString(c.getIV(), Base64.NO_WRAP)
+                    + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP);
+            return prefs.edit().putString("account_session_v1", stored).commit();
+        } catch (Exception unavailable) {
+            // Do not downgrade the account key or overwrite an existing session.
+            return false;
+        }
     }
 
     synchronized String loadAccountSession() {
@@ -229,11 +259,11 @@ public class Store implements CardRestore.Files {
             String alias = KEY_ALIAS_V2;
             SecretKey k;
             try {
-                k = key(KEY_ALIAS_V2);
+                k = key(KEY_ALIAS_V2, true);
             } catch (Exception e) {
                 warn("Store setSecret: " + e);
                 alias = KEY_ALIAS;
-                k = key(KEY_ALIAS);
+                k = key(KEY_ALIAS, true);
             }
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.ENCRYPT_MODE, k);
@@ -272,7 +302,7 @@ public class Store implements CardRestore.Files {
                 return null;
             }
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key(alias), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+            c.init(Cipher.DECRYPT_MODE, key(alias, false), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
             return new String(c.doFinal(Base64.decode(ct, Base64.NO_WRAP)), StandardCharsets.UTF_8);
         } catch (Exception e) {
             warn("Store getSecret: " + e);

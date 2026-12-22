@@ -1,14 +1,8 @@
-/* tycoon-play.js — 星樱幽巷 · 夜巡奇谭（12层多回合攻防 · 16条全家族羁绊 · 分类选人 · 5大动态天气 · 5提灯平衡经济）
- * 严格 ES2019，Chrome 91+ / file:// 可用；不用 ?. / ?? / .replaceAll( / .at(；不用 console.*。
- * 加载顺序：必须排在 tycoon.js 之后 —— 加载时同步包一层 w.Tycoon.open/close 与 w.__onBack。
- * 存档：走 tycoon.js 现有的 'tycoon.json'（S.play.dive 懒建，绝不改 freshState）。
- * 数值：全部集中在下面这一处 CFG；奖励只写 gold / vouchers / intelCards / relicBoxes / lanternTickets，绝不写 diamonds。
- */
+/* 夜巡奇谭。由商业街管理入口、返回和存档，夜巡只更新同一份 v3 存档的 play 字段和经营奖励。 */
 (function (w) {
   'use strict';
 
   var doc = w.document;
-  var STORE = 'tycoon.json';
   var PLAY_VER = 1;
 
   // ==================== 参数表（5 提灯上限 + 全局 900 天经济对齐） ====================
@@ -37,13 +31,13 @@
     comboRewardStep: 0.12, comboCap: 5,
     shopCost: 5, shopHealMul: 0.30,
     defeatKeep: 0.35, earlyQuitKeep: 0.20, midQuitKeep: 0.70,
-    // —— 经济（配合 5 提灯容量同步收口单局倍数，杜绝膨胀；绝不产 diamonds）——
+    // —— 经济（对齐全新全局收益节奏，绝不产 diamonds）——
     yardstickMult: 1.0,
-    goldSecPerRenown: 7.5, voucherPerRenown: 65, voucherMaxPerRun: 2,
-    bossClearGoldSec: 95,
+    goldSecPerRenown: 10.0, voucherPerRenown: 58, voucherMaxPerRun: 3,
+    bossClearGoldSec: 150,
     // —— 局外成长（配合 5 提灯平滑拉长成长曲线）——
     badgeBaseFloor4: 2, badgePerClear: 8,
-    perkCosts: [5, 11, 20, 32, 48], perkGain: { hp: 16, power: 3, def: 2, luck: 2, gold: 2.5, street: 2.5 },
+    perkCosts: [5, 11, 20, 32, 48], perkGain: { hp: 16, power: 3, def: 2, luck: 2, gold: 4.0, street: 3.5 },
     bossRelicBox: 1, intelOnFloor9: 1,
     // —— 双难度参数表（经 2700 局蒙特卡洛战斗仿真标定：普通=标准夜巡，困难=深渊绯月）——
     // 困难模式设计底线：满徽章台无脑狂点攻击胜率 0%；满徽章台 + 合理克制与配队胜率 77%~99%（必可通关，绝不卡死）！
@@ -51,17 +45,17 @@
       normal: {
         id: 'normal', label: '🌙 普通模式', sub: '标准夜巡',
         hpMul: 1.00, atkMul: 1.00, defMul: 1.00,
-        renownMul: 1.00, badgeMul: 1.00, voucherMax: 2,
-        bossBoxes: 1, bossIntel: 1, bossLanternTk: 1, bossClearGoldSec: 95,
+        renownMul: 1.00, badgeMul: 1.00, voucherMax: 3,
+        bossBoxes: 2, bossIntel: 1, bossLanternTk: 1, bossClearGoldSec: 150,
         floorHeal: 0.15
       },
       hard: {
         id: 'hard', label: '🔥 困难模式', sub: '深渊绯月',
         hpMul: 2.15, atkMul: 2.15, defMul: 1.55,
-        renownMul: 1.45, badgeMul: 1.85, voucherMax: 3,
-        bossBoxes: 2, bossIntel: 2, bossLanternTk: 2, bossClearGoldSec: 150,
+        renownMul: 1.45, badgeMul: 1.85, voucherMax: 4,
+        bossBoxes: 3, bossIntel: 2, bossLanternTk: 2, bossClearGoldSec: 260,
         floorHeal: 0.12,
-        firstClearBadge: 30, firstClearBoxes: 2
+        firstClearBadge: 30, firstClearBoxes: 3
       }
     },
     // —— 三选一强化池 ——
@@ -104,7 +98,7 @@
   };
 
   var PERKS = [
-    { k: 'street', icon: '🏮', name: '幽巷商道威望（主街永久）', desc: '整个商业街常驻营收 +' + CFG.perkGain.street + '% / 级（满级永久 +12.5%）' },
+    { k: 'street', icon: '🏮', name: '幽巷商道威望（主街永久）', desc: '整个商业街常驻营收 +' + CFG.perkGain.street + '% / 级（满级永久 +17.5%）' },
     { k: 'hp', icon: '❤️', name: '生命强化', desc: '开局生命上限 +' + CFG.perkGain.hp + ' / 级' },
     { k: 'power', icon: '⚔️', name: '攻击强化', desc: '开局攻击 +' + CFG.perkGain.power + ' / 级' },
     { k: 'def', icon: '🛡️', name: '防御强化', desc: '开局防御 +' + CFG.perkGain.def + ' / 级' },
@@ -114,7 +108,7 @@
 
   // 徽章常驻补给兑换表
   var BADGE_EXCHANGE = [
-    { id: 'gold',          icon: '🪙', name: '商铺补给金', cost: 8,  goldSec: 60, desc: '兑换一笔商铺金币补给' },
+    { id: 'gold',          icon: '🪙', name: '商铺补给金', cost: 8,  goldSec: 120, desc: '兑换一笔商铺金币补给（120秒全街产金）' },
     { id: 'voucher',       icon: '🎟️', name: '刮刮乐礼券 ×1',  cost: 12, desc: '去彩票屋刮卡赢取 💎 星钻与金币' },
     { id: 'intel',         icon: '🕵️', name: '创投情报卡 ×1',  cost: 14, desc: '去创投所尽调止盈赚取 💎 星钻' },
     { id: 'box',           icon: '🏺', name: '镇店奇物盲盒 ×1', cost: 26, desc: '开箱升星镇店奇物，永久增幅商业街' },
@@ -566,21 +560,33 @@
       envId: envId, envLeft: envLeft, diff: diff
     };
   }
+  var normalizedDive = null;
+  function compatible(s) {
+    if (!s || s.ver !== 3) return false;
+    if (s.play == null) return true;
+    var p = s.play, d = p.dive;
+    if (p.ver !== PLAY_VER || !d || typeof d !== 'object' || Array.isArray(d)) return false;
+    if (d.lanternCapVer > 2) return false;
+    // 仅载入时检查存档。活跃回合允许生命临时降为 0，再由 settleRun 完成失败结算。
+    if (d === normalizedDive) return true;
+    var r = d.run;
+    return r == null || (typeof r === 'object' && !Array.isArray(r) && Array.isArray(r.nodes) &&
+      r.floor >= 1 && r.floor <= CFG.floors && r.hp > 0);
+  }
   function ensurePlay() {
     var s = S0();
-    if (!s) return null;
-    var p = s.play;
-    if (!p || typeof p !== 'object' || p.ver !== PLAY_VER || !p.dive || typeof p.dive !== 'object') {
-      p = { ver: PLAY_VER, dive: freshDive() };
-      s.play = p;
-    }
-    p.dive = normDive(p.dive);
-    return p.dive;
+    if (!compatible(s)) return null;
+    if (!s.play) s.play = { ver: PLAY_VER, dive: freshDive() };
+    // 对读入的副本只规范化一次，避免回合中途把活跃的 run 换成另一个对象。
+    var d = s.play.dive;
+    if (d !== normalizedDive) normalizedDive = normDive(d);
+    else syncLanterns(d);
+    return d;
   }
   function savePlay() {
-    var s = S0();
-    if (!s) return false;
-    try { return !!(w.Core && w.Core.store && w.Core.store.set(STORE, s)); } catch (e) { return false; }
+    var saved = w.Tycoon.persist();
+    if (!saved && opened) note('夜巡尚未保存。请检查设备剩余空间，返回时将重试。', 0);
+    return saved;
   }
 
   // ==================== 标尺（已购商铺的无加成稳态秒产） ====================
@@ -607,61 +613,13 @@
   // ==================== 同伴卡读取 ====================
   var cardCache = null, cardMap = null;
   function invalidateCards() { cardCache = null; cardMap = null; }
-  function buildCardMap() {
-    var G = w.Game || {}, TS = ts(), s = S0();
-    var out = [], k;
-    var col = {}, dupes = {}, cat = {}, list = [];
-    try { if (G.collectedMap) col = G.collectedMap() || {}; } catch (e) { col = {}; }
-    try { if (G.dupeMap) dupes = G.dupeMap() || {}; } catch (e2) { dupes = {}; }
-    try {
-      if (G.catalog) {
-        var c = G.catalog();
-        list = (c && c.list) || [];
-        for (var i = 0; i < list.length; i++) cat[list[i].key] = list[i];
-      }
-    } catch (e3) { list = []; cat = {}; }
-    var stars = (s && s.cardStars) || {};
-    var rarRank = { UR: 4, SSR: 3, SR: 2, R: 1 };
-    for (k in col) {
-      var m = cat[k];
-      if (!m) m = { key: k, name: k, creator: col[k] || 'OpenAI', rarity: 'R', score: 30, axes: [40, 50, 50, 50, 40, 50] };
-      var wf = null;
-      if (TS && TS.resolveCardWaifu) { try { wf = TS.resolveCardWaifu(m); } catch (e4) { wf = null; } }
-      var dup = Math.floor(num(dupes[k], 0));
-      var trained = Math.max(1, Math.floor(num(stars[k], 1)));
-      var eff = Math.min(5, trained + Math.min(2, Math.floor(dup / 2)));
-      out.push({
-        key: k, name: m.name || k, creator: m.creator || 'OpenAI', rarity: m.rarity || 'R',
-        score: num(m.score, 30), waifu: wf, stars: eff
-      });
-    }
-    out.sort(function (a, b) {
-      return (rarRank[b.rarity] - rarRank[a.rarity]) || (b.stars - a.stars) || (b.score - a.score);
-    });
-    return out;
-  }
   function ownedCards() {
-    if (cardCache) return cardCache;
-    var arr = null;
-    var T = w.Tycoon;
-    if (T && T.getOwnedCards) {
-      try { var a = T.getOwnedCards(); if (a && typeof a.length === 'number') arr = a; } catch (e) { arr = null; }
+    if (!cardCache) {
+      cardCache = w.Tycoon.getOwnedCards();
+      cardMap = Object.create(null);
+      cardCache.forEach(function (c) { cardMap[c.key] = c; });
     }
-    if (!arr) arr = buildCardMap();
-    var out = [];
-    for (var i = 0; i < arr.length; i++) {
-      var c = arr[i];
-      if (!c || !c.key) continue;
-      out.push({
-        key: String(c.key), name: String(c.name || c.key), creator: String(c.creator || ''),
-        rarity: String(c.rarity || 'R'), score: num(c.score, 30),
-        stars: Math.max(1, Math.min(5, Math.floor(num(c.stars, 1)))),
-        waifu: c.waifu || null
-      });
-    }
-    cardCache = out; cardMap = {};
-    for (var j = 0; j < out.length; j++) cardMap[out[j].key] = out[j];
-    return out;
+    return cardCache;
   }
   function getCard(key) {
     if (!cardMap) ownedCards();
@@ -672,7 +630,7 @@
     if (wf && wf.pxFile) {
       var TS = ts();
       var url = (TS && TS.pxUrl) ? TS.pxUrl(wf.pxFile) : ('assets/px/' + wf.pxFile + '.png');
-      return '<img class="p2-ava" alt="" src="' + esc(url) + '" onerror="this.style.display=\'none\'">';
+      return '<img class="p2-ava" alt="" src="' + esc(url) + '">';
     }
     return '<span class="p2-ava p2-ava-ph">' + esc((c && c.name) ? c.name.charAt(0) : '？') + '</span>';
   }
@@ -849,7 +807,8 @@
 
   // ==================== 环境切换提醒横幅 ====================
   function triggerEnvBanner(env, titlePrefix) {
-    if (!opened || !layer || !env) return;
+    var run = S0().play.dive.run;
+    if (!opened || !layer || !env || titleMode || !run || seg !== 'dive' || run.envId !== env.id || reducedMotion()) return;
     var old = doc.getElementById('p2EnvBanner');
     if (old && old.parentNode) old.parentNode.removeChild(old);
     var el = doc.createElement('div');
@@ -864,7 +823,7 @@
   // ==================== 局生命周期 ====================
   function startRun(party, seed, diffOverride) {
     var d = ensurePlay();
-    if (!d) return null;
+    if (!d || d.run) return null;
     syncLanterns(d);
     var runDiff = (diffOverride === 'hard' || (!diffOverride && d.diff === 'hard')) ? 'hard' : 'normal';
     if (runDiff === 'hard' && !isHardUnlocked(d)) {
@@ -916,7 +875,7 @@
     lastResult = null; titleMode = false; pickerSlot = null; bondCodexMode = false; seg = 'dive';
     if (opened) {
       render();
-      triggerEnvBanner(env1, runDiff === 'hard' ? '🔥 深渊绯月启程天象' : '🌙 夜巡启程天象');
+      // 首层天象已在路线栏展示，避免弹层遮住状态。
     }
     return run;
   }
@@ -1623,18 +1582,12 @@
   // ==================== 入口按钮（仅在第五街道「星海灯会」显示） ====================
   function updateDot() {
     var dot = doc.getElementById('p2Dot');
-    var subEl = doc.getElementById('p2EntrySub');
-    var rail = doc.getElementById('p2Rail');
-    var s = null, d = null;
-    try { s = S0(); d = (s && s.play && s.play.dive) || null; } catch (e) { d = null; }
-    if (rail && s) {
-      rail.hidden = (s.currentDistrict !== 'lantern');
-    }
-    if (d) syncLanterns(d);
-    if (subEl) {
-      if (d && d.run) subEl.textContent = '继续第 ' + d.run.floor + ' 层 ›';
-      else subEl.textContent = '🌙 ' + (d ? d.lanterns : CFG.lanternMax) + '/' + CFG.lanternMax + ' 提灯 · 进入 ›';
-    }
+    var btn = doc.getElementById('p2Entry'), s = S0();
+    if (!btn || !s || !compatible(s)) return;
+    var d = s.play && s.play.dive;
+    if (d && normalizedDive === d) syncLanterns(d);
+    btn.setAttribute('aria-label', d && d.run ? '夜巡奇谭，继续第 ' + d.run.floor + ' 层' :
+      '夜巡奇谭，提灯 ' + (d ? d.lanterns : CFG.lanternMax) + ' / ' + CFG.lanternMax);
     if (!dot) return;
     var show = false;
     if (d) {
@@ -1650,29 +1603,8 @@
     }
     dot.hidden = !show;
   }
-  function mountEntry() {
-    var tl = doc.getElementById('tycoonLayer');
-    if (!tl) return;
-    if (doc.getElementById('p2Rail')) { updateDot(); return; }
-    var rail = doc.createElement('div');
-    rail.id = 'p2Rail';
-    rail.className = 'p2-rail';
-    rail.innerHTML =
-      '<button type="button" id="p2Entry" class="p2-entry" data-p2="open" aria-label="星樱幽巷·夜巡奇谭">' +
-        '<i class="p2-entry-ic">🌃</i>' +
-        '<span class="p2-entry-tx"><b>夜巡奇谭</b><span id="p2EntrySub">🌙 5/5 提灯 · 进入 ›</span></span>' +
-        '<em id="p2Dot" class="p2-dot" hidden></em>' +
-      '</button>';
-    tl.appendChild(rail);
-    var btn = doc.getElementById('p2Entry');
-    if (btn) {
-      btn.addEventListener('click', function (e) {
-        if (e && e.preventDefault) e.preventDefault();
-        if (e && e.stopPropagation) e.stopPropagation();
-        openGame();
-      });
-    }
-    updateDot();
+  function reducedMotion() {
+    return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
   // ==================== 全屏层、状态与双段回合演出 ====================
@@ -1714,8 +1646,15 @@
 
   function playTurnVfx(res, run, cb) {
     var arena = doc.getElementById('p2Arena');
-    if (!arena || !res) { if (cb) cb(); return; }
+    if (reducedMotion() || !arena || !res) { if (cb) cb(); return; }
     clashLock = true;
+    var moves = doc.getElementById('p2ActBtns');
+    if (moves) {
+      var boost = doc.querySelector('#p2Foot [data-p2="oc"]');
+      if (boost) boost.disabled = true;
+      moves.setAttribute('aria-busy', 'true');
+      moves.querySelectorAll('button').forEach(function (button) { button.disabled = true; });
+    }
     clearVfxTimers();
     var spawned = [];
     function spawnFx(cls, html) {
@@ -1972,7 +1911,7 @@
       '<div class="p2-ambient" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
       '<header class="p2-top">' +
         '<button type="button" class="p2-back" data-p2="back" aria-label="返回">←</button>' +
-        '<div class="p2-top-t">🌃 星樱幽巷 · 夜巡奇谭</div>' +
+        '<div class="p2-top-t">夜巡奇谭</div>' +
         '<div class="p2-top-chips"><div class="p2-chip lantern">🌙 <b id="p2Lantern">5/5</b></div><div class="p2-chip">🎖 <b id="p2Badge">0</b></div></div>' +
       '</header>' +
       '<nav class="p2-segs" id="p2Segs">' +
@@ -1995,13 +1934,17 @@
     n.className = 'p2-toast t' + clampInt(tier, 0, 3);
     n.textContent = String(msg == null ? '' : msg);
     box.appendChild(n);
-    while (box.children.length > 3) box.removeChild(box.firstChild);
+    while (box.children.length > 1) box.removeChild(box.firstChild);
     w.setTimeout(function () { n.classList.add('out'); }, 2000);
     w.setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2350);
   }
 
+  var closeTimer = 0;
   function openGame(initDiff) {
+    if (opened || !w.Tycoon.isOpen() || !ensurePlay()) return false;
+    w.clearTimeout(closeTimer);
     ensureLayer();
+    layer.classList.remove('out');
     invalidateCards();
     partyInited = false; initParty();
     var d0 = ensurePlay();
@@ -2014,7 +1957,7 @@
     doc.body.classList.add('p2-open');
     seg = 'dive'; pickerSlot = null; bondCodexMode = false; titleMode = false; lastResult = null;
     render();
-    w.setTimeout(function () { if (layer) layer.classList.remove('out'); }, 20);
+    layer.querySelector('.p2-back').focus({ preventScroll: true });
     return true;
   }
   function closeGame() {
@@ -2027,10 +1970,18 @@
     doc.body.classList.remove('p2-open');
     var toasts = doc.getElementById('p2Toasts');
     if (toasts) toasts.innerHTML = '';
-    w.setTimeout(function () { if (layer && !opened) { layer.hidden = true; layer.classList.remove('out'); } }, 200);
+    var banner = doc.getElementById('p2EnvBanner');
+    if (banner) banner.remove();
+    var btn = doc.getElementById('p2Entry');
+    if (btn) btn.focus({ preventScroll: true });
+    w.Tycoon.resumeStreet();
+    closeTimer = w.setTimeout(function () {
+      if (layer && !opened) { layer.hidden = true; layer.classList.remove('out'); }
+    }, reducedMotion() ? 0 : 200);
   }
   function handleBack() {
     if (!opened) return false;
+    if (clashLock) { render(); return true; }
     if (pickerSlot != null) { pickerSlot = null; render(); return true; }
     if (bondCodexMode) { bondCodexMode = false; render(); return true; }
     if (seg === 'perks') { seg = 'dive'; render(); return true; }
@@ -2080,7 +2031,7 @@
   function viewMap(d, run) {
     var isBossFl = run.floor >= CFG.floors;
     var previewNode = run.nodes && run.nodes[0];
-    var html = '<div class="p2-map">' + viewHud(run) + viewArena(run, isBossFl ? previewNode : null, isBossFl ? '绯月狐仙降临' : '幽巷巡逻中', null);
+    var html = '<div class="p2-map">' + viewHud(run) + (isBossFl ? viewArena(run, previewNode, '绯月狐仙降临', null) : viewEnvBar(run));
     html += '<div class="ty-sec-title">🌙 第 ' + run.floor + ' / ' + CFG.floors + ' 层 · 选择前方幽巷路线</div>';
     html += '<div class="p2-nodes' + (run.nodes.length === 1 ? ' single' : '') + '">';
     for (var i = 0; i < run.nodes.length; i++) {
@@ -2170,6 +2121,7 @@
         '</b><span class="ty-muted">' + esc(isHardV ? (intent.hardHint || intent.name) : intent.hint) + '</span></div></div>' +
         armorStripHtml +
         (node.lastLog ? '<div class="p2-turn-log"><b>📜 战报：</b>' + esc(node.lastLog) + '</div>' : '') +
+        (ultVal >= 3 ? '<div class="ty-muted">合体必杀 · ' + esc(ultSub) + '</div>' : '') +
         '<div class="p2-ult-bar"><span>🌸 看板娘合体必杀能量 (' + ultVal + '/3)</span><span class="p2-ult-pips">' + ultPips + '</span></div>' +
       '</div>';
 
@@ -2179,41 +2131,41 @@
         for (var spi = 0; spi < 4; spi++) spPips += '<i class="' + (spi < spVal ? 'on' : '') + '"></i>';
         html += '<div class="p2-sp-bar' + (ocActive ? ' oc-on' : '') + '">' +
           '<div class="p2-sp-left"><b>💠 战术灵力 (' + spVal + '/4)</b><span class="p2-sp-pips">' + spPips + '</span></div>' +
-          '<button type="button" class="p2-oc-btn' + (ocActive ? ' on' : '') + '" data-p2="oc"' + (spVal < 1 ? ' disabled' : '') + '>' +
-            (ocActive ? '⚡ 超频已开启 (-1💠 · 取消)' : (spVal >= 1 ? '⚡ 开启灵力超频 (-1💠)' : '💠 灵力不足 (平招+1)')) +
+          '<button type="button" class="p2-oc-btn' + (ocActive ? ' on' : '') + '" data-p2="oc" aria-pressed="' + ocActive + '"' + (spVal < 1 ? ' disabled' : '') + '>' +
+            (ocActive ? '取消超频' : (spVal >= 1 ? '超频 · 灵力 −1' : '灵力不足')) +
           '</button>' +
         '</div>';
       }
 
       html += '<div class="p2-acts" id="p2ActBtns">';
-      if (ultVal >= 3) {
-        html += actButton('ult', 'p2-btn-ult', '🌸 释放看板娘合体必杀！', ultSub);
+      function move(id, label, detail, style) {
+        var counter = intent.counter === id;
+        return actButton(id, counter ? style : 'tonal', label, (counter ? '克制 · ' : '') + detail);
       }
       if (isHardV) {
         // 困难模式：全部统一战术按钮样式，彻底取消“亮灯喂饭提示”！改显示疲态提示与平招/超频效果
-        var fatR = !ocActive && node.lastMove === 'rush';
-        var fatG = !ocActive && node.lastMove === 'guard';
-        var fatF = !ocActive && node.lastMove === 'feint';
-        var bCls = ocActive ? 'p2-act-oc' : 'tonal';
-        html += actButton('rush', bCls + (fatR ? ' p2-fatigued' : ''),
-          (ocActive ? '⚡ 破阵突袭 · 超频' : '⚡ 破阵突袭') + (fatR ? ' ⚠️疲态' : ''),
-          ocActive ? '伤×1.50 · 削2妖甲 · 破聚变盾×1.85 · 必杀+2 (-1💠)' : (fatR ? '连用疲态(-55%威·0充能) · 换招或开超频 · +1💠' : '突袭破雾 · 连击+1 · 必杀+1 · 灵力+1💠'));
-        html += actButton('guard', bCls + (fatG ? ' p2-fatigued' : ''),
-          (ocActive ? '🛡️ 护阵反击 · 超频' : '🛡️ 护阵反击') + (fatG ? ' ⚠️疲态' : ''),
-          ocActive ? '双倍护盾 · 减伤90%(抗灾厄) · 回血12%+反伤壁垒 (-1💠)' : (fatG ? '连用疲态(护盾/减伤骤降) · 换招或开超频 · +1💠' : '举盾反击 · 抵御重击 · 必杀+1 · 灵力+1💠'));
-        html += actButton('feint', bCls + (fatF ? ' p2-fatigued' : ''),
-          (ocActive ? '🍀 灵巧打断 · 超频' : '🍀 灵巧打断') + (fatF ? ' ⚠️疲态' : ''),
-          ocActive ? '穿透妖甲必定眩晕 · 削2妖甲 · 必杀+2 (-1💠)' : (fatF ? '连用疲态(打断失效) · 换招或开超频 · +1💠' : '灵巧干扰 · 破妖甲/断咏唱 · 必杀+1 · 灵力+1💠'));
+        function hardMove(id, label, normal, boost, fatigue) {
+          var tired = !ocActive && node.lastMove === id;
+          var cls = ocActive ? 'p2-act-oc' : (tired ? 'tonal p2-fatigued' : 'tonal');
+          return actButton(id, cls, label, ocActive ? boost : (tired ? '疲态·' + fatigue : normal + '·灵力+1'));
+        }
+        html += hardMove('rush', '破阵突袭', '破雾', '暴击·削甲2', '威力降');
+        html += hardMove('guard', '护阵反击', '抗重击', '双盾·回血12%', '护盾弱');
+        html += hardMove('feint', '灵巧打断', '断咏唱', '眩晕·削甲2', '打断失效');
       } else {
         var estRush = Math.max(6, Math.round(run.power * (intent.counter === 'rush' ? 1.55 : 1.24) - node.def * (intent.counter === 'rush' ? 0.45 : 0.72)));
         var estGuardSh = Math.round((run.def * 1.45 + run.hpMax * 0.15) * (intent.counter === 'guard' ? 1.35 : 1.0));
         var estFeint = Math.max(5, Math.round((run.power * 0.82 + run.luck * 0.65) * (intent.counter === 'feint' ? 1.34 : 0.92) - node.def * 0.7));
-        html += actButton('rush', intent.counter === 'rush' ? 'pink' : 'tonal', '⚡ 破阵突袭' + (intent.counter === 'rush' ? ' ★克制破雾' : ''), '预计伤 ~' + estRush + ' · 克制🌫️迷雾必暴击 · 连击+1');
-        html += actButton('guard', intent.counter === 'guard' ? 'gold' : 'tonal', '🛡️ 护阵反击' + (intent.counter === 'guard' ? ' ★完美弹反' : ''), '护盾 +' + estGuardSh + ' · 克制💢猛击减伤85%并反伤');
-        html += actButton('feint', intent.counter === 'feint' ? 'cyan' : 'tonal', '🍀 灵巧打断' + (intent.counter === 'feint' ? ' ★眩晕打断' : ''), '预计伤 ~' + estFeint + ' · 克制🔮妖术直接眩晕跳过敌攻');
+        html += move('rush', '破阵突袭', '伤害 ' + estRush, 'pink');
+        html += move('guard', '护阵反击', '盾 +' + estGuardSh, 'gold');
+        html += move('feint', '灵巧打断', '伤害 ' + estFeint, 'cyan');
       }
-      if (node.kind !== 'boss' && (node.turn || 1) === 1) html += actButton('skip', 'tonal', '🚶 绕路避战', '未交手可绕行 · 跳过本层强化');
-      html += '</div></div>';
+      if (ultVal >= 3) html += actButton('ult', 'p2-btn-ult', '合体必杀', '约 ' + estUltDmg + ' 伤');
+      html += '</div>';
+      if (node.kind !== 'boss' && (node.turn || 1) === 1) {
+        html += actButton('skip', 'tonal', '绕路避战', '跳过本层强化');
+      }
+      html += '</div>';
       return html;
     }
     if (node.kind === 'shop') {
@@ -2283,10 +2235,15 @@
       html += '<div class="ty-subbox" style="background:rgba(8,47,73,0.75);border-color:#38bdf8;color:#e0f2fe;">💎 <b>首通困难第 12 层！</b>额外获徽章 +30🎖、奇物盲盒 +2，已达成【星钻秘境】解锁条件③</div>';
     }
     if (r.earlyQuit) {
-      html += '<div class="ty-subbox amber">⚠️ 第 4 层前撤退仅保留 20% 金币，不计徽章与礼券。</div>';
+      html += '<div class="ty-subbox amber">第 4 层前结束，本局保留 ' + Math.round(r.factor * 100) +
+        '% 名声用于金币结算。到达第 4 层后可获得徽章。</div>';
+    }
+    if (!r.yardstick) {
+      html += '<div class="ty-subbox">先在商业街开一家店，下次夜巡就能按店铺收益把名声换成金币。</div>';
     }
     html += '<div class="ty-card">';
     html += '<div class="p2-res-row"><span>🪙 金币</span><b>+' + fmt(r.gold) + '</b></div>';
+    if (r.yardstick > 0) html += '<div class="p2-res-row p2-res-sub"><span>店铺基础秒产 × 名声</span><b>' + fmt(r.yardstick) + '/s · 每点名声 ' + CFG.goldSecPerRenown + ' 秒</b></div>';
     html += '<div class="p2-res-row"><span>🎟️ 礼券</span><b>+' + r.vouchers + '</b></div>';
     if (r.relicBoxes > 0) html += '<div class="p2-res-row"><span>🏺 奇物盲盒</span><b>+' + r.relicBoxes + '</b></div>';
     if (r.intelCards > 0) html += '<div class="p2-res-row"><span>🕵️ 情报卡</span><b>+' + r.intelCards + '</b></div>';
@@ -2391,17 +2348,17 @@
           actHtml += '<span class="p2-bond-pill on" title="' + esc(actBonds[bi].desc) + '">' + actBonds[bi].name + ' · ' + esc(actBonds[bi].desc) + '</span>';
         }
       } else {
-        actHtml = '<span class="ty-muted" style="font-size:11px;">当前未激活羁绊 · 点选角色时可用「✨可凑羁绊」一键筛选</span>';
+        actHtml = '<span class="ty-muted" style="font-size:11px;">选择同伴可激活羁绊</span>';
       }
       html += '<div class="ty-subbox p2-preview">开局战备：❤️血<b>' + st.hpMax + '</b> · ⚔️攻<b>' + st.power + '</b> · 🛡️防<b>' + st.def + '</b> · 🍀灵<b>' + st.luck + '</b>' +
         '<div class="p2-active-bonds-bar">' +
           '<div class="p2-active-bonds-list">' + actHtml + '</div>' +
           '<button type="button" class="p2-codex-btn" data-p2="codex">📖 羁绊图鉴 (' + actBonds.length + '/' + totBonds + ')</button>' +
         '</div>' +
-        (owned.length ? '' : '<br>还没有抽到看板娘：可先空手开始，或去抽卡页试试手气。') + '</div>';
+        (owned.length ? '' : '<br>可以独自出发，也可以抽卡后再来组队。') + '</div>';
       html += '<div class="p2-title-acts">' +
         '<button type="button" class="ty-btn ' + (curDiff === 'hard' ? 'gold' : 'pink') + '" data-p2="start"' + (d.lanterns > 0 ? '' : ' disabled') + '>' + (d.lanterns > 0 ? (curDiff === 'hard' ? '🔥 挑战困难夜巡（耗1提灯）' : '🌙 开始普通夜巡（耗1提灯）') : '🌙 提灯恢复中') + '</button>' +
-        '<button type="button" class="ty-btn tonal" data-p2="reroll">🎲 随机编队</button>' +
+        (owned.length > 1 ? '<button type="button" class="ty-btn tonal" data-p2="reroll">随机编队</button>' : '') +
       '</div>';
     }
     html += '</div>';
@@ -2566,6 +2523,10 @@
     stopTiming();
     if (!opened || !layer) { updateDot(); return; }
     var d = ensurePlay();
+    if (!d) { closeGame(); return; }
+    var banner = doc.getElementById('p2EnvBanner');
+    if (banner) banner.remove();
+    if (lastResult || titleMode) doc.getElementById('p2Toasts').innerHTML = '';
     var badgeEl = doc.getElementById('p2Badge');
     if (badgeEl) badgeEl.textContent = String(d ? Math.floor(num(d.badge, 0)) : 0);
     var lanEl = doc.getElementById('p2Lantern');
@@ -2589,10 +2550,22 @@
     else if (d.run.phase === 'enc' && d.run.cur != null) html = viewEncounter(d, d.run);
     else html = viewMap(d, d.run);
     bodyEl.innerHTML = html;
-    if (seg === 'dive' && d && d.run && !lastResult && pickerSlot == null && !bondCodexMode) {
+    var start = bodyEl.querySelector('[data-p2="start"]');
+    var moves = bodyEl.querySelector('#p2ActBtns');
+    if (moves) {
+      footEl.innerHTML = '';
+      var spBar = bodyEl.querySelector('.p2-sp-bar');
+      if (spBar) footEl.appendChild(spBar);
+      footEl.appendChild(moves);
+      footEl.hidden = false;
+    } else if (start) {
+      footEl.innerHTML = '';
+      footEl.appendChild(start.parentElement);
+      footEl.hidden = false;
+    } else if (seg === 'dive' && d && d.run && !lastResult && pickerSlot == null && !bondCodexMode) {
       var isEarly = d.run.floor < CFG.minFullFloor;
-      footEl.innerHTML = isEarly
-        ? '<button type="button" class="ty-btn p2-settle p2-settle-warn" data-p2="settle">⚠️ 提前折返（第4层前无徽章 · 仅20%金币）</button>'
+      footEl.innerHTML = !titleMode ? '<button type="button" class="ty-btn p2-settle tonal" data-p2="settle">暂停 · 查看本局战果</button>' : isEarly
+        ? '<button type="button" class="ty-btn p2-settle p2-settle-warn" data-p2="settle">提前折返 · 仅收取 20% 金币</button>'
         : '<button type="button" class="ty-btn gold p2-settle" data-p2="settle">🧺 收摊结算（第' + d.run.floor + '层 · 名声 ' + fmt(d.run.renown) + ' · 含徽章）</button>';
       footEl.hidden = false;
     } else {
@@ -2624,8 +2597,9 @@
     var t = e && e.target;
     var el = t && t.closest ? t.closest('[data-p2]') : null;
     if (!el || !layer || !layer.contains(el)) return;
-    if (el.disabled) return;
+    if (!opened || el.disabled) return;
     var k = el.getAttribute('data-p2');
+    if (clashLock && k !== 'back') return;
     if (k === 'back') {
       if (pickerSlot != null) { pickerSlot = null; render(); return; }
       if (bondCodexMode) { bondCodexMode = false; render(); return; }
@@ -2681,7 +2655,11 @@
       return;
     }
     if (k === 'up') { takeUpgrade(Number(el.getAttribute('data-i'))); return; }
-    if (k === 'settle') { settle(); return; }
+    if (k === 'settle') {
+      if (!titleMode) { titleMode = true; render(); return; }
+      settle();
+      return;
+    }
     if (k === 'retry') { retryRun(); return; }
     if (k === 'resume') { resumeRun(); return; }
     if (k === 'diff') {
@@ -2717,63 +2695,12 @@
     if (k === 'open') { openGame(); return; }
   }
 
-  // ==================== 自集成：包 w.Tycoon.open/close 与 w.__onBack ====================
-  function hookTycoon() {
-    var T = w.Tycoon;
-    if (!T || T.__p2Hooked) return;
-    T.__p2Hooked = true;
-    var open0 = T.open, close0 = T.close;
-    T.open = function () {
-      var r = open0.apply(T, arguments);
-      try { mountEntry(); } catch (e) { /* 静默 */ }
-      return r;
-    };
-    T.close = function () {
-      try { if (opened) closeGame(); } catch (e2) { /* 静默 */ }
-      return close0.apply(T, arguments);
-    };
-  }
-  hookTycoon();
-  if (!w.Tycoon) doc.addEventListener('DOMContentLoaded', hookTycoon);
-
-  var prevBack = w.__onBack;
-  w.__onBack = function () {
-    if (opened && handleBack()) return true;
-    return prevBack ? prevBack.apply(w, arguments) : false;
-  };
-
-  doc.addEventListener('visibilitychange', function () {
-    try { if (doc.hidden && doc.getElementById('p2Layer')) savePlay(); } catch (e) { /* 静默 */ }
-  });
-  w.addEventListener('pagehide', function () {
-    try { if (doc.getElementById('p2Layer')) savePlay(); } catch (e) { /* 静默 */ }
-  });
-
-  // ==================== 对外导出 ====================
   w.TycoonPlay = {
-    version: 3,
     open: openGame,
     close: closeGame,
     isOpen: function () { return opened; },
+    supported: function () { return compatible(S0()); },
     handleBack: handleBack,
-    syncEntry: updateDot,
-    exchangeBadge: exchangeBadge,
-    state: function () { var s = S0(); return (s && s.play && s.play.dive) || null; },
-    startRun: startRun,
-    pickNode: pickNode,
-    act: act,
-    takeUpgrade: takeUpgrade,
-    settle: settle,
-    yardstick: yardstick,
-    debugCfg: function () {
-      var out = {};
-      for (var k in CFG) {
-        if (typeof CFG[k] === 'function') out[k] = String(CFG[k]);
-        else if (Object.prototype.toString.call(CFG[k]) === '[object Array]') out[k] = CFG[k].slice(0);
-        else if (CFG[k] && typeof CFG[k] === 'object') { out[k] = {}; for (var kk in CFG[k]) out[k][kk] = CFG[k][kk]; }
-        else out[k] = CFG[k];
-      }
-      return out;
-    }
+    syncEntry: updateDot
   };
-})(typeof window !== 'undefined' ? window : globalThis);
+})(window);

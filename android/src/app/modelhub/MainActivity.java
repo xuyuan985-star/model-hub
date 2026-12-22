@@ -127,7 +127,26 @@ public class MainActivity extends Activity {
             return new AccountClient(origin, new AccountClient.Session() {
                 public String read() { return store.loadAccountSession(); }
                 public boolean write(String value) { return store.saveAccountSession(value); }
+                public boolean canWrite() { return store.canSaveAccountSession(); }
                 public boolean hasSession() { return store.hasAccountSession(); }
+                public String localRewards() { return store.read("app-rewards.json"); }
+                public boolean copyPoolValue(String field, String value) {
+                    if (!accountForeground || webDead || isFinishing()) return false;
+                    try {
+                        ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm==null) return false;
+                        // Only the authenticated account client can supply this exact value.
+                        // Never pass the key through JS, text filters or diagnostic messages.
+                        ClipData clip=ClipData.newPlainText("灵搭公益 API",value);
+                        if ("key".equals(field) && Build.VERSION.SDK_INT>=24) {
+                            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                            extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+                            clip.getDescription().setExtras(extras);
+                        }
+                        cm.setPrimaryClip(clip);
+                        return true;
+                    } catch (RuntimeException ignored) { return false; }
+                }
             });
         } catch (java.io.IOException | IllegalArgumentException missing) {
             return null;
@@ -260,12 +279,25 @@ public class MainActivity extends Activity {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
                 }
                 MainActivity.this.filePathCallback = callback;
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                String[] types=params==null?null:params.getAcceptTypes();
-                intent.setType(types!=null && types.length==1 && "image/*".equals(types[0])?"image/*":"*/*");
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                String[] types = params == null ? null : params.getAcceptTypes();
+                boolean photos = types != null && types.length == 1 && "image/*".equals(types[0]);
                 try {
-                    startActivityForResult(intent, REQ_FILE);
+                    if (photos) {
+                        // Prefer Android's selectable-media picker, including supported backports.
+                        Intent picker = new Intent("android.provider.action.PICK_IMAGES").setType("image/*");
+                        try {
+                            startActivityForResult(picker, REQ_FILE);
+                        } catch (android.content.ActivityNotFoundException unavailable) {
+                            // Older devices can still use their gallery picker, never the document picker.
+                            Intent gallery = new Intent(Intent.ACTION_PICK,
+                                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                            startActivityForResult(gallery, REQ_FILE);
+                        }
+                    } else {
+                        Intent document = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                                .addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(document, REQ_FILE);
+                    }
                 } catch (Exception e) {
                     warn("MainActivity onShowFileChooser: " + e);
                     MainActivity.this.filePathCallback = null;
@@ -707,6 +739,10 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
+        @JavascriptInterface public String roomSession() {
+            AccountClient client = accountClient;
+            return client == null ? "" : client.roomSession();
+        }
         @JavascriptInterface public boolean accountSaved() { return accountClient != null && store.hasAccountSession(); }
         @JavascriptInterface public void cancelAccountText() {
             AccountClient client=accountClient;
@@ -716,7 +752,8 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText") ||
+                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms|poolApply|poolUrl|poolCopy") ||
+                    ("poolCopy".equals(op) && (!accountForeground || !touchWithin(2500))) ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {

@@ -111,7 +111,9 @@ function parseMain(md) {
 }
 
 async function main() {
-  const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : null;
+  let prev;
+  try { prev = JSON.parse(fs.readFileSync(OUT, 'utf8')); }
+  catch (err) { if (err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err; }
 
   let md;
   try {
@@ -129,6 +131,10 @@ async function main() {
     process.exit(prev ? 0 : 1);
   }
 
+  if (prev?.data && JSON.stringify([prev.data.rows, prev.data.dims]) === JSON.stringify([rows, dims])) {
+    console.log('cn_bench unchanged');
+    return;
+  }
   const out = {
     fetchedAt: Date.now(),
     data: {
@@ -143,7 +149,8 @@ async function main() {
     }
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, JSON.stringify(out));
+  fs.writeFileSync(OUT + '.tmp', JSON.stringify(out));
+  fs.renameSync(OUT + '.tmp', OUT);
   console.log(`cn_bench.json: ${rows.length} 个模型, ${dims.length} 个维度, ${(fs.statSync(OUT).size / 1024).toFixed(1)} KB`);
 }
 

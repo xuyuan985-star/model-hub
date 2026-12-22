@@ -17,6 +17,10 @@
   function resolveCardWaifu(m) {
     if (!m || !w.Game) return { fam:'Gemini', pxFile:'ref-gemini', skinName:'双子娘', famTitle:'双子娘' };
     var fam = w.Game.pxFamily(m), px = w.Game.pxCard(m);
+    if (!px) {
+      var famCfg = w.TycoonData.FAMILIES[fam] || w.TycoonData.FAMILIES.Gemini;
+      px = { f: famCfg.defaultPx, n: famCfg.name };
+    }
     return { fam:fam, pxFile:px.f, skinName:m.name || px.n, famTitle:px.n };
   }
   function pxUrl(pxFile) { return w.Game.pxUrl(pxFile); }
@@ -197,7 +201,7 @@
     var canvas = null, ctx = null, raf = 0, lastMs = 0;
     // 宽景双层 2.5D 小镇画布：支持近景横滑与全景 100% 满屏无上下留白动态相机！
     var W = 740, H = 720;
-    var cam = { viewW: W, viewH: H, offX: 0, offY: 0, cw: 0, ch: 0, dpr: 2 };
+    var cam = { viewW: W, viewH: H, offX: 0, offY: 0 };
     function syncCamera() {
       if (!canvas || !ctx) return;
       var rect = canvas.getBoundingClientRect();
@@ -205,34 +209,32 @@
       var ch = Math.max(1, Math.round(rect.height));
       if (cw < 20 || ch < 20) return;
       var dpr = Math.min(2.5, Math.max(1.75, w.devicePixelRatio || 2));
-      var isFitAll = !!(canvas.parentElement && canvas.parentElement.classList && canvas.parentElement.classList.contains('fit-all'));
-      var viewW = W, viewH = H, offX = 0, offY = 0;
-      if (isFitAll) {
-        if ((cw / ch) <= (W / H)) {
-          viewW = W;
-          viewH = Math.max(H, Math.round(W * ch / cw));
-          offX = 0;
-          // 顶部 HUD+功能栏略高于底部浮岛，53% 偏置让 7 店恰好居中在完全无遮挡的黄金视野区
-          offY = Math.round((viewH - H) * 0.53);
-        } else {
-          viewH = H + 128;
-          viewW = Math.max(W, Math.round(viewH * cw / ch));
-          offX = Math.round((viewW - W) * 0.5);
-          offY = 76;
-        }
-      } else {
-        viewW = W;
-        viewH = Math.max(H, Math.round(W * ch / cw));
-        offX = 0;
-        offY = Math.round((viewH - H) * 0.58);
-      }
+      var isFitAll = canvas.parentElement.classList.contains('fit-all');
+      // Keep the painted background full-bleed. Fit the interactive street between
+      // the actual HUD and rail, including safe-area insets and the landscape HUD.
+      var layer = canvas.parentElement.parentElement;
+      var hud = layer.querySelector('.ty-hud-top').getBoundingClientRect();
+      var rail = layer.querySelector('#tySideRail').getBoundingClientRect();
+      var dock = layer.querySelector('#tyNav').getBoundingClientRect();
+      var hint = layer.querySelector('#tyWorldHint:not([hidden]), #tyFtueBar:not([hidden])');
+      var landscape = hud.right < rail.left;
+      var left = landscape ? hud.right + 4 : 0;
+      var right = cw - (layer.getBoundingClientRect().right - rail.left);
+      var top = landscape ? 0 : hud.bottom - rect.top;
+      var bottom = (landscape || !hint ? dock.top : hint.getBoundingClientRect().top) - rect.top;
+      // Near view scrolls horizontally. The extra margin lets the final shop clear the rail.
+      var freeW = Math.max(1, right - left);
+      var freeH = Math.max(1, bottom - top);
+      var scale = Math.min(freeW / W, freeH / (isFitAll ? H : 570), ch / H);
+      var viewW = cw / scale, viewH = ch / scale;
+      var offX = (left + freeW / 2) / scale - W / 2;
+      var offY = Math.max(0, Math.min(viewH - H, (top + freeH / 2) / scale - H / 2));
       var bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
       if (canvas.width !== bw || canvas.height !== bh) {
         canvas.width = bw;
         canvas.height = bh;
       }
       cam.viewW = viewW; cam.viewH = viewH; cam.offX = offX; cam.offY = offY;
-      cam.cw = cw; cam.ch = ch; cam.dpr = dpr;
       ctx.setTransform(bw / viewW, 0, 0, bh / viewH, 0, 0);
     }
     var catalogList, catMap = {}, shopFx = {}, shockwaves = [];
@@ -255,7 +257,9 @@
                 ? ['#f9a8d4', '#5eead4', '#c4b5fd']
                 : wdKey === 'skyline'
                   ? ['#fde047', '#ffffff', '#7dd3fc']
-                  : ['#ff9ebb', '#fde047', '#fb7185'];
+                  : wdKey === 'cosmos'
+                    ? ['#c084fc', '#fde047', '#38bdf8']
+                    : ['#ff9ebb', '#fde047', '#fb7185'];
             var wCol = isBig ? wPalette[0] : wPalette[1];
             shockwaves.push({ x: wcx, y: wr.y + wr.h - 4, r0: wr.w * 0.22, r1: wr.w * (isBig ? 1.15 : 0.76), col: wCol, start: nowSec, dur: isBig ? 0.95 : 0.55, lw: isBig ? 6 : 3.5 });
             if (isBig) shockwaves.push({ x: wcx, y: wr.y + wr.h - 4, r0: wr.w * 0.14, r1: wr.w * 0.88, col: wPalette[2], start: nowSec + 0.14, dur: 0.82, lw: 4 });
@@ -354,7 +358,8 @@
       sakura:   { x: 265, y: 112, w: 210, h: 156, tier: 0 }, // ① 顶中轴对称御殿
       akiba:    { x: 462, y: 74,  w: 186, h: 134, tier: 0 }, // ② 精准居中右上发光八角赛博平台！
       harajuku: { x: 266, y: 276, w: 208, h: 154, tier: 1 }, // ③ 正圆心旋转宫殿（众星拱月！）
-      skyline:  { x: 54,  y: 74,  w: 182, h: 134, tier: 0 }  // ④ 精准居中左上黄金星盘圆台！
+      skyline:  { x: 54,  y: 74,  w: 182, h: 134, tier: 0 }, // ④ 精准居中左上黄金星盘圆台！
+      cosmos:   { x: 486, y: 82,  w: 202, h: 146, tier: 0 }  // ⑦ 精准居中右上浮空黄金星盘圣岛！
     };
     var DISTRICT_SLOTS = {
       // ① 樱花学园通：顶中轴对称古街御殿 + 两侧对称商铺 + 下层三连步行街（充足纵向间距防名牌遮挡）
@@ -396,6 +401,16 @@
         { idx: 4, tier: 1, x: 521, y: 308, w: 148, h: 100 }, // 中排右白玉方台
         { idx: 5, tier: 1, x: 123, y: 458, w: 148, h: 98  }, // 下排左白玉方台
         { idx: 6, tier: 1, x: 452, y: 458, w: 148, h: 98  }  // 下排右白玉方台
+      ],
+      // ⑦ 银河幻梦回廊：7 座极光浮空神殿商铺严丝合缝落位在 7 块金边大理石星台正中（避开右上圣岛与新月喷泉！）
+      cosmos: [
+        { idx: 0, tier: 0, x: 88,  y: 170, w: 146, h: 98 }, // 上排左星台
+        { idx: 1, tier: 0, x: 238, y: 152, w: 146, h: 98 }, // 上排中星台
+        { idx: 2, tier: 1, x: 63,  y: 312, w: 146, h: 98 }, // 中排左星台
+        { idx: 3, tier: 1, x: 290, y: 304, w: 146, h: 98 }, // 中排中星台
+        { idx: 4, tier: 1, x: 91,  y: 460, w: 146, h: 98 }, // 下排左星台
+        { idx: 5, tier: 1, x: 273, y: 460, w: 146, h: 98 }, // 下排中星台
+        { idx: 6, tier: 1, x: 514, y: 460, w: 146, h: 98 }  // 下排右星台
       ]
     };
     function getSlots(distId) {
@@ -484,6 +499,22 @@
       return spawned;
     }
 
+    // Keep a clear tap target in the middle of each building. Use exactly the
+    // same resting position for drawing and hit testing moving customer bubbles.
+    function wishTipY(walker, district) {
+      var y = walker.y - 40;
+      var extra = district === 'citadel' ? CITADEL_TOWER_SLOT : DISTRICT_WONDERS[district];
+      var slots = district === 'lantern' ? LANTERN_LANDMARKS :
+        (district === 'citadel' ? CITADEL_ORN_SLOTS : getSlots(district));
+      for (var i = -1; i < slots.length; i++) {
+        var r = i < 0 ? extra : slots[i];
+        if (!r || Math.abs(walker.x - r.x - r.w / 2) > 64) continue;
+        var cy = r.y + r.h / 2;
+        if (Math.abs(y - cy) < 49) return cy + (y < cy ? -49 : 49);
+      }
+      return y;
+    }
+
     // 每个街区的真实开阔广场/步行街中心坐标（绝不悬空压屋顶或挡商铺！）
     function getStreetEventPos(distId) {
       if (distId === 'akiba') return { x: 438, y: 416 };
@@ -491,16 +522,19 @@
       if (distId === 'skyline') return { x: 362, y: 526 };
       if (distId === 'lantern') return { x: 365, y: 468 };
       if (distId === 'citadel') return { x: 370, y: 558 };
+      if (distId === 'cosmos') return { x: 590, y: 442 };
       return { x: 370, y: 398 };
     }
-    // 四大主街专属祭典互动舞台/屋台/花亭/礼台落位（精算开阔广场空地，与商铺、奇观、突发事件零重叠！）
+    // 五大主街专属祭典互动舞台/屋台/花亭/礼台/星梦圣坛落位（精算开阔广场空地，与商铺、奇观、突发事件零重叠！）
     function getFestPropPos(distId) {
       if (distId === 'akiba') return { x: 362, y: 584 };
       if (distId === 'harajuku') return { x: 370, y: 632 };
       if (distId === 'skyline') return { x: 362, y: 634 };
+      if (distId === 'cosmos') return { x: 468, y: 556 };
       return { x: 256, y: 432 };
     }
 
+    var hawkTargets = [];
     function hitInteractive(clientX, clientY, distId) {
       if (!canvas) return null;
       syncCamera();
@@ -513,14 +547,18 @@
       for (i = walkers.length - 1; i >= 0; i--) {
         var wk = walkers[i];
         if (!wk.wish) continue;
-        var bx = wk.x, by = wk.y - 40;
-        if (Math.abs(cx - bx) <= 42 && cy >= by - 26 && cy <= wk.y + 18) {
+        var bx = wk.x, by = wishTipY(wk, distId);
+        if (Math.abs(cx - bx) <= 42 && Math.abs(cy - by) <= 24) {
           var wsh = wk.wish;
           wk.wish = null;
           wk.happyUntil = performance.now() / 1000 + 1.5;
           spawnBurst(bx, by, wsh.col);
           return { type: 'wish', x: bx, y: by, clientX: clientX, clientY: clientY, wish: wsh, isPet: wk.isPet };
         }
+      }
+      for (i = hawkTargets.length - 1; i >= 0; i--) {
+        var target = hawkTargets[i];
+        if (target.shop.district === distId && Math.abs(cx - target.x) <= 29 && Math.abs(cy - target.y) <= 13) return target;
       }
       // 1.2 仅当身处事件所属街区时，命中广场突发事件现场！
       if (SNow && SNow.streetEvent && (SNow.streetEvent.district || 'sakura') === distId) {
@@ -543,7 +581,9 @@
             spawnBurst(fp0.x, fp0.y - 54, '#ec4899');
             return { type: 'fest_prop', x: fp0.x, y: fp0.y, clientX: clientX, clientY: clientY };
           }
-          if (cx >= 170 && cx <= 570 && cy >= 116 && cy <= 216) {
+          var bHitX = fDist0 === 'cosmos' ? 275 : (W / 2);
+          var bHitY = fDist0 === 'cosmos' ? 76 : 162;
+          if (Math.abs(cx - bHitX) <= 175 && Math.abs(cy - bHitY) <= 52) {
             spawnBurst(cx, cy, '#ec4899');
             return { type: 'festival', x: cx, y: cy, clientX: clientX, clientY: clientY };
           }
@@ -635,6 +675,13 @@
         skTop.addColorStop(1, 'rgba(218, 198, 162, 0.14)');
         octx.fillStyle = skTop;
         octx.fillRect(0, 0, iw, ih);
+      } else if (distId === 'cosmos') {
+        var csTop = octx.createLinearGradient(0, 0, 0, ih);
+        csTop.addColorStop(0, 'rgba(42, 24, 92, 0.18)');
+        csTop.addColorStop(0.55, 'rgba(139, 92, 246, 0.10)');
+        csTop.addColorStop(1, 'rgba(253, 224, 71, 0.16)');
+        octx.fillStyle = csTop;
+        octx.fillRect(0, 0, iw, ih);
       } else {
         var glaze = distId === 'lantern'
           ? 'rgba(255, 206, 162, 0.14)'
@@ -666,12 +713,21 @@
         goldG.addColorStop(1, 'rgba(245,196,102,0)');
         ctx.fillStyle = goldG;
         ctx.beginPath(); ctx.ellipse(cx, r.y + r.h + 1, r.w * 0.56, 14, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (distId === 'cosmos' && sst.owned) {
+        var cosG = ctx.createRadialGradient(cx, r.y + r.h + 2, 10, cx, r.y + r.h + 2, r.w * 0.62);
+        cosG.addColorStop(0, r.idx % 2 === 0 ? 'rgba(192,132,252,0.38)' : 'rgba(253,224,71,0.32)');
+        cosG.addColorStop(0.6, 'rgba(56,189,248,0.16)');
+        cosG.addColorStop(1, 'rgba(20,14,52,0)');
+        ctx.fillStyle = cosG;
+        ctx.beginPath(); ctx.ellipse(cx, r.y + r.h + 2, r.w * 0.62, 18, 0, 0, Math.PI * 2); ctx.fill();
       }
       ctx.fillStyle = distId === 'akiba'
         ? 'rgba(4,8,24,0.62)'
-        : distId === 'skyline'
-          ? 'rgba(120,96,68,0.24)'
-          : isNight ? 'rgba(8,10,28,0.48)' : 'rgba(92,54,84,0.22)';
+        : distId === 'cosmos'
+          ? 'rgba(14,10,42,0.52)'
+          : distId === 'skyline'
+            ? 'rgba(120,96,68,0.24)'
+            : isNight ? 'rgba(8,10,28,0.48)' : 'rgba(92,54,84,0.22)';
       ctx.beginPath();
       ctx.ellipse(cx, r.y + r.h + 2, r.w * 0.48, 10, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -693,14 +749,16 @@
         ctx.fillText(sh.name, cx, r.y + r.h - 28, r.w - 28);
         ctx.font = '700 12.5px ' + FONT_UI;
         ctx.fillStyle = ready ? (isNight ? '#60ffcf' : '#007759') : isNight ? '#ffbfdb' : '#913452';
-        var price = sh.buyCost >= 1e8 ? +(sh.buyCost/1e8).toFixed(2)+'亿' :
-          sh.buyCost >= 1e4 ? +(sh.buyCost/1e4).toFixed(2)+'万' : sh.buyCost;
+        var price = sh.buyCost >= 1e16 ? +(sh.buyCost / 1e16).toFixed(2) + '京' :
+          sh.buyCost >= 1e12 ? +(sh.buyCost / 1e12).toFixed(2) + '万亿' :
+          sh.buyCost >= 1e8 ? +(sh.buyCost / 1e8).toFixed(2) + '亿' :
+          sh.buyCost >= 1e4 ? +(sh.buyCost / 1e4).toFixed(2) + '万' : sh.buyCost;
         ctx.fillText(distUnlocked ? (ready ? '可开业 · ' : '开业 ') + price + ' 金' : '街区待解锁', cx, r.y + r.h - 11);
         return;
       }
 
       // 绘制真正手绘二次元透明底店铺建筑立绘（assets/tycoon/shop_<arch>.png）！
-      var arch = sh.arch || 'sakura_1';
+      var arch = sh.arch || sh.id;
       var spRec = getImg('assets/tycoon/shop_' + arch + '.png');
       var drawW = r.w + 18;
       var drawH = Math.round(drawW * (360 / 420));
@@ -786,15 +844,19 @@
       var nameW = Math.min(r.w + 14, Math.max(98, sh.name.length * 12.5 + 22));
       var pillBg = distId === 'akiba'
         ? 'rgba(13, 18, 44, 0.90)'
-        : distId === 'skyline'
-          ? 'rgba(255, 252, 244, 0.95)'
-          : 'rgba(255,255,255,0.96)';
+        : distId === 'cosmos'
+          ? 'rgba(22, 16, 54, 0.92)'
+          : distId === 'skyline'
+            ? 'rgba(255, 252, 244, 0.95)'
+            : 'rgba(255,255,255,0.96)';
       var pillBorder = distId === 'akiba'
         ? (r.idx % 2 === 0 ? '#38bdf8' : '#f472b6')
-        : distId === 'skyline'
-          ? '#d9a441'
-          : sh.roof;
-      var pillText = distId === 'akiba' ? '#f8fafc' : '#2b2342';
+        : distId === 'cosmos'
+          ? (r.idx % 2 === 0 ? '#c084fc' : '#fde047')
+          : distId === 'skyline'
+            ? '#d9a441'
+            : sh.roof;
+      var pillText = (distId === 'akiba' || distId === 'cosmos') ? '#f8fafc' : '#2b2342';
       roundBox(ctx, cx - nameW / 2, r.y + r.h - 7, nameW, 21, 10.5, pillBg, pillBorder, 1.8);
       ctx.fillStyle = pillText;
       ctx.font = '700 13px ' + FONT_UI;
@@ -809,8 +871,9 @@
       ctx.fillText('Lv.' + sst.level, r.x + r.w - 23, drawY + 18.5);
 
       var hawkCd = (getStateFn().hawkCd && getStateFn().hawkCd[sh.id]) ? Math.ceil((getStateFn().hawkCd[sh.id] - Date.now()) / 1000) : 0;
-      if (hawkCd <= 0) {
+      if (distUnlocked && hawkCd <= 0) {
         var hBob = Math.sin(nowSec * 5 + r.idx) * 1.8;
+        hawkTargets.push({type:'hawk', shop:sh, x:r.x + 28, y:drawY + 14.5 + hBob});
         roundBox(ctx, r.x + 2, drawY + 5 + hBob, 52, 19, 9.5, '#ff5c8d', '#fff', 1.5);
         ctx.fillStyle = '#fff';
         ctx.font = '700 10px ' + FONT_UI;
@@ -823,7 +886,8 @@
         sakura: ['甜品绝赞!', '祭典屋台♡', '樱花好美♪'],
         akiba: ['打Call应援!', 'Live超燃!', '限定本抢到啦'],
         harajuku: ['洛丽塔好美!', '花亭打卡♡', '气球太可爱'],
-        skyline: ['星穹盛典!', '云端礼花★', '年度高定!']
+        skyline: ['星穹盛典!', '云端礼花★', '年度高定!'],
+        cosmos: ['极光星梦★', '星河好美!', '大圣堂打卡♡']
       };
       var fChats = festChatMap[distId] || festChatMap.sakura;
       for (var i = 0; i < walkers.length; i++) {
@@ -855,7 +919,7 @@
         if (wlk.wish) {
           var wb = wlk.wish;
           var pulse = 1 + Math.sin(nowSec * 8 + i) * 0.06;
-          var by = wlk.y - 40 - hop;
+          var by = wishTipY(wlk, getStateFn().currentDistrict) - hop;
           ctx.save();
           ctx.translate(wlk.x, by);
           ctx.scale(pulse, pulse);
@@ -1095,6 +1159,42 @@
           }
           ctx.restore();
         }
+      } else if (festDist === 'cosmos') {
+        // 🌌 银河幻梦回廊 · 银河极光星梦大典：流动极光天幕 + 星渊流星雨 + 鎏金新月星尘
+        var cmg = ctx.createLinearGradient(0, -cam.offY, W, cam.viewH - cam.offY);
+        cmg.addColorStop(0, 'rgba(88, 28, 135, 0.24)');
+        cmg.addColorStop(0.45, 'rgba(56, 189, 248, 0.14)');
+        cmg.addColorStop(1, 'rgba(192, 132, 252, 0.20)');
+        ctx.fillStyle = cmg; ctx.fillRect(-cam.offX, -cam.offY, cam.viewW, cam.viewH);
+        for (var ai = 0; ai < 3; ai++) {
+          ctx.save();
+          ctx.globalAlpha = 0.22 + 0.10 * Math.sin(nowSec * 1.4 + ai * 2.1);
+          var ag2 = ctx.createLinearGradient(0, 120 + ai * 42, W, 200 + ai * 42);
+          ag2.addColorStop(0, 'rgba(56, 189, 248, 0)');
+          ag2.addColorStop(0.35, ai === 1 ? 'rgba(192, 132, 252, 0.72)' : 'rgba(56, 189, 248, 0.68)');
+          ag2.addColorStop(0.68, 'rgba(253, 224, 71, 0.56)');
+          ag2.addColorStop(1, 'rgba(192, 132, 252, 0)');
+          ctx.strokeStyle = ag2;
+          ctx.lineWidth = 22 - ai * 4;
+          ctx.beginPath();
+          ctx.moveTo(-20, 145 + ai * 36);
+          ctx.bezierCurveTo(W * 0.3, 98 + Math.sin(nowSec * 1.1 + ai) * 28, W * 0.7, 215 + Math.cos(nowSec * 0.9 + ai) * 26, W + 20, 138 + ai * 34);
+          ctx.stroke();
+          ctx.restore();
+        }
+        for (var cfw = 0; cfw < 4; cfw++) {
+          var cfph = (nowSec * 0.42 + cfw * 0.25) % 1;
+          var cfx = 120 + cfw * 165, cfy = 175 + (cfw % 2) * 34;
+          ctx.save();
+          ctx.globalAlpha = Math.sin(cfph * Math.PI) * 0.92;
+          for (var csp = 0; csp < 10; csp++) {
+            var ca = (csp / 10) * Math.PI * 2 + nowSec * 0.4;
+            var cr = 6 + cfph * 48;
+            ctx.fillStyle = csp % 3 === 0 ? '#e879f9' : csp % 3 === 1 ? '#fde047' : '#38bdf8';
+            ctx.beginPath(); ctx.arc(cfx + Math.cos(ca) * cr, cfy + Math.sin(ca) * cr, 2.6 * (1 - cfph * 0.4), 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
       } else {
         // 🌸 樱花通学街 · 春日樱花甜品美食祭：暖金樱霞滤镜 + 两侧摇曳朱红和风祭典提灯串 + 五彩纸屑雨
         var sg2 = ctx.createRadialGradient(W / 2, H * 0.38, 60, W / 2, H * 0.38, W * 0.78);
@@ -1138,7 +1238,9 @@
           ? { tag: '🎀 游园花亭 · 点我打卡', col: '#c15068', ring: '#f472b6' }
           : festDist === 'skyline'
             ? { tag: '🏆 星光礼台 · 点我喝彩', col: '#b45309', ring: '#fde047' }
-            : { tag: '🍡 祭典屋台 · 点我应援', col: '#c15068', ring: '#fbbf24' };
+            : festDist === 'cosmos'
+              ? { tag: '🌌 星梦圣坛 · 点我许愿', col: '#9333ea', ring: '#c084fc' }
+              : { tag: '🍡 祭典屋台 · 点我应援', col: '#c15068', ring: '#fbbf24' };
       // 柔和地面舞台光环
       ctx.save();
       var fpg = ctx.createRadialGradient(fp.x, fp.y + 4, 10, fp.x, fp.y + 4, 76);
@@ -1187,7 +1289,8 @@
       var bRec = getImg(bannerPath);
       var fTitle = (fd ? fd.name : '主题祭典') + ' · ' + leftSec + 's';
       var goalTxt = fd ? (af.goalDone ? '🏆 评委金奖已达成!' : ('⭐ 接待心愿顾客/揽客 ' + (af.clicks || 0) + '/' + fd.goalClicks)) : '';
-      var bx0 = W / 2, by0 = 162;
+      var bx0 = festDist === 'cosmos' ? 275 : (W / 2);
+      var by0 = festDist === 'cosmos' ? 76 : 162;
       if (bRec && bRec.ok) {
         var bw0 = 330, bh0 = Math.round(bw0 * (bRec.img.naturalHeight || 166) / (bRec.img.naturalWidth || 450));
         if (bh0 > 128) { bh0 = 128; bw0 = Math.round(bh0 * (bRec.img.naturalWidth || 450) / (bRec.img.naturalHeight || 166)); }
@@ -1220,7 +1323,7 @@
       var afDist = S.activeFestival ? (S.activeFestival.district || ((D.FESTIVALS || []).filter(function (f) { return f.id === S.activeFestival.id; })[0] || {}).district || 'sakura') : '';
       var fest = !!(S.activeFestival && S.activeFestival.endAt > Date.now() && S.currentDistrict === afDist);
       var spdMult = (fever || fest) ? 1.7 : 1;
-      var isNight = S.currentDistrict === 'akiba' || S.currentDistrict === 'lantern' || S.currentDistrict === 'citadel';
+      var isNight = S.currentDistrict === 'akiba' || S.currentDistrict === 'lantern' || S.currentDistrict === 'citadel' || S.currentDistrict === 'cosmos';
 
       var i;
       var activeWishes = 0;
@@ -1276,6 +1379,15 @@
             wk.y = 354 + (wk.idx % 2) * 8;
           } else {
             wk.y = 668 + (wk.idx % 3) * 7;
+          }
+        } else if (S.currentDistrict === 'cosmos') {
+          // 银河幻梦回廊：上层沿大理石星光上廊漫步，下层沿前景新月喷泉宽景大道穿行
+          if (wk.tier === 0) {
+            if (wk.x < 110) { wk.x = 110; wk.dir = 1; }
+            else if (wk.x > 520) { wk.x = 520; wk.dir = -1; }
+            wk.y = 288 + (wk.idx % 2) * 7;
+          } else {
+            wk.y = 596 + (wk.idx % 3) * 7;
           }
         } else {
           // 樱花古街：行人严格沿上下两条水平步行大道自然漫步，绝不穿墙踩店！
@@ -1345,6 +1457,25 @@
           pt.y -= (14 + pt.spd * 16) * spdMult * dt;
           pt.x += Math.sin(nowSec * 1.4 + pt.phase) * 12 * dt;
           if (pt.y < -20) { pt.y = H + 14 + Math.random() * 30; pt.x = Math.random() * W; }
+        } else if (curD === 'cosmos') {
+          // 银河幻梦回廊：高空青紫极光流星 + 失重浮升星月粒子与流光轻纱
+          if (i >= 35) {
+            pt.cool -= dt;
+            if (pt.cool <= 0) {
+              pt.x += (240 + pt.spd * 85) * dt;
+              pt.y += (82 + pt.spd * 36) * dt;
+              if (pt.x > W + 90 || pt.y > H * 0.56) {
+                pt.x = -40 + Math.random() * (W * 0.55);
+                pt.y = -15 + Math.random() * (H * 0.22);
+                pt.cool = 1.4 + Math.random() * 3.2;
+              }
+            }
+          } else {
+            pt.y -= (12 + pt.spd * 14) * spdMult * dt;
+            pt.x += (Math.sin(nowSec * 1.3 + pt.phase) * 14 + 5) * dt;
+            if (pt.y < -20) { pt.y = H + 16 + Math.random() * 30; pt.x = Math.random() * W; }
+            if (pt.x > W + 20) pt.x = -12;
+          }
         } else {
           // 樱花学园通：春风回旋摇曳飘落（风摆 + 3D 翻滚）
           var breeze = Math.sin(nowSec * 1.5 + pt.phase) * pt.amp;
@@ -1398,7 +1529,8 @@
         harajuku: { top: 'rgba(244, 216, 250, 0.72)', bot: 'rgba(246, 214, 232, 0.68)', base1: '#f3d9fa', base2: '#f6d8e8' },
         skyline:  { top: 'rgba(30, 22, 64, 0.76)',    bot: 'rgba(36, 28, 70, 0.74)',    base1: '#211844', base2: '#29214a' },
         lantern:  { top: 'rgba(24, 16, 54, 0.78)',    bot: 'rgba(18, 14, 46, 0.76)',    base1: '#1a1238', base2: '#141030' },
-        citadel:  { top: 'rgba(16, 26, 68, 0.78)',    bot: 'rgba(12, 20, 56, 0.76)',    base1: '#121d48', base2: '#0e1738' }
+        citadel:  { top: 'rgba(16, 26, 68, 0.78)',    bot: 'rgba(12, 20, 56, 0.76)',    base1: '#121d48', base2: '#0e1738' },
+        cosmos:   { top: 'rgba(22, 14, 58, 0.78)',    bot: 'rgba(16, 12, 46, 0.76)',    base1: '#181040', base2: '#120d36' }
       };
       var bPal = bleedPal[S.currentDistrict] || bleedPal.sakura;
       var bgBase = ctx.createLinearGradient(0, 0, 0, cam.viewH);
@@ -1413,7 +1545,8 @@
         harajuku: 'assets/tycoon/town_harajuku_map.jpg',
         skyline: 'assets/tycoon/town_skyline_map.jpg',
         lantern: 'assets/tycoon/town_lantern_map.jpg',
-        citadel: 'assets/tycoon/town_citadel_map.jpg'
+        citadel: 'assets/tycoon/town_citadel_map.jpg',
+        cosmos: 'assets/tycoon/town_cosmos_map.jpg'
       };
       var mapRec = getImg(mapFiles[S.currentDistrict] || mapFiles.sakura);
       if (mapRec && mapRec.ok) {
@@ -1456,26 +1589,36 @@
           ctx.fillStyle = bFade;
           ctx.fillRect(0, botStart - 28, cam.viewW, botExtH + 28);
         }
-        // 横屏宽屏左右无缝镜像延展（桌面/平板全景左右也 100% 满屏！）
-        if (cam.offX > 0) {
-          var sideW = cam.offX + 2;
+        // Mirror each edge independently. The HUD can leave different margins
+        // on either side, especially on a landscape handset.
+        for (var side = 0; side < 2; side++) {
+          var edge = side ? cam.offX + W : cam.offX;
+          var margin = side ? cam.viewW - edge : edge;
+          if (margin < 0.01) continue;
+          var sideW = margin + 2;
           var sideSrcW = Math.min(swM * 0.45, Math.max(swM * 0.2, sideW / scaleM));
           ctx.save();
-          ctx.translate(cam.offX, cam.offY);
+          ctx.translate(side ? edge + sideW : edge, cam.offY);
           ctx.scale(-1, 1);
-          ctx.drawImage(mapRec.img, sxM, syM, sideSrcW, shM, 0, 0, sideW, H);
+          var sideSrcX = side ? sxM + swM - sideSrcW : sxM;
+          ctx.drawImage(mapRec.img, sideSrcX, syM, sideSrcW, shM, 0, 0, sideW, H);
+          if (cam.offY > 0) {
+            ctx.save();
+            ctx.scale(1, -1);
+            ctx.drawImage(mapRec.img, sideSrcX, syM, sideSrcW, topSrcH, 0, 0, sideW, topExtH);
+            ctx.restore();
+          }
+          if (botStart < cam.viewH) {
+            ctx.translate(0, H + botExtH);
+            ctx.scale(1, -1);
+            ctx.drawImage(mapRec.img, sideSrcX, syM + shM - botSrcH, sideSrcW, botSrcH, 0, 0, sideW, botExtH);
+          }
           ctx.restore();
-          ctx.save();
-          ctx.translate(cam.offX + W + sideW, cam.offY);
-          ctx.scale(-1, 1);
-          ctx.drawImage(mapRec.img, sxM + swM - sideSrcW, syM, sideSrcW, shM, 0, 0, sideW, H);
-          ctx.restore();
-          var lFade = ctx.createLinearGradient(0, 0, cam.offX + 24, 0);
-          lFade.addColorStop(0, bPal.top); lFade.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = lFade; ctx.fillRect(0, 0, cam.offX + 24, cam.viewH);
-          var rFade = ctx.createLinearGradient(cam.viewW - cam.offX - 24, 0, cam.viewW, 0);
-          rFade.addColorStop(0, 'rgba(0,0,0,0)'); rFade.addColorStop(1, bPal.top);
-          ctx.fillStyle = rFade; ctx.fillRect(cam.viewW - cam.offX - 24, 0, cam.offX + 24, cam.viewH);
+          var fade = ctx.createLinearGradient(edge, 0, side ? cam.viewW : 0, 0);
+          fade.addColorStop(0, 'rgba(0,0,0,0)');
+          fade.addColorStop(1, bPal.top);
+          ctx.fillStyle = fade;
+          ctx.fillRect(side ? edge : 0, 0, sideW, cam.viewH);
         }
 
         // 进入标准 740x720 商业街世界坐标（保证全部 28 店铺、奇观、行人、祭典道具像素级严丝合缝！）
@@ -1539,7 +1682,7 @@
         var auraR = wSlot.w * (isBuilt ? (0.64 + wLv * 0.045) : 0.56);
         var grd = ctx.createRadialGradient(wcx, baseY, 12, wcx, baseY, auraR);
         grd.addColorStop(0, isBuilt ? wd.glow : 'rgba(253, 224, 71, 0.22)');
-        grd.addColorStop(0.65, isBuilt ? (distId === 'akiba' ? 'rgba(56, 189, 248, 0.18)' : distId === 'harajuku' ? 'rgba(244, 114, 182, 0.18)' : 'rgba(253, 224, 71, 0.16)') : 'rgba(253, 224, 71, 0.08)');
+        grd.addColorStop(0.65, isBuilt ? (distId === 'akiba' ? 'rgba(56, 189, 248, 0.18)' : distId === 'harajuku' ? 'rgba(244, 114, 182, 0.18)' : distId === 'cosmos' ? 'rgba(192, 132, 252, 0.24)' : 'rgba(253, 224, 71, 0.16)') : 'rgba(253, 224, 71, 0.08)');
         grd.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = grd;
         ctx.beginPath();
@@ -1611,6 +1754,31 @@
             ctx.beginPath();
             ctx.moveTo(wcx - 26, baseY - 205); ctx.lineTo(wcx + 26, baseY - 205);
             ctx.lineTo(wcx + 66, baseY); ctx.lineTo(wcx - 66, baseY);
+            ctx.closePath(); ctx.fill();
+          }
+        } else if (distId === 'cosmos') {
+          // 银河 · 银河星穹大圣堂：紫金双逆旋银河星轨盘 + 竖向极光幕帘
+          var rxC = wSlot.w * 0.56, ryC = 19;
+          ctx.strokeStyle = isBuilt ? 'rgba(192, 132, 252, 0.90)' : 'rgba(192, 132, 252, 0.45)';
+          ctx.lineWidth = isBuilt ? 2.4 : 1.5;
+          ctx.setLineDash([10, 6]);
+          ctx.lineDashOffset = -nowSec * (isBuilt ? 24 : 10);
+          ctx.beginPath(); ctx.ellipse(wcx, baseY, rxC, ryC, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = isBuilt ? 'rgba(253, 224, 71, 0.85)' : 'rgba(253, 224, 71, 0.42)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 7]);
+          ctx.lineDashOffset = nowSec * (isBuilt ? 18 : 8);
+          ctx.beginPath(); ctx.ellipse(wcx, baseY, rxC * 0.78, ryC * 0.78, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
+          if (isBuilt) {
+            var csBeam = ctx.createLinearGradient(wcx, baseY - 215, wcx, baseY);
+            csBeam.addColorStop(0, 'rgba(56, 189, 248, 0)');
+            csBeam.addColorStop(0.45, 'rgba(192, 132, 252, 0.18)');
+            csBeam.addColorStop(1, 'rgba(253, 224, 71, 0.24)');
+            ctx.fillStyle = csBeam;
+            ctx.beginPath();
+            ctx.moveTo(wcx - 32, baseY - 210); ctx.lineTo(wcx + 32, baseY - 210);
+            ctx.lineTo(wcx + 72, baseY); ctx.lineTo(wcx - 72, baseY);
             ctx.closePath(); ctx.fill();
           }
         } else {
@@ -1774,6 +1942,43 @@
               ctx.closePath(); ctx.fill();
               ctx.restore();
             }
+          } else if (distId === 'cosmos') {
+            // 银河星穹大圣堂专属：极光紫金三轨星环 + 环绕新月星珠 + 闪烁四芒银河星辉
+            var cOrbCy = baseY - drawH * 0.52;
+            for (var coi = 0; coi < 2; coi++) {
+              var ctilt = coi === 0 ? 0.28 : -0.32;
+              var corx = wSlot.w * 0.54, cory = 19;
+              ctx.save();
+              ctx.translate(wcx, cOrbCy);
+              ctx.rotate(ctilt);
+              ctx.strokeStyle = coi === 0 ? 'rgba(192, 132, 252, 0.80)' : 'rgba(56, 189, 248, 0.78)';
+              ctx.lineWidth = 1.9;
+              ctx.beginPath(); ctx.ellipse(0, 0, corx, cory, 0, 0, Math.PI * 2); ctx.stroke();
+              var cpAng = nowSec * (coi === 0 ? 1.45 : -1.25) + coi * 2.6;
+              var cox = Math.cos(cpAng) * corx, coy = Math.sin(cpAng) * cory;
+              ctx.fillStyle = coi === 0 ? '#fde047' : '#e879f9';
+              ctx.shadowColor = coi === 0 ? '#fbbf24' : '#c084fc';
+              ctx.shadowBlur = 9;
+              ctx.beginPath(); ctx.arc(cox, coy, 3.8 + (wLv >= 4 ? 0.8 : 0), 0, Math.PI * 2); ctx.fill();
+              ctx.restore();
+            }
+            for (var cwi = 0; cwi < 4 + Math.min(wLv, 3); cwi++) {
+              var cph2 = (nowSec * 0.48 + cwi / (4 + Math.min(wLv, 3))) % 1;
+              var cwx = wcx + Math.cos(nowSec * 1.6 + cwi * 1.4) * (wSlot.w * 0.44);
+              var cwy = baseY - 22 - cph2 * (drawH * 0.84);
+              ctx.save();
+              ctx.translate(cwx, cwy);
+              ctx.globalAlpha = Math.sin(cph2 * Math.PI) * 0.95;
+              ctx.fillStyle = cwi % 3 === 0 ? '#fde047' : cwi % 3 === 1 ? '#e879f9' : '#7dd3fc';
+              var css = 4.4;
+              ctx.beginPath();
+              ctx.moveTo(0, -css * 1.4); ctx.lineTo(css * 0.34, -css * 0.34);
+              ctx.lineTo(css * 1.4, 0); ctx.lineTo(css * 0.34, css * 0.34);
+              ctx.lineTo(0, css * 1.4); ctx.lineTo(-css * 0.34, css * 0.34);
+              ctx.lineTo(-css * 1.4, 0); ctx.lineTo(-css * 0.34, -css * 0.34);
+              ctx.closePath(); ctx.fill();
+              ctx.restore();
+            }
           } else {
             // 樱花天守阁专属：3D 螺旋翻舞的粉白御樱花瓣旋风 + 暖金灯火灵气
             for (var si = 0; si < spCnt + 2; si++) {
@@ -1818,12 +2023,12 @@
 
         var nameTxt = wd.icon + ' ' + wd.name;
         var nw = Math.max(138, nameTxt.length * 13 + 22);
-        var wPillBg = distId === 'akiba'
-          ? 'rgba(12, 18, 46, 0.94)'
+        var wPillBg = (distId === 'akiba' || distId === 'cosmos')
+          ? 'rgba(18, 14, 52, 0.94)'
           : (isBuilt ? 'rgba(255, 250, 235, 0.98)' : 'rgba(255, 248, 240, 0.90)');
-        var wPillStroke = distId === 'akiba' ? '#38bdf8' : (isBuilt ? '#f59e0b' : wd.accent);
+        var wPillStroke = distId === 'akiba' ? '#38bdf8' : distId === 'cosmos' ? '#c084fc' : (isBuilt ? '#f59e0b' : wd.accent);
         roundBox(ctx, wcx - nw / 2, baseY - 8, nw, 24, 12, wPillBg, wPillStroke, 2.2);
-        ctx.fillStyle = distId === 'akiba' ? '#fef08a' : '#3b1d5a';
+        ctx.fillStyle = (distId === 'akiba' || distId === 'cosmos') ? '#fef08a' : '#3b1d5a';
         ctx.font = '900 12.5px ' + FONT_UI;
         ctx.fillText(nameTxt, wcx, baseY + 8);
       }
@@ -2148,6 +2353,7 @@
       } else {
         var distUnlocked = !!S.unlockedDist[S.currentDistrict];
         var curSlots = getSlots(S.currentDistrict);
+        hawkTargets.length = 0;
         var drawList = [];
         for (i = 0; i < curSlots.length && i < dShops.length; i++) {
           drawList.push({ type: 'shop', sh: dShops[i], slot: curSlots[i], y: curSlots[i].y + curSlots[i].h });
@@ -2362,6 +2568,44 @@
             ctx.fillStyle = (i % 3 === 0) ? '#c084fc' : '#fef08a';
             ctx.beginPath(); ctx.arc(0, 0, p.sz * 0.65, 0, Math.PI * 2); ctx.fill();
           }
+        } else if (S.currentDistrict === 'cosmos') {
+          // 银河幻梦回廊专属：极光青紫流星 + 悬浮新月星符与星云光雾
+          if (i >= 35) {
+            if (p.cool <= 0) {
+              var cTailX = p.x - 48, cTailY = p.y - 16;
+              var cmg2 = ctx.createLinearGradient(cTailX, cTailY, p.x, p.y);
+              cmg2.addColorStop(0, 'rgba(192, 132, 252, 0)');
+              cmg2.addColorStop(0.65, 'rgba(125, 211, 252, 0.72)');
+              cmg2.addColorStop(1, '#fef08a');
+              ctx.strokeStyle = cmg2;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath(); ctx.moveTo(cTailX, cTailY); ctx.lineTo(p.x, p.y); ctx.stroke();
+              ctx.fillStyle = '#ffffff';
+              ctx.beginPath(); ctx.arc(p.x, p.y, 2.3, 0, Math.PI * 2); ctx.fill();
+            }
+          } else {
+            ctx.translate(p.x, p.y);
+            var cmTw = 0.35 + 0.65 * Math.abs(Math.sin(nowSec * 2.9 + p.phase));
+            ctx.globalAlpha = cmTw;
+            if (i % 4 === 0) {
+              // 极光柔光星云团
+              var nebG = ctx.createRadialGradient(0, 0, 0.5, 0, 0, p.sz * 2.6);
+              nebG.addColorStop(0, i % 8 === 0 ? 'rgba(232, 121, 249, 0.65)' : 'rgba(56, 189, 248, 0.60)');
+              nebG.addColorStop(1, 'rgba(192, 132, 252, 0)');
+              ctx.fillStyle = nebG;
+              ctx.beginPath(); ctx.arc(0, 0, p.sz * 2.6, 0, Math.PI * 2); ctx.fill();
+            } else {
+              // 四芒银河星辉
+              ctx.fillStyle = (i % 3 === 0) ? '#fde047' : (i % 3 === 1) ? '#e879f9' : '#7dd3fc';
+              var rC = p.sz * 1.1;
+              ctx.beginPath();
+              ctx.moveTo(0, -rC * 1.4); ctx.lineTo(rC * 0.32, -rC * 0.32);
+              ctx.lineTo(rC * 1.4, 0); ctx.lineTo(rC * 0.32, rC * 0.32);
+              ctx.lineTo(0, rC * 1.4); ctx.lineTo(-rC * 0.32, rC * 0.32);
+              ctx.lineTo(-rC * 1.4, 0); ctx.lineTo(-rC * 0.32, -rC * 0.32);
+              ctx.closePath(); ctx.fill();
+            }
+          }
         } else {
           // 樱花学园通：带标志缺口的 3D 翻飞樱花瓣（双色层次）
           ctx.translate(p.x, p.y);
@@ -2403,47 +2647,16 @@
       mount: function (cvs, getter) {
         canvas = cvs;
         ctx = cvs ? cvs.getContext('2d') : null;
-        if (canvas && ctx) {
-          // 强制启用 2×~2.5× 视网膜高清渲染缓冲，彻底解决手机端画布字体发虚发糊问题！
-          var dpr = Math.min(2.5, Math.max(2, w.devicePixelRatio || 2));
-          canvas.width = Math.round(W * dpr);
-          canvas.height = Math.round(H * dpr);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        }
-        // 预加载全部 5 张街区底图与灯会地标立绘，切换街区零闪烁、绝不串图
-        getImg('assets/tycoon/town_sakura_map.jpg');
-        getImg('assets/tycoon/town_akiba_map.jpg');
-        getImg('assets/tycoon/town_harajuku_map.jpg');
-        getImg('assets/tycoon/town_skyline_map.jpg');
-        getImg('assets/tycoon/town_lantern_map.jpg');
-        getImg('assets/tycoon/town_citadel_map.jpg');
-        getImg('assets/tycoon/citadel_tower.png');
-        var ornIds = ['spring', 'prism', 'vault', 'halo', 'garden', 'obelisk'];
-        for (var oki = 0; oki < ornIds.length; oki++) getImg('assets/tycoon/orn_' + ornIds[oki] + '.png');
-        getImg('assets/tycoon/shop_shrine.png');
-        getImg('assets/tycoon/shop_alchemy.png');
-        getImg('assets/tycoon/shop_pavilion.png');
-        getImg('assets/tycoon/wonder_sakura.png');
-        getImg('assets/tycoon/wonder_akiba.png');
-        getImg('assets/tycoon/wonder_harajuku.png');
-        getImg('assets/tycoon/wonder_skyline.png');
-        // 预加载全部 28 家一店一景专属手绘建筑，按名定型绝不重样
-        var bespokeIds = [
-          's_soy', 's_mart', 's_tako', 's_cafe', 's_ramen', 's_crepe', 's_matcha',
-          's_gashapon', 's_vinyl', 's_ita', 's_maid', 's_manga', 's_voice', 's_arcade',
-          's_lolita', 's_souffle', 's_photo', 's_shiba', 's_nail', 's_jazz', 's_aroma',
-          's_couture', 's_onsen', 's_vtuber', 's_vr', 's_kaiseki', 's_arena', 's_tower'
-        ];
-        for (var bsi = 0; bsi < bespokeIds.length; bsi++) getImg('assets/tycoon/shop_' + bespokeIds[bsi] + '.png');
-        // 预加载 4 张突发事件实景立绘 + 4 张街区专属手绘祭典牌匾 + 4 张街区专属祭典互动中心立绘
-        var evFestImgs = [
-          'event_ev1', 'event_ev2', 'event_ev3', 'event_ev4',
-          'banner_sakura', 'banner_akiba', 'banner_harajuku', 'banner_skyline',
-          'fest_prop_sakura', 'fest_prop_akiba', 'fest_prop_harajuku', 'fest_prop_skyline'
-        ];
-        for (var efi = 0; efi < evFestImgs.length; efi++) getImg('assets/tycoon/' + evFestImgs[efi] + '.png');
+        // Decode the visible area's buildings on demand. Preloading all districts
+        // would retain dozens of full-size images while the map is hidden.
+        var visible = getter().currentDistrict;
+        getImg('assets/tycoon/town_' + visible + '_map.jpg');
         getStateFn = getter;
+        syncCamera();
         if (!raf && ctx) { lastMs = 0; raf = requestAnimationFrame(frame); }
+      },
+      resume: function () {
+        if (canvas && ctx && !raf) raf = requestAnimationFrame(frame);
       },
       unmount: function () {
         if (raf) { cancelAnimationFrame(raf); raf = 0; }

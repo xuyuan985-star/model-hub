@@ -90,10 +90,12 @@
 .bf-detail.intro::before { content:"比赛规则"; font-weight:900; color:var(--coin); margin-right:8px; }
 .bf-detail b {color:#fff; font-size:14px}
 .bf-detail strong {color:#80f9da}
-.bf-submit { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:8px 12px; background:#0f112b; margin-top:auto; position:sticky; bottom:0; z-index:3; }
+.bf-submit { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:8px 12px; background:#0f112b; margin-top:auto; position:sticky; bottom:0; z-index:3; }
 .bf-submit small { grid-column:1/-1; text-align:center; color:#b6b9db; font-size:11px; }
 #bfArena .bf-submit button,#bfArena .bf-result button { min-height:46px; background:#85f6dd; border-radius:3px; color:#161832; font-size:15px; font-weight:900; box-shadow:inset 0 -4px #2cacb2; }
 #bfArena .bf-submit [data-bf=single],#bfArena .bf-result button:last-child { background:var(--coin); box-shadow:inset 0 -4px #ee8537; }
+#bfArena .bf-submit button{padding:0 3px;font-size:clamp(13px,4vw,15px)}
+#bfArena .bf-submit [data-bf=friends]{background:#ffe0ff;box-shadow:inset 0 -4px #c78ce8;color:#351452}
 #bfArena .bf-submit button:disabled { background:#38395c; color:#acb0cc; box-shadow:inset 0 -4px #25274b; }
 .bf-wrap .bf-format { color:var(--coin); font-weight:900; letter-spacing:1px; background:linear-gradient(95deg,transparent,#343269,transparent); }
 .bf-roster section { padding-bottom:10px; }
@@ -112,7 +114,6 @@
   #bfArena .bf-draft header{height:43px}
   .bf-line button[data-bf=clear]{min-height:33px}
 }
-@media(max-height:580px){.bf-submit{position:static}}
 @media(prefers-reduced-motion:no-preference){
   .bf-turn::before { display:inline-block; animation:bfCursor .72s steps(2) infinite alternate; }
   .bf-slots button[aria-pressed=true] em { animation:bfFloat .65s steps(4) infinite alternate; }

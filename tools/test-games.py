@@ -156,21 +156,41 @@ def street(page):
     page.wait_for_selector('#tyWorldHint:visible')
     # Night patrol is only available in Lantern, not on the opening Sakura map.
     assert not page.locator('#p2Entry').count()
-    check_street_rail(page, 3)
+    check_street_rail(page, 5)
     assert '120' in page.inner_text('#tyWorldHint')
     click('#tyWorldHint')
     assert '回本' in page.inner_text('.ty-forecast')
     click('[data-ty=buy-shop]')
     assert not page.locator('[data-ty=upg-shop]').is_enabled()
-    click('[data-ty=hawk-shop]')
-    assert not page.locator('[data-ty=hawk-shop]').is_enabled()
+    assert not page.locator('[data-ty=hawk-shop]').count()
+    click('[data-ty=m-close]')
+    page.evaluate("""() => {
+        const c = document.querySelector('#tyStreetCanvas'), ctx = c.getContext('2d');
+        const draw = ctx.fillText;
+        ctx.fillText = function(text,x,y,...rest) {
+            if (text.includes('可揽客')) {
+                const r = c.getBoundingClientRect();
+                const p = new DOMPoint(x,y-4).matrixTransform(ctx.getTransform());
+                window.hawkPoint = [r.left+p.x*r.width/c.width, r.top+p.y*r.height/c.height];
+                ctx.fillText = draw;
+            }
+            return draw.call(this,text,x,y,...rest);
+        };
+    }""")
+    page.wait_for_function("window.hawkPoint")
+    x,y = page.evaluate("hawkPoint")
+    page.touchscreen.tap(x,y)
+    page.wait_for_function("Tycoon.state().hawkCd.s_soy > Date.now()")
+    assert not page.is_visible('#tyModalMask')
+    page.touchscreen.tap(x,y+32)
+    page.wait_for_selector('[data-ty=upg-shop]')
     page.evaluate("""() => {
         const s=Tycoon.state();
         s.gold=1500;
         s.hawkCd.s_soy=Date.now()-1;
     }""")
     click('[data-ty=upg-shop]')
-    page.wait_for_selector('[data-ty=hawk-shop]:enabled')
+    assert not page.locator('[data-ty=hawk-shop]').count()
     assert page.evaluate("Tycoon.state().shops.s_soy.level===2")
     click('[data-m=max]')
     count = int(page.get_attribute('[data-ty=upg-shop]', 'data-count'))
@@ -183,13 +203,13 @@ def street(page):
     page.evaluate('Tycoon.state().streetEvent = TycoonData.STREET_EVENTS[0]')
     click('[data-ty=sel-dist][data-id=sakura]')
     assert page.is_visible('#tySideRail [data-ty=event-modal]')
-    check_street_rail(page, 4)
+    check_street_rail(page, 6)
     pan = page.eval_on_selector('#tyWorldViewport', 'v => { v.scrollLeft = 97; return v.scrollLeft; }')
     assert pan > 0
     click('[data-ty=toggle-zoom]')
     assert page.locator('.ty-world-viewport.fit-all').is_visible()
     assert page.evaluate("""() => document.querySelector('#tyStreetCanvas').getBoundingClientRect().right
-        <= document.querySelector('#tySideRail button').getBoundingClientRect().left""")
+         >= document.querySelector('#tyWorldViewport').getBoundingClientRect().right - 1""")
     click('[data-ty=toggle-zoom]')
     assert abs(page.eval_on_selector('#tyWorldViewport', 'v => v.scrollLeft') - pan) <= 1
     page.evaluate('window.__onBack()')

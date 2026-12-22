@@ -55,7 +55,8 @@ $VER = (Get-Content "$ROOT\VERSION" -Raw).Trim()
 $parts = $VER.Split('.')
 # The second public builds of 1.1.8 and 1.1.9 use 10112 and 10114.
 $VCODE = ([int]$parts[0]) * 10000 + ([int]$parts[1]) * 100 + ([int]$parts[2])
-if ($VCODE -ge 10109) { $VCODE += 5 } elseif ($VCODE -ge 10108) { $VCODE += 4 } elseif ($VCODE -ge 10107) { $VCODE += 3 }
+# 10115 was used by the local 1.1.9 build.
+if ($VCODE -ge 10110) { $VCODE += 6 } elseif ($VCODE -ge 10109) { $VCODE += 5 } elseif ($VCODE -ge 10108) { $VCODE += 4 } elseif ($VCODE -ge 10107) { $VCODE += 3 }
 # 真机装过更高版本码时，保留该设备的版本码并隔离输出。正常分发包始终使用 VERSION 换算值。
 if ($InstalledCode -lt 0) { throw "Invalid installed version code" }
 $deviceBuild = $InstalledCode -gt $VCODE

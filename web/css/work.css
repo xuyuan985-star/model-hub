@@ -70,6 +70,12 @@
 [data-app-theme=cm-token-ruler] .wk-bars {
   background:repeating-linear-gradient(to top,transparent 0 18px,var(--line) 18px 19px);
 }
+.wk-heat .wk-line button { width:40px; height:40px; font-size:22px; color:inherit; background:none; }
+.wk-heat button:disabled { opacity:.3; }
+.wk-calendar { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; text-align:center; max-width:364px; margin:auto; }
+.wk-calendar button { position:relative; isolation:isolate; aspect-ratio:1; padding:0; color:inherit; background:var(--line); border-radius:6px; }
+.wk-calendar button::before { content:''; position:absolute; inset:0; z-index:-1; background:var(--dian); opacity:var(--heat); border-radius:inherit; }
+.wk-calendar button:focus { outline:2px solid var(--ink); }
 .wk-bars { display: flex; height: 76px; border-bottom: 1px solid var(--line); }
 .wk-bars button { flex: 1; min-width: 0; height: 100%; padding: 0 1px; display: flex; align-items: flex-end; justify-content: center; background: transparent; border: 0; }
 .wk-bars i { width: 80%; max-width: 24px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--dian); }
@@ -78,11 +84,6 @@
 .llm { z-index: 39; }
 .gp-play { display: flex; gap: 5px; }
 .gp-play button { white-space: nowrap; font-size: 13px; padding: 0 10px; height: 36px; }
-#tycoonLayer .ty-nav { position: absolute; z-index: 11; inset: 0 0 auto; height: 46px; display: flex; justify-content: center; align-items: center; background: var(--surface); color: var(--ink); font: 700 17px var(--serif); border-bottom: 1px solid var(--line2); }
-.ty-nav button { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; height: 100%; color: var(--dian); font: 26px var(--sans); padding: 0 14px; background: transparent; border: 0; }
-.ty-nav span { font: 500 14px var(--sans); }
-#tycoonLayer .ty-world-viewport { top: 46px; }
-#tycoonLayer .ty-hud-top { top: 54px; }
 @media (max-height: 520px) { .ch-guide { padding-top: 12px; } }
 
 .gp-pending { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6%; white-space: nowrap; z-index: 5; background: var(--surface); color: var(--ink2); border: 1px solid var(--line); font: 500 10px/1.45 var(--sans); padding: 1px 5px; border-radius: 7px; }

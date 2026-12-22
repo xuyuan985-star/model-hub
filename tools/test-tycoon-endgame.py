@@ -78,17 +78,16 @@ def full(h):
     h.pg.wait_for_timeout(310)
     assert h.js("""() => {
         const a=document.querySelector('#tyStreetCanvas').getBoundingClientRect();
-        const b=document.querySelector('#tySideRail button').getBoundingClientRect();
-        return a.x >= -1 && a.right <= b.left + 1 &&
+        const b=document.querySelector('#tyWorldViewport').getBoundingClientRect();
+        return a.x >= -1 && Math.abs(a.right - b.right) <= 1 &&
             getComputedStyle(document.querySelector('#tySideRail')).flexDirection === 'column';
     }""")
 
 
 def tap_at(h, point):
     x, y = point
-    box = h.find('#tyStreetCanvas').bounding_box()
-    px, py = box['x'] + box['width'] * x / 740, box['y'] + box['height'] * y / 720
-    assert h.js('([x,y])=>document.elementFromPoint(x,y)?.id', [px, py]) == 'tyStreetCanvas', (point, box)
+    px, py = h.project(x, y)
+    assert h.js('([x,y])=>document.elementFromPoint(x,y)?.id', [px, py]) == 'tyStreetCanvas', (point, px, py)
     h.pg.touchscreen.tap(px, py)
     h.find('#tyModalMask:visible').wait_for()
 

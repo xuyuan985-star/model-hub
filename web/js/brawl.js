@@ -238,7 +238,7 @@
     sound(match.result.team?'winner':'loss');
     $('.bf-pause').disabled=true;
     var box=$('.bf-result');box.hidden=false;box.scrollTop=0;
-    if(!replay && w.Game && w.Game.recordBrawl){
+    if(!cfg.exhibition && !replay && w.Game && w.Game.recordBrawl){
       var boss=cfg.modes[mode].boss;
       w.Game.recordBrawl(mode, match.all.map(function(a){return a.pick;}),
         !!series && series.round===3, boss!=null && !!match.result.team && match.result.team!==match.all[boss].team);
@@ -338,7 +338,7 @@
       return fill && id!=null?id:bag.splice(Math.floor(Math.random()*bag.length),1)[0];
     });
     if(!fill && draft.every(function(id,i){return id===previous[i];}))draft.push(draft.shift());
-    if(rolls===3 && w.GamePacks.naiwa && cfg.naiwa && !cfg.fighters.includes(cfg.naiwa)){
+    if(!cfg.exhibition && rolls===3 && w.GamePacks.naiwa && cfg.naiwa && !cfg.fighters.includes(cfg.naiwa)){
       if(w.Game.discoverBrawlNaiwa())draft[0]=addNaiwa();
       else w.Native.toast('未能保存隐藏选手，重新随机组队可再试');
       rolls=0;
@@ -415,7 +415,7 @@
        '青红两队各选两人，队友会自动配合。击败对方全队即可获胜。',
        '三位挑战者合力挑战一位擂主。擂主拥有更高的生命、伤害和眩晕抗性。'][draftMode];
     var ready=full && $('[data-bf=single]').disabled;
-    $('.bf-submit').querySelectorAll('button').forEach(function(b){b.disabled=!full;});
+    $('[data-bf=single]').disabled=$('[data-bf=series]').disabled=!full;
     if(!animate)return;
     // 对调时从原来的席位出发。新选中的角色从下方角色栏升到目标位。
     moves.forEach(function(img,i){
@@ -482,6 +482,7 @@
   function click(e){
     var b=e.target.closest('button');if(!b)return;
     if(b.disabled)return;
+    if(b.dataset.bf==='friends')return w.GameRoomPilotView.open('brawl');
     if(b.dataset.bf!=='back'&&!/^(single|series|replay)$/.test(b.dataset.bf||''))
       sound(/^(clear|dismiss|pause)$/.test(b.dataset.bf)?'cancel':b.hasAttribute('data-pick')?'cell':'nav');
     rolls=b.dataset.bf==='random'?rolls+1:0;
@@ -520,6 +521,12 @@
   function open(){
     if(root)return;
     cfg=w.Core.store.asset('web/seed/brawl.json');
+    // Optional local exhibition roster. Keep shared fighter ids and normal records intact.
+    if(cfg && cfg.exhibition){
+      var demo=cfg.exhibition;
+      cfg=Object.assign({},cfg,{skills:Object.assign({},cfg.skills,demo.skills),
+        fighters:cfg.fighters.map(function(f,i){return demo.replacements[i]||f;})});
+    }
     if(!cfg||!Engine||!actions||!cfg.fighters.every(function(f){return !!w.PX_MODELS[f.model];})){
       if(w.GameSound)w.GameSound.sfx('mistake');
       w.Native.toast('暂时无法载入参赛角色');return;
@@ -539,6 +546,7 @@
           '<b>'+esc(spec.name)+'</b><small>0'+(id+1)+'</small></button>';
       }).join('')+'</div><div class="bf-detail" aria-live="polite"></div>'+
       '<div class="bf-submit"><button data-bf="single">单局开赛</button><button data-bf="series">三局积分赛</button>'+
+      '<button data-bf="friends" aria-haspopup="dialog">和好友对战</button>'+
       '<small>积分赛固定阵容打三局，每胜一局得一分</small></div></section>'+
       '<div class="bf-wrap" hidden><header><button data-bf="back" aria-label="退出擂台">‹</button><b>电子斗蛐蛐</b><span class="bf-time"></span><button data-bf="draft">选人</button><button data-bf="log">战报</button></header>'+
       '<div class="bf-format"></div>'+
