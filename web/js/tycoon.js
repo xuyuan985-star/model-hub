@@ -1873,16 +1873,35 @@
       return;
     }
 
-    // 1.3) 命中街道祭典横幅：打开祭典面板；命中广场祭典互动屋台/舞台/花亭/礼台：触发应援喝彩、推进进度并掉金！
-    if (hit.type === 'fest_prop' && S.activeFestival && S.activeFestival.endAt > now) {
-      var fBonus = Math.max(10, Math.round(baseGps * 4.5 * tipRelic));
+    // 1.3) 命中飘浮祭典彩球 / 广场互动舞台 / 顶部横幅：连击打Call + 粉丝团齐跳 + 每5次触发 ENCORE 全街烟花爆发！
+    if ((hit.type === 'fest_prop' || hit.type === 'fest_orb') && S.activeFestival && S.activeFestival.endAt > now) {
+      var afC = S.activeFestival;
+      afC.combo = (afC.comboUntil && afC.comboUntil > now) ? Math.min(12, (afC.combo || 0) + 1) : 1;
+      afC.comboUntil = now + 4800;
+      afC.stageTaps = (afC.stageTaps || 0) + 1;
+      var isEncBurst = (afC.stageTaps % 5 === 0);
+      var fComboMult = 1 + (afC.combo - 1) * 0.08;
+      var orbMult = hit.type === 'fest_orb' ? 1.45 : 1.0;
+      var encMult = isEncBurst ? 2.5 : 1.0;
+      var fBonus = Math.max(12, Math.round(baseGps * 4.5 * orbMult * fComboMult * encMult * tipRelic));
       S.gold += fBonus;
-      var fevF = addFever(6);
-      playSfx('fav', (S.activeFestival.clicks || 0) + 1);
-      flyResource('gold', e.clientX, e.clientY, 5);
-      flyResource('fever', e.clientX, e.clientY, 2);
+      var fevF = addFever(isEncBurst ? 12 : (hit.type === 'fest_orb' ? 8 : 6));
+      if (isEncBurst) {
+        playChord(3);
+        spawnConfetti(e.clientX, e.clientY, 24);
+      } else {
+        playSfx(hit.type === 'fest_orb' ? 'claim' : 'fav', Math.min(8, afC.combo));
+      }
+      if (stage.triggerFestCheer) stage.triggerFestCheer(S.currentDistrict, isEncBurst, afC.combo);
+      flyResource('gold', e.clientX, e.clientY, isEncBurst ? 9 : 5);
+      flyResource('fever', e.clientX, e.clientY, isEncBurst ? 4 : 2);
       var fCheers = { sakura: '🍡 祭典大卖!', akiba: '🎤 应援打Call!', harajuku: '🎀 游园打卡!', skyline: '🏆 盛典喝彩!', cosmos: '🌌 星梦喝彩!' };
-      stage.spawnFloater(hit.x, hit.y - 36, (fCheers[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙', '#c15068');
+      var flMsg = isEncBurst
+        ? ('🎆 ENCORE 狂欢爆发! +' + fmt(fBonus) + '🪙')
+        : hit.type === 'fest_orb'
+          ? (hit.orb.icon + ' ' + hit.orb.label + ' ×' + afC.combo + ' +' + fmt(fBonus) + '🪙')
+          : ((afC.combo > 1 ? ('🔥' + afC.combo + '连击 ') : '') + (fCheers[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙');
+      stage.spawnFloater(hit.x, hit.y - 36, flMsg, isEncBurst ? '#f59e0b' : (hit.type === 'fest_orb' ? hit.orb.col1 : '#ec4899'));
       bumpFestProgress(now);
       if (fevF) {
         playChord(3);
@@ -4566,13 +4585,14 @@
           !(S.activeFestival && S.activeFestival.endAt > now)) {
         S.gold -= fCost;
         S.currentDistrict = fdDist;
-        S.activeFestival = { id: fd.id, district: fdDist, endAt: now + fd.durSec * 1000, clicks: 0, goalDone: false };
+        S.activeFestival = { id: fd.id, district: fdDist, endAt: now + fd.durSec * 1000, clicks: 0, stageTaps: 0, combo: 0, comboUntil: 0, goalDone: false };
         S.festCdUntil[fd.id] = now + (fd.durSec + fd.cdSec) * 1000;
         if (stage.summonCustomers) stage.summonCustomers(4);
+        if (stage.triggerFestStart) stage.triggerFestStart(fdDist);
         playChord(3);
         closeAllPages();
         focusEvent(true);
-        showBanner('🎪 ' + fd.name + ' 开幕！', '快点本街心愿顾客完成评委考核！', 'pink');
+        showBanner('🎪 ' + fd.name + ' 开幕！', '点广场舞台应援、戳飘浮彩球放烟花，赢评委金奖！', 'pink');
         save(); renderHeader();
         toast(fd.icon + ' 【' + fd.name + '】开幕！', 2);
       }
