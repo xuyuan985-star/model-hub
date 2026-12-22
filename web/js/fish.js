@@ -3,8 +3,11 @@
   'use strict';
   var F=w.FishRules, C=w.FishContent, esc=w.Core.esc, ico=w.LingdaIcon;
   var FILE='fish.json', dir='assets/fish/';
+  // The single-file browser build supplies the same assets as local Blob URLs.
+  function art(path){return w.FishBundle?w.FishBundle.url(path):path;}
   var layer=null, opener=null, history=[], state=null, slot=null, blocked=false;
   var channel=0;
+  var world=null, overlay=null, loading=false;
   var pending=null, preview=null, message='', audio=null, dial=885, looking=false, choices=false;
   var outcomes={signal:'真相广播',reunion:'名册重逢',seized:'被征用的门厅',tide:'化入潮声',alone:'孤立无援',clear:'平安度过十四天',remaining:'仍有伪鱼',overrun:'住客失守',sanity:'清醒耗尽',mistakes:'连续误判'};
   var statuses={in:'在屋内',denied:'拒绝',lost:'遇害',out:'离开',sent:'送检',taken:'被带走',removed:'清退'};
@@ -115,7 +118,7 @@
   function portrait(id,cls){
     var r=C.roles[id];
     if(!cls)return '<span class="fy-lens" role="img" aria-label="'+esc(r[1])+'" style="background-position:'+(8.33+(id%3)*41.67)+'% '+(Math.floor(id/3)*25)+'%"></span>';
-    return '<span class="fy-lens '+(cls||'')+'"><img src="'+dir+'roles/'+r[0]+'.jpg" alt="'+esc(r[1])+'" draggable="false"></span>';
+    return '<span class="fy-lens '+(cls||'')+'"><img src="'+art(dir+'roles/'+r[0]+'.jpg')+'" alt="'+esc(r[1])+'" draggable="false"></span>';
   }
   function top(){
     var title=history.length>1?'返回':screen()==='home'?'游戏':'菜单';
@@ -218,13 +221,13 @@
   ];
   function cutout(file,w,h,x,y,width,height,clip){
     return '<span class="fy-cut" style="aspect-ratio:'+width+'/'+height+(clip?';clip-path:polygon('+clip+')':'')+'">'+
-      '<img alt="" draggable="false" src="'+dir+file+'.png" style="width:'+100*w/width+'%;height:'+100*h/height+
+      '<img alt="" draggable="false" src="'+art(dir+file+'.png')+'" style="width:'+100*w/width+'%;height:'+100*h/height+
       '%;left:'+(-100*x/width)+'%;top:'+(-100*y/height)+'%"></span>';
   }
   function backdrop(k){
     if(k===1)return '<div class="fy-interior fy-bedroom"></div>';
     var image=k===0?'lounge':k===2?'kitchen':'storage';
-    return '<div class="fy-interior" style="background-image:url('+dir+image+'.png);background-position:center '+(k===4?'bottom':'top')+'"></div>';
+    return '<div class="fy-interior" style="background-image:url('+art(dir+image+'.png')+');background-position:center '+(k===4?'bottom':'top')+'"></div>';
   }
   function rooms(placing){
     var doors=F.rooms.map(function(room,k){
@@ -373,7 +376,7 @@
   }
   function frogView(){
     var asked=state.naiwa==='asked';
-    return '<div class="fy-scope nw-scope"><div class="fy-image"><img src="assets/naiwa/side.png" alt="抱着肚皮的黄色来客"></div>'+
+    return '<div class="fy-scope nw-scope"><div class="fy-image"><img src="'+art('assets/naiwa/side.png')+'" alt="抱着肚皮的黄色来客"></div>'+
       '<div class="fy-dialogue"><b>'+(asked?'奶蛙':'99.9 MHz')+'</b>'+
       tip(asked?'“我叫奶蛙。能借你家窗沿躲躲雨吗？我保证不笑。”':'“呱，呱，呱。白天叫我的，是你吧？”')+'</div>'+
       '<div class="fy-decide">'+(asked?button('nw:keep','让它在窗沿避雨')+button('nw:leave','请它离开'):button('nw:ask','你到底是谁？'))+
@@ -385,7 +388,7 @@
   function frogWindow(){
     if(!frogOnSill())return '';
     var laughing=state.naiwa==='laugh';
-    return '<div class="nw-window"><img src="assets/naiwa/'+(laughing?'glow':'side')+'.png" alt="奶蛙"><div><b>奶蛙　·　'+
+    return '<div class="nw-window"><img src="'+art('assets/naiwa/'+(laughing?'glow':'side')+'.png')+'" alt="奶蛙"><div><b>奶蛙　·　'+
       (laughing?'捧腹大笑':'惊鸿一瞥')+'</b>'+tip(laughing?'窗沿空了半秒。它笑得飘了起来，收音机也跟着笑出了声。':'它侧着脸，把圆肚皮贴在玻璃上，拼命憋着笑。')+
       (laughing?'':button('nw:tap','轻敲三下玻璃','fy-query'))+'</div></div>';
   }
@@ -416,7 +419,7 @@
   function faceCrop(i,j,changed){
     var p=C.checks.point(i,j),z=j===1?2.35:2.5,role=C.roles[i];
     var y=Math.max(p[2],100/z),targetY=50+(p[2]-y)*z/2.4;
-    var portrait='<img draggable="false" alt="'+esc(role[1])+'" src="'+dir+'roles/'+role[0]+'.jpg" style="width:'+z*100+
+    var portrait='<img draggable="false" alt="'+esc(role[1])+'" src="'+art(dir+'roles/'+role[0]+'.jpg')+'" style="width:'+z*100+
       '%;margin-left:'+(-z*p[1]/2.4)+'%;margin-top:'+(-z*y/2.4)+'%">';
     // A colour discrepancy follows the landmark, not the resident's whole face.
     var tint=changed?'<span aria-hidden="true" class="fy-tint" style="--cy:'+targetY+'%;--radius:'+z*p[3]/1.2+'%">'+portrait+'</span>':'';
@@ -434,7 +437,7 @@
           (done?'<small>回看</small>':free?'<small>免费</small>':''),done?'fy-read':'',!done&&!free&&!state.energy);
       }).join('')+'</div></div>';
     }
-    return backdrop(g.room)+'<div class="fy-standing" data-key="'+r[0]+'">'+strip(g.id,'busy-'+'abcde'[Math.floor(g.id/3)],busyBounds)+'</div>'+
+    return (world?'':backdrop(g.room)+'<div class="fy-standing" data-key="'+r[0]+'">'+strip(g.id,'busy-'+'abcde'[Math.floor(g.id/3)],busyBounds)+'</div>')+
       '<section class="fy-guest">'+stats()+'<div class="fy-person">'+
       '<div><h2>'+esc(r[1])+'</h2><p>'+F.rooms[g.room]+'　·　第 '+g.joined+' 夜入住</p></div>'+
       (g.talked?'':button('talk:'+i,'交谈　−1 精力','',!state.energy))+'</div>'+
@@ -447,9 +450,14 @@
   function plate(i,src,extra){
     var wide=src==='speakers'||src==='dental'||src==='tongue';
     var x=wide?(i%3)*50:(i%5)*25,y=wide?Math.floor(i/3)*25:Math.floor(i/5)*50;
-    return '<div class="fy-plate '+(wide?'fy-wide ':'')+(extra||'')+'" style="background-image:url('+dir+src+'.png);background-position:'+x+'% '+y+'%"></div>';
+    return '<div class="fy-plate '+(wide?'fy-wide ':'')+(extra||'')+'" style="background-image:url('+art(dir+src+'.png')+');background-position:'+x+'% '+y+'%"></div>';
   }
   function sample(i,j,flag){
+    if(!w.GamePacks.fish){
+      return '<div class="tide-sample'+(flag?' altered':'')+'"><span>'+esc(C.roles[i][1])+'</span>'+
+        (j===6||j===7?'<div class="fy-wave'+(flag?' fy-double':'')+'"></div>':'<i></i>')+
+        '<b>'+esc(j===2||j===9?F.traits[j][0]:flag?F.traits[j][1]:C.clear[j]||'信号稳定')+'</b></div>';
+    }
     if(j===1||j===3)return faceCrop(i,j,flag);
     if(j===0||j===2||j===9)return plate(i,'speakers')+(j===0&&flag?plate(i,'speakers','fy-afterimage'):'');
     var overlay='';
@@ -466,7 +474,7 @@
     var report=ask?tip(qa[0])+storyReply(qa[1])+tip(j===9?'入住记录　·　第 '+g.joined+' 夜':role[0]==='claude'?'本局暗号　·　Claude 若格外热情，就是伪鱼。':'对照她的角色设定。'):
       visual?tip(j===0?'只亮一盏灯。对照发梢和脸缘，看看是否多出一层轮廓。':j===4?'对照鞋履的颜色和样式。':'对照图鉴，留意'+test+'的颜色。'):tip(flag?F.traits[j][1]:C.clear[j]);
     return '<div class="fy-detail"><div class="fy-specimen fy-kind-'+j+'">'+sample(g.id,j,flag)+
-      (visual?'<div class="fy-reference" hidden>'+(j===0?plate(g.id,'speakers'):faceCrop(g.id,j,false))+'</div>':'')+
+      (visual?'<div class="fy-reference" hidden>'+(!w.GamePacks.fish?sample(g.id,j,false):j===0?plate(g.id,'speakers'):faceCrop(g.id,j,false))+'</div>':'')+
       '</div><section><div class="fy-label">'+esc(role[1])+'　／　精力 '+state.energy+
       '</div><h2>'+test+'</h2>'+report+(j===3?story('clue',role[0]):'')+
       (j===9&&state.day>=10&&state.plot.date&&state.plot.roster==='keep'?tip('名册复核 · '+(flag?'与签入日期有出入。':'与签入日期相符。')):'')+
@@ -516,7 +524,7 @@
   }
   function supplies(phone){
     var wait=state.delivery>state.day;
-    var html=phone?panel('电话订购',story('phone',state.day)+tip(wait?'下一次送达在第 '+state.delivery+' 天。':'每三天可订购一件补给。')):scene('fridge','冰箱',state.fed?'今晚已喂猫':'点选物品使用');
+    var html=world?'<div class="tide-stock">'+(phone?'<h2>电话订购</h2>'+story('phone',state.day)+tip(wait?'下一次送达在第 '+state.delivery+' 天。':'每三天可订购一件补给。'):'<h2>冰箱</h2>'+tip(state.fed?'今晚已喂猫':'选择架上的物品'))+'</div>':phone?panel('电话订购',story('phone',state.day)+tip(wait?'下一次送达在第 '+state.delivery+' 天。':'每三天可订购一件补给。')):scene('fridge','冰箱',state.fed?'今晚已喂猫':'点选物品使用');
     return html+'<section><div class="fy-supplies">'+F.items.map(function(it,i){
       var full=state.energy>=F.capacity(state);
       var disabled=phone?wait:(!state.stock[i]||i===4||(i===2&&(state.fed||state.day===14))||
@@ -526,7 +534,8 @@
   }
   function sheet(id){
     var r=C.roles[id];
-    return panel(esc(r[1]),tip(r[2])+'<img class="fy-sheet" data-media-image tabindex="0" role="button" alt="'+esc(r[1])+' 三视图" src="'+dir+'roles/'+r[0]+'-sheet.jpg">'+
+    if(!w.GamePacks.fish)return panel(esc(r[1]),tip(r[2])+button('back','返回','fy-primary'));
+    return panel(esc(r[1]),tip(r[2])+'<img class="fy-sheet" data-media-image tabindex="0" role="button" alt="'+esc(r[1])+' 三视图" src="'+art(dir+'roles/'+r[0]+'-sheet.jpg')+'">'+
       tip('点图放大查看')+button('back','返回','fy-primary'));
   }
   function logPage(){
@@ -561,15 +570,17 @@
       tip(state.plot.inspection?'抽检队仍在楼梯口。':state.day===14?'今日查验完毕后结算。':state.day>=12?'本局应急检查已结束。':'下一次应急中心检查在第 '+(state.day+3-state.day%3)+' 天。')+
       button('back','返回','fy-primary');
     if(id==='credits')return panel('素材来源',
+      tip('潮声公寓 · 第一人称实时 3D 场景，住客使用原版立绘和动作图。使用 Three.js（MIT，© 2010–2023 three.js authors）。')+
       (w.GamePacks.naiwa?tip('隐藏来客形象来自《奶蛙图片图鉴》，收录自 milkyfrog.com、naiwa.meme。'):'')+
       tip('角色立绘与三视图来自所附《AI 大模型娘化形象图鉴》，整理来源 GenderSwapAI。')+
       tip('DeepSeek 原角色为上善无形创作。除豆包外的角色立绘由 ZipZipPipe 创作，图鉴标注 CC BY-NC-SA 4.0。豆包形象由 GenderSwapAI 据官方头像补全。')+
-      tip('公寓、门厅、雨夜庭院、全身动作和查验图为本作生成。夜视、扫描线和声音由本机合成。')+
+      tip('第一人称主廊来自《潮声公寓》v05 工程。室内陈设由 Jay-Artist、Wig42、NewSee2l035 创作，经 Benedikt Bitterli 转换，按 CC BY 3.0 使用。其余材质来自 Poly Haven（CC0）。模型经减面、灯光烘焙和 WebGL 材质适配。详见 assets/tide/CREDITS.txt。')+
       tip('门外动作立绘使用 Anime4K 的离线放大技术。© 2019–2021 bloc97，MIT 许可。')+
       button('back','返回','fy-primary'));
-    return panel('玩法说明','<h3>白天</h3>'+tip('前十天每天有一期电视通告。收看后才能使用对应查验，错过的节目可在电视里逐期补看。走进走廊，点房门进入房间，再点住客查验，每次消耗一点精力。点房间上方的「安排住客」可以调房，预览后确认，不消耗精力。普通住客也可能出现一两项异常。Claude 有专属暗号，详见提问。')+
+    return panel('玩法说明','<h3>走动与互动</h3>'+tip('左手拖摇杆走动，右手滑动转头。对准物件点右下角互动，也能直接点物件或点地板走过去。右上角可开手电、查看路线。键盘用 WASD 走动、方向键转头、E 互动、F 开灯、M 找路。')+
+      '<h3>白天</h3>'+tip('前十天每天有一期电视通告。收看后才能使用对应查验，错过的节目可在电视里逐期补看。走进走廊，点房门进入房间，再点住客查验，每次消耗一点精力。走到房间的桌前可安排住客，预览后确认，不消耗精力。普通住客也可能出现一两项异常。Claude 有专属暗号，详见提问。')+
       tip('电话每三天可订购一件补给。冰箱里的茶能另存进度。猫罐头可防止今晚有住客遇害。')+
-      '<h3>夜里</h3>'+tip('点猫眼，再点画面追问来意，再决定是否开门。开门时选择房间，每间最多住三人。首夜三人来访，之后每晚一人。')+
+      '<h3>夜里</h3>'+tip('靠近大门看猫眼，拖动画面观察来客，再追问来意，再决定是否开门。开门时选择房间，每间最多住三人。首夜三人来访，之后每晚一人。')+
       tip('整夜结束时若屋内没有真实住客，或伪鱼多于真实住客，就会失守。两条以上伪鱼可能导致住客遇害。')+
       '<h3>查验</h3>'+tip('清退后在次日黎明或终局确认身份。误判或住客遇害会扣除清醒。每三天应急中心会在多人入住时带走一位住客。第十四天完成最后查验。')+
       tip('每次决定自动保存。左上角返回菜单，再次返回退出游戏。')+button('back','返回','fy-primary'));
@@ -579,7 +590,162 @@
       w.FishLens.mount(standing,standing.dataset.key,'neutral');
     });
   }
+  function startWorld(){
+    var host=layer;
+    function fallback(error){
+      if(layer!==host)return;
+      if(world)world.close();
+      world=overlay=null;loading=false;
+      host.classList.remove('tide');
+      host.innerHTML='';
+      if(!w.GamePacks.fish){
+        host.innerHTML='<section class="fy-panel"><h2>画面未能启动</h2>'+tip('请开启硬件加速或更新 Android System WebView。进度已保留。')+button('back','返回游戏厅')+'</section>';
+        history=['home'];return;
+      }
+      message='3D 画面暂不可用，已启用插画模式。';paintClassic();
+    }
+    function ready(){
+      if(layer!==host)return;
+      loading=false;
+      try{
+        layer.innerHTML='';layer.classList.add('tide');
+        world=w.FishWorld.create(layer,act,sound,fallback);
+        overlay=d.createElement('div');overlay.className='tide-overlay';
+        layer.appendChild(overlay);
+        paint();
+      }catch(error){console.warn('公寓初始化失败',error);fallback(error);}
+    }
+    loading=true;
+    layer.innerHTML='<div class="tide-loading"><b>潮声公寓</b>正在进入公寓…</div>';
+    function script(src,loaded){
+      if(loaded)return Promise.resolve();
+      return new Promise(function(resolve,reject){
+        var tag=d.createElement('script');
+        tag.onload=resolve;tag.onerror=reject;tag.src=src;
+        d.head.appendChild(tag);
+      });
+    }
+    Promise.all([script('vendor/three.min.js',w.THREE),script('assets/tide/hall.js',w.TideHall),script('assets/tide/rooms.js',w.TideRoom)])
+      .then(w.TideMaterials.preload).then(ready).catch(fallback);
+  }
+  function residentArt(id,place,index){
+    var sit=place===0&&index===1&&id!==14;
+    if(!sit&&place!==2&&place!==3)return null;
+    var suffix='abcde'[Math.floor(id/3)],eating=place===2&&id<3;
+    var file=sit?(id<3?'cushion':'sofa-'+suffix):eating?'favorites':'busy-'+suffix;
+    var bounds=(sit?sofaBounds:eating?meals:busyBounds)[id];
+    return {file:file,sit:sit,box:[bounds[0],0,bounds[1]-bounds[0],887],
+      clip:bounds[3],pivot:sit?bounds[2]*.01:.992};
+  }
+  function worldConfig(){
+    var id=screen(),homePage=history[0]==='home', nightTime=!homePage&&state.phase==='night';
+    var assigning=pending&&pending.cmd==='allow', room=history.find(function(s){return s.indexOf('room-')===0;});
+    var place=homePage?'hall':assigning?'hall':nightTime?(looking?'lens':'entry'):room?Number(room.slice(5)):history.includes('rooms')?'hall':'office';
+    var mode=assigning?'assign':id==='home'?'title':pending||preview?'panel':
+      id==='main'&&nightTime&&looking?'lens':
+      ['rooms',room].includes(id)||id==='main'&&['day','night'].includes(state.phase)?'play':'panel';
+    var numDay=homePage?1:state.day;
+    var occupied=F.rooms.map(function(_,n){return homePage?0:F.inRoom(state,n).length;});
+    var people=typeof place==='number'?F.inRoom(state,place).concat(preview||[]).map(function(g,i){
+      return {id:g.id,index:state.queue.indexOf(g),art:residentArt(g.id,place,i)};
+    }):[];
+    var c={place:place,mode:mode,focus:id,night:nightTime||homePage,occupied:occupied,people:people,audible:audible(),
+      stock:homePage?[]:state.stock,
+      title:place==='office'?'值班室':place==='hall'?'公寓走廊':typeof place==='number'?F.rooms[place]:'门厅',
+      dayText:'第 '+num(numDay)+(nightTime?' 夜':' 天')+' / 14',
+      energy:homePage?3:state.energy,capacity:homePage?3:F.capacity(state),sanity:homePage?4:state.sanity,
+      count:nightTime?(numDay===1?state.next+1+' / 3':'1 / 1'):'',
+      visitor:nightTime?state.queue[state.next].id:-1,
+      mood:place==='lens'?reaction(state.queue[state.next]).mood:'neutral',
+      arriving:homePage?null:state.queue.findIndex(function(g){return g.status==='in';}),
+      titleScene:homePage,
+      person:id.indexOf('person-')===0?+id.slice(7):null,
+      signal:!homePage&&!nightTime&&(options('window').length>0||frogOnSill()),
+      knock:nightTime&&options('entry').length?options('entry')[0].heading:'',
+      frog:nightTime&&frogAtDoor(), room:assigning?pending.room:null,
+      arrange:typeof place==='number'&&people.length<F.seats&&F.residents(state).length>people.length,
+      final:numDay===14,news:!homePage&&!nightTime&&missed()};
+    if(place==='hall'&&!homePage&&!nightTime&&c.arriving>=0){
+      var visitor=state.queue[c.arriving];
+      c.hallGuest={id:visitor.id,index:c.arriving,room:visitor.room};
+    }
+    if(assigning){
+      c.title=pending.label;c.dayText='选一扇房门，再确认入住';c.task='选择房间';c.guide='room-'+pending.room;
+    }else if(place==='entry'){
+      c.task=c.frog?'听门下的蛙叫':c.knock?'门外还有人':'靠近大门，查看猫眼';
+      c.guide=c.frog?'frog':c.knock?'knock':'eye';
+    }else if(place==='hall'){
+      var n=occupied.findIndex(function(v){return v>0;});
+      c.task=n>=0?'走进房间查验住客':'还没有住客，返回值班室';c.guide=n>=0?'room-'+n:'exit';
+    }else if(typeof place==='number'){
+      c.task=people.length?'靠近住客，交谈或查验':c.arrange?'在桌前安排住客':'回到走廊';
+      c.guide=people.length?'guest-'+people[0].index:c.arrange?'assign':'exit';
+    }else if(c.news){
+      c.task='打开电视，学习查验';c.guide='tv';
+    }else if(c.signal){
+      c.task='窗外有动静';c.guide='window';
+    }else if(!homePage&&!nightTime&&F.residents(state).length&&state.energy){
+      c.task='进走廊，查验住客';c.guide='hall';
+    }else{
+      c.task=c.final?'完成最后查验':'去床边，准备入夜';c.guide='bed';c.bed=true;
+    }
+    c.key=JSON.stringify([place,c.night,c.visitor,people,occupied,c.frog,c.knock,c.signal,c.news,c.final,!!c.bed,c.arrange,c.hallGuest,!!assigning,homePage]);
+    return c;
+  }
+  function titleScene(){
+    return '<section class="tide-title">'+button('back',icon('arrow')+(w.FishBundle?' 退出游戏':' 游戏厅'),'tide-leave')+
+      '<div><p><i></i> 潮声公寓</p><h1>寻找伪鱼</h1>'+
+      '<div class="tide-menu">'+(blocked?tip('存档暂时无法读取，已保留原文件。'):
+        (state?button('resume',state.result?'查看本局结果':'继续巡楼　·　第 '+state.day+(state.phase==='night'?' 夜':' 天'),'main'):'')+
+        button('new','开始新游戏',state?'':'main')+
+        (slot.tea?button('restore','读取茶存档　·　第 '+F.replay(slot.tea).day+' 天'):'') )+'</div>'+
+      '<div class="tide-links">'+button('go:help','玩法说明')+button('go:credits','素材来源')+'</div></div></section>';
+  }
+  function lensScene(){
+    var g=state.queue[state.next], r=C.roles[g.id], cue=reaction(g);
+    var visible=[0,1,2].filter(function(k){return F.known(state,k);});
+    var j=visible.length?visible[state.next%visible.length]:-1;
+    var sign=j<0?'':C.glimpse[j][g.flags&(1<<j)?1:0];
+    var line=cue.line||C.door[r[0]]||C.request[(g.id+state.day)%C.request.length];
+    return '<div class="tide-lens"><div class="tide-reticle"><i></i></div>'+
+      '<div class="tide-monitor">'+button('back','‹ 门厅')+'<span>猫眼　·　拖动观察</span></div>'+
+      '<section><b>'+esc(g.asked?r[1]:'门外的访客')+'</b>'+tip(line)+
+      (g.asked&&sign?'<em>'+esc(sign)+'</em>':'')+
+      '<div class="tide-questions">'+(g.asked?(g.pressed?'':button('press','再问一句'))+button('go:sheet-'+g.id,'查看图鉴'):button('ask','追问来意'))+
+      '</div><div class="fy-row">'+button('deny','拒绝','fy-danger')+button('allow','开门接纳','fy-primary')+'</div></section></div>';
+  }
   function paint(keep){
+    if(loading||!layer)return;
+    if(!world){paintClassic(keep);return;}
+    var old=overlay.querySelector('.fy-guest')||overlay.querySelector('.fy-body'),y=keep&&old?old.scrollTop:0;
+    var c=worldConfig(),id=screen(),html='';
+    layer.dataset.view=id==='main'?state.phase:id.split('-')[0];
+    layer.classList.toggle('fy-viewing',c.mode==='lens'||id==='naiwa');
+    layer.classList.toggle('nw-sill',id==='window'&&frogOnSill());
+    world.show(c);
+    overlay.dataset.mode=c.mode;
+    if(id==='home')html=titleScene();
+    else if(c.mode==='lens'||pending&&c.place==='lens')html=lensScene();
+    else if(preview)html='<div class="tide-preview">'+button('back','取消')+'<b>'+esc(c.title)+' · 预览</b>'+button('arrange-ok','确认入住','fy-primary')+'</div>';
+    else if(c.mode==='panel'&&!['main','rooms'].includes(id)&&!/^room-/.test(id)||id==='main'&&['dawn','end'].includes(state.phase)){
+      html='<div class="tide-panel">'+(id==='naiwa'?'':top())+'<div class="fy-body">'+view()+'</div></div>';
+    }
+    if(pending&&c.mode!=='assign'){
+      var arranging=pending.cmd==='arrange';
+      html+='<div class="fy-confirm"><div role="alertdialog" aria-modal="true" aria-label="确认操作"><h3>'+esc(pending.label)+'</h3>'+
+        (arranging?guestsPicker():'')+'<div class="fy-row">'+button('cancel','取消')+button('ok',arranging?'预览':'确认','fy-primary',arranging)+'</div></div></div>';
+    }
+    overlay.innerHTML=html;
+    if(pending&&c.mode!=='assign')overlay.querySelector('[data-fish-action="cancel"]').focus({preventScroll:true});
+    var body=overlay.querySelector('.fy-body');
+    if(y&&body)(body.querySelector('.fy-guest')||body).scrollTop=y;
+    if(message){
+      var note=d.createElement('div');note.className='fy-msg';note.setAttribute('role','status');
+      note.textContent=message;message='';overlay.appendChild(note);
+      setTimeout(function(){note.remove();},2600);
+    }
+  }
+  function paintClassic(keep){
     var old=layer.querySelector('.fy-guest')||layer.querySelector('.fy-body'),y=keep&&old?old.scrollTop:0;
     layer.classList.toggle('fy-dark',screen()==='home'||state&&state.phase==='night');
     var scope=screen()==='main' && state.phase==='night' && (looking||state.queue[state.next].asked);
@@ -626,7 +792,7 @@
     }
   }
   function walk(k,out){
-    if(!w.FishWalk)return false;
+    if(world||!w.FishWalk)return false;
     return w.FishWalk.start(layer,k,out,function(body){
       if(out){
         body.insertAdjacentHTML('beforeend',rooms());
@@ -643,11 +809,13 @@
   }
   function back(){
     if(!layer)return false;
+    if(world&&world.back())return true;
     var peek=layer.querySelector('.fw-scope');
     if(peek){peek.remove();return true;}
     if(w.FishWalk && w.FishWalk.stop(screen()!=='rooms'))return true;
     if(preview){preview=null;sound('cancel');paint();return true;}
     if(pending){pending=null;sound('cancel');paint(true);return true;}
+    if(world&&screen()==='main'&&state.phase==='night'&&looking){looking=choices=false;sound('cancel');paint();return true;}
     if(history.length===1&&screen()==='home'){close();return true;}
     stopSound();
     if(/^room-[0-4]$/.test(screen()) && walk(Number(screen().slice(5)),true))return true;
@@ -726,6 +894,7 @@
         var roomId=Number(cmd.slice(6));
         if(F.inRoom(state,roomId).length>=F.seats)return;
         pending.room=roomId;sound('select');
+        if(world){paint(true);return;}
         layer.querySelector('.fy-allot [data-fish-action="ok"]').textContent='入住'+F.rooms[roomId];
         layer.querySelectorAll('.fy-allot .fw-target').forEach(function(b){
           b.setAttribute('aria-pressed',String(b.dataset.fishAction===cmd));
@@ -824,7 +993,7 @@
       if((j===6||j===7) && (state.queue[+part[1]].flags&(1<<j)))kind=j===6?'echo':'listen';
     }
     sound(kind);paint(keep);
-    if(cmd==='go:rooms')layer.querySelector('.fw-scene').classList.add('fw-arrive');
+    if(!world&&cmd==='go:rooms')layer.querySelector('.fw-scene').classList.add('fw-arrive');
   }
   function open(){
     if(layer)return;
@@ -849,11 +1018,13 @@
         e.preventDefault();back();
       }
     };
-    paint();layer.showModal();sound('look');
+    layer.showModal();startWorld();sound('look');
     if(w.Native && w.Native.fishDisplay)w.Native.fishDisplay(true);
   }
   function close(){
     if(!layer)return;
+    if(world)world.close();
+    world=overlay=null;loading=false;
     if(w.FishWalk)w.FishWalk.stop(false);
     stopSound();layer.close();layer.remove();layer=null;pending=preview=null;
     w.FishLens.clear();

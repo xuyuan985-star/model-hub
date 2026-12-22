@@ -52,6 +52,15 @@
       "version": "1.4.0",
       "bytes": 256885,
       "sha384": "sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx"
+    },
+    "vendor/three.min.js": {
+      "library": "three",
+      "version": "0.160.1",
+      "license": "MIT",
+      "upstream": "https://github.com/mrdoob/three.js",
+      "bytes": 669884,
+      "sha384": "sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O",
+      "sha256": "170c6789f43217c96b3170f4b42fafe135de7f7cd48497a4218f9757ee1d49fa"
     }
   }
 }

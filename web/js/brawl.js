@@ -1,5 +1,7 @@
 (function(w,d){
   'use strict';
+  function createArena(online){
+  var snap=null;
   var root,canvas,c,cfg,match,frame,prev,carry,mode=0,speed=1,paused=false,loop=false,nextAt=0;
   var lineup=null,series=null,draft,draftMode,slot,preview,replay=false;
   var rolls=0;
@@ -265,6 +267,7 @@
   function schedule(){cancelAnimationFrame(frame);if(root&&match&&!paused&&!d.hidden&&(!match.result||nextAt))frame=requestAnimationFrame(tick);}
   function tick(now){
     if(!match||paused||d.hidden)return;
+    if(online){stepRoom();schedule();return;}
     if(match.result){if(nextAt&&now>=nextAt){advance(true);return;}schedule();return;}
     if(prev)carry+=Math.min(.18,(now-prev)/1000)*speed;prev=now;
     if(carry>=Engine.dt){
@@ -470,6 +473,7 @@
   function close(){
     if(!root)return;
     if(w.GameSound)w.GameSound.hush();
+    d.removeEventListener('visibilitychange',visibility);
     cancelAnimationFrame(frame);root.remove();root=canvas=c=match=series=lineup=background=draft=null;
     loop=false;nextAt=0;
   }
@@ -482,6 +486,7 @@
   function click(e){
     var b=e.target.closest('button');if(!b)return;
     if(b.disabled)return;
+    if(online)return roomInput(b);
     if(b.dataset.bf==='friends')return w.GameRoomPilotView.open('brawl');
     if(b.dataset.bf!=='back'&&!/^(single|series|replay)$/.test(b.dataset.bf||''))
       sound(/^(clear|dismiss|pause)$/.test(b.dataset.bf)?'cancel':b.hasAttribute('data-pick')?'cell':'nav');
@@ -522,7 +527,7 @@
     if(root)return;
     cfg=w.Core.store.asset('web/seed/brawl.json');
     // Optional local exhibition roster. Keep shared fighter ids and normal records intact.
-    if(cfg && cfg.exhibition){
+    if(!online && cfg && cfg.exhibition){
       var demo=cfg.exhibition;
       cfg=Object.assign({},cfg,{skills:Object.assign({},cfg.skills,demo.skills),
         fighters:cfg.fighters.map(function(f,i){return demo.replacements[i]||f;})});
@@ -546,7 +551,7 @@
           '<b>'+esc(spec.name)+'</b><small>0'+(id+1)+'</small></button>';
       }).join('')+'</div><div class="bf-detail" aria-live="polite"></div>'+
       '<div class="bf-submit"><button data-bf="single">单局开赛</button><button data-bf="series">三局积分赛</button>'+
-      '<button data-bf="friends" aria-haspopup="dialog">和好友对战</button>'+
+      '<button data-bf="friends" aria-haspopup="dialog">好友排位</button>'+
       '<small>积分赛固定阵容打三局，每胜一局得一分</small></div></section>'+
       '<div class="bf-wrap" hidden><header><button data-bf="back" aria-label="退出擂台">‹</button><b>电子斗蛐蛐</b><span class="bf-time"></span><button data-bf="draft">选人</button><button data-bf="log">战报</button></header>'+
       '<div class="bf-format"></div>'+
@@ -554,9 +559,106 @@
       '<div class="bf-feed"></div><footer><button class="bf-pause" data-bf="pause">暂停</button><button data-bf="speed">'+speed+'×</button><button data-bf="loop" aria-pressed="'+loop+'">'+(loop?'连赛中':'自动连赛')+'</button><button data-bf="next">换一组</button></footer>'+
       '<div class="bf-note"></div></div><div class="bf-report" hidden></div>';
     d.body.appendChild(root);root.onclick=click;
+    d.addEventListener('visibilitychange',visibility);
+    if(online){mode=1;choose();return;}
     if(w.GamePacks.naiwa && cfg.naiwa && w.Game.brawlStats().naiwa===true)addNaiwa();
     choose();
   }
-  d.addEventListener('visibilitychange',function(){if(root){prev=0;schedule();}});
-  w.Brawl={open:open,close:close,back:back};
+  function roomInput(b){
+    if(b.dataset.bf==='back'){online.menu();return;}
+    if(!snap||snap.phase!=='playing'||snap.locked)return;
+    if(b.hasAttribute('data-pick')){
+      sound('cell');
+      draft[slot]=preview=Number(b.dataset.pick);renderDraft();roomDraft();
+    }else if(b.dataset.bf==='single'&&draft[slot]!=null&&snap.match.turn===slot){
+      online.send(snap.match.actions.find(function(a){return a.pick===draft[slot];}));
+    }
+  }
+  function roomDraft(){
+    var mine=snap.seat,locked=snap.locked,turn=snap.match.turn===mine;
+    var select=$('[data-bf=single]');
+    select.disabled=locked||!turn||draft[mine]==null;
+    select.textContent=locked?'已锁定 · 等待对手':turn?'锁定出战':'等待对手锁定';
+    $('.bf-submit small').textContent='双方锁定后揭晓阵容，自动开战';
+    $('.bf-select strong').textContent=locked?'READY !':'RANKED  1 VS 1';
+    $('.bf-count').textContent=role(mine);
+    $('.bf-turn').textContent=locked?'阵容已锁定':draft[mine]==null?'点选下方角色':cfg.fighters[draft[mine]].name+' · '+(turn?'请锁定':'可换人');
+    $('.bf-slots').children[mine].querySelector('small').textContent='我方';
+    $('.bf-slots').children[1-mine].querySelector('small').textContent='@'+snap.peer;
+    $('.bf-slots').children[1-mine].querySelector('b').textContent=mine&&turn?'已锁定':'选人中';
+    $('.bf-options').querySelectorAll('button').forEach(function(b){b.disabled=locked;});
+  }
+  function roomClock(){
+    if(!snap||snap.phase!=='fighting')return;
+    var n=Math.ceil(snap.match.starts-online.now()),counter=$('.rm-starts');
+    if(n>0){counter.textContent=n;counter.hidden=false;}
+    else counter.hidden=true;
+  }
+  function stepRoom(){
+    var m=snap.match,at=snap.result?m.frames:
+      Math.min(m.frames,Math.floor((online.now()-m.starts)/Engine.dt));
+    if(at<=match.frame)return;
+    while(match.frame<at&&!match.result)match.step();
+    paint();strikes();
+    if(match.result&&!snap.result)$('.bf-note').textContent='正在确认排位分…';
+  }
+  function renderRoom(s){
+    snap=s;
+    var m=s.match;
+    if(s.phase==='playing'){
+      draftMode=mode=1;slot=s.seat;
+      if(draft.length!==2)draft=[null,null];
+      if(m.lockedPick!=null)draft[slot]=preview=m.lockedPick;
+      $('.bf-draft header b').textContent='排位赛 · '+s.room;
+      renderDraft();roomDraft();return;
+    }
+    $('.bf-draft').hidden=true;$('.bf-wrap').hidden=false;root.scrollTop=0;
+    $('.bf-wrap header b').textContent='排位赛 · '+s.room;
+    if(m.picks&&!match){
+      mode=1;lineup=m.picks;start(m.seed);
+      $('.bf-note').textContent=role(s.seat)+' · 我方　　'+role(1-s.seat)+' · @'+s.peer;
+      $('.bf-format').textContent='真人排位　1 VS 1';
+      $('.bf-roster').children[s.seat].classList.add('rm-me');
+    }
+    if(match)stepRoom();
+    if(!s.result)return;
+    cancelAnimationFrame(frame);
+    $('.rm-starts').hidden=true;
+    $('.bf-note').textContent='本场已计入排位战绩';
+    var box=$('.bf-result'),result=online.score(s);
+    sound(m.winner===s.seat?'winner':'loss');
+    box.hidden=false;
+    box.innerHTML='<small>'+result.reason+' · @'+esc(s.peer)+'</small><h3>'+result.title+'</h3>'+
+      (match?match.all.map(function(a){
+        return '<div><b style="color:'+color(a)+'">'+esc(a.name)+'</b><span>伤害 '+a.damage+'　技能 '+a.casts+'</span></div>';
+      }).join(''):'')+'<strong>'+result.points+'</strong><button data-rm="exit">返回排位大厅</button>';
+    if(!match)box.classList.add('rm-early');
+  }
+  function ranked(){
+    open();
+    if(!root)throw Error('unavailable');
+    root.querySelectorAll('header').forEach(function(bar){
+      bar.insertAdjacentHTML('beforeend','<button data-rm="menu" class="rm-clock" aria-label="排位菜单">排位</button>');
+    });
+    $('.bf-stage').insertAdjacentHTML('beforeend','<b class="rm-starts" hidden></b>');
+    return {root:root,render:renderRoom,close:close,tick:roomClock};
+  }
+  function visibility(){if(root&&root.isConnected){prev=0;schedule();}}
+  return {open:open,close:close,back:back,ranked:ranked,suspend:function(){
+    if(!root)return function(){};
+    var el=root;
+    cancelAnimationFrame(frame);el.remove();
+    return function(){if(el===root){d.body.appendChild(el);visibility();}};
+  }};
+  }
+  // A ranked fight has a separate clock and roster. A paused solo draft
+  // underneath the lobby is restored unchanged on exit.
+  var solo=createArena(null);
+  w.Brawl={open:solo.open,close:solo.close,back:solo.back,connectRoom:function(ctl){
+    var resume=solo.suspend(),room;
+    try{room=createArena(ctl).ranked();}catch(e){resume();throw e;}
+    var close=room.close;
+    room.close=function(){close();resume();};
+    return room;
+  }};
 })(window,document);

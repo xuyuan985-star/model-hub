@@ -1385,6 +1385,13 @@ def new_scene(browser,trial=False):
     return page
 
 
+def illustrated_scene(browser):
+    """Exercise the original illustrated controls if the 3D scene fails to load."""
+    page = new_scene(browser)
+    page.route('**/assets/tide/hall.js', lambda route: route.abort())
+    return page
+
+
 def check_phone_scenes(browser):
     pg=new_scene(browser,True)
     errors=[]
@@ -2882,9 +2889,9 @@ def check_library(browser):
     pg.click('[data-tab=game]')
     assert pg.inner_text('[data-tab=game]')=='游戏'
     pg.wait_for_function("Array.from(document.querySelectorAll('.lib-cover img')).every(img=>img.naturalWidth)")
-    assert pg.locator('.lib-cover').count()==(5 if HAS_FISH else 4)
+    assert pg.locator('.lib-cover').count()==5
     assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth && getComputedStyle(document.querySelector('.lib-cover')).animationName==='none'")
-    for name in ['商业街','电子斗蛐蛐','对决']+(['寻找伪鱼'] if HAS_FISH else [])+['抽卡']:
+    for name in ['商业街','电子斗蛐蛐','对决','寻找伪鱼','抽卡']:
         pg.click('[data-move="1"]')
         pg.wait_for_timeout(100)
         assert pg.inner_text('[data-start]')=='进入'+name
@@ -2983,7 +2990,7 @@ def check_friend_entry(browser):
         pg.tap('[data-start]')
         if game == 'brawl':
             assert pg.is_disabled('[data-bf=single]')
-        assert pg.inner_text(entry) == '和好友对战'
+        assert pg.inner_text(entry) == '好友排位'
         pg.tap(entry)
         panel = pg.locator('.friend-room')
         assert title in panel.inner_text() and '版本更新' in panel.inner_text()
@@ -2999,8 +3006,13 @@ def check_friend_entry(browser):
               roomSession:()=>'fixture',accountSaved:()=>true,
               accountRequest:(id,op,raw)=>{
                 const r=JSON.parse(raw);
-                if(r.op==='join')joins.push([r.game,r.code]);
-                const room={...r,rev:1,phase:'playing',seat:1,rooms:[],friends:[],incoming:[],outgoing:[]};
+                if(r.op==='join'){
+                  joins.push([r.game,r.code]);
+                  __accountDone(id,JSON.stringify({ok:false,error:'room_unavailable'}));
+                  return true;
+                }
+                const rank={rating:1000,position:0,wins:0,losses:0,draws:0};
+                const room={...r,rank,rooms:[],friends:[],incoming:[],outgoing:[]};
                 __accountDone(id,JSON.stringify({ok:true,room}));
                 return true;
               }
@@ -3009,16 +3021,22 @@ def check_friend_entry(browser):
         if game == 'duel':
             pg.set_viewport_size({'width':770, 'height':360})
         pg.tap(entry)
-        assert not panel.locator('select').count()
-        panel.locator('.friend-join input').tap()
+        assert panel.locator('[data-queue]').is_visible()
+        field=panel.locator('.friend-join input')
+        assert field.get_attribute('maxlength') == '6' and field.get_attribute('inputmode') == 'numeric'
+        field.tap()
         if game == 'duel':
             # The immersive WebView may keep its full height under the keyboard.
             assert panel.locator('[type=submit]').bounding_box()['y'] < 90
-        panel.locator('.friend-join input').fill('ABCDEF123456')
+        field.fill('12a')
+        assert field.input_value() == '12'
         panel.locator('[type=submit]').tap()
-        panel.get_by_text('房间已连接',exact=False).wait_for()
-        panel.get_by_text('重连',exact=True).tap()
-        assert pg.evaluate('joins') == [[game,'abcdef123456']]
+        panel.get_by_text('请输入 6 位数字房间号',exact=True).wait_for()
+        assert pg.evaluate('joins') == []
+        field.fill('123456')
+        panel.locator('[type=submit]').tap()
+        panel.get_by_text('房间已过期或不存在',exact=False).wait_for()
+        assert pg.evaluate('joins') == [[game,'123456']]
         assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
         pg.close()
     print('Friend entry, offline/login guidance, game binding and back OK')

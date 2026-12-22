@@ -1294,8 +1294,8 @@ public class MainActivity extends Activity {
         /** Decode a single full-height pose, never pass the entire atlas over the bridge. */
         @JavascriptInterface
         public String fishPose(String mood, int x, int y, int width, int height) {
-            if (mood == null || !mood.matches("angry|masking|sly|joy|proud")
-                    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > 480 || height > 800) return null;
+            if (mood == null || !mood.matches("angry|masking|sly|joy|proud|cushion|sofa-[b-e]|busy-[a-e]|favorites")
+                    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > 640 || height > 900) return null;
             try (java.io.InputStream in = getAssets().open("web/assets/fish/" + mood + ".png");
                  java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
                 android.graphics.BitmapRegionDecoder decoder = android.graphics.BitmapRegionDecoder.newInstance(in, false);

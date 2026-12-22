@@ -6,7 +6,7 @@
     {id:'tycoon',name:'商业街',color:'#b24e6d',art:3,title:'不夜城'},
     {id:'brawl',name:'电子斗蛐蛐',color:'#147673',art:4,title:'擂台传奇'},
     {id:'duel',name:'对决',color:'#375dac',art:7,title:'巅峰战术家'},
-    {id:'fish',name:'寻找伪鱼',color:'#147367',cover:'assets/fish/roles/deepseek.jpg',title:'守夜人'}
+    {id:'fish',name:'寻找伪鱼',color:'#147367',cover:'assets/covers/hall/fish.webp',title:'守夜人'}
   ];
   var icons=w.GAME_ACH.icons;
   function districts(s){

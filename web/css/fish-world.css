@@ -1,0 +1,159 @@
+/* 潮声公寓 · nighttime greens, waxed cotton and brass. */
+.lib-fish .lib-art img{mix-blend-mode:normal;transform:none;filter:none;object-position:50% 50%}
+.lib-fish .lib-art:before{content:"3D 巡楼";color:#fff0c3;letter-spacing:.14em;text-shadow:0 1px 4px #192934}
+#fishGame.tide:before{display:none}
+#fishGame.tide [hidden]{display:none!important}
+#fishGame.tide{--brass:#ffcf76;--sea:#122e30;--sand:#ffeccc;padding:0;background:#142e32}
+.tide-stage,.tide-world,.tide-controls,.tide-overlay,.tide-panel,.tide-lens,.tide-title,.tide-plan{
+  position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box}
+.tide-stage{touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.tide-world{display:block;touch-action:none}
+.tide-stage:after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse 75% 85%,transparent 45%,#0e1b2857 88%,#0e1b28aa)}
+.tide-stage.night:after{background:radial-gradient(ellipse 65% 85%,transparent 42%,#02171d99)}
+.tide-loading{margin:auto;display:grid;gap:8px;text-align:center;color:#a4c7bf}
+.tide-loading b{color:#ffe1a6;font:700 26px var(--serif);letter-spacing:.16em}
+.tide-overlay{pointer-events:none;z-index:4}
+.tide-controls,.tide-lens{pointer-events:none;z-index:2}
+.tide-controls button,.tide-plan,.tide-stick,.tide-panel,.tide-overlay button,.tide-overlay .fy-confirm,.tide-lens section,.tide-title{pointer-events:auto}
+.tide-title{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;
+  background:linear-gradient(90deg,#041a20f5,#082326bd 23%,#08232640 47%,transparent 66%),linear-gradient(0deg,#0c2429a6,transparent 30%);
+  padding:24px 6.5vw 8px;overflow-y:auto}
+#fishGame .tide-title>div{flex:none;padding-top:20px;text-align:left;width:38vw;max-width:420px}
+#fishGame .tide-title h1{color:#fff1ce;font:900 clamp(35px,7.4vw,86px)/1.2 var(--serif);letter-spacing:.058em;
+  text-shadow:0 .048em #96512b,0 4px 24px #01171590;margin:3px 0 min(5.6vh,30px);white-space:nowrap}
+#fishGame .tide-title p{display:flex;align-items:center;gap:10px;color:var(--brass);font:bold clamp(12px,2.4vmin,18px)/1.3 var(--serif);letter-spacing:.39em;margin:0}
+.tide-title p i{height:1px;width:30px;background:var(--brass)}
+#fishGame .tide-leave,#fishGame .tide-links button{color:#f7edda;font-size:13px;border:0;background:transparent;padding:4px 0;min-height:42px}
+#fishGame .tide-leave{position:absolute;left:3.1vw;top:max(6px,env(safe-area-inset-top));padding:0 6px}
+#fishGame .tide-leave svg{transform:rotate(180deg);width:16px}
+.tide-links{display:flex;gap:24px}
+.tide-menu{display:grid;gap:8px;width:min(100%,248px)}
+#fishGame .tide-menu button,#fishGame .tide-accept{border-radius:5px;min-height:45px;font-size:15px;background:#153b3ee6;color:var(--sand);border:1px solid #8ab5a486;padding:10px 15px}
+#fishGame .tide-menu button.main,#fishGame .tide-accept{background:#f8c66e;border-color:#ffe9ac;color:#37240f;box-shadow:0 2px #995922;font-weight:800}
+#fishGame .tide-menu button:active{filter:brightness(.83)}
+.tide-head,.tide-preview{position:absolute;top:0;left:0;right:0;z-index:4;height:62px;
+  padding:calc(5px + env(safe-area-inset-top,0px)) max(13px,env(safe-area-inset-right,0px)) 6px max(13px,env(safe-area-inset-left,0px));
+  background:linear-gradient(#071d21f2,#0a181bb0 63%,transparent);display:flex;gap:7px;align-items:center;color:var(--sand)}
+.tide-preview{justify-content:space-between}
+#fishGame .tide-head .tide-icon,#fishGame .tide-x{border:0;padding:0;background:#10292ec4;flex:none;height:44px;width:44px;min-height:44px;
+  border-radius:50%;color:#fff2d5;box-shadow:inset 0 0 0 1px #fff2d52b}
+#fishGame .tide-icon svg{width:21px;height:21px}
+.tide-place{min-width:0;margin:0 12px 0 2px;text-shadow:0 1px 4px #000}
+.tide-place b,.tide-place small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tide-place b{font:700 clamp(15px,3.6vmin,21px)/1.36 var(--serif);letter-spacing:.07em}
+.tide-place small{font-size:11px;letter-spacing:.12em;color:#f2deb6}
+.tide-vitals{display:grid;gap:3px;line-height:1}
+.tide-vitals span,.tide-vitals i{display:flex;gap:3px;align-items:center}
+.tide-vitals span{color:#ffda84}
+.tide-vitals span+span{color:#a1ebd1}
+#fishGame .tide-vitals svg{width:15px;height:15px;margin-right:2px}
+.tide-vitals u{width:13px;height:6px;background:#d6e8ed47;border-radius:1px;transform:skew(-18deg)}
+.tide-vitals .on{background:currentColor;box-shadow:0 0 9px #ffdaa321}
+.tide-count{white-space:nowrap;padding-left:12px;font-size:12px;text-shadow:0 1px 3px #000}
+.tide-space{flex:1}
+.tide-dot,.tide-focus{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none}
+.tide-dot{width:5px;height:5px;border-radius:50%;background:#fff9e9;box-shadow:0 1px 4px #070a14}
+.tide-dot.active{background:#ffd997;box-shadow:0 0 0 4px #0718207d,0 0 0 5px #f4dfabd4}
+.tide-focus{top:calc(50% + 52px);font:600 13px var(--sans);border:1px solid #ebd3a450;border-radius:4px;line-height:1.25;padding:6px 12px;background:#101920bf;color:#fff1cc}
+#fishGame button[data-torch][aria-pressed=true]{color:#332515;background:#ffdc90}
+.tide-objective>i{box-sizing:border-box;transform:rotate(45deg);width:10px;height:10px;background:#ffdf9a;box-shadow:0 0 0 2px #2b241dc9,0 0 0 4px #fffbd632;border:2px solid #b38647;border-radius:1px;flex:none}
+.tide-stick{position:absolute;z-index:3;bottom:6.7%;left:max(4vw,env(safe-area-inset-left,0px));width:clamp(96px,26vmin,143px);aspect-ratio:1;border-radius:50%;touch-action:none;
+  background:radial-gradient(circle,#1025299c 27%,#11282e66 60%,#ffe3a42e 65%,#17333785 67%);border:1px solid #fff4d48c;box-shadow:0 2px 15px #17212b36}
+.tide-stick b{position:absolute;inset:27%;border:1px solid #f7e9c6c7;border-radius:50%;
+  background:radial-gradient(circle at 48% 38%,#ffefcdcf,#e0c1949e);box-shadow:0 4px 9px #12151a70}
+.tide-stick i:before,.tide-stick i:after{content:"";position:absolute;inset:7%;border:3px solid #fff8dc88;border-left-color:transparent;border-right-color:transparent;border-radius:54%}
+.tide-stick i:after{transform:rotate(90deg)}
+#fishGame .tide-use{position:absolute;z-index:3;bottom:7.5%;right:max(4.4vw,env(safe-area-inset-right,0px));border-radius:50%;padding:5px;
+  width:clamp(78px,21vmin,103px);aspect-ratio:1;background:linear-gradient(160deg,#204749ed,#0c3032eb);
+  color:#ffefca;box-shadow:0 2px 9px #24150a88,inset 0 0 0 3px #08181c88,inset 0 0 0 4px #f9d89c9e;
+  border:1px solid #efd699a1;display:flex;flex-direction:column;gap:3px;font-weight:700;font-size:13px;line-height:1.2}
+#fishGame .tide-use.ready{background:linear-gradient(160deg,#ffe8a0,#efb858);color:#392716;border-color:#ffe3a1}
+#fishGame .tide-use svg{width:27px;height:27px}
+#fishGame .tide-use span{max-width:5.6em}
+#fishGame .tide-objective,.tide-tip{position:absolute;z-index:4;bottom:5.6%;left:50%;transform:translateX(-50%);
+  min-height:38px;display:flex;align-items:center;gap:11px;width:max-content;max-width:50%;justify-content:center;padding:8px 16px;
+  color:#fff0ca;border-radius:22px;border:1px solid #d5c28772;background:#102326e0;font-size:13px;line-height:1.25}
+.tide-tip{bottom:21%;border:none}
+.tide-plan{display:grid;place-items:center;background:#07161cc7;z-index:5}
+.tide-plan>section{max-height:96%;overflow:auto;position:relative;width:min(84vw,630px);border:1px solid #dac08278;border-radius:10px;background:#132e31;padding:14px 20px;color:#fde3b3}
+#fishGame .tide-plan h3{margin:0 0 9px;line-height:34px}
+#fishGame .tide-plan p{margin:11px 0 0;font-size:13px}
+#fishGame .tide-plan .tide-x{position:absolute;right:8px;top:5px}
+.tide-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-height:57vh;overflow:auto;padding:4px 0}
+#fishGame .tide-map-to{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:45px;font-size:13px;padding:6px 10px;color:#ffe6ad;line-height:1.26;text-align:left}
+.tide-map-to i{width:7px;height:7px;flex:none;border:1px solid #f5e0a7;transform:rotate(45deg)}
+#fishGame .tide-map-to.chosen{border-color:#efc77d;background:#50452e}
+.tide-map-to.chosen i{background:#ffdb92}
+#fishGame .tide-map-to:disabled{opacity:.47}
+.tide-panel{display:flex;flex-direction:column;max-width:100%;background:linear-gradient(115deg,#071820db,#0c2026f7);backdrop-filter:blur(4px)}
+#fishGame.tide .tide-panel header{background:transparent}
+#fishGame.tide[data-view=person] .tide-panel{background:linear-gradient(90deg,transparent 26%,#071c20c7 48%,#081e23fa 65%);backdrop-filter:none}
+#fishGame.tide[data-view=person] .tide-panel,#fishGame.tide[data-view=person] .fy-body{pointer-events:none}
+#fishGame.tide[data-view=person] header,#fishGame.tide[data-view=person] .fy-guest{pointer-events:auto}
+#fishGame.tide[data-view=person] header{background:linear-gradient(#04161ac4,transparent)}
+#fishGame.tide .fy-guest{margin-left:47%;width:53%;padding:3vmin 4vw 6vmin 3vw;background:transparent}
+#fishGame.tide[data-view=fridge] .tide-panel,#fishGame.tide[data-view=phone] .tide-panel{
+ background:linear-gradient(90deg,#09172123 22%,#071e2396 41%,#071c22f7 56%);backdrop-filter:none}
+#fishGame.tide .tide-stock{position:sticky;top:3vh;align-self:start;text-align:left;color:#fff4ce;text-shadow:0 1px 8px #010d0f;
+  margin:0 5% 3vh 4%;padding:9px 14px;background:#04191ad9;border-radius:6px;max-height:49vh;overflow:auto}
+#fishGame.tide .tide-stock h2{font-size:18px}
+#fishGame.tide .tide-stock h2,#fishGame.tide .tide-stock .fy-tip{margin:0;line-height:1.5}
+#fishGame.tide .tide-stock .fy-story{margin:4px 0 6px}
+#fishGame .tide-panel .fy-tip{line-height:1.62}
+.tide-sample{position:relative;width:100%;height:100%;display:grid;place-content:center;text-align:center;gap:14px;background:#16363a;color:#ffe09c}
+.tide-sample i{width:5rem;height:5rem;place-self:center;border-radius:50%;border:5px double #9ee7d4}
+.tide-sample.altered i{box-shadow:7px 0 #f28350,-3px 0 #54cefb}
+.tide-lens:before{position:absolute;content:"";inset:0;background:radial-gradient(circle at 33% 47%,transparent 15%,#02181955 38%,#041518c2 65%),repeating-linear-gradient(#9dffdb0d 0 1px,#0000 1px 3px)}
+.tide-reticle{position:absolute;top:50%;left:33%;transform:translate(-50%,-50%);width:min(83vh,55vw);aspect-ratio:1;
+  border-radius:50%;border:1px solid #c9fdd860;box-shadow:0 0 0 9px #00181d40,0 0 0 12px #abffeb1c}
+.tide-reticle:before,.tide-reticle:after{content:"";position:absolute;inset:10%;border:2px solid #adffeb9e;border-radius:50%;clip-path:polygon(0 49%,100% 49%,100% 51%,0 51%)}
+.tide-reticle:after{transform:rotate(90deg)}
+.tide-monitor{position:absolute;top:3%;left:3%;display:flex;align-items:center;gap:10px;color:#c4ffe0;font-size:12px;text-shadow:0 1px 3px #000}
+.tide-lens section{position:absolute;top:50%;right:4%;width:min(38%,440px);max-height:88%;transform:translateY(-50%);overflow:auto;
+  background:#092125ed;border:1px solid #c2e5b958;border-radius:9px;padding:12px 17px;box-shadow:0 6px 32px #06171cc2}
+.tide-lens section>b{font:700 20px var(--serif);color:#ffe7b4}
+.tide-lens em{display:block;font-size:13px;line-height:1.45;color:#ffd88e;font-style:normal;padding-bottom:6px}
+.tide-questions{display:flex;gap:8px;margin:8px 0}
+.tide-questions button{flex:1}
+#fishGame.tide.fy-viewing .fy-confirm{display:grid;place-items:center;background:#010c09b8;padding:18px}
+#fishGame.tide.fy-viewing .fy-confirm>div{position:relative;inset:auto;width:min(350px,100%);padding:18px;transform:none}
+@media(max-height:390px){
+ #fishGame .tide-title>div{padding-top:29px}
+ #fishGame .tide-title h1{font-size:min(12.7vh,7.3vw);margin-bottom:10px}
+ #fishGame .tide-title .tide-menu button{min-height:39px;padding:7px 10px}
+ #fishGame .tide-links button{min-height:36px}
+ .tide-head{height:54px}
+ .tide-lens section{padding:10px 12px}
+ #fishGame .tide-lens section button{min-height:42px;padding:6px}
+ #fishGame .tide-lens .fy-tip{font-size:13px;margin:6px 0}
+}
+@media(orientation:portrait){
+ #fishGame.tide{inset:0;transform:none;width:100%;height:100%}
+ #fishGame.tide[data-view=tv] .fy-body,#fishGame.tide[data-view=phone] .fy-body,#fishGame.tide[data-view=fridge] .fy-body,
+ .tide .fy-detail,#fishGame.tide[data-view=sheet] .fy-panel{display:block;padding:14px}
+ #fishGame.tide .fy-detail .fy-specimen,#fishGame.tide .fy-monitor{width:100%;min-height:32vh}
+ #fishGame.tide .fy-dawn{margin:0;padding:24px}
+ .tide-title{justify-content:flex-end;text-align:center;align-items:center;background:linear-gradient(#07151632,transparent 24%,#0a242877 54%,#071d23ed 76%);padding:16px 4vw 4vh}
+ #fishGame .tide-title>div{width:100%;text-align:center}
+ #fishGame .tide-title h1{font-size:12vw;margin-bottom:2.6vh}
+ .tide-menu,.tide-links,#fishGame .tide-title p{margin:auto;justify-content:center}
+ .tide-count{display:none}
+ .tide-head{gap:4px;padding:5px 8px}
+ .tide-place{margin-right:1px}
+ .tide-vitals u{width:8px}
+ #fishGame .tide-head .tide-icon{width:40px;height:40px;min-height:40px}
+ #fishGame .tide-objective{bottom:2%;max-width:82%}
+ .tide-stick,#fishGame .tide-use{bottom:10%}
+ .tide-lens section{top:auto;bottom:3%;right:5%;width:90%;max-height:42%;transform:none}
+ .tide-lens:before{background:radial-gradient(circle at 50% 39%,transparent 15%,#03191c7d 38%,#031614bd 65%)}
+ .tide-reticle{top:42%;left:50%;width:85vw}
+ #fishGame.tide .fy-guest{width:100%;height:54%;margin:0;position:absolute;bottom:0;background:#0a2025e8;padding:15px 5vw 22px}
+ #fishGame.tide[data-view=person] .tide-panel{background:transparent}
+ .tide-plan>section{width:90vw;padding:10px}
+ #fishGame.tide[data-view=fridge] .tide-panel,#fishGame.tide[data-view=phone] .tide-panel{background:#071c22ab}
+ #fishGame.tide .tide-stock{position:static;max-height:none;margin:0 0 12px}
+ .tide-map{display:grid;gap:7px;padding:10px;grid-template-columns:1fr 1fr;height:auto}
+ .tide-vitals{position:absolute;top:59px;left:16px}
+ .tide-tip{bottom:29%;max-width:90%}
+}

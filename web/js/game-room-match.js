@@ -1,154 +1,175 @@
-/* Render only the server's public board and this seat's legal actions. */
-(function(w){
+/* One channel per match. The two games own rendering, input and animation.
+   After a lost acknowledgement, only a read can enable another move. */
+(function(w,d){
   'use strict';
-  var seat=['房主','客方'];
-  function element(parent,tag,cls,text){
-    var el=document.createElement(tag);
-    if(cls)el.className=cls;
-    if(text!=null)el.textContent=text;
-    parent.appendChild(el);
-    return el;
-  }
-  function button(parent,text,fn,cls){
-    var el=element(parent,'button',cls,text);
-    el.type='button';el.onclick=fn;
-    return el;
-  }
-  function portrait(parent,name){
-    var data=w.Core.store.asset('web/seed/brawl.json');
-    var fighter=data.fighters.find(function(f){return f.name===name;});
-    var art=fighter && w.PX_MODELS[fighter.model];
-    if(!art)return;
-    var img=element(parent,'img');
-    img.alt='';img.src=w.Game.pxUrl(art[1]);
-  }
-  function teams(parent,s){
-    s.match.teams.forEach(function(team,i){
-      var side=element(parent,'div','rm-team');
-      var name=element(side,'b','',seat[i]);
-      if(s.game==='duel')element(name,'small','',team.dice+' 骰');
-      team.units.forEach(function(u,j){
-        var card=element(side,'div','rm-unit'+(team.active===j?' active':'')+(u.hp?'':' out'));
-        if(s.game==='brawl')portrait(card,u.name);
-        element(card,'strong','',u.name);
-        element(card,'span','',u.hp+'/'+u.max);
-        var bar=element(card,'i');
-        element(bar,'i').style.width=Math.min(100,100*u.hp/u.max)+'%';
-        if(s.game==='duel')element(card,'small','','能量 '+u.energy+(u.shield?' · 盾 '+u.shield:''));
-      });
-    });
-  }
-  function playback(parent,s,events,current){
-    var stage=element(parent,'div','rm-replay');
-    var arena=element(stage,'div','rm-arena');
-    var sprites=s.match.teams.map(function(team){
-      var sprite=element(arena,'div');
-      portrait(sprite,team.units[0].name);
-      return {node:sprite,hp:element(sprite,'b')};
-    });
-    var clock=element(stage,'p'), n=0,timer;
-    function paint(){
-      if(!stage.isConnected || !current()){clearInterval(timer);return;}
-      var row=events[n];
-      sprites.forEach(function(sprite,i){
-        sprite.node.style.left=row[i*3]/3.6+'%';
-        sprite.node.style.top=row[i*3+1]/3.6+'%';
-        sprite.hp.textContent=seat[i]+' '+row[i*3+2];
-        sprite.node.classList.toggle('out',row[i*3+2]===0);
-      });
-      clock.textContent='战斗回放 · 2 倍速 · '+(Math.min(n*6,s.match.frames)/30).toFixed(1)+' 秒';
-      if(++n===events.length){clearInterval(timer);clock.textContent+=' · 已结束';}
-    }
-    button(stage,'收起回放',function(){clearInterval(timer);stage.remove();});
-    paint();timer=setInterval(paint,100);
-    stage.scrollIntoView({block:'nearest'});
-  }
-
-  function open(body,client,initial,valid,leave){
-    var root=element(body,'div','room-match'), busy=false, poll, snap=initial;
-    var modal=body.closest('dialog');
-    body.classList.add('in-match');
-    modal.classList.add('playing');
-    var top=element(root,'div','rm-head');
-    button(top,'‹ 房间列表',function(){
-      if(busy)return;
-      clearTimeout(poll);root.remove();
-      body.classList.remove('in-match');modal.classList.remove('playing');
-      leave();
-    });
-    var info=element(top,'span');
-    var sync=button(top,'重连',function(){update();});
-    var status=element(root,'p','rm-status');
-    status.setAttribute('role','status');
-    var board=element(root,'div','rm-board');
-    function current(){return root.isConnected && valid();}
-    function schedule(){
-      clearTimeout(poll);
-      if(!snap.result && !snap.actions.length)poll=setTimeout(function(){
-        if(!current())return;
-        if(document.hidden){schedule();return;}
-        update(null,true);
-      },4000);
-    }
-    function draw(s){
-      snap=s;
-      var m=s.match, brawl=s.game==='brawl';
-      root.dataset.rev=s.revision;root.dataset.seat=s.seat;root.dataset.turn=m.turn;
-      root.dataset.phase=s.phase;root.dataset.room=s.room;
-      info.textContent=seat[s.seat]+' · '+s.room+' · v'+s.revision;
-      status.textContent=s.result?'对局已结算':s.actions.length?'轮到你了':'等待对方行动 · 自动刷新';
-      board.textContent='';
-      var state=element(board,'div','rm-state');
-      var title=s.result?(m.winner===-1?'平局':seat[m.winner]+'获胜'):
-        (brawl?(m.turn?'房主已锁定 · 客方选人':'房主选人 · 双方各锁定一位'):'第 '+m.round+' 回合 · '+seat[m.turn]+'行动');
-      element(state,'h3','rm-title',title);
-      if(brawl&&!s.result){
-        element(state,'p','',s.locked?'已锁定你的角色，等待对方选择。':'点击角色即锁定。双方选定后自动战斗，结算后可看回放。');
+  function connect(scope,game,code,valid){
+    return w.GameRoomClient.connect(game,code,async function(req){
+      if(!valid())throw Error('account_changed');
+      var data={game:game,code:code,op:'view'};
+      if(req.kind!=='sync'){
+        data.op='move';data.rev=req.revision;
+        data.action=req.kind==='lock'?req.payload[0]:req.payload;
+        if(req.mask!==undefined)data.mask=req.mask;
       }
-      if(m.teams.length)teams(state,s);
-      var log=element(state,'div','rm-log');
-      m.recent.forEach(function(line){element(log,'p','',line);});
-      var controls=element(board,'div','rm-controls');
-      if(s.result){
-        element(controls,'b','rm-result',(brawl?'用时 '+(m.frames/30).toFixed(1)+' 秒':'第 '+m.round+' 回合')+' · '+title);
-        controls.appendChild(log);
-        if(brawl)button(controls,'战斗回放',function(){
-          if(!controls.querySelector('.rm-replay'))playback(controls,s,client.replay().events,current);
-        });
+      var r=await w.RegistrationPage.roomRequest(scope,data);
+      if(!valid())throw Error('account_changed');
+      var m=r.match;
+      return {game:r.game,room:r.code,seat:r.seat,peer:r.peer,phase:r.phase,revision:r.rev,match:m,
+        mode:r.mode,due:r.due,until:r.until,serverTime:r.serverTime,
+        actions:m?m.actions.map(function(a){return a.id;}):[],events:[],
+        result:m&&r.phase==='finished'?{winner:m.winner}:null,slots:1,
+        locked:r.game==='brawl'&&!!m&&(m.lockedPick!=null||!!m.picks||r.phase==='finished')};
+    });
+  }
+  function score(s){
+    var m=s.match,change=m.change;
+    return {title:m.winner<0?'平局':m.winner===s.seat?'胜利':'落败',
+      reason:({resign:m.winner===s.seat?'对方认输':'我方认输',timeout:m.winner===s.seat?'对方超时':'我方超时'})[m.reason]||'排位赛',
+      points:'排位分 '+m.rating+'  ('+(change>0?'+':'')+change+')'};
+  }
+  function open(scope,client,initial,valid,exit){
+    var snap=initial,game=snap.game,stopped=false,inFlight='',next=null,timer,clock,popup,
+      unavailable=false,refreshAt=performance.now(),anchor=snap.serverTime;
+    var adapter,root;
+    function now(){return anchor+(performance.now()-refreshAt)/1000;}
+    function remaining(){return Math.max(0,Math.ceil(snap.due-now()));}
+    function stop(){
+      if(stopped)return;
+      stopped=true;clearTimeout(timer);clearInterval(clock);
+      d.removeEventListener('visibilitychange',visible);
+      root.removeEventListener('click',clicked,true);
+      dismiss();
+      root.classList.remove('room-match','rm-sending','rm-disconnected');
+      ['room','seat','phase','turn','rev'].forEach(function(k){delete root.dataset[k];});
+      adapter.close();
+      exit();
+    }
+    function schedule(){
+      clearTimeout(timer);
+      if(stopped||snap.result||d.hidden||inFlight)return;
+      var wait=unavailable?3200:snap.phase==='fighting'?3500:snap.match.turn===snap.seat?4800:1350;
+      timer=setTimeout(sync,Math.min(wait,Math.max(1000,(snap.due-now())*1000+240)));
+    }
+    function visible(){
+      if(d.hidden)clearTimeout(timer);
+      else if(!snap.result)sync();
+    }
+    function tick(){
+      if(stopped)return;
+      var left=remaining();
+      root.querySelectorAll('[data-rm=menu]').forEach(function(b){
+        b.classList.toggle('rm-urgent',unavailable||(!snap.result&&left<=12&&snap.match.turn===snap.seat));
+        var label=unavailable?'重连':inFlight==='move'?'提交中':snap.result?'结算':
+          snap.phase==='fighting'?'对战中':left+' 秒';
+        if(b.textContent!==label)b.textContent=label;
+      });
+      if(adapter.tick)adapter.tick();
+    }
+    function apply(s){
+      if(!s.match){stop();return;}
+      var changed=s.revision!==snap.revision;
+      refreshAt=performance.now();anchor=s.serverTime;snap=s;
+      unavailable=false;
+      root.classList.remove('rm-disconnected');
+      if(changed){
+        if(s.result||s.phase==='fighting')dismiss();
+        show(true);
+      }
+    }
+    function show(live){
+      root.dataset.rev=snap.revision;root.dataset.turn=snap.match.turn;root.dataset.phase=snap.phase;
+      adapter.render(snap,live);
+      tick();
+    }
+    function sync(){run('sync',function(){return client.resume();});}
+    async function run(op,work){
+      if(stopped||snap.result||!valid())return;
+      if(inFlight){
+        // Allow one tap made during a read, only while its action is still current.
+        if(inFlight==='sync'&&op!=='sync'&&!next)next={op:op,work:work,rev:snap.revision};
         return;
       }
-      if(!s.actions.length)return;
-      var choices=element(controls,'div','rm-actions'+(brawl?' rm-picks':''));
-      m.actions.forEach(function(a){
-        var pick=button(choices,'',function(){if(pick.isConnected)update(a.id);});
-        pick.dataset.move=a.kind;
-        if(brawl)portrait(pick,a.label);
-        element(pick,'span','',a.label);
+      clearTimeout(timer);inFlight=op;
+      root.classList.toggle('rm-sending',op!=='sync');tick();
+      var s;
+      try{
+        s=await work();
+      }catch(e){
+        if(stopped)return;
+        if(!valid()||e.message==='room_unavailable'||e.message==='account_changed'){
+          stop();return;
+        }
+        unavailable=true;
+        root.classList.add('rm-disconnected');
+        if(op!=='sync'&&w.Native.toast)w.Native.toast('正在核对对局进度，请勿重复操作');
+      }finally{
+        inFlight='';
+        root.classList.remove('rm-sending');
+      }
+      if(stopped)return;
+      if(!valid()){stop();return;}
+      if(s)apply(s);
+      var q=next;next=null;
+      if(q&&s&&s.revision===q.rev)return run(q.op,q.work);
+      tick();schedule();
+    }
+    function send(a,mask){
+      if(!a||!snap.actions.includes(a.id)||unavailable){
+        if(!inFlight)sync();return;
+      }
+      run('move',function(){return game==='duel'?client.act(a.id,mask):client.lock([a.id]);});
+    }
+    function concede(){
+      var args={op:'leave',game:game,code:snap.room,rev:snap.revision};
+      run('move',async function(){
+        await w.RegistrationPage.roomRequest(scope,args);
+        return client.resume();
       });
     }
-    async function update(id,silent){
-      if(busy||!current())return;
-      clearTimeout(poll);busy=true;
-      root.querySelectorAll('button').forEach(function(b){b.disabled=true;});
-      if(!silent)status.textContent=id?'正在提交行动…':'正在同步…';
-      try {
-        var next=await (!id?client.resume():snap.game==='brawl'?client.lock([id]):client.act(id));
-        if(!current())return;
-        if(!silent || next.revision!==snap.revision)draw(next);
-        schedule();
-      } catch(e) {
-        if(!current())return;
-        status.textContent=({room_unavailable:'房间已过期，请返回列表重新建房。',not_member:'当前账号不在此房间，请返回列表。',
-          revision_conflict:'对局已更新，点重连读取新进度。',not_your_turn:'当前不能行动，点重连刷新。',
-          illegal_move:'行动已失效，点重连重新选择。'})[e.message]||'连接未确认，点重连读取进度。不会自动重发行动。';
-        board.querySelectorAll('[data-move]').forEach(function(b){b.disabled=true;});
-      } finally {
-        busy=false;
-        top.querySelectorAll('button').forEach(function(b){b.disabled=false;});
-        if(current() && snap.result)sync.disabled=true;
-      }
+    function dismiss(){
+      if(!popup)return;
+      popup.close();popup.remove();popup=null;
     }
-    draw(initial);sync.disabled=!!initial.result;modal.scrollTop=0;schedule();
+    function menu(){
+      if(snap.result){stop();return;}
+      if(popup){dismiss();return;}
+      popup=d.createElement('dialog');popup.className='rm-options';
+      popup.setAttribute('aria-label','排位对局');
+      popup.innerHTML='<h3>排位赛 · '+snap.room+'</h3><p>对手 @'+w.Core.esc(snap.peer)+'</p>'+
+        '<p>返回大厅后对局继续，超时会判负。</p>'+
+        '<button data-rm="resume">继续对战</button><button data-rm="refresh">重新同步</button>'+
+        '<button data-rm="exit">返回排位大厅</button>'+
+        (snap.phase==='playing'?'<button data-rm="leave">认输</button>':'');
+      popup.oncancel=function(e){e.preventDefault();dismiss();};
+      popup.onclick=function(e){
+        var k=e.target.dataset.rm;
+        if(k==='leave'){e.target.dataset.rm='confirm';e.target.textContent='确认认输并扣分';return;}
+        if(!k)return;
+        dismiss();
+        if(k==='refresh')sync();
+        if(k==='exit')stop();
+        if(k==='confirm')concede();
+      };
+      d.body.appendChild(popup);popup.showModal();
+    }
+    function clicked(e){
+      var b=e.target.closest('[data-rm]');
+      if(!b)return;
+      e.preventDefault();e.stopPropagation();
+      if(b.dataset.rm==='menu'&&unavailable)sync();
+      else if(b.dataset.rm==='menu')menu();
+      else if(b.dataset.rm==='exit')stop();
+    }
+    var ctl={send:send,now:now,menu:menu,clock:tick,score:score};
+    adapter=(game==='duel'?w.Duel:w.Brawl).connectRoom(ctl);
+    root=adapter.root;
+    root.classList.add('room-match');root.dataset.room=snap.room;root.dataset.seat=snap.seat;
+    root.addEventListener('click',clicked,true);
+    d.addEventListener('visibilitychange',visible);
+    show(false);
+    clock=setInterval(tick,240);
+    schedule();
+    return {back:menu,stop:stop};
   }
-  w.RoomMatch={open:open};
-})(window);
+  w.RoomMatch={open:open,connect:connect};
+})(window,document);

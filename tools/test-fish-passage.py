@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 offline = runpy.run_path(str(Path(__file__).with_name('test-offline.py')))
 
 def check(browser, width, height, reduce):
-    page = offline['new_scene'](browser)
+    page = offline['illustrated_scene'](browser)
     page.set_default_timeout(15000)
     page.set_viewport_size(dict(width=width, height=height))
     page.emulate_media(reduced_motion='reduce' if reduce else 'no-preference')

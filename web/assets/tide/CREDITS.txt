@@ -1,0 +1,50 @@
+寻找伪鱼 · 潮声公寓场景
+
+主廊和玄关取自本地 PseudoFish_HomeHall_Horror_Toon_v05.blend。Web 版本将可见的室内网格转换为分组网格，降低高密度陈设面数，烘焙顶点环境遮蔽，重做着色与照明，拆分房门、五金和交互物件，增加两扇门。场景包没有导出工程中的人物、骨架、VRM 贴图或人物测试截图。
+
+客房及值班室也使用 NewGame_Interaction_Horror_Toon_v05.blend 内列出的授权家居，拆分为 12 组独立陈设，调整机位、材质、模型精度、遮蔽与布置。访客保留《寻找伪鱼》原立绘与表情图，原游戏素材的权利归属不变。
+
+室内陈设采用 Benedikt Bitterli 转换的 Tungsten 版本
+https://benedikt-bitterli.me/resources/
+按 CC BY 3.0 使用，保留原作署名
+https://creativecommons.org/licenses/by/3.0/
+
+The White Room · Jay-Artist
+http://www.blendswap.com/blends/view/41683
+https://benedikt-bitterli.me/resources/tungsten/living-room-2.zip
+使用收音机、织毯、卷帘、茶具、书、茶几、吊灯和抽屉柜，调整比例、配色和摆放。
+
+The Modern Living Room · Wig42
+http://www.blendswap.com/blends/view/75692
+https://benedikt-bitterli.me/resources/tungsten/living-room-3.zip
+使用沙发、靠枕、壁架和花瓶，降低网格密度并重新布置。
+
+The Wooden Staircase · Wig42
+http://www.blendswap.com/blends/view/77668
+https://benedikt-bitterli.me/resources/tungsten/staircase.zip
+使用台灯、墙面和踢脚线，调整比例、材质和摆放。
+
+Modern Hall · NewSee2l035
+http://www.blendswap.com/blends/view/51997
+https://benedikt-bitterli.me/resources/tungsten/staircase2.zip
+使用灯壳和天花灯阵，重新配置照明。
+
+Poly Haven · CC0 1.0
+https://polyhaven.com/license
+原材质图片作为移动端纹理打包，采用实时重新着色。
+Chinese Screen Panels · Kirill Sannikov · https://polyhaven.com/a/chinese_screen_panels
+Herringbone Parquet · Jenelle van Heerden, Sergej Majboroda · https://polyhaven.com/a/herringbone_parquet
+Modern Wooden Cabinet · Patrik Pangerl · https://polyhaven.com/a/modern_wooden_cabinet
+Oak Veneer 03 · Jenelle van Heerden · https://polyhaven.com/a/oak_veneer_03
+Wall Clock · PierreB3D · https://polyhaven.com/a/wall_clock
+Wool Boucle · colormass, Rico Cilliers · https://polyhaven.com/a/wool_boucle
+Book Pattern · Rob Tuytel · https://polyhaven.com/a/book_pattern
+Natural Walnut Veneer · Jenelle van Heerden · https://polyhaven.com/a/natural_walnut_veneer
+Poly Wool Herringbone · colormass, Rico Cilliers · https://polyhaven.com/a/poly_wool_herringbone
+Potted Plant 02 · Rico Cilliers · https://polyhaven.com/a/potted_plant_02
+Potted Plant 04 · James Ray Cock · https://polyhaven.com/a/potted_plant_04
+Quatrefoil Jacquard Fabric · colormass, Rico Cilliers · https://polyhaven.com/a/quatrefoil_jacquard_fabric
+Rough Linen · colormass, Rico Cilliers · https://polyhaven.com/a/rough_linen
+White Plaster 02 · Rob Tuytel · https://polyhaven.com/a/white_plaster_02
+
+原作者未参与 Web 改编。Three.js 许可见 web/vendor/three.LICENSE.txt。

@@ -41,7 +41,7 @@
     if(parent.classList.contains('fy-image'))height*=1.21;
     return Math.max(720,Math.min(1800,Math.round(height*(w.devicePixelRatio||1))));
   }
-  function raster(img,key,mood,box,h,indoor){
+  function raster(img,key,mood,box,h,indoor,original){
     var c=d.createElement('canvas'),pose=mood!=='neutral',upscaled=null;
     // Full-resolution portraits are already 1536–1600 px. Only the small
     // expression tiles benefit from a single 2x reconstruction before grading.
@@ -74,6 +74,21 @@
       if(i%b<b-1)edge(i+1);
       if(i>=b)edge(i-b);
       if(i<n-b)edge(i+b);
+    }
+    // Enclosed gaps in this drawing's flying strands are paper too. Seed
+    // just these openings, leaving pale clothes and specular details untouched.
+    if(original && !pose && key==='deepseek'){
+      for(var xy of [[.249,.333],[.253,.302],[.242,.385],[.305,.359],[.197,.336],[.209,.39],[.144,.302],[.737,.348]]){
+        var col=Math.floor(xy[0]*b),line=Math.floor(h*.0375+xy[1]*dh);
+        edge(line*b+col);
+      }
+      while(head<tail){
+        i=q[head++];
+        if(i%b)edge(i-1);
+        if(i%b<b-1)edge(i+1);
+        if(i>=b)edge(i-b);
+        if(i<n-b)edge(i+b);
+      }
     }
     // Discard disconnected bits from neighbours at the edges of tight tiles.
     if(mood!=='neutral'){
@@ -116,6 +131,7 @@
           var edge=v-(left+right+top+down)*.25;
           v+=Math.max(-.135,Math.min(.095,edge*strength));
         }
+        if(original)continue;
         if(indoor){
           a[k]*=.98;a[k+1]*=.925;a[k+2]*=.84;
           continue;
@@ -134,6 +150,46 @@
     c.dataset.sampling=upscaled?'x2':pose?'canvas':'native';
     c.setAttribute('role','img');c.setAttribute('aria-label',key+(indoor?' 室内全身立绘':' 夜视立绘'));
     return c;
+  }
+  // The WebGL apartment and the illustrated fallback use the same source
+  // portraits, pose boxes and paper mask. Scene lights grade the raw colours.
+  function illustration(index,mood,sheet){
+    var key=w.FishContent.roles[index][0];
+    var box=sheet?sheet.box:Object.prototype.hasOwnProperty.call(poses,mood)?poses[mood][index]:null;
+    var file=sheet?sheet.file:box?mood:'roles/'+key;
+    var src='assets/fish/'+file+(box?'.png':'.jpg');
+    return new Promise(function(resolve,reject){
+      var img=new Image(),uri='';
+      if(w.location.protocol==='file:' && w.Native){
+        try{
+          if(box && w.Native.fishPose)uri=w.Native.fishPose(file,box[0],box[1],box[2],box[3])||'';
+          else if(!box && w.Native.fishPortrait)uri=w.Native.fishPortrait(key)||'';
+        }catch(e){}
+      }
+      img.onload=function(){
+        try{
+          if(sheet){
+            var c=d.createElement('canvas');
+            c.width=box[2];c.height=box[3];
+            var ctx=c.getContext('2d');
+            if(sheet.clip){
+              ctx.beginPath();
+              sheet.clip.split(',').forEach(function(pair,i){
+                var a=pair.split(' '),x=parseFloat(a[0])*.01*c.width,y=parseFloat(a[1])*.01*c.height;
+                if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+              });
+              ctx.closePath();ctx.clip();
+            }
+            ctx.drawImage(img,uri?0:box[0],uri?0:box[1],box[2],box[3],0,0,c.width,c.height);
+            resolve(c);
+          }else{
+            resolve(raster(img,key,box?mood:'neutral',uri?null:box,box?944:1536,true,true));
+          }
+        }catch(e){reject(e);}
+      };
+      img.onerror=function(){reject(new Error('未找到立绘 '+src));};
+      img.src=uri||(w.FishBundle?w.FishBundle.url(src):src);
+    });
   }
   function mount(parent,key,mood){
     var index=w.FishContent.roles.findIndex(function(role){return role[0]===key;});
@@ -177,7 +233,8 @@
       }catch(e){fallback();}
     };
     img.onerror=fallback;
-    img.src=uri||'assets/fish/'+(mood==='neutral'?'roles/'+key+'.jpg':mood+'.png');
+    var src='assets/fish/'+(mood==='neutral'?'roles/'+key+'.jpg':mood+'.png');
+    img.src=uri||(w.FishBundle?w.FishBundle.url(src):src);
   }
   var resized=0;
   w.addEventListener('resize',function(){
@@ -189,7 +246,7 @@
       if(screenHeight(stage)!==Number(parts[2]))mount(stage,parts[0],parts[1]);
     },110);
   });
-  w.FishLens={mount:mount,clear:function(){
+  w.FishLens={mount:mount,illustration:illustration,clear:function(){
     clearTimeout(resized);last=previous=null;
     if(w.FishUpscale)w.FishUpscale.clear();
   }};

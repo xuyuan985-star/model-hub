@@ -1129,6 +1129,7 @@
   }
   /** 写存档。game === undefined 表示只写战绩 / 阵容、不动对局快照；null 表示清掉快照；对象表示写入快照。 */
   function persist(game) {
+    if(online)return;
     if (game !== undefined) { saved = game; unsaved = true; }   // 先更内存：就算没有 Native 桥，本会话内再开层也能接回来
     try {
       var N = w.Native;
@@ -1151,6 +1152,7 @@
   }
   /** P2-17：关层 / 回菜单前把整局写回存档。内存里没有对局时别碰存档里的快照（换个阵容不等于放弃上一局）。 */
   function saveGame() {
+    if(online)return;
     if(S&&(S.practice||S.trial))return;
     if (!S) { persist(); return; }
     persist(S.over ? null : snapNow());
@@ -1361,6 +1363,7 @@
       (p.dice.some(function(_,i){return canTune(p,i);})?diceHtml(p,true):'<p>没有可调色的骰子</p>')+'</section></div>';
   }
   function resultHtml(){
+    if(online)return roomResult();
     var win=S.winner===0,draw=S.winner<0;
     if(S.trial)return trialResultHtml();
     if(S.practice)return '<div class="dl-result"><b>练习完成</b>'+headshots(S.sides[0].chars)+
@@ -1514,6 +1517,8 @@
     box.innerHTML='<strong>'+esc(hint[1])+'</strong>'+esc(hint[2]);
   }
   function header(title,view,target){
+    if(online&&!S.over)title+='<small class="rm-room">房间 '+online.snap.room+'</small>'+
+      '<button class="dl-ib rm-clock" data-rm="menu" aria-label="排位菜单">对局</button>';
     return '<div class="dl-top"><button class="dl-ib" aria-label="返回" data-dl="back">'+icon('back')+'</button><b class="dl-title">'+title+'</b>'+
       (S&&!sub&&!S.over?(S.practice?'<b class="dl-drill">连招教学</b>':S.trial?'<b class="dl-drill">一回合试玩</b><button class="dl-ib" data-dl="trial">重开</button>':coachButton())+'<button class="dl-ib" data-dl="sound" aria-label="游戏音效">'+icon(w.DuelStage.audioSetting()?'sound':'mute')+'</button>':'')+
       (view?'<button class="dl-ib" data-dl="view"></button>':'')+
@@ -1628,7 +1633,7 @@
         headshots(enemy.team.map(function(i){return D.CAST[i];}))+icon('next')+'</button></div>'+
       '<div class="dl-menu-btns"><button class="dl-btn dl-main" data-dl="'+(saved?'resume':'start')+'">'+
       (saved?(saved.S.phase==='opening'?'继续选择起手牌':'继续第 '+saved.S.round+' 回合'):'开始对战')+'</button>'+
-      '<button class="dl-btn" data-dl="friends" aria-haspopup="dialog">和好友对战</button></div>'+
+      '<button class="dl-btn" data-dl="friends" aria-haspopup="dialog">好友排位</button></div>'+
       (saved?'<p class="dl-stat"><button data-dl="start">另开新局</button>会替换当前对局</p>':'')+'</div></div>';
   }
   function rivalsHtml(){
@@ -1721,15 +1726,16 @@
       var tuneBox=layer.querySelector('.dl-sheet .dl-dice, .dl-sheet h3 + p');
       if(tuneBox)tuneBox.remove();
     }
+    if(online&&online.snap)online.ctl.clock();
     if(!S||sub)return;
     guide();
     if(lastPhase==='reroll'&&prevPhase==='opening')w.DuelBoard.deal(layer);
     var effects=S.fx.splice(0);
     var duration=w.DuelStage.animate(layer,effects,S,prevPhase,lastPhase,previous);
-    if(!S.over&&S.phase==='action'&&S.turn===1&&!pendingOf(S,0)){
+    if(!online&&!S.over&&S.phase==='action'&&S.turn===1&&!pendingOf(S,0)){
       // 一次展示一步，关闭页面或查看战报即暂停。读档时从同一个随机数位置继续。
       aiTimer=w.setTimeout(function(){
-        if(!opened||sub||!S||S.turn!==1)return;
+        if(online||!opened||sub||!S||S.turn!==1)return;
         afterStep(step(S,null,S.practice?practiceAI():S.trial?trialAI():aiAction(S,S.sides[1])));
       },w.matchMedia('(prefers-reduced-motion: reduce)').matches?85:Math.max(910,duration+80));
     }
@@ -1771,6 +1777,7 @@
   function playerAct(a) {
     if (!S || S.over || S.phase !== 'action') return;
     if (pendingOf(S, 0) || S.sides[0].ended) return;
+    if(online&&myTurn())return roomAct(a);
     if(myTurn())afterStep(step(S,a,null));
   }
 
@@ -1839,6 +1846,12 @@
       }
       if(k==='begin'){delete S.peek;begin(S,p.active,marks);marks={};afterStep();return;}
       saveGame();render();return;
+    }
+    if(online){
+      if(k==='lock')return roomAct({type:'lock',die:idx0});
+      if(k==='reroll')return roomAct({type:'reroll'},Object.keys(marks).reduce(function(v,i){return v|(1<<i);},0));
+      if(k==='keep'||k==='all')return roomAct({type:k});
+      if(k==='switch'&&pendingOf(S,0))return roomAct({type:'switch',to:idx0});
     }
     if(k==='lock'&&myTurn()){
       var locked=p.locks.indexOf(idx0);
@@ -1917,6 +1930,7 @@
 
   function handleBack() {
     if (!opened) return false;
+    if (online&&sub) { sub = null; render(); return true; }
     if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
     if (sub) { sub = null; render(); return true; }
     if (S) { saveGame(); S = null; marks = {}; render(); return true; }   // P2-17：回菜单也不丢这一局
@@ -1939,8 +1953,7 @@
     w.DuelSound.prepare();
     if(w.GameSound)w.GameSound.sfx('enter');
     loadStat();
-    resumeGame();
-    render();
+    if(!online){resumeGame();render();}
     later(function () { if (layer && opened) layer.classList.remove('out'); }, 20);
   }
   function resumeGame() {
@@ -1990,7 +2003,87 @@
     return prevBack ? prevBack.apply(w, arguments) : false;
   };
 
+  // Rotate the server seats into the normal board's orientation. The local
+  // player is always south. Never synthesize the opponent's hand or deck.
+  var online=null;
+  function roomState(snap,live){
+    var m=snap.match,seat=snap.seat,own=m.self;
+    function side(i){return i<0?-1:i^seat;}
+    function piece(key){
+      var c=D.CARDS[key];
+      return {key:key,fx:c.fx,n:c.n};
+    }
+    function player(i){
+      var b=m.teams[side(i)];
+      var chars=b.units.map(function(u){
+        return Object.assign(buildChar(D.CAST[u.hero]),{
+          hp:u.hp,maxHp:u.max,dead:u.hp<=0,energy:u.energy,shield:u.shield,aura:u.aura||null,
+          burn:u.burn,frozen:u.frozen,usedRound:u.used,equip:u.equip?piece(u.equip):null
+        });
+      });
+      var p=mkSide(i,chars,[],null,i?'@'+snap.peer:'我方');
+      return Object.assign(p,{active:b.active,ended:b.ended,mods:b.mods,switchedFree:b.switchedFree,tax:b.tax,
+        echo:b.echo,seed:b.bloom,quicken:b.quicken,deck:Array(b.deck),discard:Array(b.discard),
+        supports:b.supports.map(function(t){return Object.assign(piece(t.key),{hp:t.hp});}),
+        dice:i?Array(b.dice):own.dice,hand:i?Array(b.hand):own.hand,
+        locks:i?[]:own.locks,rerolls:i?0:own.rerolls,rerollAll:i?0:own.all});
+    }
+    var fx=live&&(!snap.result||m.reason==='victory')?m.fx.map(function(ev){
+      var a=Object.assign({},ev);
+      if(a.fromSide!=null)a.fromSide=side(a.fromSide);
+      if(a.toSide!=null)a.toSide=side(a.toSide);
+      return a;
+    }):[];
+    var pending=[0,1].map(function(i){
+      var n=m.pending[side(i)];
+      return n&&side(i)===m.turn?{death:n===2}:null;
+    });
+    var recent=m.recent.map(function(t){return t.replace(/^(房主|客方)/,function(name){
+      return (name==='客方')===!!seat?'我方':'对手';
+    });});
+    return {round:m.round,first:side(m.first),nextFirst:side(m.nextFirst),turn:side(m.turn),
+      over:!!snap.result,winner:side(m.winner),sides:[player(0),player(1)],pending:pending,fx:fx,
+      log:recent.length?recent:['排位赛 · '+snap.room+'　'+(m.first===seat?'我方':'对手')+'先手'],
+      phase:m.stage==='reroll'&&(m.turn!==seat||pending[0])?'waiting':m.stage};
+  }
+  function roomAct(a,mask){
+    var action=online.snap.match.actions.find(function(b){
+      return b.kind===a.type&&b.t===a.t&&b.key===a.key&&b.to===a.to&&b.die===a.die;
+    });
+    if(a.type==='reroll'||a.type==='all')online.rolling=a.type==='all'?[]:Object.keys(marks).map(Number);
+    online.ctl.send(action,mask);
+  }
+  function connectRoom(ctl){
+    var already=opened,previous=S,priorMarks=marks,priorSub=sub;
+    online={ctl:ctl};
+    clearTimeout(aiTimer);
+    S=sub=null;marks={};
+    if(!already)open();
+    return {root:layer,render:function(snap,live){
+      online.snap=snap;
+      S=roomState(snap,live);
+      sub=null;marks={};
+      render();
+      if(online.rolling&&!S.over)w.DuelStage.roll(layer,online.rolling.length?online.rolling:undefined);
+      else if(!live&&S.phase==='reroll'&&!S.over)w.DuelStage.roll(layer);
+      online.rolling=null;
+    },close:function(){
+      clearTimeout(aiTimer);
+      if(!already)close();
+      S=previous;marks=priorMarks;sub=priorSub;
+      online=null;lastPhase='';
+      if(already)render();
+    }};
+  }
+  function roomResult(){
+    var result=online.ctl.score(online.snap);
+    return '<div class="dl-result rm-finish"><b>'+result.title+'</b>'+headshots(S.sides[0].chars)+
+      '<span>'+result.reason+' · 第 '+S.round+' 回合</span><strong>'+result.points+'</strong>'+
+      '<button class="dl-btn dl-main" data-rm="exit">返回排位大厅</button></div>';
+  }
+
   w.Duel = {
+    connectRoom:connectRoom,
     open: open, close: close, isOpen: isOpen,
     handleBack: handleBack, state: function () { return S; },
     stats: function () {
@@ -1999,8 +2092,14 @@
     },
     newGame: newGame, step: step, sim: sim, aiAction: aiAction, autoReroll: autoReroll,
     legal: legal, costOf: costOf, canPay: canPay, pendingOf: pendingOf,
+    reroll:reroll,rollDice:rollDice,canTune:canTune,
+    replace:function(game,seat,to){
+      if(!pendingOf(game,seat)||!doSwitch(game,game.sides[seat],to,true))return false;
+      game.pending[seat]=null;
+      return true;
+    },
     resolveSwitch: function (ci) {
-      if (!S || !pendingOf(S, 0)) return;
+      if (online || !S || !pendingOf(S, 0)) return;
       if (ci!==S.sides[0].active && doSwitch(S, S.sides[0], ci, true)) { S.pending[0] = null; afterStep(replacements(S)); }
     },
     pool: pool, BUDGET: B, EL: EL, version: '3.0.0'

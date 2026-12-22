@@ -24,13 +24,12 @@
     ['tycoon','商业街','开店、经营，建设你的街区','经营','data-tycoon'],
     ['brawl','电子斗蛐蛐','街机选人，围观单挑和组队赛','观战','data-brawl'],
     ['duel','对决','三人组队，掷骰打连锁','对战','data-duel-start'],
-    ['fish','寻找伪鱼','白天查验住客，夜里决定为谁开门','推理','data-fish']
+    ['fish','寻找伪鱼','第一人称巡楼，透过猫眼识破冒名访客','3D 推理','data-fish']
   ];
-  if(!art.fish)games.pop();
   var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','寻找伪鱼'];
   var themes=['#374a82','#873d39','#692e75','#135753','#155147'];
   function coverArt(id,title){
-    var src=id==='fish'?'assets/fish/roles/deepseek.jpg':'assets/covers/hall/'+id+'.webp';
+    var src='assets/covers/hall/'+id+'.webp';
     var cards='';
     if(id==='duel'&&art.duel){
       src='assets/duel/harbor.png';
@@ -86,7 +85,7 @@
       '<div aria-live="polite"><strong></strong><small></small></div><button aria-label="下一个游戏" data-move="1">'+w.LingdaIcon('arrow')+'</button></div>'+
       '<div class="lib-dots" aria-hidden="true">'+games.map(function(){return '<i></i>';}).join('')+'</div>'+
       '<div class="lib-actions"><button class="lib-start" data-start></button>'+
-      '<button class="lib-friend" aria-haspopup="dialog" hidden>和好友对战</button></div><section class="lib-extra" aria-label="我的收藏">'+
+      '<button class="lib-friend" aria-haspopup="dialog" hidden>好友排位</button></div><section class="lib-extra" aria-label="我的收藏">'+
       [['book','抽卡图鉴','game'],['ach','成就','rank'],['reward','抽卡补给','plugin']].map(function(p){
         return '<button data-launch="'+p[0]+'">'+w.LingdaIcon(p[2])+p[1]+'</button>';
       }).join('')+'</section><section class="lib-web" aria-label="网页游戏" hidden></section></section>';

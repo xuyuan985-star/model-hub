@@ -36,3 +36,7 @@ Apache 2.0 许可全文见 assets/licenses/jsQR.txt。
   Okio JVM 3.6.0 · Square, Inc. · https://github.com/square/okio
   Kotlin standard library 1.9.10 · JetBrains s.r.o. · https://github.com/JetBrains/kotlin
   JetBrains annotations 13.0 · JetBrains s.r.o. · https://github.com/JetBrains/java-annotations
+
+Three.js 0.160.1 — MIT — https://github.com/mrdoob/three.js
+  vendor/three.min.js  669884 B, vendor/three.LICENSE.txt
+  sha256 170c6789f43217c96b3170f4b42fafe135de7f7cd48497a4218f9757ee1d49fa

@@ -136,6 +136,7 @@ def hd_door(browser):
     pg=browser.new_page(viewport={'width':360,'height':803},device_scale_factor=3,
                         reduced_motion='reduce',is_mobile=True,has_touch=True)
     pg.route('**/*',offline['local_only'])
+    pg.route('**/assets/tide/hall.js',lambda route:route.abort())
     pg.add_init_script(offline['SHIM'])
     pg.goto('https://app.test/web/index.html',wait_until='networkidle')
     pg.tap('[data-tab=game]')
@@ -599,7 +600,7 @@ def controls(pg,width=360,height=760):
     assert other_games()==other
     pg.evaluate("Native.writeFile('fish.json','invalid')")
     pg.tap('[data-start]')
-    assert '保留原文件' in pg.inner_text('#fishGame')
+    pg.locator('#fishGame').get_by_text('保留原文件', exact=False).wait_for()
     assert pg.evaluate("Native.readFile('fish.json')")=='invalid'
     back()
     if width==320:
@@ -616,14 +617,14 @@ if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
         hd_door(browser)
-        migrated=offline['new_scene'](browser)
+        migrated=offline['illustrated_scene'](browser)
         legacy_room_change(migrated)
         migrated.close()
         for w,h in [(320,568),(390,844)]:
-            page=offline['new_scene'](browser)
+            page=offline['illustrated_scene'](browser)
             controls(page,w,h)
             page.close()
-            page=offline['new_scene'](browser)
+            page=offline['illustrated_scene'](browser)
             page.set_viewport_size({'width':h,'height':w})
             television(page)
             print('PASS · two nights, morning consequences and isolation ending',w,h)

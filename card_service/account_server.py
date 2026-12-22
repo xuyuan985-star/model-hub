@@ -17,7 +17,7 @@ import threading
 from archive import Problem, decode
 from server import API, LocalServer, running
 from storage import Vault
-from friend_rooms import SCHEMA, account_room
+from friend_rooms import SCHEMA, account_room, tick_arena
 from shutil import which
 from features import WINDOW, cleanup, consent_state, invite_key
 
@@ -29,6 +29,7 @@ POOL_PERMANENT = (1 << 63) - 1
 CAPABILITIES = dict(service='lingda-account', api=1, termsVersion=TERMS, openRegistration=True, publicPool=1, poolXp=1,
                     friendRooms=1 if which('node') else 0)
 CAPABILITIES['friendMatches'] = CAPABILITIES['friendRooms']
+CAPABILITIES['roomArena'] = 2 if CAPABILITIES['friendRooms'] else 0
 
 
 def provider_document(url, model, key, expires):
@@ -97,6 +98,7 @@ class AccountVault(Vault):
         with self.connection(write=True) as db:
             now = int(self.clock())
             cleanup(db, now)
+            tick_arena(db, now)
             db.execute('DELETE FROM rooms WHERE until<=?', (now,))
             self._clear_presence(db, now)
 
@@ -467,11 +469,22 @@ class AccountAPI(API):
             self.server.limit('rooms', 600)
             data = decode(raw)
             read = type(data) is dict and data.get('op') in ('view', 'inbox')
-            with vault.connection(write=not read) as db:
+            now = int(vault.clock())
+            if read:
+                with vault.connection() as db:
+                    owner = vault.owner(db, auth[0][7:])
+                    if not db.execute('SELECT 1 FROM arena_sessions WHERE due<=? LIMIT 1', (now,)).fetchone():
+                        return dict(account_room(db, owner, data, now), serverTime=now)
+            with vault.connection(write=True) as db:
                 owner = vault.owner(db, auth[0][7:])
                 if type(data) is dict and data.get('op') == 'request':
                     self.server.limit('friend_request', 20)
-                return account_room(db, owner, data, int(vault.clock()))
+                if (type(data) is dict and data.get('op') == 'join' and
+                        type(data.get('code')) is str and re.fullmatch('[0-9]{6}', data['code'])):
+                    self.server.limit('room_join_%d' % owner, 18)
+                now = int(vault.clock())
+                tick_arena(db, now)
+                return dict(account_room(db, owner, data, now), serverTime=now)
         if key in (('POST', '/v1/register'), ('POST', '/v1/session')):
             raw = self.body(2048)
             if auth:

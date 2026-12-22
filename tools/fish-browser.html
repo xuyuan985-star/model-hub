@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src blob: data:; style-src 'unsafe-inline'; media-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>寻找伪鱼 · 潮声公寓</title>
+<style>
+:root{color-scheme:dark;--sans:"Microsoft YaHei","PingFang SC",sans-serif;--serif:"Songti SC","SimSun",serif;--num:system-ui,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body,main{overflow:hidden;width:100%;height:100%;margin:0}
+button,input{font:inherit;color:inherit}
+body{font:15px var(--sans);color:#ede1be;background:#071b20}
+main{text-align:center;display:grid;place-content:center;gap:12px;min-height:280px;background:radial-gradient(ellipse at 56% 37%,#31505555,transparent 63%)}
+main h1,main p{font-family:var(--serif);margin:0;letter-spacing:.1em}
+main h1{font-size:clamp(32px,6vw,78px)}
+main p{color:#dcb474}
+main button{cursor:pointer;background:#fdcd7f;border:1px solid #ffedc4;border-radius:5px;color:#2c241c;padding:12px;margin-top:15px}
+#scan{position:fixed;inset:0;margin:0;border:0;max-width:none;max-height:none;width:100%;height:100%;padding:0;background:#010b0cf5;overflow:auto}
+#scan img{display:block;max-width:none;width:max(100%,1100px);margin:auto}
+#scan button{position:fixed;top:15px;right:16px;color:white;background:#102e2f;border:1px solid #fff8;padding:10px 16px;border-radius:6px;z-index:3}
+</style>
+</head>
+<body>
+<main><p>潮声公寓</p><h1>寻找伪鱼</h1>
+<button id="again" hidden>回到游戏</button><span id="status">正在载入本地游戏资源…</span></main>
+<dialog id="scan"><button type="button">返回</button><img alt="访客三视图"></dialog>
+<!-- ASSETS -->
+<script>
+(function(w,d){
+  'use strict';
+  const urls=Object.create(null);
+  const prefix='lingda.fish.local/';
+  w.FishBundle={
+    url(path){
+      if(urls[path])return urls[path];
+      const tag=d.getElementById(path);
+      if(!tag)throw new Error('缺少本地素材 '+path);
+      const binary=atob(tag.textContent.trim()),bytes=new Uint8Array(binary.length);
+      for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+      const mime=path.endsWith('.png')?'image/png':'image/jpeg';
+      urls[path]=URL.createObjectURL(new Blob([bytes],{type:mime}));
+      tag.remove();return urls[path];
+    }
+  };
+  const css=d.createElement('style');
+  css.textContent=(/* CSS */).replace(/\.\.\/(assets\/[a-zA-Z0-9_\-./]+\.(?:png|jpg))/g,(_,path)=>w.FishBundle.url(path));
+  d.head.appendChild(css);
+  w.Native={
+    readFile(name){return localStorage.getItem(prefix+name);},
+    writeFile(name,raw){try{localStorage.setItem(prefix+name,raw);return true;}catch(error){return false;}}
+  };
+  w.Core={
+    esc(value){
+      const el=d.createElement('span');el.textContent=String(value);
+      return el.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    },
+    store:{
+      get(name,fallback){try{const v=w.Native.readFile(name);return v===null?fallback:JSON.parse(v);}catch(error){return fallback;}},
+      set(name,value){return w.Native.writeFile(name,JSON.stringify(value));}
+    }
+  };
+  w.GamePacks={fish:true,naiwa:/* FROG */};
+  const scan=d.getElementById('scan');
+  function zoom(e){
+    if(!e.target.hasAttribute('data-media-image'))return;
+    if(e.type==='keydown'&&!['Enter',' '].includes(e.key))return;
+    e.preventDefault();const img=scan.querySelector('img');
+    img.src=e.target.src;img.alt=e.target.alt;scan.showModal();scan.scrollTo(0,0);
+  }
+  scan.onclick=()=>scan.close();
+  d.addEventListener('click',zoom);d.addEventListener('keydown',zoom);
+})(window,document);
+</script>
+<!-- SCRIPTS -->
+<script>
+document.getElementById('again').onclick=()=>FishGame.open();
+document.getElementById('again').hidden=false;
+document.getElementById('status').textContent='进度保存在当前浏览器';
+FishGame.open();
+</script>
+<!-- CREDITS -->
+</body>
+</html>

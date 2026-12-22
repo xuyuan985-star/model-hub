@@ -52,7 +52,7 @@
   function paintTextures(world){
     if(!atlas){
       atlas=new Image();
-      atlas.src='assets/fish/kitchen.png';
+      atlas.src=w.FishBundle?w.FishBundle.url('assets/fish/kitchen.png'):'assets/fish/kitchen.png';
     }
     function render(){
       if(!world.isConnected||!atlas.naturalWidth)return;

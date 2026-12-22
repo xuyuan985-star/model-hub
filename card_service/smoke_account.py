@@ -191,7 +191,7 @@ def smoke():
             meta = call('GET', '/v1/capabilities')
             assert meta == dict(service='lingda-account', api=1, termsVersion='account-v1',
                                 openRegistration=True, publicPool=1, poolXp=1, friendRooms=CAPABILITIES['friendRooms'],
-                                friendMatches=CAPABILITIES['friendRooms'])
+                                friendMatches=CAPABILITIES['friendRooms'], roomArena=2 if CAPABILITIES['friendRooms'] else 0)
             assert call('GET', '/health')['ok']
             creds = dict(account='moon-33', password=secrets.token_urlsafe(20))
             reg = dict(creds, nickname='月亮🌒', invite=vault.issue(), termsVersion='account-v1')
