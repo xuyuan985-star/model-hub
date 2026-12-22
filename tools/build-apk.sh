@@ -113,14 +113,24 @@ else
 fi
 
 echo "[3/6] 打包清单和资源"
-"$BT/aapt2.exe" link -o "$B/base.apk" -I "$AJAR" --manifest android/AndroidManifest.xml \
+GAME_CACHE="$ROOT/toolchain/web-games"
+GAME_DIR="$B/web-games"
+"$PY" tools/web-game-deps.py prepare "$(cygpath -w "$GAME_CACHE")" "$(cygpath -w "$B")" \
+  android/AndroidManifest.xml "$(cygpath -w "$BT/aapt2.exe")"
+GAME_RES=()
+for r in "$GAME_DIR"/res*.zip; do GAME_RES+=(-R "$r"); done
+"$BT/aapt2.exe" link -o "$B/base.apk" -I "$GAME_DIR/android.jar" --manifest "$GAME_DIR/AndroidManifest.xml" \
+  --java "$B/generated" --extra-packages "$(cat "$GAME_DIR/packages.txt")" "${GAME_RES[@]}" -0 ja \
   --min-sdk-version 24 --target-sdk-version 33 --version-code "$VCODE" --version-name "$VER" \
   $AAPT_FLAGS $AAPT_NOCOMPRESS -A "$B/assets" -R "$B/res.zip" --auto-add-overlay
 
 echo "[4/6] 编译 Java"
 find android/src -name '*.java' > "$B/sources.txt"
+while IFS= read -r file; do
+  printf '"%s"\n' "$(cygpath -m "$file")" >> "$B/sources.txt"
+done < <(find "$B/generated" -name '*.java')
 READER="$ROOT/toolchain/news-reader"
-"$PY" tools/reader-deps.py "$(cygpath -w "$READER")" > "$B/reader-jars.txt"
+"$PY" tools/reader-deps.py "$(cygpath -w "$READER")" --shared-kotlin > "$B/reader-jars.txt"
 READER_JARS=()
 READER_CP="$(cygpath -w "$AJAR")"
 while IFS= read -r jar; do
@@ -128,15 +138,20 @@ while IFS= read -r jar; do
   READER_JARS+=("$p")
   READER_CP="$READER_CP;$p"
 done < "$B/reader-jars.txt"
+for jar in "$GAME_DIR"/jars/*.jar; do
+  p="$(cygpath -w "$jar")"
+  READER_JARS+=("$p")
+  READER_CP="$READER_CP;$p"
+done
 "$JDK/javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$READER_CP" -d "$B/classes" @"$B/sources.txt"
-if [ -d "$B/classes/com" ]; then JAR_PKGS="app com"; else JAR_PKGS="app"; fi
-(cd "$B/classes" && "$JDK/jar.exe" cf ../classes.jar $JAR_PKGS)
+(cd "$B/classes" && "$JDK/jar.exe" cf ../classes.jar .)
 # R8 混淆（替代 D8）：--pg-conf 指向 android/proguard-rules.pro，路径由 $ROOT 拼，不写死绝对路径。
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
-"$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$AJAR" \
+"$JDK/java.exe" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 24 --lib "$GAME_DIR/android.jar" \
+  --pg-conf "$GAME_DIR/consumer.pro" \
   --pg-conf "$ROOT/android/proguard-rules.pro" --pg-map-output "$B/mapping.txt" --output "$B" "$B/classes.jar" "${READER_JARS[@]}"
-"$PY" tools/check-manifest-classes.py "$(cygpath -w "$B/mapping.txt")"
-(cd "$B" && "$BT/aapt.exe" add base.apk classes.dex >/dev/null)
+"$PY" tools/check-manifest-classes.py "$(cygpath -w "$B/mapping.txt")" "$(cygpath -w "$GAME_DIR/AndroidManifest.xml")"
+(cd "$B" && "$BT/aapt.exe" add base.apk classes*.dex >/dev/null)
 
 echo "[5/6] 修正路径、对齐并签名"
 # 端侧模型原生库：aapt add 默认把 .so 压成 DEFLATE，下一步 fix-apk-paths.py 会统一改成 STORED
@@ -154,6 +169,7 @@ else
   echo "[so] $SO_DIR 下没有 .so，跳过（无原生库的包）"
 fi
 "$PY" tools/fix-apk-paths.py "$(cygpath -w "$B/base.apk")" "$(cygpath -w "$B/fixed.apk")"
+"$PY" tools/web-game-deps.py append "$(cygpath -w "$GAME_CACHE")" "$(cygpath -w "$B")" "$(cygpath -w "$B/fixed.apk")"
 # -P 16：未压缩的 .so 落到 16KB 页边界（-P 与 -p 不能同时用）
 "$BT/zipalign.exe" -f -P 16 4 "$B/fixed.apk" "$B/aligned.apk"
 "$BT/zipalign.exe" -c -P 16 4 "$B/aligned.apk" && echo "[对齐] 16KB 页对齐校验通过"

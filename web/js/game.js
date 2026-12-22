@@ -3049,7 +3049,7 @@
         rerender();
         page.scrollTop = 0;
         if (!w.PageMotion.running(page)) w.PageMotion.enter(page,1,true);
-      });
+      }, deps.toast);
       if (w.GameRoomPilotView) w.GameRoomPilotView.mount(page);
       return;
     }
@@ -3238,6 +3238,8 @@
   function handleBack() {
     if (w.CardBackup && w.CardBackup.close()) return true;
     if(w.Brawl && w.Brawl.back())return true;
+    var localShelf = page.querySelector('.lib-online [data-shelf="local"]');
+    if (localShelf) { localShelf.click(); return true; }
     if (document.getElementById('gpDetail')) { closeDetail(); return true; }
     var ovBack = document.getElementById('gpOv');
     if (ovBack) {

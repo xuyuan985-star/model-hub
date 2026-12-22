@@ -38,9 +38,46 @@
     }
     return '<span class="lib-art"><img alt="" draggable="false" src="'+src+'">'+cards+(title?'<b>'+title+'</b>':'')+'</span>';
   }
-  function show(page, launch){
+  // Web games have their own shelf. They do not participate in local saves or trophies.
+  function webCovers(list){
+    var esc=w.Core.esc;
+    return '<p class="lib-source"><span>Hirako 制作 · tesaguridesu.com</span><span>需联网</span></p>'+
+      '<div class="lib-web-grid">'+list.map(function(g){
+        var id=esc(g.id), name=esc(g.name), genre=esc(g.genre);
+        var cover='https://tesaguridesu.com/games/'+encodeURIComponent(g.id)+'/media/'+encodeURIComponent(g.cover);
+        return '<button type="button" data-web-game="'+id+'" aria-label="进入'+name+'，'+genre+'">'+
+          '<span class="lib-web-art" aria-hidden="true">'+
+          '<img alt="" draggable="false" referrerpolicy="no-referrer" width="480" height="480" data-cover="'+esc(cover)+'"></span>'+
+          '<span><b>'+name+'</b><small>'+genre+'</small></span></button>';
+      }).join('')+'</div>';
+  }
+  // Only the visible web shelf requests posters. A missing image never disables the game.
+  function loadPosters(){
+    document.querySelectorAll('.lib-online .lib-web-art img:not([src]),.lib-online .lib-web-art.failed img')
+      .forEach(function(img){
+        var art=img.parentNode;
+        art.classList.remove('failed');
+        img.onerror=function(){art.classList.add('failed');};
+        img.src=img.dataset.cover;
+      });
+  }
+  w.addEventListener('online',loadPosters);
+  function needsGameEngine(){
+    // Check the running WebView. Android version alone cannot tell us its JS/Wasm support.
+    return typeof Object.hasOwn!=='function' || typeof Array.prototype.at!=='function' ||
+      typeof w.structuredClone!=='function' || !w.WebAssembly ||
+      typeof w.WebAssembly.Exception!=='function' || typeof w.WebAssembly.Tag!=='function' ||
+      !w.CSS || !w.CSS.supports('height','100dvh');
+  }
+  function show(page, launch, toast){
     if(page.querySelector('.lib-hall'))return;
-    page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1><span>灵搭游乐场</span><em></em>'+
+    var webGames=w.Core.store.asset('web/seed/web-games.json');
+    var shelves=Array.isArray(webGames)&&webGames.length?
+      '<div class="lib-shelves" role="group" aria-label="游戏分区">'+
+        '<button type="button" data-shelf="local" aria-pressed="true">灵搭游乐场</button>'+
+        '<button type="button" data-shelf="web" aria-pressed="false">网页游戏</button></div>':
+      '<span>灵搭游乐场</span>';
+    page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1>'+shelves+'<em></em>'+
       '</header>'+
       '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g,i){
         return '<button type="button" data-launch="'+g[0]+'" '+g[4]+' class="lib-cover lib-'+g[0]+'" aria-label="进入'+g[1]+'">'+
@@ -52,11 +89,28 @@
       '<button class="lib-friend" aria-haspopup="dialog" hidden>和好友对战</button></div><section class="lib-extra" aria-label="我的收藏">'+
       [['book','抽卡图鉴','game'],['ach','成就','rank'],['reward','抽卡补给','plugin']].map(function(p){
         return '<button data-launch="'+p[0]+'">'+w.LingdaIcon(p[2])+p[1]+'</button>';
-      }).join('')+'</section></section>';
+      }).join('')+'</section><section class="lib-web" aria-label="网页游戏" hidden></section></section>';
     if(w.RewardCenter)w.RewardCenter.sync();
     var box=page.firstElementChild, track=box.querySelector('.lib-track');
     var cards=Array.from(track.children), dots=box.querySelector('.lib-dots').children;
     var start=box.querySelector('[data-start]'), pending=0, touching=false;
+    var shelf=box.querySelector('.lib-web'), counter=box.querySelector('header em');
+    function localCount(){
+      return String(selected+1).padStart(2,'0')+'  /  '+String(games.length).padStart(2,'0');
+    }
+    function switchShelf(button){
+      if(button.getAttribute('aria-pressed')==='true')return;
+      var online=button.dataset.shelf==='web';
+      if(online&&!shelf.firstChild)shelf.innerHTML=webCovers(webGames);
+      box.querySelectorAll('[data-shelf]').forEach(function(b){b.setAttribute('aria-pressed',String(b===button));});
+      clearTimeout(pending);
+      box.classList.toggle('lib-online',online);
+      shelf.hidden=!online;
+      counter.textContent=online?webGames.length+' 款':localCount();
+      page.scrollTop=0;
+      if(online)loadPosters();
+      else center(selected,true);
+    }
     function paint(i){
       if(selected!==i&&start.textContent&&box.isConnected&&w.GameSound)w.GameSound.sfx('cell',i);
       selected=i;
@@ -65,7 +119,7 @@
         dots[n].classList.toggle('active',n===i);
       });
       box.style.setProperty('--glow',themes[i]);
-      box.querySelector('header em').textContent=String(i+1).padStart(2,'0')+'  /  '+String(games.length).padStart(2,'0');
+      counter.textContent=localCount();
       box.querySelector('.lib-nav strong').textContent=games[i][3];
       box.querySelector('.lib-nav small').textContent=games[i][2];
       start.innerHTML='进入'+games[i][1]+w.LingdaIcon('arrow');
@@ -90,7 +144,7 @@
     // intermediate covers or restart their transitions during a fling.
     function settle(){
       clearTimeout(pending);
-      if(touching||!box.isConnected)return;
+      if(touching||!box.isConnected||!shelf.hidden)return;
       var index=nearest();
       // A new touch just as a smooth scroll ends can cancel native snapping.
       // Correct only once the finger is up and scrolling has actually stopped.
@@ -117,6 +171,14 @@
     };
     box.onclick=function(e){
       var b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-shelf'))return switchShelf(b);
+      if(b.hasAttribute('data-web-game')){
+        try{
+          if(w.Native.openWebGame(b.dataset.webGame,needsGameEngine()))return;
+        }catch(err){ /* A preview or older host has no game player. */ }
+        toast('无法打开网页游戏，请检查灵搭版本后重试');
+        return;
+      }
       if(b.hasAttribute('data-move')){center(selected+Number(b.dataset.move));return;}
       if(b.classList.contains('lib-friend'))return w.GameRoomPilotView.open(games[selected][0]);
       var id=b.dataset.launch||games[selected][0];

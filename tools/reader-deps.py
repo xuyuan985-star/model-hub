@@ -13,6 +13,9 @@ artifacts = {
 folder = Path(sys.argv[1])
 folder.mkdir(parents=True, exist_ok=True)
 for artifact, expected in artifacts.items():
+    # A full APK shares the newer Kotlin runtime pinned by GeckoView.
+    if '--shared-kotlin' in sys.argv[2:] and artifact.startswith('org/jetbrains/'):
+        continue
     path = folder / (artifact.split('/')[-1] + '.jar')
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         with urlopen('https://repo.maven.apache.org/maven2/' + artifact + '.jar', timeout=60) as resp:

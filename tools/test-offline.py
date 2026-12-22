@@ -2801,6 +2801,81 @@ def check_library_swipes(browser):
     print('Game hall on legacy WebView, 5 sizes, arrows, both touch directions, resize and exit OK')
 
 
+def check_web_games(browser):
+    entries = json.loads((WEB / 'seed/web-games.json').read_text(encoding='utf-8'))
+    ids = [g['id'] for g in entries]
+    assert ids[0] == 'fiftieth-floor' and len(set(ids)) == len(ids) == 10
+    assert not set(ids).intersection({'ojigi-hanko', 'grandpa-gp', 'typo-swipe'})
+    pg = new_scene(browser)
+    errors, remote = [], []
+    # No network is required by the test. Fail the last poster once, then recover.
+    posters = ['https://tesaguridesu.com/games/'+i+'/media/'+i+
+               ('-grid-zh-Hans-v2.jpg' if i == 'tissue-rush' else '-list-zh-Hans-v1.jpg') for i in ids]
+    def poster(route):
+        req = route.request
+        assert req.resource_type == 'image' and req.url in posters and 'referer' not in req.headers
+        if req.url == posters[-1] and remote.count(req.url) == 1:
+            route.abort()
+        else:
+            route.fulfill(path=WEB / 'assets/lingda.svg', content_type='image/svg+xml')
+    pg.route('https://tesaguridesu.com/**', poster)
+    pg.on('pageerror', lambda exc: errors.append(str(exc)))
+    pg.on('request', lambda req: remote.append(req.url) if 'tesaguridesu.com' in req.url else None)
+    pg.evaluate("""() => {
+        window.openedGames = [];
+        Native.openWebGame = (id, compatibility) => {openedGames.push([id, compatibility]);return true};
+        Native.openUrl = () => {throw Error('External browser')};
+    }""")
+    pg.tap('[data-tab=game]')
+    pg.tap('[data-move="1"]')
+    pg.wait_for_selector('[data-launch=tycoon][aria-current=true]')
+    assert not remote
+    pg.tap('[data-shelf=web]')
+    assert not pg.is_visible('.lib-track') and not pg.is_visible('.lib-actions')
+    assert pg.inner_text('.lib-hall header em') == '10 款'
+    assert pg.evaluate('GameLibrary.ids.join() === GameTrophies.games.map(g => g.id).join()')
+    assert pg.locator('[data-web-game] b').all_text_contents() == [g['name'] for g in entries]
+    assert pg.locator('[data-web-game] img').evaluate_all('images=>images.map(i=>i.src)') == posters
+    failed = pg.locator('[data-web-game=tissue-rush]')
+    failed.locator('.lib-web-art.failed').wait_for()
+    assert failed.is_enabled() and failed.locator('img').evaluate("img=>getComputedStyle(img).visibility==='hidden'")
+    # Reproduce the missing WebAssembly exception API on Android WebView 91.
+    pg.evaluate("() => {window.savedTag = WebAssembly.Tag; WebAssembly.Tag = undefined}")
+    failed.tap()
+    assert pg.evaluate('openedGames.pop()') == ['tissue-rush', True]
+    pg.evaluate("() => {WebAssembly.Tag = window.savedTag; delete window.savedTag}")
+    pg.evaluate("window.dispatchEvent(new Event('online'))")
+    pg.wait_for_function("""Array.from(document.querySelectorAll('[data-web-game] img'))
+        .every(img=>img.naturalWidth>0 && img.naturalHeight>0)""")
+    assert not pg.locator('.lib-web-art.failed').count()
+    for width, height in [(320,568), (535,740), (720,360), (820,1180), (390,844)]:
+        pg.set_viewport_size({'width': width, 'height': height})
+        assert pg.evaluate("""() => {
+            const page = document.querySelector('#page');
+            return page.clientWidth === page.scrollWidth &&
+              Array.from(page.querySelectorAll('[data-web-game] b')).every(b=>b.getClientRects().length===1) &&
+              Array.from(page.querySelectorAll('[data-web-game] img')).every(i=>
+                i.clientWidth===i.clientHeight && i.clientWidth>0 && getComputedStyle(i).objectFit==='contain'
+                && i.getBoundingClientRect().bottom<=i.closest('button').querySelector('b').getBoundingClientRect().top)
+        }"""), width
+    for card in pg.locator('[data-web-game]').all():
+        card.tap()
+    assert pg.evaluate('openedGames') == [[i, False] for i in ids]
+    # Returning from the player must leave the same part of the grid visible.
+    top = pg.evaluate("document.querySelector('#page').scrollTop")
+    pg.evaluate("window.__onResume && window.__onResume()")
+    assert top > 0 and pg.evaluate("document.querySelector('#page').scrollTop") == top
+    pg.evaluate("() => { Native.openWebGame = () => false; }")
+    pg.tap('[data-web-game=tissue-rush]')
+    assert '无法打开网页游戏' in pg.inner_text('#toast')
+    assert pg.evaluate('window.__onBack()')
+    assert pg.is_visible('[data-launch=tycoon][aria-current=true]')
+    assert not pg.is_visible('.lib-web')
+    assert not errors and sorted(remote) == sorted(posters+[posters[-1]]), (errors, remote)
+    pg.close()
+    print('Official web game posters, offline fallback, retry, dispatch, layout and return OK')
+
+
 def check_library(browser):
     pg=new_scene(browser)
     pg.set_viewport_size({'width':320,'height':650})
@@ -3001,6 +3076,7 @@ if __name__ == '__main__':
             check_tool_states(chromium)
             check_library_swipes(chromium)
             check_library(chromium)
+            check_web_games(chromium)
             check_friend_entry(chromium)
             check_pack_touch(chromium)
             check_brawl(chromium)

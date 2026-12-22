@@ -10,4 +10,11 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorAccent">@color/seal</item>
     </style>
+    <style name="WebGameTheme" parent="AppTheme">
+        <item name="android:windowBackground">#101526</item>
+        <item name="android:statusBarColor">#101526</item>
+        <item name="android:navigationBarColor">#101526</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#FFDF99</item>
+    </style>
 </resources>

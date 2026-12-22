@@ -164,7 +164,14 @@ if ($SKIP_BUNDLED -eq "1") {
 }
 
 Write-Host "[3/6] Linking base APK..."
-& $AAPT2 link -o "$B\base.apk" -I $AJAR --manifest $manifest `
+$gameCache = "$TC\web-games"
+$gameDir = "$B\web-games"
+& $PY "$ROOT\tools\web-game-deps.py" prepare $gameCache $B $manifest $AAPT2
+if ($LASTEXITCODE) { throw "Web game dependencies failed" }
+$gameResources = @(Get-ChildItem "$gameDir\res*.zip" | ForEach-Object { '-R'; $_.FullName })
+$gamePackages = [IO.File]::ReadAllText("$gameDir\packages.txt")
+& $AAPT2 link -o "$B\base.apk" -I "$gameDir\android.jar" --manifest "$gameDir\AndroidManifest.xml" `
+  --java "$B\generated" --extra-packages $gamePackages @gameResources -0 ja `
   --min-sdk-version 24 --target-sdk-version 33 --version-code "$VCODE" --version-name "$VER" `
   @AAPT_NOCOMPRESS -A "$B\assets" -R "$B\res.zip" --auto-add-overlay
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
@@ -176,23 +183,24 @@ $javaFiles = Get-ChildItem -Recurse "$ROOT\android\src\*.java" | Select-Object -
 # 只用 --release 8：不要在失败后回退 --release 11 —— 那会让 API 越界检查静默失效（编译期不再按
 # minSdk 24 校验），并且与 tools/build-apk.sh:51 的行为不一致。编译失败就是失败。
 $readerDir = "$TC\news-reader"
-$readerJars = @(& $PY "$ROOT\tools\reader-deps.py" $readerDir | ForEach-Object { Join-Path $readerDir $_ })
-if ($LASTEXITCODE -or $readerJars.Count -ne 4) { throw "Reader dependencies failed" }
-& "$JDK\javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$AJAR;$($readerJars -join ';')" -d "$B\classes" $javaFiles
+$readerJars = @(& $PY "$ROOT\tools\reader-deps.py" $readerDir --shared-kotlin | ForEach-Object { Join-Path $readerDir $_ })
+if ($LASTEXITCODE -or $readerJars.Count -ne 2) { throw "Reader dependencies failed" }
+$jars = $readerJars + @(Get-ChildItem "$gameDir\jars\*.jar" | Select-Object -ExpandProperty FullName)
+$javaFiles += @(Get-ChildItem -Recurse "$B\generated\*.java" | Select-Object -ExpandProperty FullName)
+& "$JDK\javac.exe" --release 8 -Xlint:-options -encoding UTF-8 -cp "$AJAR;$($jars -join ';')" -d "$B\classes" $javaFiles
 if ($LASTEXITCODE -ne 0) { throw "javac --release 8 failed" }
 # app 与 com 都要进 jar：com.llamatik.core.platform.* 是 JNI 绑定，漏了 dex 里就没有
 Push-Location "$B\classes"
-$jarPkgs = @("app")
-if (Test-Path "$B\classes\com") { $jarPkgs += "com" }
-& "$JDK\jar.exe" cf "$B\classes.jar" @jarPkgs
+& "$JDK\jar.exe" cf "$B\classes.jar" .
 Pop-Location
 
 # R8 混淆（替代 D8）：--pg-conf 指向 android\proguard-rules.pro，路径由 $ROOT 拼，不写死绝对路径。
 # 规则文件缺失时 R8 直接 Compilation failed（实测 status=1），不会静默出成一个没保留 JNI 符号的包。
-& "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.R8 --release --min-api 24 --lib $AJAR `
-  --pg-conf "$ROOT\android\proguard-rules.pro" --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar" @readerJars
+& "$JDK\java.exe" -cp $D8_JAR com.android.tools.r8.R8 --release --min-api 24 --lib "$gameDir\android.jar" `
+  --pg-conf "$ROOT\android\proguard-rules.pro" --pg-conf "$gameDir\consumer.pro" `
+  --pg-map-output "$B\mapping.txt" --output $B "$B\classes.jar" @jars
 if ($LASTEXITCODE -ne 0) { throw "R8 failed" }
-& $PY "$ROOT\tools\check-manifest-classes.py" "$B\mapping.txt"
+& $PY "$ROOT\tools\check-manifest-classes.py" "$B\mapping.txt" "$gameDir\AndroidManifest.xml"
 if ($LASTEXITCODE -ne 0) { throw "R8 manifest check failed" }
 
 Write-Host "[5/6] Adding native libs, fixing slash paths (STORED for resources.arsc / .png / .so), and zipaligning..."
@@ -221,7 +229,8 @@ if ($soFiles.Count -gt 0) {
 # （与 tools/build-apk.sh 同一条链路，规则：resources.arsc / .png / .so 一律 STORED）
 # base.apk / classes.dex 都在 $B 下，aapt add 用相对路径，所以必须先切进 $B（与上面 .so 段一致）
 Push-Location $B
-& $AAPT add base.apk classes.dex | Out-Null
+$dexFiles = @(Get-ChildItem -File "classes*.dex" | Select-Object -ExpandProperty Name)
+& $AAPT add base.apk @dexFiles | Out-Null
 $dexRc = $LASTEXITCODE
 Pop-Location
 if ($dexRc -ne 0) { throw "aapt add classes.dex failed" }
@@ -229,6 +238,8 @@ $fixedApk = "$B\fixed.apk"
 if (Test-Path $fixedApk) { Remove-Item $fixedApk -Force }
 & $PY "$ROOT\tools\fix-apk-paths.py" "$B\base.apk" $fixedApk
 if ($LASTEXITCODE -ne 0) { throw "fix-apk-paths.py failed" }
+& $PY "$ROOT\tools\web-game-deps.py" append $gameCache $B $fixedApk
+if ($LASTEXITCODE) { throw "Adding the game engine failed" }
 
 # 只打包 Linux 运行库与文件系统，灵搭负责所有交互。
 if ($env:DSH_GO_APK) {

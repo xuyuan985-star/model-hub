@@ -39,6 +39,16 @@
 # ----------------------------------------------------------------------------
 -keep class app.modelhub.MainActivity { *; }
 -keep class app.modelhub.AgentWebActivity { *; }
+-keep class app.modelhub.WebGameActivity { *; }
+# GeckoView loads the child services and JNI callbacks by name. The library
+# consumer rules cover the other JNI entry points.
+-keep class org.mozilla.gecko.process.GeckoChildProcessServices$* { *; }
+-keep class org.mozilla.gecko.process.ZygotePreload { *; }
+-keep class org.mozilla.gecko.media.MediaManager { *; }
+-keep class org.mozilla.gecko.crashhelper.CrashHelper { *; }
+-keep class org.mozilla.gecko.GeckoClipboardContentProvider { *; }
+-keep class androidx.startup.InitializationProvider { *; }
+-keep class androidx.lifecycle.ProcessLifecycleInitializer { *; }
 -keep class app.modelhub.AgentAccService { *; }
 -keep class app.modelhub.UpdateInstall { *; }
 -keep class app.modelhub.UpdateInstall$Result { *; }

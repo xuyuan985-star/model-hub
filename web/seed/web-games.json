@@ -1,0 +1,12 @@
+[
+  {"id":"fiftieth-floor","name":"最后一部电梯","genre":"惊悚求生","cover":"fiftieth-floor-list-zh-Hans-v1.jpg"},
+  {"id":"chick-coop","name":"叽叽分拣员！","genre":"休闲分拣","cover":"chick-coop-list-zh-Hans-v1.jpg"},
+  {"id":"super-hero","name":"超级英雄","genre":"飞行射击","cover":"super-hero-list-zh-Hans-v1.jpg"},
+  {"id":"slime-skyward","name":"史莱姆直上云霄","genre":"蓄力跳跃","cover":"slime-skyward-list-zh-Hans-v1.jpg"},
+  {"id":"summer-path","name":"回家吧","genre":"治愈漫步","cover":"summer-path-list-zh-Hans-v1.jpg"},
+  {"id":"kanpai-rush","name":"干杯对决","genre":"碰杯挑战","cover":"kanpai-rush-list-zh-Hans-v1.jpg"},
+  {"id":"detective-seat","name":"沉睡的名侦探","genre":"反应挑战","cover":"detective-seat-list-zh-Hans-v1.jpg"},
+  {"id":"panda-reversi","name":"翻转棋熊猫","genre":"策略棋盘","cover":"panda-reversi-list-zh-Hans-v1.jpg"},
+  {"id":"sky-pose","name":"高空摆姿","genre":"跳伞闯关","cover":"sky-pose-list-zh-Hans-v1.jpg"},
+  {"id":"tissue-rush","name":"全力派纸巾！","genre":"限时投掷","cover":"tissue-rush-grid-zh-Hans-v2.jpg"}
+]

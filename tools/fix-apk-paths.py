@@ -15,7 +15,8 @@ import zipfile
 
 CHUNK = 1024 * 1024
 # 这些条目必须 STORED。.gguf 与 resources.arsc / .so / .png 同口径。
-STORED_SUFFIXES = ('.png', '.so', '.gguf')
+# Gecko's omni.ja is already an optimized archive. Keep it directly mappable.
+STORED_SUFFIXES = ('.png', '.so', '.gguf', '.ja')
 
 
 def main():

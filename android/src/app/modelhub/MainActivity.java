@@ -784,6 +784,24 @@ public class MainActivity extends Activity {
             return names.toString();
         }
 
+        // Keep arbitrary URLs and the main WebView's privileged bridges out of web games.
+        @JavascriptInterface public boolean openWebGame(String id, boolean compatibility) {
+            if (webDead || !accountForeground) return false;
+            String title = WebGame.titleFor(readAsset(WebGame.CATALOG), id);
+            if (title == null) return false;
+            runOnUiThread(() -> {
+                if (!webAlive() || !accountForeground || !hasWindowFocus()) return;
+                try {
+                    startActivity(new Intent(MainActivity.this, WebGameActivity.class)
+                            .putExtra("id", id).putExtra("title", title)
+                            .putExtra("compatibility", compatibility));
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "暂时无法打开网页游戏", Toast.LENGTH_SHORT).show();
+                }
+            });
+            return true;
+        }
+
         @JavascriptInterface public void fishDisplay(final boolean open) {
             landscapeGame(open);
         }
