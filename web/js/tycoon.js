@@ -1873,35 +1873,65 @@
       return;
     }
 
-    // 1.3) 命中飘浮祭典彩球 / 广场互动舞台 / 顶部横幅：连击打Call + 粉丝团齐跳 + 每5次触发 ENCORE 全街烟花爆发！
+    // 1.3) 五大街区独属祭典交互 + 舞台应援（樱花樱灯撒大福 / 秋叶PERFECT音游环 / 原宿3连爆气球 / 星穹VIP头条抓拍 / 银河三星星座共振！）
     if ((hit.type === 'fest_prop' || hit.type === 'fest_orb') && S.activeFestival && S.activeFestival.endAt > now) {
       var afC = S.activeFestival;
       afC.combo = (afC.comboUntil && afC.comboUntil > now) ? Math.min(12, (afC.combo || 0) + 1) : 1;
       afC.comboUntil = now + 4800;
       afC.stageTaps = (afC.stageTaps || 0) + 1;
-      var isEncBurst = (afC.stageTaps % 5 === 0);
+      var isEncBurst = (afC.stageTaps % 5 === 0) || !!hit.constellationDone;
       var fComboMult = 1 + (afC.combo - 1) * 0.08;
-      var orbMult = hit.type === 'fest_orb' ? 1.45 : 1.0;
-      var encMult = isEncBurst ? 2.5 : 1.0;
-      var fBonus = Math.max(12, Math.round(baseGps * 4.5 * orbMult * fComboMult * encMult * tipRelic));
+      var mechMult = 1.0;
+      if (hit.type === 'fest_orb') {
+        if (hit.kind === 'rhythm') mechMult = hit.grade === 'perfect' ? 2.2 : 1.25;
+        else if (hit.kind === 'balloon_cluster') mechMult = 1.85;
+        else if (hit.kind === 'spotlight') mechMult = 1.95;
+        else if (hit.kind === 'comet') mechMult = hit.constellationDone ? 2.8 : 1.55;
+        else mechMult = 1.55; // sakura lantern
+      }
+      var encMult = (afC.stageTaps % 5 === 0 && !hit.constellationDone) ? 2.5 : 1.0;
+      var fBonus = Math.max(12, Math.round(baseGps * 4.5 * mechMult * fComboMult * encMult * tipRelic));
       S.gold += fBonus;
-      var fevF = addFever(isEncBurst ? 12 : (hit.type === 'fest_orb' ? 8 : 6));
-      if (isEncBurst) {
+      var fevF = addFever(isEncBurst ? 12 : (hit.grade === 'perfect' ? 10 : (hit.type === 'fest_orb' ? 8 : 6)));
+      if (isEncBurst || hit.grade === 'perfect') {
         playChord(3);
-        spawnConfetti(e.clientX, e.clientY, 24);
+        spawnConfetti(e.clientX, e.clientY, isEncBurst ? 26 : 16);
+      } else if (hit.kind === 'balloon_cluster') {
+        playSfx('claim', 2);
+        setTimeout(function () { playSfx('fav', 4); }, 90);
+        setTimeout(function () { playSfx('fav', 6); }, 180);
       } else {
         playSfx(hit.type === 'fest_orb' ? 'claim' : 'fav', Math.min(8, afC.combo));
       }
-      if (stage.triggerFestCheer) stage.triggerFestCheer(S.currentDistrict, isEncBurst, afC.combo);
+      if (hit.type === 'fest_prop' && stage.triggerFestCheer) {
+        stage.triggerFestCheer(S.currentDistrict, isEncBurst, afC.combo);
+      }
       flyResource('gold', e.clientX, e.clientY, isEncBurst ? 9 : 5);
       flyResource('fever', e.clientX, e.clientY, isEncBurst ? 4 : 2);
-      var fCheers = { sakura: '🍡 祭典大卖!', akiba: '🎤 应援打Call!', harajuku: '🎀 游园打卡!', skyline: '🏆 盛典喝彩!', cosmos: '🌌 星梦喝彩!' };
-      var flMsg = isEncBurst
-        ? ('🎆 ENCORE 狂欢爆发! +' + fmt(fBonus) + '🪙')
-        : hit.type === 'fest_orb'
-          ? (hit.orb.icon + ' ' + hit.orb.label + ' ×' + afC.combo + ' +' + fmt(fBonus) + '🪙')
-          : ((afC.combo > 1 ? ('🔥' + afC.combo + '连击 ') : '') + (fCheers[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙');
-      stage.spawnFloater(hit.x, hit.y - 36, flMsg, isEncBurst ? '#f59e0b' : (hit.type === 'fest_orb' ? hit.orb.col1 : '#ec4899'));
+      var fStageMsgs = { sakura: '🍡 屋台撒大福!', akiba: '⚡ 电音浪潮!', harajuku: '🎈 放飞气球束!', skyline: '🥂 香槟金泉!', cosmos: '🌌 召唤流星阵!' };
+      var flMsg;
+      var flCol = '#ec4899';
+      if (hit.constellationDone) {
+        flMsg = '✨ 三星星座大共振! +' + fmt(fBonus) + '🪙'; flCol = '#fde047';
+      } else if (afC.stageTaps % 5 === 0) {
+        flMsg = '🎆 ENCORE 全街狂欢! +' + fmt(fBonus) + '🪙'; flCol = '#f59e0b';
+      } else if (hit.type === 'fest_orb') {
+        if (hit.kind === 'rhythm') {
+          flMsg = (hit.grade === 'perfect' ? '★ PERFECT 打Call! ' : '♪ GOOD 应援! ') + '+' + fmt(fBonus) + '🪙';
+          flCol = hit.grade === 'perfect' ? '#f59e0b' : '#22d3ee';
+        } else if (hit.kind === 'balloon_cluster') {
+          flMsg = '🎈 3连爆气球派对! +' + fmt(fBonus) + '🪙'; flCol = '#ec4899';
+        } else if (hit.kind === 'spotlight') {
+          flMsg = '📸 咔嚓·头版头条! +' + fmt(fBonus) + '🪙'; flCol = '#d97706';
+        } else if (hit.kind === 'comet') {
+          flMsg = '🌠 捕获星愿(' + (hit.starIdx || 1) + '/3)! +' + fmt(fBonus) + '🪙'; flCol = '#c084fc';
+        } else {
+          flMsg = '🏮 放飞樱灯投喂! +' + fmt(fBonus) + '🪙'; flCol = '#ff5c8d';
+        }
+      } else {
+        flMsg = (afC.combo > 1 ? ('🔥' + afC.combo + '连击 ') : '') + (fStageMsgs[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙';
+      }
+      stage.spawnFloater(hit.x, hit.y - 36, flMsg, flCol);
       bumpFestProgress(now);
       if (fevF) {
         playChord(3);
@@ -4592,7 +4622,14 @@
         playChord(3);
         closeAllPages();
         focusEvent(true);
-        showBanner('🎪 ' + fd.name + ' 开幕！', '点广场舞台应援、戳飘浮彩球放烟花，赢评委金奖！', 'pink');
+        var fStartSubs = {
+          sakura: '点升空祈愿樱灯 & 屋台撒大福，全街店铺与行人齐欢庆！',
+          akiba: '抓准收缩应援圈 PERFECT 打Call，音浪震爆全街霓虹！',
+          harajuku: '戳爆马卡龙气球花束触发 3 连爆，全街放飞童话气球雨！',
+          skyline: '抓拍移动 VIP 星光镜头登头条，共赏香槟金泉与高空礼花！',
+          cosmos: '捕获划空祈愿流星连亮三星星座，触发全街极光大共振！'
+        };
+        showBanner('🎪 ' + fd.name + ' 开幕！', fStartSubs[fdDist] || '体验本街专属庆典互动，赢取评委金奖！', 'pink');
         save(); renderHeader();
         toast(fd.icon + ' 【' + fd.name + '】开幕！', 2);
       }
