@@ -408,12 +408,16 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     """)
     page.goto('https://app.test/web/index.html',wait_until='networkidle')
     page.tap('[data-tab=mine]')
-    assert page.locator('.mine-action').first.get_attribute('id')=='minePet'
-    page.tap('#minePet')
+    assert not page.locator('#minePet').count()
+    page.tap('[data-tab=chat]')
+    page.tap('.ch-top [data-chact=workspace]')
+    page.tap('[data-work=tab-pet]')
     page.wait_for_selector('.bd-room [data-buddy=tab2][aria-pressed=true]')
     assert page.locator('.ch-page-hd h2').inner_text()=='桌宠'
-    if out:page.screenshot(path=out/'mine-pet.png')
+    if out:page.screenshot(path=out/'chat-pet.png')
     page.tap('.ch-page-back')
+    page.wait_for_selector('.bd-room',state='hidden')
+    page.tap('[data-tab=mine]')
     page.wait_for_selector('#mineAccount:visible')
     assert page.evaluate('ops.length===0') and not vault.pulses and not vault.stats_reads
     page.tap('#mineAccount')

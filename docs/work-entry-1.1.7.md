@@ -1,5 +1,11 @@
 # 灵搭 1.1.7 工作工具验收
 
+> **归档说明（现行状态勘误）**：本文记录 1.1.7 时期的工作工具验收范围，保留作背景参考，**不代表当前全部 UI 与弹层契约**。当前版本（1.1.13，阶段 1–4 合并后）：
+> - 底栏 5 个 tab 为 **榜单（rank）/ AI 工作（chat）/ 游戏（game）/ 快讯（news）/ 我的（mine）**；手机助手另有「我的 → AI 与工具 → 手机助手（`#phoneOpen`）」大卡入口，本机 DSH 入口为 `#mineDsh`，端侧模型为 `#mineLlm`（替代旧 `#llmOpen`）。
+> - 「本机 Linux」在准备环境后支持受控终端（工具箱 `[data-worktab="term"]`，`dsh_term_*` 经 DshAgentBridge 走真实 PTY 流，关闭工具箱/会话时释放 attach），不再只有纯文本三工具。
+> - 下文中的「仅本次连接、检查 HTTPS 的 DSH Web 地址」是历史外部 Web 容器方式；现行本机 DSH 走原生 `DshRuntimeBridge` / `DshAgentBridge` 与 `DshWebActivity`（loopback HTTP + Cookie，不经外部地址输入），内嵌 DSH 视图由 `web/js/dsh-agent.js`（`LingdaDsh`）提供。
+> - 弹层确认已统一改为 `LayerStack.confirm` / `LayerStack.picker`（不再是浏览器原生 confirm/prompt），返回键统一走 `BackDispatcher`（`window.__onBack` 只在 `layer-stack.js` 赋值一次），z 标尺见 `web/css/tokens.css`。详细规则见 `docs/subpage-plan.md` §0.1 与 `docs/work-1.1.8.md` §10。
+
 手机入口为底栏「AI 工作」。右上角「工具」始终保留，模型声明工具能力且当前使用远程配置时，空白对话还提供工作快捷入口。手机和电脑分别授权。
 
 | 入口 | 现状与反馈 | 已验证范围 |

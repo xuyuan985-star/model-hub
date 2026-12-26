@@ -129,6 +129,8 @@ public final class PhoneContracts {
         public int screenWidth, screenHeight;
         public byte[] image;           // image:true 且允许时才有
         public String imageMime;
+        /** Ephemeral. Only affects native change detection, never serialized as a separate field. */
+        public String numericDisplay;
         public List<Element> elements = new ArrayList<Element>();
         public long takenAt;
     }
@@ -203,6 +205,8 @@ public final class PhoneContracts {
         boolean available();
         /** 读屏。detail 附坐标；image 请求截图（可能被安全策略省略）。 */
         ScreenSnapshot snapshot(boolean detail, boolean image);
+        /** A task-scoped local readout, available only after native opt-in. */
+        default boolean enableNumericDisplay(String pkg, Action.Live valid) { return false; }
         /** 按编号/文字执行一个动作。 */
         ActionResult perform(Action a);
         /** 翻页收集列表文字。 */

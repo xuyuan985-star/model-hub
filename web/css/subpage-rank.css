@@ -52,3 +52,9 @@
 #sheet .tc-params .dgrid .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:500}
 #sheet .tc-params .dbtns{display:flex;gap:8px;margin-top:14px}
 #sheet .tc-params .dbtns .btn{flex:1;padding:10px 12px}
+
+/* 只作用于榜单筛选弹窗。窄屏也可同排切档，浏览厂商时一直能完成或清除。 */
+#dlg.rk-filter{scroll-padding-bottom:68px}
+#dlg.rk-filter .rk-tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#dlg.rk-filter .rk-tiers .chip{padding-inline:4px}
+#dlg.rk-filter .dbtns{position:sticky;bottom:-14px;z-index:1;margin:4px -1px -14px;padding:10px 1px 14px;background:var(--surface)}

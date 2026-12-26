@@ -1,6 +1,6 @@
 /* Model picker only. The captured pointer controls presentation, the native range controls semantics. */
 .ch #chEffort:not([hidden]) {
-  --tint:var(--wk-blue); --start:#4a91e5; --end:#526ee4; --glow:rgba(66,122,220,.14);
+  --tint:var(--c-accent,var(--dian)); --start:#4E789E; --end:#2D5A88; --glow:var(--dian-soft,rgba(45,90,136,.14));
   display:block; padding:13px 14px 11px; margin:5px 0 12px;
   border:1px solid var(--line); border-radius:16px;background:var(--surface);
   color:var(--ink2); font:550 13px/1.2 var(--sans);
@@ -10,14 +10,14 @@
 .ef-model{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--ink2)}
 .ef-labels{padding:0 1px;font-size:11px;font-weight:450;color:var(--ink2)}
 .ef-labels span{white-space:nowrap}
-.ch #chEffort[data-level=low] { --start:#6094c9; --end:#5098c8; }
+.ch #chEffort[data-level=low] { --start:#6E8CA0; --end:#4E789E; }
 .ch #chEffort[data-level=high] {
-  --tint:var(--wk-violet); --start:#4599ef; --end:#8c58e8; --glow:rgba(124,87,231,.22);
+  --tint:var(--c-brand,var(--zhu)); --start:#C94349; --end:#A61E24; --glow:var(--zhu-soft,rgba(192,40,46,.16));
 }
 .ch #chEffort[data-level=max] {
-  --tint:#9740ae; --start:#3f9df7; --end:#dc56a5; --glow:rgba(194,76,197,.26);
+  --tint:var(--c-brand,var(--zhu)); --start:#C0282E; --end:#7E161B; --glow:var(--zhu-soft,rgba(192,40,46,.2));
 }
-[data-theme=dark] .ch #chEffort[data-level=max] { --tint:#feb2e0; }
+[data-theme=dark] .ch #chEffort[data-level=max] { --tint:var(--c-brand,var(--zhu)); }
 .ef-title { color:var(--ink);font-size:14px;font-weight:650;white-space:nowrap; }
 .ef-value { color:var(--tint); font-weight:650; white-space:nowrap; }
 .ef-track { position:relative;overflow:hidden;margin:0 -10px;height:46px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none; }
@@ -29,7 +29,7 @@
   position:absolute; inset:50% 20px auto; margin-top:-3px; height:6px; border-radius:8px;
   pointer-events:none; background:var(--line); isolation:isolate;
 }
-.ef-track input:focus-visible + .ef-rail { outline:2px solid var(--wk-blue); outline-offset:8px; }
+.ef-track input:focus-visible + .ef-rail { outline:2px solid var(--c-brand,var(--zhu)); outline-offset:8px; }
 .ef-track input:disabled { cursor:default; }
 .ef-track input:disabled + .ef-rail { opacity:.65; }
 .ef-fill {

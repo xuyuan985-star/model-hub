@@ -17,12 +17,12 @@ def render(browser):
         };
     }""")
     mixer = BASE / 'web/js/game-sound.js'
-    cues = 'enter cell confirm cancel claim mistake doorKnock hallStep doorHinge doorLatch fishLook broadcast fishCheck croak echo listen fishEnd dice clash knockout winner loss'.split()
+    cues = 'enter cell confirm cancel claim mistake dice clash knockout winner loss'.split()
     for name in cues + ['mute', 'leave', 'background']:
         page.add_script_tag(path=mixer)
-        peak, tail, beats = page.evaluate("""async name => {
+        peak, tail = page.evaluate("""async name => {
             GameSound.unlock();
-            GameSound.sfx(['mute','leave','background'].includes(name)?'doorKnock':name);
+            GameSound.sfx(['mute','leave','background'].includes(name)?'winner':name);
             if(name==='mute') GameSound.setEnabled(false);
             if(name==='leave') GameSound.hush();
             if(name==='background'){
@@ -32,16 +32,16 @@ def render(browser):
             }
             const wave = (await renderTarget.startRendering()).getChannelData(0);
             const max = (a,b) => wave.slice(a*24000,b*24000).reduce((p,v)=>Math.max(p,Math.abs(v)),0);
-            return [max(0,2),max(.45,2),[0,.235,.73].map(t=>max(t,t+.1))];
+            return [max(0,2),max(.45,2)];
         }""", name)
         if name in ('mute', 'leave', 'background'):
             assert tail < 0.00001, (name, tail)
         else:
             assert 0.001 < peak < 1, (name, peak)
-        if name == 'doorKnock':
-            assert min(beats) > .025, beats
+        if name == 'winner':
+            assert tail > .001, tail  # Control for the mute, leave and background probes.
     page.close()
-    print(f'PASS · {len(cues)} audible cues, three distinct knock impulses, no scheduled tail on mute/exit/background')
+    print(f'PASS · {len(cues)} audible cues, no scheduled tail on mute/exit/background')
 
 
 def play(browser, reduced):
@@ -53,12 +53,6 @@ def play(browser, reduced):
 
     def cues():
         return page.evaluate("sounds.splice(0)")
-
-    def back():
-        assert page.evaluate("window.__onBack()")
-
-    def fish(cmd):
-        page.tap(f'[data-fish-action="{cmd}"]')
 
     page.tap('[data-tab=game]')
     assert not page.locator('[data-lib-sound]').count()
@@ -77,53 +71,12 @@ def play(browser, reduced):
     assert 'cell' not in cues()
     assert page.evaluate("JSON.parse(Native.readFile('game-sound.json')).on === false")
     page.evaluate("GameSound.setEnabled(true)")
-    if offline['HAS_FISH']:
-        page.wait_for_function("document.querySelector('[data-launch=fish]').getAttribute('aria-current')==='true'")
-        page.tap('[data-start]')
-        fish('new')
-        fish('go:tv')
-        assert {'enter','broadcast'} <= set(cues())
-        back()
-        assert 'cancel' in cues()
-        fish('go:rooms')
-        assert 'doorHinge' in cues()
-        fish('go:room-1')
-        page.wait_for_selector('#fishGame[data-view=room]>.fy-body>.fy-interiors')
-        forward = cues()
-        back()
-        page.wait_for_selector('.fy-passage',state='detached')
-        page.wait_for_selector('.fw-scene')
-        reverse = cues()
-        for walk in (forward,reverse):
-            if reduced:
-                assert 'hallStep' not in walk, walk
-            else:
-                assert walk.count('hallStep') >= 2 and walk.count('doorHinge') == walk.count('doorLatch') == 1, walk
-        if not reduced:
-            fish('go:room-2')
-            fish('skip')
-            assert 'stop' in cues()
-            page.wait_for_timeout(1300)
-            assert not cues()
-            back()
-            fish('skip')
-            page.wait_for_selector('.fy-passage',state='detached')
-        back()
-        fish('sleep')
-        fish('cancel')
-        assert 'cancel' in cues()
-        fish('sleep')
-        fish('ok')
-        assert cues().count('doorKnock') == 1
-        fish('sound')
-        fish('look')
-        assert 'fishLook' not in cues()
-        back()
-        back()
-        page.wait_for_selector('#fishGame',state='detached')
-        assert 'stop' in cues()
-        page.tap('[data-move="-1"]')
-        assert 'cell' in cues()
+    page.tap('[data-move="1"]')
+    page.wait_for_selector('[data-launch=pack][aria-current=true]')
+    assert 'cell' in cues()
+    page.tap('[data-move="-1"]')
+    page.wait_for_selector('[data-launch=neon-tide][aria-current=true]')
+    page.tap('[data-move="-1"]')
     page.wait_for_function("document.querySelector('[data-launch=duel]').getAttribute('aria-current')==='true'")
     page.evaluate("GamePacks.audio=false")
     page.tap('[data-start]')
@@ -135,7 +88,7 @@ def play(browser, reduced):
     page.wait_for_timeout(850)
     assert not cues() and not errors, errors
     page.close()
-    print('PASS · game hub, persisted mute, exits, dice without recordings, fish',offline['HAS_FISH'],'reduced',reduced)
+    print('PASS · game hub, persisted mute, exits, dice without recordings, reduced',reduced)
 
 
 if __name__ == '__main__':

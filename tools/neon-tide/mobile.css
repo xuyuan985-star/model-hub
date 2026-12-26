@@ -1,0 +1,357 @@
+/* Neon Tide · Android WebView. The host has already inset the viewport. */
+/* On older Android WebViews an unmasked progress gradient covers the icon. */
+@supports not (mask-composite:exclude) {
+  #belt .live:before {
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;
+  }
+}
+@media (pointer:coarse), (max-width:740px), (max-height:520px) {
+  :root {
+    --edge:clamp(11px,3.8vw,26px);
+    --top:clamp(9px,2.4vh,22px);
+    --bottom:clamp(12px,4vh,38px);
+    --key:clamp(40px,12.5vw,46px);
+    --gap:clamp(7px,2.2vw,11px);
+    --base:clamp(11px,2.5vh,22px);
+  }
+  html,body { touch-action:auto; overscroll-behavior:none; -webkit-text-size-adjust:100% }
+  #world,#deckArea { touch-action:none }
+  button { touch-action:manipulation }
+  button:focus-visible { outline-width:2px; outline-offset:2px }
+  .cluster button,.controls button { width:var(--key); height:var(--key); padding:0 }
+  #audio { width:auto; padding-inline:12px; gap:8px }
+  #movieBtn { width:var(--key) }
+  .portals button,#weather button { min-height:40px }
+  .intro .btn,.modal .btn,#photo .btn { padding-inline:14px; min-height:44px }
+  .startBox,.centerButtons { gap:12px }
+  #tips,#toast,#effectNote,#messages,#taskNotice {
+    max-width:calc(100vw - 2 * var(--edge)); text-align:center; white-space:normal;
+    line-height:1.45; font-size:12px; padding:6px 12px;
+  }
+  #hud .controls { bottom:var(--base); gap:var(--gap) }
+  #hud .controls #auto { width:auto; padding-inline:12px }
+  #hud #belt { bottom:var(--base); gap:var(--gap) }
+  #hud #belt button { width:var(--key); height:var(--key); border-radius:13px }
+  #hud #belt b { display:block; width:16px; height:16px; font-size:11px; line-height:16px }
+  #hud #belt span { font-size:11px; bottom:calc(100% + 2px); line-height:16px }
+  #hud #skillButton {
+    height:var(--key); bottom:var(--base); margin:0; border-radius:13px; gap:5px;
+    border:1px solid var(--skill); background-color:#09172eea;
+  }
+  #skillButton span { min-width:0 }
+  #skillButton svg { width:28px; height:28px }
+  #skillName { font-size:13px; line-height:1.25 }
+  #skillStatus { font-size:11px }
+  .approach #taskNotice { visibility:hidden }
+  #hud:has(.rise:not(:empty)) #tips { display:none }
+  #warning:not([hidden]) { max-width:calc(100vw - 2 * var(--edge)); font-size:13px; padding:6px 10px }
+  #hud #warning canvas { flex-shrink:0 }
+  #photo .centerButtons { padding-inline:8px; gap:10px }
+  .square { width:44px; height:44px }
+
+  /* Six swatches share the room left after the skill readout and purchase bar. */
+  #dock { --pad:clamp(12px,4vw,22px); font-size:13px }
+  #dock .dockPanel { justify-content:flex-start; font-size:inherit }
+  #dockNav { gap:3px }
+  #dockNav button { height:44px; white-space:nowrap; font-size:14px; letter-spacing:0 }
+  #dock .catalog {
+    flex:1; min-height:0; max-height:none; height:auto; padding:0 6px 10px;
+    margin-inline:-6px; overscroll-behavior:contain; touch-action:pan-y; overflow-x:hidden;
+  }
+  #dock #skinPage:not([hidden]) {
+    height:100%; display:grid; grid-template-rows:auto minmax(135px,1fr) auto auto;
+    align-content:start; container-type:normal;
+  }
+  #dock .subhead { min-height:33px; margin:0; font-size:12px }
+  #swatches { grid-template-rows:repeat(2,minmax(0,1fr)); gap:7px }
+  #swatches button {
+    gap:1px; padding:4px; min-height:0; border-radius:10px;
+    background-color:#11233ece;
+  }
+  #swatches button img {
+    flex:1; min-height:0; min-width:0; width:94%; max-height:76px; aspect-ratio:auto;
+    object-fit:contain; pointer-events:none;
+  }
+  #swatches button b { font-size:13px; line-height:1.28 }
+  #swatches button small { font-size:11px; min-height:16px; line-height:16px }
+  #swatches .money svg { width:14px; height:14px }
+  #dock #hangarSkill { padding:9px 0; margin-top:10px; gap:9px }
+  #hangarSkill .skillMark { width:38px }
+  #hangarSkill .skillLine { gap:5px; row-gap:2px }
+  #hangarSkillName { font-size:15px }
+  #hangarSkillDesc { font-size:12px; margin-top:2px; line-height:1.45 }
+  #hangarSkill .skillTiming { font-size:11.5px; gap:7px }
+  #hangarCooldown { padding-left:7px }
+  #dock .shopAction { min-height:47px; margin-top:8px; gap:6px }
+  #paintLabel { white-space:nowrap }
+  #paintLabel b { font-size:15px }
+  #paintLabel small { margin-top:0; font-size:11.5px }
+  #equip { min-width:128px; min-height:42px; font-size:13px; padding-inline:12px; white-space:nowrap }
+  #equip>span { gap:6px }
+  #dock .dockTools { gap:8px }
+  #dock .dockTools button,#dock .dockTools .money { height:40px; padding-inline:12px; font-size:13px; flex:none }
+  #dock #dockSound { width:40px; padding:0 }
+  #dock .dockTools .money { font-size:14px }
+  #dock #receipt { padding:7px 13px; font-size:12px; max-width:90vw; top:calc(var(--top) + 49px) }
+  #goods,#missions { gap:8px }
+  #dock .product,#dock .mission { gap:8px; padding:10px 9px }
+  #dock .product>i,#dock .mission>i { display:flex; width:32px; height:32px; border-radius:10px }
+  #dock .product strong,#dock .mission strong { font-size:13px }
+  #dock .product small,#dock .mission small { font-size:12px }
+  #dock .payment { min-height:40px; min-width:78px; padding:6px; font-size:12px; gap:5px }
+  #dock .mission small { float:none; display:block }
+  #dock .mission .progress { margin-top:6px }
+  #dock .catalog p { margin:.8em 0 .4em; font-size:12px; line-height:1.55 }
+
+  /* Keep confirmation within reach, even on a short display with a long help page. */
+  #modalScroll {
+    width:min(94vw,460px); max-height:calc(100vh - 20px); padding:8px 10px;
+    overscroll-behavior:contain; scrollbar-width:thin; overflow-x:hidden;
+  }
+  #modalScroll h2 { margin:12px auto 14px; font-size:clamp(28px,7.5vw,38px) }
+  #modalScroll .maxSpeed { margin:0 auto 14px; font-size:13px }
+  #dim #roundScores { gap:24px }
+  #roundScores b { font-size:clamp(24px,7.3vw,33px) }
+  #dim #stats { padding:14px 0; margin:16px auto 12px; row-gap:12px; font-size:12px }
+  #dim #stats b { margin-top:2px; font-size:clamp(19px,5.6vw,25px); line-height:1.3 }
+  #dim #settlement { flex-wrap:wrap; gap:6px 12px; margin:0 auto 18px; font-size:12px }
+  #dim #shopRound { padding:6px 10px; min-height:38px; white-space:nowrap }
+  #modalScroll .centerButtons .btn { min-width:112px; font-size:14px }
+  [data-mode=help] #modalScroll {
+    display:flex; flex-direction:column; overflow:hidden; padding-bottom:0;
+  }
+  [data-mode=help] #modalScroll>* { flex:none }
+  [data-mode=help] #modalScroll #manual {
+    flex:1 1 auto; min-height:0; overflow:auto; touch-action:pan-y; overscroll-behavior:contain;
+    scrollbar-width:thin; padding-inline:4px;
+  }
+  [data-mode=help] .centerButtons {
+    padding:10px 8px 6px; border-top:1px solid #d3f2ff42;
+  }
+  #manual { font-size:14px; line-height:1.65 }
+  #manual p { margin:10px 0 }
+  #manual dl { font-size:13px; align-items:center; gap:9px 5px; margin:12px 0; padding:12px 0 }
+  #manual kbd { font-size:12px; padding:2px 5px; white-space:nowrap }
+}
+
+@media (pointer:coarse) {
+  #belt kbd,#skillButton kbd,#hangarSkill .skillKey,.product kbd { display:none }
+}
+
+/* Portrait: keep the flight corridor clear. Readouts sit above a single thumb row. */
+@media (orientation:portrait) and (max-width:850px) {
+  :root { --rail:calc(var(--base) + var(--key) + 25px) }
+  .portals {
+    top:calc(var(--top) + var(--key) + 11px); left:50%; transform:translateX(-50%);
+    gap:8px; white-space:nowrap;
+  }
+  .portals button { height:42px; padding-inline:12px; font-size:13px }
+  #shopBtn .money { padding-left:8px; margin-left:1px }
+  #weather {
+    left:50%; right:auto; top:calc(var(--top) + var(--key) + 61px); bottom:auto;
+    transform:translateX(-50%); padding:3px; gap:3px; white-space:nowrap;
+    background:#07162a80; border-radius:26px; width:min(84vw,314px);
+  }
+  #weather button { font-size:13px; padding:6px 0; flex:1 }
+  .intro { width:min(87vw,376px); bottom:var(--bottom); left:50%; transform:translateX(-50%); padding:0 }
+  .intro .brand,.intro .records { justify-content:center; margin:0 }
+  .intro h1 { font-size:clamp(40px,min(14vw,8.2vh),72px); margin:.12em auto .28em }
+  .intro .records { font-size:clamp(11px,3.4vw,14px); gap:.42em; margin-bottom:14px; white-space:nowrap }
+  .startBox { display:grid; grid-template-columns:repeat(2,1fr) }
+  .startBox .btn { padding-inline:6px; min-height:48px; font-size:clamp(14px,3.8vw,17px) }
+  .track { top:calc(var(--top) + var(--key) + 13px); width:clamp(215px,65vw,320px) }
+  .track .line { margin-top:6px }
+  #hud .metrics,#hud .scoreHud { bottom:var(--rail) }
+  #hud .metrics { min-width:0 }
+  #hud .readouts { gap:5px; margin-bottom:4px }
+  #hud .wallet { font-size:15px }
+  #hud .speed { font-size:clamp(30px,9vw,42px) }
+  #hud .speed small { font-size:11px; margin-left:6px }
+  #hud .lower { font-size:11px; gap:8px }
+  #hud .meter { margin:5px 0 6px }
+  #hud .scoreHud { font-size:12px }
+  #hud .scoreHud b { font-size:clamp(24px,7.4vw,34px) }
+  #hud .scoreHud div { margin-top:3px }
+  #hud #belt {
+    left:var(--edge); margin:0; transform:none;
+  }
+  #hud:has(#auto[aria-pressed=true]) #belt { left:var(--edge) }
+  #hud:has(#skillButton:not([hidden])) #belt { margin-left:0 }
+  #hud:has(#auto[aria-pressed=true]) #belt button { width:var(--key); height:var(--key) }
+  #hud .controls #auto { width:var(--key); padding:0 }
+  #hud .controls #auto span { display:none }
+  #hud #skillButton {
+    left:auto; right:calc(var(--edge) + var(--key) + var(--gap)); width:clamp(90px,28vw,119px);
+  }
+  #hud #tips,#hud #effectNote {
+    top:auto; bottom:calc(var(--rail) + 116px); width:max-content;
+  }
+  #hud:has(#skillButton:not([hidden])) :is(#tips,#effectNote) { top:auto; bottom:calc(var(--rail) + 116px) }
+  #taskNotice { top:calc(var(--top) + var(--key) + 56px); white-space:nowrap }
+  #warning:not([hidden]),#messages { top:calc(var(--top) + var(--key) + 65px) }
+  #dock { --panel:100%; --deckH:clamp(31vh,calc(100vh - 425px),44vh); --side:var(--edge) }
+  #deckArea { inset:0 0 auto; height:var(--deckH) }
+  #dock .dockTools { top:var(--top); left:var(--side); width:calc(100% - 2 * var(--side)) }
+  #dock .deckInfo { bottom:9px; left:var(--side) }
+  #dock .deckInfo h2 { margin:0; font-size:clamp(21px,6.7vw,36px) }
+  #dock .spinHint { top:auto; bottom:12px; right:var(--side); left:auto; transform:none }
+  #dock .dockPanel { top:var(--deckH); border-left:0; border-top:1px solid var(--border) }
+}
+
+@media (orientation:portrait) and (max-width:360px) {
+  :root { --edge:10px }
+  #audio .wave { display:none }
+  #hud .lower { font-size:10px }
+  #hud #skillButton { gap:3px }
+  #hud #skillButton svg { width:24px; height:24px }
+  #dock .dockTools #saveNote { font-size:10px }
+  #dock .dockTools .money,#dock .dockTools button { padding-inline:9px }
+  #dock .mission>i,#dock .product>i { width:26px; height:26px }
+  #dim #settlement { gap:7px }
+  #manual dl { font-size:12px }
+}
+
+/* Wide, low-height phones: reserve the center strip for the belt, separate summary and flight data. */
+@media (orientation:landscape) and (max-height:600px) {
+  :root {
+    --edge:clamp(10px,2.5vw,25px); --top:clamp(6px,2.5vh,14px);
+    --key:clamp(40px,11vh,46px); --gap:8px; --base:clamp(10px,3.8vh,20px);
+    --skill-w:clamp(92px,14vw,115px);
+  }
+  .portals { left:calc(var(--edge) + 108px); gap:7px }
+  .portals button { height:calc(var(--key) + 2px); font-size:13px; padding-inline:12px }
+  #weather { bottom:var(--bottom); right:var(--edge); padding:0 }
+  #weather button { padding:7px 10px; font-size:13px }
+  .intro h1 { font-size:clamp(32px,11.5vh,58px); margin-bottom:.32em }
+  .intro .records { margin:0 0 10px; font-size:12px }
+  .track { left:43%; top:var(--top); width:clamp(170px,26vw,255px); min-width:0 }
+  .track .track-info,.track-info span:last-child { font-size:12px }
+  .track .line { margin-top:5px }
+  #warning:not([hidden]),#messages { top:calc(var(--top) + var(--key) + 10px) }
+  #hud #tips,#hud #effectNote {
+    top:calc(var(--top) + var(--key) + 10px); bottom:auto; width:max-content;
+  }
+  #hud:has(#skillButton:not([hidden])) :is(#tips,#effectNote) { top:calc(var(--top) + var(--key) + 10px); bottom:auto }
+  #taskNotice { top:calc(var(--top) + var(--key) + 10px); font-size:11px; padding:5px 8px }
+  #hud .metrics { min-width:0; bottom:var(--base) }
+  #hud .scoreHud { bottom:calc(var(--base) + var(--key) + 8px) }
+  #hud .speed { font-size:clamp(31px,10vh,43px) }
+  #hud .lower { font-size:11px; gap:10px }
+  #hud .wallet { font-size:15px }
+  #hud #belt {
+    left:50%; margin-left:calc((var(--skill-w) + var(--gap)) / -2);
+  }
+  #hud:has(#skillButton:not([hidden])) #belt { margin-left:calc((var(--skill-w) + var(--gap)) / -2) }
+  #hud.cruising #belt { margin-left:0 }
+  #hud #skillButton {
+    left:calc(50% + (3 * var(--key) + 3 * var(--gap) - var(--skill-w)) / 2); width:var(--skill-w);
+  }
+  #dock { --panel:clamp(284px,48vw,470px); --side:clamp(10px,2vw,22px); --pad:13px }
+  #dock .dockTools { top:var(--top); width:calc(100% - var(--panel) - 2 * var(--side)); left:var(--side) }
+  #dockNav button { height:41px; font-size:13px }
+  #dock .catalog { padding-bottom:7px }
+  #dock .subhead { min-height:26px }
+  #dock .deckInfo { bottom:10px }
+  #dock .deckInfo h2 { font-size:clamp(21px,7.5vh,33px); margin:0 }
+  #dock #hangarSkill { padding:5px 0; margin-top:6px }
+  #dock #hangarSkillDesc { margin-top:0 }
+  #dock .shopAction { min-height:41px; margin-top:5px }
+  #dock #equip { min-height:39px }
+  #swatches { gap:5px }
+  #swatches button { padding:2px; gap:0 }
+  #dock .product,#dock .mission { padding:7px 8px }
+  #dock .mission small { float:right; display:inline; line-height:1.6 }
+  #dim #modalScroll { width:min(94vw,770px); max-height:calc(100vh - 12px); padding:6px 8px }
+  #dim .modal .brand { display:none }
+  body:is([data-mode=over],[data-mode=pause]) #modalScroll {
+    display:grid; grid-template-columns:45% 55%; align-items:center;
+    row-gap:clamp(6px,2.1vh,11px);
+  }
+  #dim #modalScroll h2 { font-size:clamp(23px,7.5vh,33px); margin:0 auto }
+  #dim #modalScroll .maxSpeed { margin:0 auto; font-size:12px }
+  #dim #roundScores { gap:18px; align-items:center }
+  #dim #roundScores small { font-size:12px }
+  #dim #roundScores b { font-size:clamp(20px,6.7vh,30px) }
+  #dim #modalScroll #stats {
+    grid-column:2; grid-row:1/4; align-self:stretch; align-items:center;
+    width:100%; padding:4px 0 4px 8px; margin:0; row-gap:8px;
+    border-width:0 0 0 1px; font-size:12px;
+  }
+  #dim #modalScroll #stats b { font-size:clamp(18px,5.6vh,23px) }
+  #dim #settlement,#dim .centerButtons { grid-column:1/-1 }
+  #dim #settlement { width:100%; margin:4px 0 0; gap:18px; border-top:1px solid #d3f2ff42; padding-top:8px }
+  #dim .centerButtons .btn { min-width:145px }
+  [data-mode=help] #dim #modalScroll { padding-bottom:0 }
+  [data-mode=help] #manual {
+    display:grid; grid-template-columns:1fr 1fr; gap:6px 20px; margin:10px 0 0;
+    font-size:13px; padding-bottom:8px;
+  }
+  #manual p { margin:0 }
+  #manual dl { grid-column:2; grid-row:1/4; margin:0; padding:0 0 0 14px; border:0; border-left:1px solid #d3f2ff42; font-size:12px }
+  #manual kbd { padding:2px 3px }
+}
+
+@media (orientation:landscape) and (max-width:690px) {
+  #audio .wave { display:none }
+  .portals { left:calc(var(--edge) + 54px); gap:5px }
+  .portals button { padding:0 10px }
+  #hud .controls #auto { width:var(--key); padding:0 }
+  #hud .controls #auto span { display:none }
+  #dock .dockTools #saveNote { position:absolute; top:calc(100% + 4px); right:0; font-size:10px }
+  #dock .dockTools .money,#dock .dockTools button { padding-inline:9px }
+  #dock .mission small { float:none; display:block }
+  #dock .product>i,#dock .mission>i { width:26px; height:26px }
+  #manual dl { font-size:11.5px; padding-left:9px }
+  #manual kbd { font-size:11px }
+}
+
+@media (orientation:portrait) and (max-width:306px) {
+  :root { --edge:8px; --key:38px; --gap:6px }
+  #hud #skillButton { width:85px }
+  .portals button { padding:0 9px; font-size:12px }
+  .startBox .btn { font-size:13px; letter-spacing:.03em }
+}
+
+@media (orientation:portrait) and (max-height:525px) {
+  #dock { --deckH:31vh }
+  #dock .subhead { min-height:24px }
+  #dock #hangarSkill { margin-top:5px; padding:5px 0 }
+  #dock .shopAction { margin-top:3px; min-height:42px }
+  #dim #modalScroll h2 { margin:6px auto }
+  #dim #modalScroll #stats { padding:10px 0; row-gap:7px; margin:9px auto }
+  #dim #settlement { margin-bottom:9px }
+}
+
+@media (orientation:landscape) and (max-width:556px) {
+  :root { --key:38px; --gap:6px; --skill-w:86px; --edge:10px }
+  .track { left:calc(50% - 74px); width:168px }
+  #hud .metrics .lower { font-size:9px; gap:5px }
+  #hud .metrics .speed { font-size:26px }
+  #hud .metrics .speed small,#hud .metrics #gearBox { font-size:10px }
+  #hud .metrics .wallet { font-size:13px }
+  #hud .metrics .readouts { gap:4px }
+  #hud #skillButton { gap:3px }
+  #hud #skillButton svg { width:23px; height:23px }
+  #dock { --panel:min(54vw,284px); --pad:10px }
+  #dock .dockTools { gap:5px }
+  #dock .dockTools button,#dock .dockTools .money { padding-inline:7px; font-size:12px }
+  #dockNav button { font-size:12px }
+  #hangarSkill .skillMark { width:30px }
+  #hangarSkill .skillTiming,#hangarSkillDesc { font-size:11px }
+  #dim #roundScores { gap:11px }
+  #dim #modalScroll #stats b { font-size:17px }
+  #manual dl { grid-template-columns:auto; align-content:start; row-gap:3px }
+  #manual dd { text-align:left; margin-bottom:4px }
+}
+
+@media (orientation:landscape) and (max-height:315px) {
+  #dockNav button { height:38px }
+  #dock .subhead { min-height:21px }
+  #dock .catalog { padding-bottom:5px }
+  #dock #skinPage:not([hidden]) { grid-template-rows:auto minmax(115px,1fr) auto auto }
+  #swatches button b { font-size:12px }
+  #swatches button small { min-height:14px; line-height:14px }
+  #dock #hangarSkill { margin-top:4px; padding:3px 0 }
+  #dock .shopAction { margin-top:3px; min-height:39px }
+}

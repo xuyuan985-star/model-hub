@@ -88,7 +88,6 @@ def check_results(browser):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.evaluate("""() => {
-      window.confirm=()=>true;
       Native.workState=()=>JSON.stringify({ready:true,bundled:true,remote:'test pc',pairing:'test'});
       Native.workOp=(id,name)=>{
         if(name==='pc_status') window.replyPC=()=>__workResult(id,{value:{done:true,state:'已完成',text:'结果 42'}});
@@ -103,6 +102,7 @@ def check_results(browser):
     thread = page.evaluate('Chat.threadId()')
     page.fill(field, '/电脑 计算样本')
     tap('.ch-action')
+    page.locator('.ld-ok').click()
     page.wait_for_selector('.wk-computer')
     tap('[data-studio=nano-banana-3]')
     page.fill(field, '海边日落')

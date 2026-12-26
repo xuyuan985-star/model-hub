@@ -1,7 +1,7 @@
 /* A single top-layer viewer. Opening a film never moves/reparents its decoder. */
 (function(w,d) {
   'use strict';
-  var active=null, back=w.__onBack, canRotate=!!(w.Native&&w.Native.mediaDisplay);
+  var active=null, canRotate=!!(w.Native&&w.Native.mediaDisplay);
   var clamp=function(n,min,max){return Math.max(min,Math.min(max,n));};
   function bars(open,rotate){
     if(canRotate)try{w.Native.mediaDisplay(open,!!rotate);}catch(_){}
@@ -10,30 +10,41 @@
     return '<button type="button" class="ld-'+id+'" aria-label="'+label+'">'+(text||label)+'</button>';
   }
   function enter(node,source,film){
-    var state=active={box:node,source:source,film:film,game:!!source.closest('#fishGame')};
+    var state=active={box:node,source:source,film:film};
     node.classList.add('is-full');
     var bar=d.createElement('div');
     bar.className='ld-head';
-    var returnLabel=source.closest('#fishGame')?'返回寻找伪鱼':source.closest('.gp-book-hd')?'返回图鉴':'返回会话';
-    bar.innerHTML=button('leave',returnLabel,'‹　返回')+(canRotate&&!state.game?button('rotate','切换横竖屏','旋转'):'');
+    var returnLabel=source.closest('.gp-book-hd')?'返回图鉴':'返回会话';
+    bar.innerHTML=button('leave',returnLabel,'‹　返回')+(canRotate?button('rotate','切换横竖屏','旋转'):'');
     node.appendChild(bar);
     bar.querySelector('.ld-leave').onclick=leave;
-    if(canRotate&&!state.game)bar.querySelector('.ld-rotate').onclick=function(){bars(true,true);};
+    if(canRotate)bar.querySelector('.ld-rotate').onclick=function(){bars(true,true);};
     node.oncancel=function(e){e.preventDefault();leave();};
     node.showModal();
-    if(!state.game)bars(true);
+    var pMa=mExtSync;mExtSync=true;try{if(w.LayerStack)w.LayerStack.attachExternal('media',node,{kind:'modal',selfMask:true,onBack:function(){leave();return true;},onClosed:function(){}});}catch(e){}finally{mExtSync=pMa;}
+    bars(true);
     state.watcher=new MutationObserver(function(){if(active===state&&!node.isConnected)leave();});
     state.watcher.observe(d.body,{childList:true,subtree:true});
     return state;
+  }
+  var mExtSync=false;
+  if(w.LayerStack&&typeof w.LayerStack.onChange==='function'&&typeof w.LayerStack.hasExternal==='function'){
+    w.LayerStack.onChange(function(){
+      if(mExtSync||!active||w.LayerStack.hasExternal('media'))return;
+      var pM=mExtSync;mExtSync=true;
+      try{leave();}finally{mExtSync=pM;}
+    });
   }
   function leave(){
     if(!active)return false;
     var state=active,box=state.box;
     active=null;
+    var pMd=mExtSync;mExtSync=true;try{if(w.LayerStack)w.LayerStack.detachExternal('media');}catch(e){}finally{mExtSync=pMd;}
+    if(box.style)box.style.zIndex='';
     state.watcher.disconnect();
     box.oncancel=null;
     box.close();
-    if(!state.game)bars(false);
+    bars(false);
     box.classList.remove('is-full','ld-clear');
     clearTimeout(state.timer);
     if(state.film){
@@ -220,6 +231,6 @@
   });
   w.addEventListener('resize',function(){if(active&&active.resize)requestAnimationFrame(active.resize);});
   w.addEventListener('pagehide',leave);
-  w.__onBack=function(){return leave()||!!(back&&back.apply(w,arguments));};
+  if(w.BackDispatcher)w.BackDispatcher.register('media',function(){return leave()?true:false;},1100);
   w.LingdaMedia={update:update,close:leave};
 })(window,document);

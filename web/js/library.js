@@ -13,9 +13,7 @@
     naiwa:has('naiwa','bubble laugh','.jpg') && has('naiwa','side hop glow','.png'),
     album:files.has('covers/last-token.jpg'),
     audio:files.has('duel/cues.js'),
-    duel:portraits && has('duel','actions harbor','.png') && files.has('duel/chart.svg'),
-    fish:portraits && has('fish/roles',ids,'-sheet.jpg') &&
-      has('fish','angry apartment bed-a bed-b bed-c bed-d bed-e bedroom busy-a busy-b busy-c busy-d busy-e costume court cushion dental entry favorites foot hands joy kitchen lounge masking props proud sly sofa-b sofa-c sofa-d sofa-e speakers steps storage tongue','.png')
+    duel:portraits && has('duel','actions harbor','.png') && files.has('duel/chart.svg')
   };
   document.documentElement.classList.toggle('dl-classic',!art.duel);
   var selected=0;
@@ -24,10 +22,10 @@
     ['tycoon','商业街','开店、经营，建设你的街区','经营','data-tycoon'],
     ['brawl','电子斗蛐蛐','街机选人，围观单挑和组队赛','观战','data-brawl'],
     ['duel','对决','三人组队，掷骰打连锁','对战','data-duel-start'],
-    ['fish','寻找伪鱼','第一人称巡楼，透过猫眼识破冒名访客','3D 推理','data-fish']
+    ['neon-tide','潮汐航线','驾驶飞船，穿过光环，躲避障碍','飞行','']
   ];
-  var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','寻找伪鱼'];
-  var themes=['#374a82','#873d39','#692e75','#135753','#155147'];
+  var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','潮汐航线'];
+  var themes=['#374a82','#873d39','#692e75','#135753','#693765'];
   function coverArt(id,title){
     var src='assets/covers/hall/'+id+'.webp';
     var cards='';
@@ -67,6 +65,22 @@
       typeof w.structuredClone!=='function' || !w.WebAssembly ||
       typeof w.WebAssembly.Exception!=='function' || typeof w.WebAssembly.Tag!=='function' ||
       !w.CSS || !w.CSS.supports('height','100dvh');
+  }
+  function openNeonTide(toast){
+    try{
+      var host=w.Native;
+      if(host&&typeof host.openNeonTide==='function'){
+        var opened=host.openNeonTide();
+        if(opened===true)return;
+        if(opened===false)return toast('暂时无法启动潮汐航线，请重试');
+      }
+      // Only a browser preview may navigate away. An older Android shell must keep its main WebView.
+      if(!w.location.pathname.startsWith('/android_asset/')&&!/;\s*wv\b/.test(w.navigator.userAgent)&&
+          !(host&&typeof host.info==='function'&&JSON.parse(host.info()||'{}').packageName)){
+        return w.location.assign('assets/neon-tide/index.html');
+      }
+    }catch(err){}
+    toast('无法启动潮汐航线，请检查灵搭版本后重试');
   }
   function show(page, launch, toast){
     if(page.querySelector('.lib-hall'))return;
@@ -183,6 +197,7 @@
       var id=b.dataset.launch||games[selected][0];
       var i=games.findIndex(function(g){return g[0]===id;});
       if(i>=0)center(i,true);
+      if(id==='neon-tide')return openNeonTide(toast);
       if(w.GameSound&&['pack','reward','book','ach'].includes(id))w.GameSound.sfx(id==='pack'?'enter':'sheet');
       launch(id);
     };

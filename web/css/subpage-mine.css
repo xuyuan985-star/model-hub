@@ -17,6 +17,46 @@
 }
 .sp-page{padding-bottom:16px}
 
+/* 我的首页。快捷操作、用量和偏好共用一致的行高，标题与账号可以独立点击。 */
+.sp.ld-mine{max-width:720px;margin:0 auto}
+.sp.ld-mine .ld-pagehead{padding:6px var(--sp-gutter) 0}
+.ld-mine #mineRewards{
+  min-height:44px;width:auto;max-width:68%;gap:6px;padding:0;margin:0;
+  background:none;color:var(--ink2);--gold:var(--c-brand,var(--zhu))
+}
+.ld-mine #mineRewards .rc-medal{width:23px;height:26px;filter:none}
+.ld-mine #mineRewards b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
+.ld-mine #mineRewards small{display:none}
+.ld-mine #mineRewards em{flex:none}
+.sp.ld-mine #mineAccount{min-height:66px;padding:4px var(--sp-gutter) 14px;gap:10px}
+.ld-mine #mineAccount b{font-size:18px}
+.sp.ld-mine.sp-page>.sec{padding:18px var(--sp-gutter) 8px;font-size:13px;color:var(--ink2);letter-spacing:0}
+.sp.ld-mine.sp-page>.sec::before{display:none}
+.sp.ld-mine .list.boxed{box-shadow:none}
+.sp.ld-mine .mine-action,.sp.ld-quota-box .mine-action,.sp #pf_dr{
+  min-height:49px;padding:10px 14px;gap:11px;font:500 14px/1.45 var(--sans)
+}
+.sp.ld-mine .mine-pref-val,.sp #pf_dr .mine-pref-val{margin-right:0;color:var(--ink2)}
+.sp.ld-mine #mineUpdDot,.sp.ld-mine .mine-pref-val.has-alert{color:var(--c-brand,var(--zhu))}
+.sp.ld-mine .mine-action>.ld-icon:last-child,.sp.ld-quota-box .mine-action>.ld-icon:last-child,.sp #pf_dr>.ld-icon:last-child{
+  color:var(--ink3);width:16px;height:16px
+}
+.ld-usage-wrap{max-width:720px;margin:0 auto}
+.ld-usage-wrap .ld-range-row button{min-height:44px;border-radius:12px}
+.ld-usage-wrap .ld-usage-card p{margin:0}
+.ld-usage-wrap #uFullPanel{min-height:48px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.sp.ld-quota-box .list.quota-reminder,.sp .list+#aacard{margin-top:var(--sp-gap-row)}
+.sp.ld-quota-box .alert-bar{overflow-wrap:anywhere}
+.mine-prices .price-options{display:flex;gap:6px}
+.mine-prices .price-options button{
+  flex:1;min-height:44px;padding:0 4px;border-radius:var(--r-sm);border:1px solid var(--line);
+  color:var(--ink2);font:500 14px/1.4 var(--sans)
+}
+.mine-prices .price-options [aria-pressed=true]{
+  background:var(--c-brand-soft,var(--zhu-soft));color:var(--c-brand,var(--zhu));border-color:currentColor;font-weight:600
+}
+.sp-sheet.mine-prices .sp-sub{margin:7px 0 0;color:var(--ink2)}
+
 /* ---------- 页面级标题区（子页专用；整页 tab 不设标题） ---------- */
 .sp-hd{padding:14px var(--sp-gutter) 10px}
 .sp-hd b{display:block;font:700 18px/1.25 var(--serif);color:var(--ink);letter-spacing:.01em}

@@ -47,6 +47,12 @@ public final class PhoneFeedbackTest {
         feedback.hold(13,surface,scroll);
         if(!feedback.blocked(13,surface,scroll)||feedback.blocked(14,surface,scroll))
             throw new AssertionError("task-scoped");
+        s.numericDisplay="算式[12+] 结果[]";
+        long prefix=ActionFeedback.surface(s);
+        s.id="m3";
+        if(prefix!=ActionFeedback.surface(s))throw new AssertionError("same readout, new ID");
+        s.numericDisplay="算式[12+3] 结果[15]";
+        if(prefix==ActionFeedback.surface(s))throw new AssertionError("self-drawn display update");
         s.hidden=true;
         if(ActionFeedback.readable(s))throw new AssertionError("hidden");
         System.out.println("Phone action feedback OK: relayout, duplicate, replaced/partial, unchanged screen, scroll, different task, hidden");

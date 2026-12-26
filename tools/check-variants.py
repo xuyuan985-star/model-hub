@@ -21,10 +21,9 @@ for trial,apk in ((False,args.regular),(True,args.trial)):
         assert 'assets/web/js/trial.js' in entries
         assert 'assets/web/js/player.js' in entries
         assert 'assets/web/seed/local-lingda-text/package.json' in entries
-        assert 'assets/speech/check.pcm' not in entries
-        if 'lib/arm64-v8a/liblingda_asr.so' in entries:
-            for model in ['encoder.onnx','decoder.onnx','joiner.onnx','tokens.txt']:
-                assert 'assets/speech/'+model in entries
+        assert not any(n.startswith(('assets/speech/', 'assets/web/js/fish', 'assets/web/css/fish')) for n in entries)
+        assert not any(n.endswith(('/liblingda_asr.so','/libsherpa-onnx-c-api.so','/libonnxruntime.so')) for n in entries)
+        assert 'assets/omni.ja' in entries and 'lib/arm64-v8a/libxul.so' in entries
         assert 'assets/web/assets/lingda.svg' in entries
         assert not any(n.endswith('.gguf') for n in entries)
         for n in entries:

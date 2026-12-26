@@ -16,8 +16,7 @@ from smoke import request,expect
 def settings(c):
     pg = c.pg
     pg.tap('[data-tab=mine]')
-    pg.tap('#miscOpen')
-    pg.tap('#mPrivate')
+    pg.tap('#mineAccount')
     c.idle()
 
 
@@ -46,12 +45,14 @@ def check(browser, v, port, target):
     x,y=test_user(),test_user()
     pg = a.pg
     pg.tap('[data-tab=mine]')
-    pg.tap('#miscOpen')
-    pg.tap('#mSt')
-    for k,val in [('cur','CNY'),('th','dark')]:
-        pg.tap('#pf_'+k)
-        pg.tap('#dlg [data-pv="'+val+'"]')
-        pg.wait_for_selector('#dlg',state='hidden')
+    pg.tap('#minePrice')
+    pg.tap('#pf_cur [data-pv="CNY"]')
+    assert pg.is_visible('#pf_cur [data-pv="CNY"][aria-pressed=true]')
+    pg.tap('#sheet #cl')
+    pg.wait_for_selector('#sheet',state='hidden')
+    pg.tap('#mineTheme')
+    pg.locator('.ld-sheet').get_by_text('深色',exact=True).tap()
+    pg.wait_for_selector('.lopt-label',state='hidden')
     pg.tap('[data-tab=chat]')
     pg.tap('.ch-ttl')
     pg.tap('[data-chpv="glm-5.4"]')

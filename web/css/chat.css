@@ -21,7 +21,7 @@
 body.ch-open { overflow: hidden; }
 /* 全局 #toast 在 app.css 里是 z-index 20，会被对话层（38）整层盖住：对话层开着时抬到 46，且不拦点击
    （与 phone-agent.css / llm.css 的 body.pa-open / body.llm-open #toast 同一手法）。 */
-body.ch-open #toast { z-index: 46; pointer-events: none; }
+
 /* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
 body.ch-open #page { overflow: hidden; }
 
@@ -967,9 +967,9 @@ body.ch-open #page { overflow: hidden; }
 
 .ch-history-tag {
   display:inline-block; margin-right:6px; padding:2px 5px; border-radius:5px;
-  color:var(--wk-blue); background:var(--wk-sky); font:600 11px/1.25 var(--sans); vertical-align:1px;
+  color:var(--c-brand,var(--zhu)); background:var(--c-brand-soft,var(--zhu-soft)); font:600 11px/1.25 var(--sans); vertical-align:1px;
 }
-.ch-sopen mark { background:var(--wk-sky); color:var(--wk-blue); font-weight:650; }
+.ch-sopen mark { background:var(--c-brand-soft,var(--zhu-soft)); color:var(--c-brand,var(--zhu)); font-weight:650; }
 .ch-sopen .ch-snippet {
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   margin-top:4px; white-space:normal; overflow-wrap:anywhere; font-size:12px; line-height:1.55;
@@ -979,24 +979,24 @@ body.ch-open #page { overflow: hidden; }
   flex:1; min-height:40px; font:550 14px var(--sans); color:var(--ink2);
   background:transparent; border:0; border-radius:11px;
 }
-.ch-history-tabs [aria-pressed=true] { color:var(--wk-blue); background:var(--surface); }
+.ch-history-tabs [aria-pressed=true] { color:var(--c-brand,var(--zhu)); background:var(--surface); }
 .ch-history-item .ch-pick { min-height:42px; background:none; border:0; padding:0; text-align:left; }
 .ch-history-item .wk-link { flex:none; min-height:42px; }
 .ch-history-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .ch-history-actions [data-chpick=del] { color:var(--zhu); }
 .ch-history-actions [data-chpick=archived]:first-child { grid-column:1/-1; }
 .ch .ch-history-cancel,.ch .ch-history-new { display:block; width:100%; margin-top:12px; min-height:44px; }
-.ch .ch-history-new { background:var(--wk-blue); color:var(--surface); border:0; }
-.ch .ch-ssearch input:focus { border-color:var(--wk-blue); }
+.ch .ch-history-new { background:var(--c-brand-solid,var(--zhu)); color:var(--c-on-brand,#fff); border:0; }
+.ch .ch-ssearch input:focus { border-color:var(--c-brand,var(--zhu)); }
 .ch-history-bar:not([hidden]) {
   display:flex; align-items:center; flex:none; padding:1px 10px 1px 16px;
   font:500 13px var(--sans); color:var(--ink2); background:var(--surface); border-bottom:1px solid var(--line);
 }
 .ch-history-bar span { margin-right:auto; }
-.ch-history-bar button { min-width:42px; min-height:42px; color:var(--wk-blue); background:none; border:0; font:600 15px var(--sans); }
+.ch-history-bar button { min-width:42px; min-height:42px; color:var(--c-brand,var(--zhu)); background:none; border:0; font:600 15px var(--sans); }
 .ch-history-bar button:disabled { opacity:.35; }
 .ch-body .ch-hit .ch-bub,.ch-body .ws-result.ch-hit,.ch-body .ld-art.ch-hit .ch-col {
-  outline:2px solid var(--wk-blue); outline-offset:3px; border-radius:12px;
+  outline:2px solid var(--c-brand,var(--zhu)); outline-offset:3px; border-radius:12px;
 }
 .ch-filters:not([hidden]) {
   display:flex; gap:3px; margin:0 0 8px; overflow-x:auto; scrollbar-width:none;
@@ -1006,7 +1006,7 @@ body.ch-open #page { overflow: hidden; }
   color:var(--ink2); background:transparent; font:500 12px var(--sans); white-space:nowrap;
 }
 .ch-filters b { font:600 11px var(--num,var(--sans)); }
-.ch-filters [aria-pressed=true] { background:var(--wk-sky); color:var(--wk-blue); font-weight:650; }
+.ch-filters [aria-pressed=true] { background:var(--c-brand-soft,var(--zhu-soft)); color:var(--c-brand,var(--zhu)); font-weight:650; }
 #chResults button { font-size:13px; }
 .ch-offer-preview {
   margin:12px 0; padding:12px; border-radius:12px; background:var(--paper); color:var(--ink);
@@ -1094,3 +1094,42 @@ body.ch-open #page { overflow: hidden; }
 .ch-camera { position:absolute; inset:0; z-index:50; display:flex; flex-direction:column; background:#101216; padding:env(safe-area-inset-top) 14px calc(10px + env(safe-area-inset-bottom)); }
 .ch-camera video { flex:1; width:100%; min-height:0; object-fit:contain; }
 .ch-camera img { width:32px; height:32px; margin-right:6px; object-fit:cover; vertical-align:middle; }
+
+/* ---------- 输入区三态合一（空闲=麦克风 / 有字=发送↑ / 运行中=停止■） ----------
+   空闲且非 busy 时：工具条里的唯一 [data-chact="voice"] 升到右侧主位画成大圆麦克风；
+   .ch-action 保持可见可点（透明）退到工具条右槽，不再出现第二个麦克风图标。
+   有文字或运行中：[data-chact="voice"] 回到工具条右侧小听写位，.ch-action 回主位显示 ↑ / ■。
+   选择器特异性高于 ui-refresh.css（0,4,0 / 0,5,0），不依赖加载顺序。 ---------- */
+.ch .ch-composer[data-state="idle"] .ch-cbar-mic {
+  position: absolute;
+  right: 10px;
+  top: 4px;
+  z-index: 2;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--c-surface-2, var(--surface-2));
+  color: var(--c-ink-2);
+  transition: transform 160ms cubic-bezier(.22, 1, .36, 1), background-color 140ms ease, color 140ms ease;
+}
+.ch .ch-composer[data-state="idle"] .ch-cbar-mic svg { width: 20px; height: 20px; stroke-width: 1.9; }
+.ch .ch-composer[data-state="idle"] .ch-cbar-mic:active { transform: scale(.92); }
+.ch .ch-composer[data-state="idle"] .ch-input .ch-action {
+  position: absolute;
+  right: 9px;
+  bottom: 6px;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  margin: 0;
+  opacity: 0;
+}
+.ch .ch-composer[data-state="idle"] .ch-input .ch-action:active { opacity: 0; transform: none; }
+/* 正在听写时：语音按钮点亮品牌色作为录音反馈 */
+.ch .ch-composer .ch-cbar-mic[aria-label="取消语音输入"] { color: var(--c-brand-solid, var(--zhu)); }
+.ch .ch-composer[data-state="idle"] .ch-cbar-mic[aria-label="取消语音输入"] { background: var(--c-brand-solid, var(--zhu)); color: var(--c-on-brand, #fff); }
+

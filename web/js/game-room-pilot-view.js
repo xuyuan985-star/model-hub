@@ -2,9 +2,33 @@
 (function(w,d){
   'use strict';
   var dialog=null,controller=null,cleanup=null;
+  var pilotExtSync=false;
+  var pilotLsOn=false;
+  function ensurePilotLsOn(){
+    if(pilotLsOn||!w.LayerStack||typeof w.LayerStack.onChange!=='function'||typeof w.LayerStack.hasExternal!=='function')return;
+    pilotLsOn=true;
+    w.LayerStack.onChange(function(){
+      if(pilotExtSync||!dialog||!dialog.open||w.LayerStack.hasExternal('room-pilot'))return;
+      pilotExtSync=true;try{close();}finally{pilotExtSync=false;}
+    });
+  }
+  ensurePilotLsOn();
+  function detachPilotExt(){
+    var pp1=pilotExtSync;pilotExtSync=true;try{if(w.LayerStack)w.LayerStack.detachExternal('room-pilot');}catch(e){}finally{pilotExtSync=pp1;}
+    if(dialog&&dialog.style)dialog.style.zIndex='';
+  }
+  function attachPilotExt(){
+    ensurePilotLsOn();
+    if(!w.LayerStack||!dialog||!dialog.open)return;
+    var pp2=pilotExtSync;pilotExtSync=true;
+    try{
+      w.LayerStack.attachExternal('room-pilot',dialog,{kind:'modal',selfMask:true,onBack:function(){close();return true;},onClosed:function(){}});
+    }catch(e){}finally{pilotExtSync=pp2;}
+  }
   function close(){
-    if(controller){controller.back();return true;}
-    if(!dialog)return false;
+    if(controller){controller.back();if(dialog&&!dialog.open)detachPilotExt();return true;}
+    if(!dialog){detachPilotExt();return false;}
+    detachPilotExt();
     if(cleanup)cleanup();
     cleanup=null;
     dialog.close();dialog.remove();dialog=null;
@@ -43,11 +67,12 @@
       '<div class="room-body"><p role="status"></p></div></section>';
     var body=dialog.querySelector('.room-body');
     body.firstChild.textContent=epoch?'正在载入排位…':enabled?signIn:
-      '此版本未配置账号服务。请到「我的 → 设置 → 版本更新」检查新版。';
+      '此版本未配置账号服务。请到「我的 → 检查更新」检查新版。';
     dialog.querySelector('header button').onclick=close;
     dialog.oncancel=function(e){e.preventDefault();close();};
     dialog.onclick=function(e){if(e.target===dialog)close();};
     d.body.appendChild(dialog);dialog.showModal();
+    attachPilotExt();
     if(epoch)cleanup=lobby(body,epoch,game);
   }
   function button(parent,label,fn,cls){
@@ -229,10 +254,12 @@
       watch=attempt=null;
       say('');
       dialog.close();
+      detachPilotExt();
       controller=w.RoomMatch.open(epoch,client,snap,valid,function(){
         controller=null;
         if(!dialog||!body.isConnected)return;
         dialog.showModal();
+        attachPilotExt();
         if(valid())act('inbox');
       });
     }
@@ -268,7 +295,7 @@
           declined:'好友已拒绝邀请',closed:'房间已取消',leave:'已取消',decline:'已拒绝邀请'})[op]||'');
       }catch(e){
         if(!valid())return;
-        if(!dialog.open)dialog.showModal();
+        if(!dialog.open){dialog.showModal();attachPilotExt();}
         var known=errors[e.message],message=known||'连接未确认，请刷新查看对局进度。';
         if(!tools){
           body.textContent=message;

@@ -1,0 +1,504 @@
+/* layers.css — LayerStack 统一弹层 / 选择器 / 下拉升级按钮样式（只用 transform/opacity 动画，兼容 Chrome 91） */
+#layerHost {
+  position: static;
+}
+.ld-mask {
+  position: fixed;
+  inset: 0;
+  background: var(--c-mask);
+  z-index: var(--z-mask);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  animation: ldMaskIn var(--dur-base) ease-out both;
+}
+.ld-mask.out {
+  !important;
+  animation: ldMaskOut var(--dur-base) ease-in both;
+}
+@keyframes ldMaskIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ldMaskOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.ld-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-sheet);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface);
+  color: var(--c-ink-1);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  box-shadow: var(--sh-sheet);
+  padding: 6px 16px calc(14px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  transform-origin: 50% 100%;
+  animation: ldSheetIn var(--dur-slow) var(--ease-out) both;
+}
+.ld-sheet.ld-sheet--full {
+  height: calc(100% - 28px - env(safe-area-inset-bottom));
+  max-height: calc(100% - 28px - env(safe-area-inset-bottom));
+}
+.ld-sheet.out {
+  !important;
+  animation: ldSheetOut var(--dur-base) ease-in both;
+}
+@keyframes ldSheetIn {
+  from { transform: translate3d(0, 42%, 0); opacity: .4; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes ldSheetOut {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(0, 38%, 0); opacity: 0; }
+}
+
+.ld-modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: var(--z-modal);
+  width: min(86vw, 340px);
+  max-height: 76vh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--c-surface);
+  color: var(--c-ink-1);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-modal);
+  padding: 18px 16px 14px;
+  transform: translate(-50%, -50%);
+  animation: ldModalIn 200ms var(--ease-spring) both;
+}
+.ld-modal.wide {
+  width: min(92vw, 400px);
+}
+.ld-modal.out {
+  !important;
+  animation: ldModalOut 160ms ease-in both;
+}
+@keyframes ldModalIn {
+  from { transform: translate(-50%, -47%) scale(.95); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+@keyframes ldModalOut {
+  from { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  to { transform: translate(-50%, -47%) scale(.97); opacity: 0; }
+}
+
+.ld-grip {
+  flex: none;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 2px;
+  background: var(--c-line);
+}
+.ld-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 8px;
+}
+.ld-title {
+  flex: 1;
+  min-width: 0;
+  font: 700 17px/1.3 var(--c-font-serif);
+  color: var(--c-ink-1);
+}
+.ld-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ld-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.ld-foot {
+  flex: none;
+  padding-top: 10px;
+}
+.ld-foot .dbtns {
+  margin-top: 0;
+}
+.ld-foot .dbtns .btn {
+  flex: 1;
+  min-height: 44px;
+}
+.ld-sheet .btn.main,
+.ld-modal .btn.main,
+#sheet .btn.main.ld-brand,
+#dlg .btn.main.ld-brand {
+  background: var(--c-brand-solid);
+  border-color: var(--c-brand-solid);
+  color: var(--c-on-brand, #FFFFFF);
+}
+
+/* 印章圆章选择项 */
+.ld-search {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  margin: 0 0 10px;
+  padding: 0 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  color: var(--c-ink-1);
+  font-size: 14px;
+  outline: none;
+}
+.ld-search:focus {
+  border-color: var(--c-brand);
+}
+.ld-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lopt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--c-ink-1);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out, transform var(--dur-fast) ease-out;
+}
+.lopt:active {
+  transform: scale(.985);
+  background: var(--c-surface-2);
+}
+.lopt.hl {
+  border-color: var(--c-line-strong);
+  background: var(--c-surface-2);
+}
+.lopt.on {
+  background: var(--c-brand-soft);
+  border-color: var(--c-brand);
+}
+.lopt[disabled], .lopt.disabled {
+  opacity: .45;
+  cursor: default;
+  pointer-events: none;
+}
+.lopt-seal {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font: 700 15px/1 var(--c-font-serif);
+  overflow: hidden;
+}
+.lopt.on .lopt-seal {
+  background: var(--c-brand-solid);
+  border-color: var(--c-brand-solid);
+  color: var(--c-on-brand, #FFFFFF);
+}
+.lopt-seal img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lopt-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lopt-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c-ink-1);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.lopt-sub {
+  font-size: 12px;
+  color: var(--c-ink-2);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.lopt-badge {
+  flex: none;
+  font-style: normal;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  border: 1px solid var(--c-line);
+}
+.lopt-check {
+  flex: none;
+  width: 20px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-brand);
+  text-align: center;
+}
+.ld-group {
+  margin: 10px 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-ink-3);
+}
+.ld-group:first-child {
+  margin-top: 0;
+}
+.ld-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--c-ink-3);
+  font-size: 13px;
+}
+
+/* select-upgrade 升级按钮：保留 .sel 外观并加 .ld-sel，命中区更舒适 */
+.ld-sel {
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out;
+}
+.ld-sel.full {
+  min-height: 44px;
+  height: auto;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+.ld-sel:active {
+  border-color: var(--c-brand);
+}
+
+#tabs {
+  z-index: var(--z-tabs);
+}
+body #toast {
+  z-index: var(--z-toast) !important;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-mask, .ld-sheet, .ld-modal, .lopt {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* select 按钮文字与 chevron */
+.ld-sel::after {
+  content: none !important;
+}
+.ld-sel-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ld-sel-c {
+  flex: none;
+  color: var(--c-ink-3);
+}
+
+/* confirm / modal 内部按钮排布与勾选确认 */
+.ld-modal .dbtns {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ld-modal .dbtns .btn {
+  flex: 1;
+  min-height: 44px;
+}
+.ld-modal h3 {
+  margin: 0 0 8px;
+  font: 700 18px/1.3 var(--c-font-serif);
+  color: var(--c-ink-1);
+}
+.ld-modal .dsub {
+  margin: 0 0 10px;
+  color: var(--c-ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ld-ok-danger {
+  background: #C5282F !important;
+  border-color: #C5282F !important;
+  color: #FFFFFF !important;
+}
+.ld-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+.ld-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+/* picker v2 */
+.lopt-seal {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-brand-soft);
+  border: 1px solid var(--c-line);
+  color: var(--c-brand);
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+}
+.lopt-seal img { width: 100%; height: 100%; object-fit: cover; }
+.lopt-seal svg { width: 20px; height: 20px; }
+.lopt-check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--c-line-strong);
+  background: transparent;
+  color: var(--c-brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0;
+  text-align: center;
+}
+.lopt-check.on {
+  background: var(--c-brand-soft);
+  border-color: var(--c-brand);
+  color: var(--c-brand);
+}
+.lopt:disabled {
+  opacity: .48;
+  cursor: default;
+  background: transparent;
+}
+.ld-gchips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 8px;
+  margin: 0 0 4px;
+  scrollbar-width: none;
+}
+.ld-gchips::-webkit-scrollbar { display: none; }
+.ld-gchip {
+  flex: none;
+  appearance: none;
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  border-radius: var(--r-pill);
+  padding: 5px 11px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  cursor: pointer;
+}
+.ld-gchip.on {
+  background: var(--c-brand-soft);
+  border-color: var(--c-brand);
+  color: var(--c-brand);
+  font-weight: 600;
+}
+.ld-sheet .ld-pick-btns, .ld-modal .ld-pick-btns { display: flex; gap: 10px; padding: 0; }
+.ld-sheet .ld-pick-btns .btn, .ld-modal .ld-pick-btns .btn { flex: 1; justify-content: center; }
+.ld-sheet .ld-list, .ld-modal .ld-list { display: flex; flex-direction: column; gap: 6px; }
+.ld-list-wrap { margin: 0 -2px; padding: 0 2px; }
+.ld-group { margin: 8px 2px 4px; font-size: 12px; color: var(--c-ink-3); font-weight: 600; }
+.ld-empty { padding: 26px 12px; text-align: center; color: var(--c-ink-3); font-size: 13px; }
+.lopt {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink-1);
+  font-family: inherit;
+  cursor: pointer;
+}
+.lopt.on { background: var(--c-brand-soft); border-color: var(--c-brand); }
+.lopt.hl { outline: 2px solid var(--c-brand); outline-offset: -2px; }
+.lopt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lopt-label { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.lopt-sub { font-size: 12px; line-height: 1.35; color: var(--c-ink-3); overflow-wrap: anywhere; }
+.lopt-badge { font-style: normal; font-size: 11px; padding: 2px 7px; border-radius: var(--r-pill); background: var(--c-surface-2); color: var(--c-ink-2); }
+.ld-sel-wrap { position: relative; display: inline-block; vertical-align: middle; max-width: 100%; }
+.ld-sel-wrap.full { display: block; width: 100%; }
+.ld-sel {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-line-strong);
+  background: var(--c-surface);
+  color: var(--c-ink-1);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.ld-sel.full { width: 100%; }
+.ld-sel::after { content: none !important; }
+.ld-sel-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.ld-sel-c { flex: none; color: var(--c-ink-3); }
+
+/* Phase 1 验收补强：不透底弹层、多行文本、44px 触控热区 */
+.ld-sheet { background: var(--c-elevated, var(--c-surface)); }
+.ld-modal { background: var(--c-elevated, var(--c-surface)); }
+.ld-sheet .dsub, .ld-modal .dsub { white-space: pre-line; }
+.ld-close { position: relative; }
+.ld-close::before { content: ""; position: absolute; top: -6px; bottom: -6px; left: -6px; right: -6px; }
+.ld-sel::before { content: ""; position: absolute; top: -2px; bottom: -2px; left: 0; right: 0; }
+.ld-gchip { position: relative; }
+.ld-gchip::before { content: ""; position: absolute; top: -4px; bottom: -4px; left: 0; right: 0; }

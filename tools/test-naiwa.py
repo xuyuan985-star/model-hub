@@ -1,4 +1,4 @@
-"""Discover the optional guest through the three game entrances, using isolated saves."""
+"""Discover the optional guest in card packs and the brawl roster, using isolated saves."""
 import argparse
 import runpy
 from pathlib import Path
@@ -18,16 +18,6 @@ def run(browser, out):
         if out:
             page.wait_for_timeout(350)
             page.screenshot(path=str(out / (name + '.png')))
-
-    def tap(cmd):
-        page.tap('[data-fish-action="' + cmd + '"]')
-
-    def fish():
-        page.tap('[data-tab=game]')
-        page.tap('[data-move="-1"]')
-        page.wait_for_selector('[data-launch=fish][aria-current=true]')
-        page.tap('[data-start]')
-        page.wait_for_selector('#fishGame[open]')
 
     def reload():
         assert not errors, errors
@@ -106,47 +96,7 @@ def run(browser, out):
     page.click('[data-brawl]')
     assert page.locator('.nw-fighter').count() == 1
     print('PASS original 6, unlock, lineup, animated combat, results and persistence')
-    reload()
-    page.set_viewport_size({'width': 844, 'height': 390})
-    fish()
-    tap('new')
-    tap('go:radio')
-    assert not page.is_visible('[data-fish-action="nw:reply"]')
-    page.locator('#fyDial').evaluate("e=>{e.value=999;e.dispatchEvent(new Event('input',{bubbles:true}))}")
-    shot('tuned')
-    tap('nw:reply')
-    tap('back')
-    tap('sleep')
-    tap('ok')
-    shot('entry')
-    tap('go:naiwa')
-    tap('nw:ask')
-    shot('door')
-    page.set_viewport_size({'width': 568, 'height': 320})
-    shot('narrow')
-    reload()
-    fish()
-    tap('resume')
-    tap('go:naiwa')
-    tap('nw:keep')
-    assert not page.locator('.nw-knock').count()
-    for _ in range(3):
-        for cmd in ['look','choices','allow','ok']:
-            tap(cmd)
-    tap('wake')
-    tap('go:window')
-    shot('sill')
-    tap('nw:tap')
-    shot('laugh')
-    assert page.evaluate("""() => {
-        const rec=JSON.parse(Native.readFile('fish.json')).current;
-        const a=FishRules.replay(rec), b=FishRules.replay({...rec,moves:rec.moves.filter(m=>!m.startsWith('nw:'))});
-        return a.naiwa==='laugh' && a.queue.length===15 && a.next===3 &&
-          JSON.stringify(a.queue)===JSON.stringify(b.queue) && JSON.stringify(a.plot)===JSON.stringify(b.plot)
-          && a.energy===b.energy && a.watched===b.watched && !FishRules.apply(a,'nw:tap')
-    }""")
     assert not errors, errors
-    print('PASS hidden signal, night visit, save/reload, window, original visitors and story')
     page.close()
 
 
@@ -156,8 +106,8 @@ if __name__ == '__main__':
     folder = parser.parse_args().out
     if folder:
         folder.mkdir(exist_ok=True,parents=True)
-    if not all('naiwa/'+a in lab['GAME_FILES'] for a in ('side.png','hop.png','glow.png','bubble.jpg','laugh.jpg')) or not lab['HAS_FISH']:
-        print('SKIP requires the optional character and apartment illustrations')
+    if not all('naiwa/'+a in lab['GAME_FILES'] for a in ('side.png','hop.png','glow.png','bubble.jpg','laugh.jpg')):
+        print('SKIP requires the optional character illustrations')
     else:
         with sync_playwright() as pw:
             chromium = pw.chromium.launch()

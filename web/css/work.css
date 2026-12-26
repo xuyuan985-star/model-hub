@@ -165,9 +165,9 @@
 .wk-computer small,.wk-computer b { display:block; font-size:13px; margin-bottom:6px; overflow-wrap:anywhere; }
 
 /* Both entrances mount the same workshop view. */
-body.ch-open #sheetMask,body.ch-open #dlgMask { z-index:48; }
-body.ch-open #sheet,body.ch-open #dlg { z-index:49; }
-body.ch-open #toast { z-index:50; }
+
+
+
 .ws-scopes,.ws-filters,.ws-service,.ws-ops { display:flex; align-items:center; gap:8px; }
 .ws-scopes { border-bottom:1px solid var(--line); margin-bottom:16px; }
 .ws-scopes button { flex:1; padding:12px 2px; font-size:15px; color:var(--ink2); border-bottom:3px solid transparent; }

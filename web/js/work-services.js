@@ -212,7 +212,7 @@
           var choices=unique(rows),builtin=selected==='builtin';
           list.innerHTML=(builtin?'':'<option value="">手动填写模型 ID</option>')+
             choices.map(function(m){return '<option>'+esc(m)+'</option>';}).join('');
-          list.parentElement.hidden=!choices.length;
+          var llab=list.closest('label')||list.parentElement;llab.hidden=!choices.length;
           list.value=choices.includes(model.value)?model.value:'';
           model.parentElement.hidden=builtin||model.disabled||!!list.value;
         }
@@ -295,14 +295,20 @@
         if(ctx.active()===s.id||kinds.some(function(k){return cfg.mediaRoutes[k]&&cfg.mediaRoutes[k].id===s.id;})){
           status.textContent='此服务正在使用，请先切换或停用相应能力。';return;
         }
-        if(!w.confirm('移除本机的「'+s.label+'」和密钥？将不能再查询这个服务的历史任务。'))return;
-        var prior=cfg.apiServices;
-        cfg.apiServices=prior.filter(function(x){return x!==s;});
-        if(!ctx.save()){cfg.apiServices=prior;status.textContent='未能保存，已保留原服务。';return;}
-        var deleted=false;
-        try{deleted=N.deleteSecret(s.id);}catch(e){}
-        if(!deleted){cfg.apiServices=prior;ctx.save();status.textContent='密钥库未确认移除，请重试。';return;}
-        ctx.reopen();
+        w.LayerStack.confirm({
+          title:'移除本机服务与密钥',
+          text:'移除本机的「'+s.label+'」和密钥？将不能再查询这个服务的历史任务。',
+          okText:'移除',cancelText:'取消',danger:true
+        }).then(function(ok){
+          if(!ok)return;
+          var prior=cfg.apiServices;
+          cfg.apiServices=prior.filter(function(x){return x!==s;});
+          if(!ctx.save()){cfg.apiServices=prior;status.textContent='未能保存，已保留原服务。';return;}
+          var deleted=false;
+          try{deleted=N.deleteSecret(s.id);}catch(e){}
+          if(!deleted){cfg.apiServices=prior;ctx.save();status.textContent='密钥库未确认移除，请重试。';return;}
+          ctx.reopen();
+        }).catch(function(){status.textContent='移除操作未完成，请重试。';});
       };
       select(openTab||'text');
     }

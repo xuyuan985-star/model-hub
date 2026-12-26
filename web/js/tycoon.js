@@ -2779,6 +2779,73 @@
   function curKind() { return subStack.length ? subStack[subStack.length - 1].kind : null; }
 
   // 只负责把 html 画进 #tyModalBox（不压栈），并按层级变化重放衔接动效（只动 transform / opacity）
+  var tyExtSync = false;
+  function detachTycoonModal() {
+    var mask = doc.getElementById('tyModalMask');
+    var prev = tyExtSync; tyExtSync = true;
+    try { if (w.LayerStack) w.LayerStack.detachExternal('tycoon-modal'); } catch (eDt) {} finally { tyExtSync = prev; }
+    if (mask) { try { mask.style.zIndex = ''; } catch (eZm) {} }
+  }
+  // 返回键在弹层内的统一顺序：抽卡演出 → 爆光遮罩 → 弹层栈。
+  // LayerStack 的外部条目 onBack 与 BackDispatcher 的 handleBack 必须共用这一顺序；
+  // 否则 LayerStack（优先级 10000）会直接 hideModal()，跳过正在播放的抽卡演出，
+  // 把演出结束后本应展示的揭晓页随抽卡台一起关掉，返回键层级整体错位一层。
+  function backModalLayer() {
+    var ceremony = doc.getElementById('tyGachaStage');
+    if (ceremony) { ceremony.click(); return true; }
+    var bMask = doc.getElementById('tyBurstMask');
+    if (bMask && bMask.parentNode) { bMask.parentNode.removeChild(bMask); return true; }
+    if (modalOpen) { hideModal(); return true; }
+    return false;
+  }
+  function syncTycoonModalExt() {
+    var mask = doc.getElementById('tyModalMask');
+    if (!w.LayerStack || !mask) return;
+    if (!opened || !modalOpen || mask.hidden) { detachTycoonModal(); return; }
+    if (w.LayerStack.hasExternal && w.LayerStack.hasExternal('tycoon-modal')) return;
+    var prev = tyExtSync; tyExtSync = true;
+    try {
+      w.LayerStack.attachExternal('tycoon-modal', mask, {
+        kind: 'modal', selfMask: false,
+        onBack: function () {
+          if (!modalOpen || !mask || mask.hidden) { detachTycoonModal(); return true; }
+          backModalLayer();
+          return true;
+        },
+        onClosed: function () {}
+      });
+    } catch (eAt) {} finally { tyExtSync = prev; }
+  }
+  function detachTycoonBatch(el) {
+    var prev = tyExtSync; tyExtSync = true;
+    try { if (w.LayerStack) w.LayerStack.detachExternal('tycoon-batch'); } catch (eDb) {} finally { tyExtSync = prev; }
+    if (el) { try { el.style.zIndex = ''; } catch (eZb) {} }
+  }
+  function syncTycoonBatchExt(el) {
+    if (!w.LayerStack || !el || !doc.getElementById('tyBatchMask')) { detachTycoonBatch(el); return; }
+    if (w.LayerStack.hasExternal && w.LayerStack.hasExternal('tycoon-batch')) return;
+    try { el.style.zIndex = ''; } catch (eZ0) {}
+    var prev = tyExtSync; tyExtSync = true;
+    try {
+      w.LayerStack.attachExternal('tycoon-batch', el, {
+        kind: 'modal', selfMask: false,
+        onBack: function () { cancelBatch(); return true; },
+        onClosed: function () {}
+      });
+    } catch (eAb) {} finally { tyExtSync = prev; }
+  }
+  if (w.LayerStack && typeof w.LayerStack.onChange === 'function' && typeof w.LayerStack.hasExternal === 'function') {
+    w.LayerStack.onChange(function () {
+      if (tyExtSync) return;
+      var prev = tyExtSync; tyExtSync = true;
+      try {
+        var mask = doc.getElementById('tyModalMask');
+        if (mask && modalOpen && !mask.hidden && !w.LayerStack.hasExternal('tycoon-modal')) closeAllPages();
+        var bm = doc.getElementById('tyBatchMask');
+        if (bm && !w.LayerStack.hasExternal('tycoon-batch')) cancelBatch();
+      } catch (eSy) {} finally { tyExtSync = prev; }
+    });
+  }
   function paintPage(html, kind, top) {
     var mask = doc.getElementById('tyModalMask'), box = doc.getElementById('tyModalBox');
     if (!mask || !box) return;
@@ -2811,6 +2878,7 @@
     box.innerHTML = html;
     mask.hidden = false;
     modalOpen = true;
+    syncTycoonModalExt();
     box.scrollTop = top;
     if (w.requestAnimationFrame) {
       w.requestAnimationFrame(function () {
@@ -3359,6 +3427,7 @@
     if (box) box.className = 'ty-modal';
     if (mask) mask.hidden = true;
     modalOpen = false;
+    detachTycoonModal();
   }
   // 子页打开时 renderBody() 重画的是栈顶子页本身（不覆盖子页、不退回主页面）
   function renderSubPage(useRecorded) {
@@ -3688,7 +3757,8 @@
   }
   function cancelBatch() {
     var mask = doc.getElementById('tyBatchMask');
-    if (!mask) return false;
+    if (!mask) { detachTycoonBatch(null); return false; }
+    detachTycoonBatch(mask);
     mask.remove();
     pendingBatch = null;
     return true;
@@ -3708,6 +3778,7 @@
       '<button type="button" class="ty-btn pink" data-ty="open-batch">确认连拆</button></footer></div></section>';
     pendingBatch = plan;
     layer.appendChild(mask);
+    syncTycoonBatchExt(mask);
     mask.querySelector('button').focus({ preventScroll: true });
   }
   function openBatch() {
@@ -5129,6 +5200,8 @@
   };
 
   function close() {
+    cancelBatch();
+    closeAllPages();
     if (!opened) return;
     if (w.TycoonPlay) w.TycoonPlay.close();
     cancelBatch();
@@ -5164,20 +5237,14 @@
     if (!opened) return false;
     if (w.TycoonPlay && w.TycoonPlay.handleBack()) return true;
     if (cancelBatch()) return true;
-    var ceremony = doc.getElementById('tyGachaStage');
-    if (ceremony) { ceremony.click(); return true; }
-    var bMask = doc.getElementById('tyBurstMask');
-    if (bMask && bMask.parentNode) { bMask.parentNode.removeChild(bMask); return true; }
-    if (modalOpen) { hideModal(); return true; }
+    if (backModalLayer()) return true;
     close();
     return true;
   }
 
-  var prevBack = w.__onBack;
-  w.__onBack = function () {
-    if (opened && handleBack()) return true;
-    return prevBack ? prevBack.apply(w, arguments) : false;
-  };
+  if (w.BackDispatcher) w.BackDispatcher.register('tycoon', function () {
+    return !!(opened && handleBack());
+  }, 800);
 
   w.Tycoon = {
     open: open,

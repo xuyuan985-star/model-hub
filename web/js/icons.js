@@ -3,6 +3,9 @@
   'use strict';
   var shapes = {
     rank:'M4 20V10h5v10M9 20V4h6v16M15 20v-7h5v7M2 20h20',
+    currency:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M15 8.5h-4.5a1.75 1.75 0 0 0 0 3.5h3a1.75 1.75 0 0 1 0 3.5H9M12 6.5v2m0 7v2',
+    ratio:'M6 18 18 6M9 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+    bell:'M6 10a6 6 0 0 1 12 0v4l2 3H4l2-3ZM10 20a2.5 2.5 0 0 0 4 0M12 2v2',
     chat:'M8 18H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3z M12 7q.6 3.4 4 4-3.4.6-4 4-.6-3.4-4-4 3.4-.6 4-4Z',
     game:'M7 5h10c2 0 3 2 3.5 4l1.3 7c.5 3-2.5 4.3-4.2 2.4L15 15.5H9l-2.6 2.9C4.7 20.3 1.7 19 2.2 16l1.3-7C4 7 5 5 7 5ZM6 10.5h4m-2-2v4m6-1h.2m2.6-2h.2',
     news:'M18 20H5a2 2 0 0 1-2-2V4h14v14a2 2 0 0 0 4 0V8h-4M7 8h6M7 12h6M7 16h3',
@@ -25,7 +28,12 @@
     down:'M6 9l6 6 6-6',
     edit:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
     list:'M4 6h.2M4 12h.2M4 18h.2M9 6h11M9 12h11M9 18h11',
-    translate:'M2 6h12m-6-3v3m3 0c0 5-4 9-8 11M5 9c1 3 3 5 6 6m1 6 5-12 5 12m-8-4h6'
+    translate:'M2 6h12m-6-3v3m3 0c0 5-4 9-8 11M5 9c1 3 3 5 6 6m1 6 5-12 5 12m-8-4h6',
+    box:'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9',
+    theme:'M12 3a9 9 0 1 0 9 9c0-1.5-1-2.5-2.5-2.5H17a2 2 0 0 1-2-2c0-.6.2-1 .5-1.4A2.5 2.5 0 0 0 13 3.4 9.2 9.2 0 0 0 12 3ZM7.5 12h.01M9.5 8h.01M13 15h.01',
+    cpu:'M7 7h10v10H7zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+    folder:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
+    plus:'M12 5v14M5 12h14'
   };
   function icon(id) {
     return '<svg class="ld-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+shapes[id]+'"/></svg>';

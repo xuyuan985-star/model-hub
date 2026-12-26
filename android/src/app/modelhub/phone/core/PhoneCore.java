@@ -15,6 +15,7 @@ import app.modelhub.phone.runtime.PhonePlan;
 import app.modelhub.phone.runtime.PhonePlanParser;
 import app.modelhub.phone.runtime.PhoneSelector;
 import app.modelhub.phone.runtime.RuntimeConditions;
+import app.modelhub.phone.a11y.ProtectedPages;
 import app.modelhub.phone.a11y.ScreenMask;
 import app.modelhub.phone.a11y.SensitiveWords;
 import app.modelhub.phone.skills.PhoneSkills;
@@ -213,6 +214,9 @@ public final class PhoneCore implements ToolHost {
     private String runToolOnWorker(String name, String argsJson) {
         long now = clock.now();
         tasks.expireIdle();
+        // 独立查询没有对应的任务结束回调，不能让 begin() 创建悬浮岛。
+        // 已有任务（含暂停）及停止保持期仍由正常的准入和分发逻辑处理。
+        boolean idleApps = PhoneToolCatalog.APPS.equals(name) && !tasks.isActive() && !tasks.isStopped();
         PhoneTrace.Call call = trace.beginCall(PhoneTrace.toolName(name), now);
         Res res;
         try {
@@ -229,6 +233,8 @@ public final class PhoneCore implements ToolHost {
                             ? "工具 " + name + " 的入参是空的，需要形如 {\"key\":value} 的 JSON 对象；这条没有执行。请把参数写完整后重试。"
                             : "工具 " + name + " 的入参不是 JSON 对象，需要形如 {\"key\":value} 的 JSON 对象；这条没有执行。请把参数写完整后重试。",
                             "bad_args");
+                } else if (idleApps) {
+                    res = toolApps(args);
                 } else {
                     String blocked = admit();
                     if (blocked != null) res = stopped(blocked);
@@ -251,12 +257,15 @@ public final class PhoneCore implements ToolHost {
             warn("runTool", t);
             res = err(msg);
         } finally {
-            tasks.endCall();
+            if (!idleApps) tasks.endCall();
         }
         long end = clock.now();
         String json = toolJson(res.out);
         trace.endCall(call, end, res.outcome, json.length(),
                 res.out.snapshot != null && res.out.snapshot.image != null, 0L);
+        if (idleApps) trace.endTask(end, res.out.ok);
+        // The driver and core keep the observation for hit testing, never the JPEG.
+        discardImage(res.out.snapshot);
         if ("error".equals(res.outcome) || "denied".equals(res.outcome)) {
             // R4-N15：最近一次失败只留 outcome + 规则名 / 错误码，不留 res.out.error / text 原文。
             lastFailure = res.outcome + (res.code == null ? "" : ":" + res.code);
@@ -604,7 +613,10 @@ public final class PhoneCore implements ToolHost {
                 launched.text=message;
                 return new Res(launched,"success");
             }
-            return afterSystem(message, entry[1]);
+            Res opened = afterSystem(message, entry[1]);
+            if (opened.out.ok && PhoneArgs.bool(a, "local_digits", false) && opened.out.snapshot != null
+                    && "com.android.bbkcalculator".equals(entry[1])) return enableReadout(opened);
+            return opened;
         } else {
             String problem = urlProblem(url);
             if (problem != null) return err(problem);
@@ -614,6 +626,27 @@ public final class PhoneCore implements ToolHost {
             message = "已打开链接。启动回话不表示目标业务已经完成。";
         }
         return afterSystem(message);
+    }
+
+    // This approval is separate from both Full and image upload. Never forward pixels.
+    private Res enableReadout(Res opened) {
+        ScreenSnapshot s = opened.out.snapshot;
+        final long owner = tasks.lifecycle();
+        final PhoneDriver d = driver();
+        if (d == null || !imageAllowed(s) || !visionLive(owner)) return failed("无法核对计算器窗口，没有继续操作。");
+        String decision = askOverlay("允许本轮在本机识别计算器读数？",
+                "仅用于核对系统计算器的算式和结果。当前和后续读数会作为文字发给本轮模型。",
+                "只在本次任务中截屏识别，不保存或上传截图。拒绝会停止计算。", false);
+        if (!"once".equals(decision) || !visionLive(owner) || d != driver())
+            return failed("未授权本机核对计算器读数，已停止。");
+        if (!d.enableNumericDisplay(s.packageName, () -> visionLive(owner) && d == driver()))
+            return failed("当前设备不支持本机读数，已停止。");
+        ScreenSnapshot verified = readScreen(false, false);
+        if (!visionLive(owner) || verified == null || !s.packageName.equals(verified.packageName)
+                || verified.numericDisplay == null || !imageAllowed(verified))
+            return failed("无法识别计算器显示区，未按键。");
+        opened.out.snapshot = verified;
+        return opened;
     }
 
     private Res toolIntent(Map<String, Object> a, String argsJson) {
@@ -796,13 +829,65 @@ public final class PhoneCore implements ToolHost {
     private Res toolScreen(Map<String, Object> a) {
         boolean detail = PhoneArgs.bool(a, "detail", false);
         boolean image = PhoneArgs.bool(a, "image", false);
-        ScreenSnapshot s = readScreen(detail, image);
+        ScreenSnapshot s = readScreen(detail, false);
         if (s == null) return err("读屏失败：驱动没有返回屏幕。");
+        if (image) {
+            String host = PhoneArgs.str(a, "vision_host");
+            // Only a real, single-use native overlay choice can release pixels. No web fallback,
+            // remembered Full grant, task approval or model-provided confirmation.
+            if (host != null && host.length() <= 253 && host.matches("[a-zA-Z0-9.-]+(:[0-9]{1,5})?")
+                    && imageAllowed(s) && visionLive(screenOwner)) {
+                long owner = screenOwner;
+                String choice = askOverlay("允许上传一张截图？",
+                        "发送到 " + host + "\n当前应用：" + s.packageName,
+                        "仅供本次模型识别。已知敏感字段会遮挡，图片和聊天内容仍可能含隐私。取消则只用文字。", false);
+                if (!visionLive(owner)) return interruptedPlan();
+                if ("once".equals(choice)) {
+                    ScreenSnapshot approved = readScreen(detail, true);
+                    if (approved == null) return err("无法核对当前窗口，未返回截图。");
+                    if (!visionLive(owner) || !s.packageName.equals(approved.packageName)
+                            || s.screenWidth != approved.screenWidth || s.screenHeight != approved.screenHeight) {
+                        discardImage(approved);
+                        lastImageScreenId = null;
+                        return err("屏幕已变化或任务已中断，未返回截图。");
+                    }
+                    if (!imageAllowed(approved)) {
+                        discardImage(approved);
+                        lastImageScreenId = null;
+                    }
+                    s = approved;
+                }
+            }
+            if (s.image == null) s.text += "\n本次未提供截图，请只使用当前控件文字或交还用户。";
+        }
         ToolOutput o = new ToolOutput();
         o.ok = true;
         o.text = s.text == null ? "" : s.text;
         o.snapshot = s;
         return new Res(o, "success");
+    }
+
+    private boolean visionLive(long owner) {
+        PhoneDriver d = driver();
+        return owner == tasks.lifecycle() && tasks.isActive() && !tasks.isPaused() && !stopRequested
+                && !tasks.isStopped() && !tasks.isInterrupted() && !tasks.needsReplan()
+                && d != null && d.available() && !d.screenOff();
+    }
+
+    private boolean imageAllowed(ScreenSnapshot s) {
+        String pkg = s.packageName;
+        return pkg != null && !pkg.isEmpty() && !pkg.equals(ownPackage) && !PhonePolicies.deniedNow(pkg)
+                && !PhonePolicies.isSystemPackage(pkg) && !ProtectedPages.isProtected(pkg, source.screenTitles())
+                && !PhoneSafetyGate.checkCollect(source, pkg, s.appLabel).isRefuse()
+                && !s.hidden && !s.unreadable && !s.secure && !s.keyboardShown && s.captureComplete
+                && s.screenWidth > 0 && s.screenHeight > 0;
+    }
+
+    private static void discardImage(ScreenSnapshot s) {
+        if (s == null || s.image == null) return;
+        Arrays.fill(s.image, (byte) 0);
+        s.image = null;
+        s.imageMime = null;
     }
 
     private Res toolCollect(Map<String, Object> a) {
@@ -978,7 +1063,8 @@ public final class PhoneCore implements ToolHost {
         } else if (hasEnd) {
             return err("终点与 duration_ms 只用于 swipe。");
         }
-        if (lastImageScreenId == null || !lastImageScreenId.equals(observation)) {
+        if (lastImageScreenId == null || !lastImageScreenId.equals(observation)
+                || lastScreen == null || !observation.equals(lastScreen.id)) {
             return err("屏幕 " + observation + " 不是本任务最近一次实际返回截图的屏幕。请先读屏（image:true）再按坐标操作。");
         }
         long age = clock.now() - lastImageAt;
@@ -1002,6 +1088,9 @@ public final class PhoneCore implements ToolHost {
         if (gesture.equals("long")) coordinate = "长按截图位置 (" + x + ", " + y + ")";
         else if (gesture.equals("swipe")) coordinate = "从 (" + x + "," + y + ") 滑动到 (" + x2 + "," + y2 + ")，" + duration + " 毫秒";
         else coordinate = "点截图上的位置 (" + x + ", " + y + ")";
+        String target = PhoneArgs.str(a, "target");
+        if (target != null) coordinate += "，模型标注：" + PhonePolicies.quoteText(target, 48);
+        lastImageScreenId = null; // Even a cancelled or timed-out click cannot reuse the photo.
         // SEC-15：坐标点击也要过完整闸。之前 target 传 null，等于把闸的信息全丢了；
         // 这里用这张截图所在屏幕的包名 / 应用名补一个 TargetInfo，拿不到就留空让闸按最严拒。
         TargetInfo coordinateTarget = new TargetInfo();
@@ -1638,6 +1727,8 @@ public final class PhoneCore implements ToolHost {
     /** 过闸 + 记账：记最近屏与最近一次实际返回的截图。 */
     private ScreenSnapshot keep(ScreenSnapshot s, boolean requestedImage) {
         if (s == null) return null;
+        lastImageScreenId = null;
+        if (!requestedImage) discardImage(s);
         PhoneSafetyGate.filterScreen(source, s);
         lastScreen = s;
         if (s.packageName != null) tasks.noteApp(s.packageName);
@@ -2264,6 +2355,7 @@ public final class PhoneCore implements ToolHost {
         m.put("screenWidth", Integer.valueOf(s.screenWidth));
         m.put("screenHeight", Integer.valueOf(s.screenHeight));
         m.put("image", s.image == null ? null : base64(s.image));
+        if (s.image != null) m.put("imageApproved", Boolean.TRUE);
         m.put("imageMime", s.imageMime == null ? "" : s.imageMime);
         List<Object> elements = new ArrayList<Object>();
         if (s.elements != null) {

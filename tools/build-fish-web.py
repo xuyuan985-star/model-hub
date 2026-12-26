@@ -21,12 +21,13 @@ def script(source):
 
 
 def build(dest):
-    index = (WEB / 'index.html').read_text('utf-8')
     source = (HERE / 'fish-browser.html').read_text('utf-8')
-    css = re.findall(r'href="(css/fish[^"]*\.css)"', index)
-    js = re.findall(r'src="((?:js/fish[^"]*|vendor/anime4k-x2-s)\.js)"', index)
-    if 'js/fish-world.js' not in js or not {'css/fish-world.css','css/fish.css'}.issubset(css):
-        raise ValueError('Missing First Person entry point')
+    # The standalone project owns its entry list independently of the Android game hall.
+    css = ['css/fish.css', 'css/fish-walk.css', 'css/fish-world.css']
+    js = ['js/fish-content.js', 'js/fish-checks.js', 'js/fish-story.js', 'js/fish-engine.js',
+          'vendor/anime4k-x2-s.js', 'js/fish-upscale.js', 'js/fish-lens.js', 'js/fish-walk.js',
+          'js/fish-materials.js', 'js/fish-models.js', 'js/fish-people.js', 'js/fish-hands.js',
+          'js/fish-apartment.js', 'js/fish-world.js', 'js/fish.js']
     runtime = ['js/icons.js', 'js/game-sound.js', 'vendor/three.min.js',
                'assets/tide/hall.js', 'assets/tide/rooms.js', *js]
     fish = WEB / 'assets/fish'

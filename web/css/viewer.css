@@ -34,7 +34,7 @@
 /* 打开时锁住底层滚动 */
 body.vw-open { overflow: hidden; }
 /* 全局 #toast（app.css z-index 20）会被查看器遮罩 / 图层（40 / 41）整层盖住：打开期间抬到 46，且不拦点击 */
-body.vw-open #toast { z-index: 46; pointer-events: none; }
+
 
 /* ---------- 顶栏 ---------- */
 .vw-top {
@@ -137,7 +137,7 @@ body.vw-open #toast { z-index: 46; pointer-events: none; }
 /* ---------- 「⋯」下拉菜单（z-index 42 > 查看器层 41 / 遮罩 40） ---------- */
 .vw-menu {
   position: fixed;
-  z-index: 42;
+  z-index: var(--z-float, 34);
   min-width: 176px;
   max-width: 240px;
   padding: 6px;
@@ -475,11 +475,11 @@ body.vw-open #toast { z-index: 46; pointer-events: none; }
 .ld-play time,.ld-play em:not(:empty) { font:500 12px/1.4 var(--sans); font-variant-numeric:tabular-nums; padding:3px 8px; background:#0a0e1e99; border-radius:7px; }
 .ld-play time { position:absolute; right:12px; bottom:11px; }
 .ld-play em:empty { display:none; }
-.ld-player:is([data-state="playing"],[data-state="buffer"]) video { opacity:1; pointer-events:auto; }
-.ld-player:is([data-state="playing"],[data-state="buffer"]) .ld-cover,.ld-player[data-state="playing"] .ld-play { display:none; }
+.ld-player[data-state="playing"] video, .ld-player[data-state="buffer"] video { opacity:1; pointer-events:auto; }
+.ld-player[data-state="playing"] .ld-cover,.ld-player[data-state="buffer"] .ld-cover,.ld-player[data-state="playing"] .ld-play { display:none; }
 .ld-player[data-state="buffer"] .ld-play { pointer-events:none; background:none; }
-.ld-player:is([data-state="loading"],[data-state="buffer"]) :is(svg,time) { display:none; }
-.ld-player:is([data-state="loading"],[data-state="buffer"]) span::after {
+.ld-player[data-state="loading"] svg,.ld-player[data-state="loading"] time,.ld-player[data-state="buffer"] svg,.ld-player[data-state="buffer"] time { display:none; }
+.ld-player[data-state="loading"] span::after,.ld-player[data-state="buffer"] span::after {
   content:""; width:20px; height:20px; border-radius:50%; border:2px solid #fff5; border-top-color:white; animation:ldWait .85s linear infinite;
 }
 @keyframes ldWait { to { transform:rotate(1turn); } }
@@ -491,7 +491,7 @@ body.vw-open #toast { z-index: 46; pointer-events: none; }
 .nw-meta { font-size: 12.5px; line-height: 1.6; color: var(--ink2); }
 .nw-story .vw-art { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 20px; font: 400 16px/1.85 var(--sans); word-break: normal; }
 .nw-story .vw-art p { margin: 0 0 1.05em; }
-.nw-story .vw-art :is(h2,h3,h4,h5,h6) { font-family: var(--sans); line-height: 1.45; font-weight: 700; margin: 1.4em 0 .6em; }
+.nw-story .vw-art h2,.nw-story .vw-art h3,.nw-story .vw-art h4,.nw-story .vw-art h5,.nw-story .vw-art h6 { font-family: var(--sans); line-height: 1.45; font-weight: 700; margin: 1.4em 0 .6em; }
 .nw-story .vw-art h2 { font-size: 1.22em; }
 .nw-story .vw-art h3 { font-size: 1.12em; }
 .nw-story .vw-art li > p:last-child,.nw-story .vw-art blockquote > p:last-child { margin-bottom: 0; }

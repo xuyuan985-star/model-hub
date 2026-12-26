@@ -1,6 +1,7 @@
 # 第 8 条 · 次级 / 子页面布局与动效统筹规划
 
-> 范围：**只规划次级 / 子页面**。5 个主 tab（榜 / 价 / 抽 / 讯 / 我）的首屏不动。
+> 范围：**只规划次级 / 子页面**。本文成稿时的 5 个主 tab 为「榜 / 价 / 抽 / 讯 / 我」（t5/t11 历史快照）。
+> **现行状态注记（阶段 1–4 改造后）**：现行底栏 5 个 tab 为 **榜单（rank）/ AI 工作（chat）/ 游戏（game）/ 快讯（news）/ 我的（mine）**。价格（`price`）是榜单内的 `rankMode='price'`，抽卡在游戏 tab 内。本文 §1–§7 中的像素值、静态 z-index 数字（z11 / z31 / z38 / z41）与「逐层包装 `__onBack`」均为 **t5/t11 历史实测快照**，仅作回溯；现行弹层标尺、返回键分发与「我的」入口以 **§0.1、§1.5 末「现行入口补充」及 §7 首注记** 为准（真源：`web/css/tokens.css`、`web/js/layer-stack.js`、`web/js/app-router.js`、`web/js/views-more.js`）。
 > 基线：分支 `dev`，360×767 / dsf3 / isMobile / hasTouch（Chrome 91 WebView）。
 > 所有像素值来自 `tools/_t5-sub.cjs`、`tools/_t5-book.cjs`、`tools/_t5.cjs` 的实测（报告 `shots/t5-sub.json`、`shots/t5-report.json`），不是估算。
 > 配套验收脚本：`tools/_t5.cjs`（46 项断言全绿）、`tools/_t5-sub.cjs`、`tools/_t5-book.cjs`。
@@ -8,6 +9,48 @@
 ---
 
 ## 0. 术语与层级
+
+### 0.1 现行统一弹层与返回键（现行真源）
+
+- **弹层组件**：新建弹层统一走 `web/js/layer-stack.js` 的 `LayerStack`（`sheet` / `modal` / `confirm` / `picker` / `attachExternal`），动态节点挂在 `#layerHost`（`.ld-mask` + `.ld-sheet` 或 `.ld-modal`，含 `.ld-head` / `.ld-title` / `.ld-close` / `.ld-body` / 可选 `.ld-foot`）。关闭播 `.out` 动画，约 160–180ms 后清理节点（legacy `#sheet` / `#dlg` 置回 `hidden`）。
+  - `app.js` 的 `openSheet` / `confirmSheet` / `openDlg` / `pickDlg` 是 legacy `#sheet` / `#dlg` 薄包装，同样登记进 LayerStack（`kind` 分别为 `sheet` / `sheet` / `modal` / `modal`）。
+  - `LayerStack.confirm` 返回带 `.close` 方法的 Promise<boolean>，支持 `requireCheck`（勾选后才点亮主按钮）与 `tone:'danger'`（参数名以 `layer-stack.js` 实现为准，调用方亦有传 `danger:true`）；`okId` / `cancelId` 同一时刻只挂在最上层确认框上，上层关闭后自动恢复给下层。
+  - `LayerStack.picker` 支持分组胶囊筛选（`.ld-gchip`）、搜索（≥8 项自动开启或 `search:true`）、多选底部确认栏、图标圆章、勾选圆框与 `disabledReason`；单选点击立即触发 `onPick(value)` 并在退场结束后 resolve 所选 value。
+  - `web/js/select-upgrade.js` 把原生 `<select>` 包进 `.ld-sel-wrap` 并替换为 `button.sel.ld-sel`（原 select `opacity:0`、`position:absolute` 覆盖在按钮区域但不拦指针，保留 `value` setter 同步与 `change` 事件派发）。
+  - 整屏模块内部的浮层（如 chat 的 `.ch-side` / `.ch-sub` / `.ch-page` / `.ch-pop`）通过 `LayerStack.attachExternal` 收编进栈，退出/隐藏时 `detachExternal` 同步摘栈。
+- **z-index token 标尺（`web/css/tokens.css`）**：
+
+| token | 值 | 用途 |
+|---|---|---|
+| `--z-tabs` | 10 | 底栏 `#tabs` 与底部浮动标签 |
+| `--z-screen` | 20 | 整屏子页、`.ld-router-screen`、`trackScreen` 屏幕层起点 |
+| `--z-float` | 34 | 悬浮宠物等浮动组件基准 |
+| `--z-mask` / `--z-sheet` | 39 / 40 | sheet 类弹层默认遮罩 / 本体基准 |
+| `--z-modal` | 50 | modal / 确认框本体基准（对应遮罩 49） |
+| `--z-nested` | 55 | 叠层内部嵌套 |
+| `--z-gp-fx` | 68 | `game-polish.css` 弹层/特效（`game.css` 全屏抽卡 `.gp-ov`/`.gp-detail` 仍为 90/92，由 `Game.handleBack` 关闭） |
+| `--z-toast` | 70 | 全局 `#toast`（`z-index:var(--z-toast)!important`、`pointer-events:none`，恒在最上且不挡点击） |
+| `--z-system` | 80 | 系统级最高层 |
+
+- **运行时内联 z 分配规则**（`layer-stack.js`）：
+  - 屏幕层：`trackScreen` 监听默认屏幕选择器（`.ch`、`.vw`、`.vw-mask`、`.duel`、`#tycoonLayer`、`.pa`、`.llm`、`#fishGame`、`#accessGuide`、`.registration-page`、`#cardBackup`、`#bfArena`，另 `AppRouter` 注册 `.ld-router-screen`）。可见的非 `.vw/.vw-mask` 屏幕节点按打开顺序分配内联 `z-index = 20, 21, ...`，隐藏时清空内联 `zIndex`。查看器特殊处理：`.vw-mask` 取 `max(40, maxLayerZ()+1)`，`.vw` 取比它更高的值（保证 viewer 打开时位于已开弹层之上），`.vw-menu` 取 `vwZ+1`。
+  - LayerStack 弹层（`relayout`）：基础 `baseZ = max(19, vwZ+1)`（`.vw` 可见且有内联 z 时），依次遍历未退场条目，`pref = external ? 49 : (kind === 'modal' ? 49 : 39)`，遮罩 `m = max(pref, topZ+1)`、本体 `s = m+1`，随后 `topZ = s`。因此**无遮挡时首个 sheet（含 legacy `#sheet`）为 39/40，首个 modal / confirm / picker（modal 形态）/ external 为 49/50**（若先有 sheet(40)，modal 仍取 `max(49, 41)=49` → 49/50；再往上叠加为 51/52 依次 +2）。
+  - 旧 CSS 里的 `z-index:12000/9001/9000/96/98` 等弹层野值及 `body.xxx-open #toast` 补丁已清理。
+- **路由层（`web/js/app-router.js`）**：`AppRouter.open(name, params)` 创建 `.ld-router-screen`（标题栏 `.ld-screen-hd` + 返回钮 `.ld-screen-back` + 内容 `.ld-screen-bd`），内部调用 `LayerStack.trackScreen` 获得屏幕 z；栈非空且为最高整屏层时由 `BackDispatcher` 优先级 1200 消费返回键，退栈后通过 `routeToPlace` 智能恢复来源位置（来源在对话层则重开对话且不重复闪动 tab，来源在工作台等底页则保持底页不闪动）。
+- **返回键单一出口（`window.__onBack`）**：
+  - 全库 `window.__onBack` **只在 `layer-stack.js` 赋值一次**：`function () { return dispatcher.back(); }`（同步返回布尔值），任何模块不再覆盖或包装它。
+  - 各模块改用 `BackDispatcher.register(name, fn, priority)` 注册（返回注销函数）。分发规则：**priority 数值大者先执行；相同 priority 后注册者先执行**；某个 handler 返回 truthy（通常 `true`）立即消费并返回 `true`；抛异常按 `false` 处理继续向下；全部不消费时返回 `false`（原生层据此退出或最小化）。
+
+| priority | 名称 | 职责 |
+|---|---|---|
+| 10600 | `card-backup` / `reg-account`（按需注册） | 云存档/注册流程或账户资料页打开时处理内部回退（若 `LayerStack.topZAbove(z)` 有更高弹层则返回 false 让位） |
+| 10500 | `viewer`（app.js） | `.vw` 打开且 `!LayerStack.topZAbove(vz)`（viewer 之上没有弹层）时关闭 viewer 并返回 true，否则返回 false 让上层弹层先关 |
+| 10000 | `layer-stack` | 关闭 LayerStack 栈顶条目；external 条目调其 `onBack`，若 `onBack()` 返回 false 则不关闭但**仍消费返回键**（返回 true），防止按键穿透到下层页面 |
+| 1200 | `app-router` | 路由栈非空且栈顶 `.ld-router-screen` 是最高可见屏幕层时退栈（先询问该路由 `onBack`） |
+| 1100 / 1000 / 900 / 850 / 800 / 750 / 700 / 650 / 650 / 600 | media / access-guide / reward-center / fish / tycoon / duel / llm / phone-agent / `dsh-overlay-*`（LingdaDsh 独立调试覆盖层保留项，`LingdaDsh.open()` 全屏覆盖层，内部子视图→会话→关闭覆盖层）/ chat | 对应整屏浮层的内部回退（phone-agent 与 dsh-overlay 同为 650，后注册者先执行）；chat 内部顺序由 `Chat.handleBack` 与各 external 的 `onBack` 协同（附件宫格/相机 → 侧边抽屉 → 子页/模型选择 → 工具箱内嵌子页 → 工具箱子页 → 页面面板 → 关闭或驻留对话层）；融合后的本机 DSH 对话无内嵌分段项，工作区文件/受控终端等 LayerStack 弹层先由 10000 `layer-stack` 关闭，切到底栏其他 tab 时 `Chat.park()` 驻留保留 DSH 引擎选择、会话草稿与流式状态 |
+| 10 | `app-base`（app.js） | `GameRoomPilotView` → `RegistrationPage` → `CardBackup` → `Duel` / `Tycoon` → `Game.handleBack` → 工坊（有 `#back` 点详情返回，否则 `AppRouter.backFromWorkshop` 或回 mine）→ 子页直接回 `mine` → 榜单子模式（价格非 `prov` 回 `prov`、`rankMode!=='llm'` 回 `llm`）→ 非 rank tab 回 `rank` → 根层返回 `false` |
+
+### 0.2 t5/t11 历史快照（仅存档参考，非现行值）
 
 | 层 | 形态 | 挂载 | z-index | 谁滚动 | 返回键行为 |
 |---|---|---|---|---|---|
@@ -22,7 +65,7 @@
 
 ```
 viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv/成就下钻 → 工坊详情 #back
-            → 设置族(setting/update/aasrc/storage) → 设置索引(misc) → 工坊/thanks → 我的
+            → 检查更新 / 数据源 / 存储与备份 / 致谢 → 我的
             → 榜单子模式(other→llm) → 价格子模式(→prov) → rank/llm 返回 false
 ```
 
@@ -91,24 +134,39 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 | 子页 | 入口 | 形态 | 层级 | 返回键 | 实测 |
 |---|---|---|---|---|---|
 | 我的 | tab 根 | 整页 | 1 | → 榜单 | `DIV.sec@0` / 额度卡 187.3×328 / 716 |
-| AI 对话 | `#chatOpen` | 对话层（L3） | 2 | 先收 `.ch-sub`，再收整层 | `.ch` z38，`body.ch-open` |
-| 插件工坊 | `#wsOpen` → `go('workshop')` | 整页 | 2 | → 我的 | `DIV.seg-wrap@0`，3 段（收录 / 社区 / 已安装） |
-| 工坊·社区 | 工坊 `.seg [data-seg=community]` | 整页内分段 | 3 | → 我的 | 行 96.9px × 3 / 716 |
-| 工坊·已安装 | `[data-seg=installed]` | 整页内分段 | 3 | → 我的 | — |
+| AI 对话 | 底栏第二项「AI 工作」`[data-tab="chat"]`（t11 时为 `#chatOpen`） | 对话层（L3） | 2 | BackDispatcher `chat`(600) 逐级收附件/抽屉/模型选择/工具箱/页面面板后关整层；融合 DSH 对话同链（文件/终端等 LayerStack 弹层先由 10000 关闭） | `.ch` 内联 z（`trackScreen` 分配），`body.ch-open` |
+| 插件工坊 | `#wsOpen` → `AppRouter.openWorkshop` / `go('workshop')` | 整页 | 2 | `AppRouter.backFromWorkshop()` 来源感知返回（无来源回我的） | 分段（收录 / 社区 / 已安装等） |
+| 工坊·社区 | 工坊分段切换 | 整页内分段 | 3 | 来源感知返回（同 `#wsOpen`） | 行高约 97px（t5 实测） |
+| 工坊·已安装 | 工坊分段切换 | 整页内分段 | 3 | 来源感知返回（同 `#wsOpen`） | — |
 | 工坊插件详情 | `[data-detail]` / `[data-cdetail]` | 整页内下钻 | 4 | `#back`「‹ 返回工坊」→ 工坊列表 | `padding:8px 16px` 包一个 `.btn.sm.ghost` |
-| 设置索引 | `#miscOpen` → `go('misc')` | 整页 | 2 | → 我的 | `DIV.list boxed@0` / `.un-row` 44px × 5 / 716 |
-| 偏好设置 | `#mSt` → `go('setting')` | 整页 | 3 | → 设置索引 | `DIV.card@0` 333×328 / 716 |
-| 版本更新 | `#mUp` → `go('update')` | 整页 | 3 | → 设置索引 | `DIV.card@0` 160×328 / 716 |
-| 数据源 | `#mAa` → `go('aasrc')` | 整页 | 3 | → 设置索引 | `DIV.card@0` 122×328 / 716 |
-| 存储与备份 | `#mBg` → `go('storage')` | 整页 | 3 | → 设置索引 | `DIV.card@0` 174×328 / 716 |
-| 请作者喝杯茶 | `#mTh` → `go('thanks')` | 整页 | 3 | → 我的（**跳过了设置索引**） | `DIV.thanks-page@0` / 716 |
+| 币种 / 混合价比例 / 榜单档位 / 线路 | `#pf_cur` / `#pf_bl` / `#pf_dd` / `#pf_dr` | dlg | 2 | 关 dlg | — |
+| 低余额提醒 | `#mineAlert` | sheet | 2 | 关 sheet | — |
+| 检查更新 | `#mineUpd` → `go('update')` | 整页 | 2 | → 我的 | `#upcard` |
+| 数据源 | `#mAa` → `go('aasrc')` | 整页 | 2 | → 我的 | `#aacard` |
+| 存储与备份 | `#mineStorage` → `go('storage')` | 整页 | 2 | → 我的 | `#cfg` |
+| 致谢 | `#mineThanks` → `go('thanks')` | 整页 | 2 | → 我的 | `.thanks-page` |
 | 添加额度账号 / 添加其他平台 | `#add` | sheet | 2 | 关 sheet | — |
 | 添加密钥 / AA 密钥 | `#kk` / `#aav` | sheet | 2 | 关 sheet | — |
-| 配置导出 / 导入 | 存储页 `#cfg` | sheet | 4 | 关 sheet | — |
-| 更新说明 | 更新页 | sheet | 4 | 关 sheet | — |
+| 配置导出 / 导入 | 存储页 `#cfg` | sheet | 3 | 关 sheet | — |
+| 更新说明 | 更新页 | sheet | 3 | 关 sheet | — |
 | 发现新版本 | `Update` 提示 | dlg | 2 | 关 dlg | — |
 
-> **注意**：`thanks` 的返回键直接落到「我的」（app.js:155 把 `thanks|workshop|misc` 一起映射到 mine），但它是从设置索引进去的 —— 层级上它是 3，返回上却跳回 1。这是**现有行为**，实测通过，写进 §5 问题清单。
+> `app-base`（优先级 10）记录离开「我的」时的滚动位置。四个子页的页内按钮和系统返回键共用 `BackDispatcher`，一次返回「我的」。从更新通知打开时默认回到「我的」顶部。可运行 `python tools/test-mine-navigation.py` 验证。工坊先处理详情 `#back`，再调 `AppRouter.backFromWorkshop()` 返回入口页。
+>
+> **现行「我的」页入口补充（阶段 3 后，`views-more.js` `viewMine`）**：
+>
+> | 分组 | 行 id | 说明 |
+> |---|---|---|
+> | 顶部账户 | `#mineAccount` / `#mineRewards` / `#add` | 账户卡、每日奖励、账户余额卡（充值/余额） |
+> | AI 与工具（大卡） | `#phoneOpen` / `#mineDsh` | `.mine-tool-grid` 两张大工具卡（`.mine-tool-card`）：手机助手、本机 DSH（`views-more.js` 现执行 `Chat.open({ engine: 'dsh' })`，进入当前对话并选用 DSH 引擎，不再调 `LingdaDsh.open`） |
+> | AI 与工具（列表） | `#minePet` / `#wsOpen` / `#mineLlm` | `.mine-action` 列表行：桌宠、插件工坊、端侧模型（替代旧 `#llmOpen`） |
+> | 数据与服务 | `#mineUsage` / `#mineUsageHub` / `#mineAlert` / `#minePoints` / `#minePublicPool` | 用量统计、用量与额度中心、低余额提醒、积分、公益 API 申请 |
+> | 榜单与价格 | `#pf_cur` / `#pf_bl` / `#pf_dd` / `#pf_dr` / `#mAa` | 显示币种、混合价比例、榜单档位、数据抓取线路、数据源 |
+> | 外观与系统 | `#mineTheme` / `#mPermissions` / `#mineUpd` / `#mineStorage` / `#mineThanks` | 外观与主题、权限引导、检查更新、存储与备份、致谢 |
+>
+> 注：`#chatOpen`、`#bookOpen`、`#mineBackup`、`#mineSkin`、`#mineUpdate` 不再是当前我的页入口 id。
+>
+> **本机 DSH 深度融合（现行）**：本机 DSH 是当前对话的一种执行引擎（`s.engine==='dsh'`），与云端/端侧模型并列于模型选择器（`LayerStack.picker` 末尾「本机 DSH 引擎」分组、`.ch-sub` 的 `#chDshCat`），无 `.ch-segbar` 分段条与内嵌 `.ch-dsh` 独立页。开启入口全部汇入当前对话：AI 工作首页 2×2 能力卡第一张「本机 DSH」（`data-chact=openDsh`）、我的页 `#mineDsh`（`Chat.open({ engine: 'dsh' })`）、工具箱 `workbench.js` 的 DSH 状态卡（`openDsh` / `openDshFiles` / `openDshTerm` / `dshInit`）与输入区＋号扩展面板的 DSH 入口。DSH 流式回复与思考显示为灵搭原生 assistant 气泡（provider「本机 DSH」），工具调用为气泡内折叠卡 `.ch-dtool`（`data-st=run/ok/err`），审批卡（`allowOnce` / `reject`）与提问卡（单选/多选/`custom` 文本/`plan-review`，timed 超时回 `ASK_TIMED_OUT`）渲染在输入框正上方的 `#chDshCards`，工作区文件与受控终端（`terminal/attach`）走 `LayerStack.sheet`。实现见 `web/js/chat-dsh-fusion.js`（`window.ChatDshFusion`）与 `web/css/chat-dsh-fusion.css`，由 `index.html` 在 `dsh-agent.js/css` 之后引入；`dsh-agent.js` 与 `LingdaDsh` 仅保留为独立调试/兼容模块，灵搭自身入口不再打开独立 DSH 覆盖层。
 
 ---
 
@@ -163,9 +221,9 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 
 - `#tabs` 是 flex 列里的固定项，`padding-bottom:env(safe-area-inset-bottom)`；`#page` 是 `flex:1` 的滚动容器 —— **底部 tab 永远在 `#page` 之外**，子页内容再长也不会被 tab 盖住。
 - `#page` 自带 `padding-bottom:24px`，是最后一条内容到 tab 的呼吸。
-- `#toTop`（回到顶部）`position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom))`，38×38，滚动超过 480px 才出现（app.js:312-317）—— **它在 tab 上方 72px**，`#sheet` 打开时会被 z11 盖住，符合预期。
+- `#toTop`（回到顶部）`position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom))`，38×38，滚动超过 480px 才出现（app.js:312-317）—— **它在 tab 上方 72px**，LayerStack 弹层打开时 z（39/40 起）高于 `--z-float`（34），会被弹层正常盖住，符合预期。
 - `#cmpBar`（对比浮条）是 `#app` flex 列里 `#page` 之后的兄弟节点，`flex:none`，**不是 fixed** —— 出现时会把 `#page` 挤压而不是遮挡。子页里不要新增同类浮条，要加就走 `#cmpBar` 这条路。
-- `#toast` `bottom:calc(74px + env(safe-area-inset-bottom))`，z20，高于 sheet(11) 低于 dlg(31)。
+- `#toast`（全局轻提示）统一 `z-index:var(--z-toast)` = **70** 且 `pointer-events:none`，恒在 sheet / modal / viewer 之上且不拦截触摸（旧 CSS 中的 `body.xxx-open #toast` 补丁已删除）。
 - sheet 底部 `padding-bottom:calc(20px + env(safe-area-inset-bottom))`（app.css:373）；dlg 是居中定位，无安全区问题。
 - 全屏层（viewer / chat / 抽卡演出）盖住整个视口，**含 tab**；`body.vw-open` / `body.ch-open` 锁底层滚动。
 
@@ -392,7 +450,7 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 | 1 | 成就下钻页用 `.gp-subhd`（带返回钮 + 标题 + 副标题），工坊详情页用 `<div style="padding:8px 16px"><button class="btn sm ghost" id="back">‹ 返回工坊</button></div>` —— 同一个「整页内下钻」语义，两套完全不同的标题区 | game.css:721-730 vs views-workshop.js:290 |
 | 2 | 工坊详情的返回钮是「‹ 返回工坊」文字钮，成就下钻是 32×32 图标钮 | views-workshop.js:290 vs game.js:1474 |
 | 3 | sheet 的 `h2` 会跟着内容滚出视口（没有吸顶标题区） | app.css:373（`#sheet` 整块 `overflow-y:auto`） |
-| 4 | 「请作者喝杯茶」是 3 级子页，但返回键直接跳回「我的」（跳过设置索引） | app.js:155 |
+| 4 | 已修复。经「设置」打开「请作者喝杯茶」后返回设置列表，直达「致谢」后返回「我的」。 | tools/test-mine-navigation.py |
 | 5 | chat 正文左右边距 10px，与全局 16px 不一致 | chat.css:91 |
 
 ### 5.3 圆角 / 尺寸 token 未收口
@@ -418,9 +476,9 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 
 | # | 问题 | 位置 |
 |---|---|---|
-| 15 | 抽卡演出层 z90/92 高于 viewer z41 —— 目前不冲突（演出期间开不了 viewer），但两个全屏层都是 `position:fixed;inset:0`，未来若在演出里加外链入口会叠错 | game.css:269、440 vs viewer.css:9、20 |
+| 15 | 抽卡演出层 z90/92 高于 viewer z41 —— 目前不冲突（演出期间开不了 viewer），但两个全屏层都是 `position:fixed;inset:0`，未来若在演出里加外链入口会叠错 | game.css:269、440 vs viewer.css:9、20 | **（现行注记：viewer 与弹层已分别由 `trackScreen` 与 LayerStack 内联分配协调，且 BackDispatcher `viewer` priority 10500 会先让位于 viewer 之上的弹层；`game.css` 全屏抽卡 `.gp-ov/.gp-detail` 仍保留 90/92 由 `Game.handleBack` 处理）**
 | 16 | 抽卡详情 `#gpDetail` 整块滚动，没有吸顶返回钮；返回只能靠系统返回键 | game.css:440 |
-| 17 | chat.js 必须排在 app.js **之后**加载（它自己包 `__onBack`），这个顺序约束没有写进任何 CSS/JS 注释以外的文档 | index.html:80-81 |
+| 17 | ~~chat.js 必须排在 app.js **之后**加载（它自己包 `__onBack`）~~ **已解决（现行）**：`window.__onBack` 只在 `layer-stack.js` 赋值一次，`chat.js` 通过 `BackDispatcher.register('chat', ..., 600)` 注册，不再受脚本加载顺序覆盖影响 | layer-stack.js、chat.js |
 
 ### 5.6 数据 / 交互
 
@@ -439,7 +497,7 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 2. **再统一标题区**：给「整页内下钻」定一套 `.subhd`（返回钮 44×44 + `700 16px var(--serif)` + `12px var(--ink3)`），成就下钻和工坊详情都换过去。
 3. **补 reduced-motion**：加一条覆盖 `#page`/`#sheet`/`#dlg`/`.ch`/`.vw` 的全局块，chat.css 同步。
 4. **调时长**：整页横推 240→220ms，dlg 收起 150→160ms，chat 200→220ms，viewer 改成真正的横向侧滑（或改名）。
-5. **最后动层级**：抽卡演出层 z90/92 是否要降到 viewer 之下，取决于是否会给演出加外链入口 —— 建议先加注释锁定现状，不改数值。
+5. **最后动层级**：抽卡演出层 z90/92 是否要降到 viewer 之下，取决于是否会给演出加外链入口 —— 建议先加注释锁定现状，不改数值。（现行：`trackScreen` 已让 `.vw` 位于已开 LayerStack 弹层之上，LayerStack `relayout` 也以 `vwZ+1` 为 baseZ；抽卡 `.gp-ov/.gp-detail` 90/92 保留作全屏演出层。）
 
 ---
 
@@ -456,6 +514,8 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 ---
 
 ## 7. 页面 × 权重 × 首屏占比 × 入口层级（t11 落定）
+
+> **现行勘误注记**：本节表格中的底栏顺序（榜/价/抽/讯/我）、「AI 对话在 我的」、入口 `#chatOpen/#bookOpen`、「更多」分组以及 z38/z11/z41 均为 t11 历史值。现行底栏为 **榜单 / AI 工作 / 游戏 / 快讯 / 我的**，AI 工作直接在底栏第二项；「我的」现行分组与 id 见 §1.5 末「现行「我的」页入口补充」，z 与返回链见 §0.1。
 
 > 依据：`tools/_t11.cjs`（23 项断言全过，`shots/t11-report.json`）在 360×767 / dsf3 下的实测。
 > 「首屏占比」= 该页**高权重模块**（榜单 / 价格表 / 卡包舞台 / 快讯列表 / 算费用表单 / 成就类型格…）与 `#page` 视口的交集高度 ÷ `#page` 高度（715.7px）。
@@ -506,7 +566,7 @@ viewer(z41) → chat(z38) → dlg(z31) → sheet(z11) → 抽卡 #gpDetail/#gpOv
 | AI 对话层 | 高 | 我的 → AI 对话 | L3 z38 | — | 全屏 | 不动（t6 范围） |
 | 成果展示器 / 文章阅读器 | 高 | 详情 sheet「实测效果」/ 快讯「在应用内阅读」 | L4 z41 | — | 全屏 | 不动（t1/t4 范围） |
 
-### 7.3 入口层级不变量（t11 落地后必须成立）
+### 7.3 入口层级不变量（t11 历史记录；现行入口与返回键以 §0.1、§1.5 现行补充为准）
 
 1. **底栏 5 个 tab 的位置和数量不变**：榜单 / 价格 / 抽卡 / 快讯 / 我的。低权重模块只降占比，**不新增、不删除 tab**。
 2. **低权重模块入口全部保留**：`#chatOpen` / `#bookOpen` / `#wsOpen` / `#miscOpen` 四个 id 与 `go()` 目标不变（`tools/_t5.cjs`、`tools/_t12.cjs`、`tools/_smoke.cjs`、`tools/_t5-sub.cjs` 都依赖）；`#mSt/#mUp/#mAa/#mBg/#mTh` 五行不变。

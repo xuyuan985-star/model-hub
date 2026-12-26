@@ -173,8 +173,8 @@ public class Http {
         for (InetAddress address : addresses) {
             if (isPrivateAddress(address.getHostAddress())) throw new UnknownHostException("来源地址不可用");
         }
-        // 优先 IPv4，兼容没有 IPv6 出口的网络，保留同族地址的解析顺序。
-        addresses.sort((a, b) -> Integer.compare(a.getAddress().length, b.getAddress().length));
+        // 沿用 Android 按当前网络排出的地址顺序。强制 IPv4 优先会让部分移动网络在 TLS 前超时。
+        // 此处只做地址校验，仍禁止连接失败后自动重发可能已计费的请求。
         return addresses;
     }
 

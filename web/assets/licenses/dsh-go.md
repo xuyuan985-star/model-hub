@@ -21,7 +21,7 @@ AI 工作的本机会话管理参考同一修订下的 `app/lib/ui/shell/session
 
 电脑任务和插件协议适配参考上游 packages/dsh_client 和 app/lib 的连接、会话、插件与语音模块。灵搭在当前会话中发起操作并独立显示结果。
 
-语音版使用上游 app/lib/voice/streaming_asr_download.dart 所列的 [Zipformer 中英双语模型](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4)，使用 int8 模型与原字表。识别库来自 DSH Go arm64 分发包。[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 遵循 [Apache 2.0](sherpa-onnx.txt)，[ONNX Runtime](https://github.com/microsoft/onnxruntime) 遵循 [MIT 许可](onnxruntime.txt)。Android 音频采集和 JNI 接口位于 OfflineSpeech.java 与 android/voice/lingda_asr.c。
+语音输入和朗读使用 Android 系统提供的服务，支持情况取决于设备。
 
 ## Remote 实验功能
 

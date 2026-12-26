@@ -1,0 +1,93 @@
+package app.modelhub.phone.a11y;
+
+import app.modelhub.PhoneContracts.Box;
+import app.modelhub.PhoneContracts.Capture;
+import app.modelhub.PhoneContracts.UiNode;
+import app.modelhub.PhoneContracts.UiWindow;
+import app.modelhub.phone.core.PhonePolicies;
+import java.util.ArrayList;
+import java.util.List;
+
+/** A single foreground window, in display pixels. Same exclusion list for masking and gestures. */
+final class VisionWindow {
+    final Box screen, window;
+    final int id;
+    final List<Box> masks = new ArrayList<Box>();
+    private final List<String> page = new ArrayList<String>();
+
+    static VisionWindow from(Capture c, List<Box> covered, boolean complete) {
+        if (!complete || c.windows.size() != 1 || c.hiddenWindowTitle || c.unreadableWindowTitle ||
+                c.systemInFront || c.ownAppInFront || c.keyboardShown || c.truncated || c.partial ||
+                c.screen == null || c.screen.isEmpty() || c.packageName == null || c.packageName.isEmpty() ||
+                PhonePolicies.deniedNow(c.packageName) || PhonePolicies.isSystemPackage(c.packageName)) return null;
+        UiWindow app = c.windows.get(0);
+        if (app.system || app.root == null || app.bounds == null || app.id < 0 ||
+                !c.packageName.equals(app.packageName) ||
+                ProtectedPages.isProtected(c.packageName, ProtectedPages.titleTexts(app.root, c.screen.height()))) return null;
+        Box visible = c.screen.intersect(app.bounds);
+        if (visible.area() < c.screen.area() * 0.8) return null;
+        VisionWindow v = new VisionWindow(c, app, visible);
+        for (Box box : covered) {
+            if (box.area() >= c.screen.area() * 0.5) return null;
+            v.masks.add(box);
+        }
+        return v.scan(app.root) ? v : null;
+    }
+
+    private VisionWindow(Capture c, UiWindow app, Box visible) {
+        id = app.id;
+        screen = c.screen;
+        window = app.bounds;
+        page.add(c.packageName);
+        page.add(window.toString());
+        page.add(app.title);
+        // Always exclude screen edges as well as the exact system window rectangles.
+        int width = screen.width(), height = screen.height();
+        int margin = Math.min(width, height) / 25;
+        masks.add(new Box(0, 0, width, Math.max(visible.top, 2 * margin)));
+        masks.add(new Box(0, Math.min(visible.bottom, height - 2 * margin), width, height));
+        masks.add(new Box(0, 0, Math.max(visible.left, margin), height));
+        masks.add(new Box(Math.min(visible.right, width - margin), 0, width, height));
+    }
+
+    private boolean scan(UiNode node) {
+        if (node.password || node.editable || SensitiveWords.secretHit(node.text, node.desc, node.viewId) != null ||
+                SensitiveWords.secretHit(node.hint, node.stateDesc, null) != null ||
+                privateText(node.text) || privateText(node.desc) || privateText(node.stateDesc) ||
+                sensitiveAction(node.text, node.viewId) || sensitiveAction(node.desc, null)) {
+            if (node.bounds == null || node.bounds.isEmpty()) return false;
+            masks.add(node.bounds);
+        }
+        page.add(node.className);
+        page.add(node.viewId);
+        page.add(node.bounds == null ? "" : node.bounds.toString());
+        page.add(node.editable || node.password ? null : node.text);
+        page.add(node.desc);
+        page.add(node.checked ? "1" : "0");
+        for (UiNode child : node.children) if (!scan(child)) return false;
+        return true;
+    }
+
+    private static boolean privateText(String text) {
+        return text != null && !text.equals(ScreenMask.mask(text));
+    }
+
+    private static boolean sensitiveAction(String label, String id) {
+        String reason = SensitiveWords.confirmHit(label, id);
+        // Empty layout nodes and icons have no action label. Coordinate taps still require approval.
+        return reason != null && !SensitiveWords.ICON_BUTTON_REASON.equals(reason);
+    }
+
+    boolean samePage(VisionWindow other) {
+        return other != null && id == other.id && screen.width() == other.screen.width() &&
+                screen.height() == other.screen.height() && page.equals(other.page);
+    }
+
+    boolean sameCapture(VisionWindow other) {
+        if (!samePage(other) || masks.size() != other.masks.size()) return false;
+        for (int i = 0; i < masks.size(); ++i) {
+            if (!masks.get(i).toString().equals(other.masks.get(i).toString())) return false;
+        }
+        return true;
+    }
+}

@@ -40,6 +40,7 @@
 -keep class app.modelhub.MainActivity { *; }
 -keep class app.modelhub.AgentWebActivity { *; }
 -keep class app.modelhub.WebGameActivity { *; }
+-keep class app.modelhub.DshWebActivity { *; }
 # GeckoView loads the child services and JNI callbacks by name. The library
 # consumer rules cover the other JNI entry points.
 -keep class org.mozilla.gecko.process.GeckoChildProcessServices$* { *; }
@@ -177,12 +178,14 @@
 # ----------------------------------------------------------------------------
 -dontnote
 
--keep class app.modelhub.OfflineSpeech { *; }
-
 # OkHttp platform probes for optional JVM TLS providers. Android uses its system provider.
 -dontwarn org.bouncycastle.jsse.**
+-dontwarn org.bouncycastle.jce.**
+-dontwarn org.bouncycastle.asn1.**
+-dontwarn org.bouncycastle.crypto.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
 -dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
 -keepattributes Signature,InnerClasses,EnclosingMethod

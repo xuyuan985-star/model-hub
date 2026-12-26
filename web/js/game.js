@@ -2390,7 +2390,6 @@
       }));
     } else {
       var stats = game.id === 'brawl' ? S.brawlStats : game.id === 'duel' ? w.Duel && w.Duel.stats() :
-        game.id === 'fish' ? w.RewardCenter && w.RewardCenter.fishStats() :
         game.id === 'tycoon' && w.Tycoon && w.Tycoon.state();
       rows = T.goals(game.id, stats || {});
     }
@@ -3043,7 +3042,6 @@
         if (target === 'brawl') return w.Brawl.open();
         if (target === 'duel') return w.Duel.open();
         if (target === 'tycoon') return w.Tycoon.open();
-        if (target === 'fish') return w.FishGame.open();
         enter(target, false);
         fromLibrary = true;
         rerender();

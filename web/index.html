@@ -7,6 +7,7 @@
 <title>灵搭</title>
 <link rel="icon" href="assets/lingda.svg">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/tokens.css">
 <!-- phone-agent.css 紧随 app.css：只读 app.css 的变量与质感，不覆盖抽卡样式 -->
 <link rel="stylesheet" href="css/phone-agent.css">
 <!-- llm.css 紧随 phone-agent.css：只读 app.css 的变量与质感，端侧模型图层 -->
@@ -54,10 +55,7 @@
 <link rel="stylesheet" href="css/lingda.css">
 <link rel="stylesheet" href="css/library.css">
 <link rel="stylesheet" href="css/game-room-match.css">
-<link rel="stylesheet" href="css/fish.css">
 <link rel="stylesheet" href="css/naiwa.css">
-<link rel="stylesheet" href="css/fish-walk.css">
-<link rel="stylesheet" href="css/fish-world.css">
 <link rel="stylesheet" href="css/reward-center.css">
 <link rel="stylesheet" href="css/point-wallet.css">
 <!-- 整屏动效在各模块样式之后加载 -->
@@ -66,6 +64,10 @@
 <link rel="stylesheet" href="css/work-start.css">
 <link rel="stylesheet" href="css/effort.css">
 <link rel="stylesheet" href="css/pack-foil.css">
+<link rel="stylesheet" href="css/layers.css">
+<link rel="stylesheet" href="css/ui-refresh.css">
+<link rel="stylesheet" href="css/dsh-agent.css">
+<link rel="stylesheet" href="css/chat-dsh-fusion.css">
 </head>
 <body>
 <div id="app">
@@ -84,6 +86,7 @@
 <section id="sheet" hidden role="dialog" aria-modal="true"></section>
 <div id="dlgMask" hidden></div>
 <section id="dlg" hidden role="dialog" aria-modal="true"></section>
+<div id="layerHost"></div>
 <div id="toast" hidden></div>
 <!-- sec N26：这三个 vendor 脚本的 sha384 完整性清单见 vendor/SRI-MANIFEST.json。
      不在此处挂 integrity：主程序以 file:///android_asset/web/index.html 加载，Chromium 对 file:// 子资源一律拒绝 SRI 校验，
@@ -161,8 +164,12 @@
 <script src="js/game-polish.js"></script>
 <script src="js/game-reveal.js"></script>
 <script src="js/views-more.js"></script>
+<script src="js/theme-bridge.js"></script>
+<script src="js/layer-stack.js"></script>
+<script src="js/select-upgrade.js"></script>
+<script src="js/app-router.js"></script>
 <script src="js/app.js"></script>
-<!-- chat.js 必须排在 app.js 之后：它在加载时包一层 window.__onBack，排在前面会被 app.js 的赋值整层覆盖，返回键就再也关不掉对话层 -->
+<!-- chat.js 通过 BackDispatcher 按优先级注册返回键（chat=600），与加载先后无关 -->
 <script src="js/personas.js"></script>
 <script src="js/trial.js"></script>
 <script src="js/work-services.js"></script>
@@ -174,10 +181,11 @@
 <script src="js/model-guide.js"></script>
 <script src="js/chat-history.js"></script>
 <script src="js/chat.js"></script>
-<!-- phone-agent.js 必须排在 chat.js 之后：它也要包一层 window.__onBack（返回键先收确认卡/手机层），排在前面会被 chat.js 的赋值整层覆盖 -->
+<!-- phone-agent.js 通过 BackDispatcher 注册返回键（phone-agent=650，高于 chat） -->
 <script src="js/phone-scenes.js"></script>
+<script src="js/phone-vision.js"></script>
 <script src="js/phone-agent.js"></script>
-<!-- llm-models.js / llm.js 必须排在 phone-agent.js 之后：llm.js 加载时还要再包一层 window.__onBack（返回键先收确认卡/端侧模型层），排在前面会被后面的赋值整层覆盖 -->
+<!-- llm.js 通过 BackDispatcher 注册返回键（llm=700，高于 phone-agent） -->
 <script src="js/llm-models.js"></script>
 <script src="js/llm.js"></script>
 <!-- duel-stage.js 为模型对决提供场景与卡牌特效，需在 duel.js 之前加载 -->
@@ -185,33 +193,20 @@
 <script src="js/duel-sound.js"></script>
 <script src="js/duel-fx.js"></script>
 <script src="js/duel-stage.js"></script>
-<!-- duel.js 必须排在 app.js / chat.js 之后：它加载时也要包一层 window.__onBack（返回键先收对战层），排在前面会被后面的赋值整层覆盖 -->
+<!-- duel.js 通过 BackDispatcher 注册返回键（duel=750，高于 llm） -->
 <script src="js/duel.js"></script>
-<!-- tycoon*.js 排在最后：包一层 window.__onBack 与 window.__onResume，实现商业街返回键拦截与后台满速结算 -->
+<!-- tycoon*.js：通过 BackDispatcher 注册返回键（tycoon=800）与 window.__onResume 实现后台满速结算 -->
 <script src="js/tycoon-data.js"></script>
 <script src="js/tycoon-stage.js"></script>
 <script src="js/tycoon.js"></script>
 <script src="js/tycoon-play.js"></script>
-<script src="js/fish-content.js"></script>
-<script src="js/fish-checks.js"></script>
-<script src="js/fish-story.js"></script>
-<script src="js/fish-engine.js"></script>
-<script src="vendor/anime4k-x2-s.js"></script>
-<script src="js/fish-upscale.js"></script>
-<script src="js/fish-lens.js"></script>
-<script src="js/fish-walk.js"></script>
-<script src="js/fish-materials.js"></script>
-<script src="js/fish-models.js"></script>
-<script src="js/fish-people.js"></script>
-<script src="js/fish-hands.js"></script>
-<script src="js/fish-apartment.js"></script>
-<script src="js/fish-world.js"></script>
-<script src="js/fish.js"></script>
 <script src="js/reward-center.js"></script>
 
 <script src="js/access-guide.js"></script>
 <!-- 整屏层观察器在各模块注册后启动 -->
 <script src="js/motion.js"></script>
 <script src="js/media.js"></script>
+<script src="js/dsh-agent.js"></script>
+<script src="js/chat-dsh-fusion.js"></script>
 </body>
 </html>

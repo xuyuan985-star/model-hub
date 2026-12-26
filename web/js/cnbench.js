@@ -92,7 +92,7 @@
 
   NB.registerView = function (A) {
     var page = A.page, st = A.st, toast = A.toast, openSheet = A.openSheet, closeSheet = A.closeSheet;
-    var render = A.render, debounce = A.debounce, openDlg = A.openDlg, closeDlg = A.closeDlg;
+    var render = A.render, debounce = A.debounce, F = w.Filters;
 
     function view(topSeg) {
       var s = C.sources.cn_bench;
@@ -105,14 +105,15 @@
         return;
       }
       var key = st.cnSort || 'total';
-      var q = String(st.cnQ || '').toLowerCase(), org = st.cnOrg || '', dom = !!st.cnDom;
+      var f = F.read('cn'), q = String(st.cnQ || '').toLowerCase(), org = f.creator, dom = f.domestic;
+      function domestic(name) { return CN_ORG.test(name || '') || F.isCN(name); }
       var all = d.rows.filter(function (r) { return r[key] != null; }).map(function (r) {
         if (!/^glm[- ]5[.]4(?:$|[ (])/i.test(r.name) || /^智谱(?:AI)?$/.test(r.org)) return r;
         return Object.assign({}, r, {org:'智谱AI'});
       });
       var rows = all.filter(function (r) {
         if (org && r.org !== org) return false;
-        if (dom && !CN_ORG.test(r.org || '')) return false;
+        if (dom && !domestic(r.org)) return false;
         if (q && (String(r.name) + ' ' + String(r.org) + ' ' + displayName(r.name)).toLowerCase().indexOf(q) < 0) return false;
         return true;
       });
@@ -156,44 +157,39 @@
       });
       var qEl = page.querySelector('#cnQ');
       if (qEl) qEl.addEventListener('input', debounce(function (e) {
+        if (!e.target.isConnected) return;
         st.cnQ = e.target.value; var pos = e.target.selectionStart; render();
         var q2 = page.querySelector('#cnQ'); if (q2) { q2.focus(); q2.setSelectionRange(pos, pos); }
       }, 250));
       var clrQ = page.querySelector('[data-clr="cnQ"]');
       if (clrQ) clrQ.onclick = function () { st.cnQ = ''; render(); };
       var fb = page.querySelector('#fBtn');
-      if (fb && openDlg) fb.onclick = function () { filterDlg(); };
-      var cf = page.querySelector('#clrFil');
-      if (cf) cf.onclick = function () { st.cnQ = ''; st.cnOrg = ''; st.cnDom = false; render(); };
-
-      // 筛选面板：厂商（带 logo 的两列格子）+ 只看国产；点一下立即生效并重画，面板不关
-      function filterDlg() {
-        var cnt = {}, tops = [], rest = [];
-        all.forEach(function (r) { cnt[r.org] = (cnt[r.org] || 0) + 1; });
-        Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || a.localeCompare(b); }).forEach(function (k) {
-          (cnt[k] >= 4 ? tops : rest).push(k);
+      if (fb) fb.onclick = function () {
+        F.panel(A, 'cn', function (choice) {
+          var cnt = Object.create(null);
+          all.forEach(function (r) {
+            if (F.TIER1.indexOf(F.brand(r.org)) < 0 || (choice.domestic && !domestic(r.org))) return;
+            cnt[r.org] = (cnt[r.org] || 0) + 1;
+          });
+          var main = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || a.localeCompare(b); });
+          return '<p class="dgrp">范围</p><div class="dgrid">' +
+            '<button class="chip' + (choice.domestic ? ' on' : '') + '" data-dom="1">只看国产模型</button>' +
+            '<button class="chip' + (!choice.creator ? ' on' : '') + '" data-org="">全部厂商</button></div>' +
+            (main.length ? '<p class="dgrp">主流厂商</p><div class="vgrid">' + main.map(function (c) {
+              return '<button class="vcell' + (c === choice.creator ? ' on' : '') + '" data-org="' + esc(c) + '">' +
+                orgLogo(c) + '<b>' + esc(c) + '</b><em>' + cnt[c] + '</em></button>';
+            }).join('') + '</div>' : '');
+        }, function (choice, b) {
+          if (b.hasAttribute('data-org')) choice.creator = b.dataset.org;
+          else if (b.hasAttribute('data-dom')) {
+            choice.domestic = !choice.domestic;
+            if (choice.domestic && !domestic(choice.creator)) choice.creator = '';
+          } else return false;
+          return true;
         });
-        function cell(c) {
-          return '<button class="vcell' + (c === org ? ' on' : '') + '" data-org="' + esc(c) + '">' + orgLogo(c) + '<b>' + esc(c) + '</b><em>' + cnt[c] + '</em></button>';
-        }
-        var h = '<h3>筛选</h3>' +
-          '<p class="dgrp">范围</p><div class="dgrid">' +
-          '<button class="chip' + (dom ? ' on' : '') + '" data-dom="1">只看国产模型</button>' +
-          '<button class="chip' + (!org ? ' on' : '') + '" data-org="">全部厂商</button></div>' +
-          (tops.length ? '<p class="dgrp">主流厂商</p><div class="vgrid">' + tops.map(cell).join('') + '</div>' : '') +
-          (rest.length ? '<p class="dgrp">其他厂商（按模型数量）</p><div class="vgrid">' + rest.map(cell).join('') + '</div>' : '') +
-          '<div class="dbtns"><button class="btn" id="fClr">清除筛选</button><button class="btn main" id="fCl">完成</button></div>';
-        openDlg(h, function (dl) {
-          function repaint() { closeDlg(); filterDlg(); }
-          dl.onclick = function (e) {
-            var x = e.target.closest('[data-org]');
-            if (x) { st.cnOrg = x.getAttribute('data-org'); render(); repaint(); return; }
-            if (e.target.closest('[data-dom]')) { st.cnDom = !st.cnDom; render(); repaint(); return; }
-            if (e.target.id === 'fClr') { st.cnQ = ''; st.cnOrg = ''; st.cnDom = false; render(); repaint(); return; }
-            if (e.target.id === 'fCl') closeDlg();
-          };
-        }, 'wide');
-      }
+      };
+      var cf = page.querySelector('#clrFil');
+      if (cf) cf.onclick = function () { F.apply(A, 'cn', null); };
 
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {

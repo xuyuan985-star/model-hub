@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
                         if (request == null) return;
                         Uri origin = request.getOrigin();
                         String scheme = origin == null ? null : origin.getScheme();
-                        if (!"file".equals(scheme)) { request.deny(); return; }
+                        if (!"file".equals(scheme)) { safeDenyOnce(request, new boolean[1]); return; }
                         final String[] wanted = request.getResources();
                         final List<String> allowed = new ArrayList<String>();
                         if (wanted != null) {
@@ -241,36 +241,57 @@ public class MainActivity extends Activity {
                                         || PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) allowed.add(r);
                             }
                         }
-                        if (allowed.isEmpty()) { request.deny(); return; }
+                        if (allowed.isEmpty()) { safeDenyOnce(request, new boolean[1]); return; }
                         final boolean wantsVideo = allowed.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
                         final boolean wantsAudio = allowed.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
-                        String what = wantsVideo && wantsAudio ? "摄像头和麦克风" : (wantsVideo ? "摄像头" : "麦克风");
+                        String what = wantsVideo && wantsAudio ? "相机和麦克风" : (wantsVideo ? "相机" : "麦克风");
+                        final String[] grantResources = allowed.toArray(new String[0]);
+                        final boolean[] done = {false};
                         try {
-                            new android.app.AlertDialog.Builder(MainActivity.this)
-                                    .setTitle("允许网页使用" + what + "？")
-                                    .setMessage("这个页面要调用" + what + "。只有你点「允许」才会放行，点「取消」什么都不给。")
-                                    .setCancelable(true)
-                                    .setPositiveButton("允许", new android.content.DialogInterface.OnClickListener() {
+                            LingdaChoiceDialog dlg = new LingdaChoiceDialog.Builder(MainActivity.this)
+                                    .setDark(isNight())
+                                    .setTitle("灵搭想要使用" + what)
+                                    .setMessage("当前本机页面请求调用" + what + "，仅用于当前网页正在使用的功能。\n只有点「允许」才会放行；点「取消」或关闭弹窗将拒绝访问。")
+                                    .setPositiveButton("允许", new Runnable() {
                                         @Override
-                                        public void onClick(android.content.DialogInterface d, int w) {
-                                            request.grant(allowed.toArray(new String[0]));
+                                        public void run() {
+                                            if (done[0]) return;
+                                            done[0] = true;
+                                            try {
+                                                if (grantResources.length > 0) request.grant(grantResources);
+                                                else request.deny();
+                                            } catch (Throwable t) {
+                                                warn("MainActivity permission grant: " + t);
+                                            }
                                         }
                                     })
-                                    .setNegativeButton("取消", new android.content.DialogInterface.OnClickListener() {
+                                    .setNegativeButton("取消", new Runnable() {
                                         @Override
-                                        public void onClick(android.content.DialogInterface d, int w) { request.deny(); }
+                                        public void run() {
+                                            safeDenyOnce(request, done);
+                                        }
                                     })
-                                    .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                                    .setCancelable(true)
+                                    .setOnDismiss(new Runnable() {
                                         @Override
-                                        public void onCancel(android.content.DialogInterface d) { request.deny(); }
+                                        public void run() {
+                                            safeDenyOnce(request, done);
+                                        }
                                     })
                                     .show();
+                            if (dlg == null || !dlg.isShowing()) safeDenyOnce(request, done);
                         } catch (Throwable t) {
-                            warn("MainActivity onClick: " + t);
-                            request.deny();
+                            warn("MainActivity onPermissionRequest: " + t);
+                            safeDenyOnce(request, done);
                         }
                     }
                 });
+            }
+
+            private void safeDenyOnce(PermissionRequest req, boolean[] done) {
+                if (req == null || done == null || done[0]) return;
+                done[0] = true;
+                try { req.deny(); } catch (Throwable t) { warn("MainActivity permission deny: " + t); }
             }
 
             @Override
@@ -738,6 +759,7 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface public void openDshWeb() { LingdaRuntime rt = runtime; if (rt != null) rt.openDshWeb(); }
         @JavascriptInterface public boolean accountConfigured() { return accountClient != null; }
         @JavascriptInterface public String roomSession() {
             AccountClient client = accountClient;
@@ -775,13 +797,27 @@ public class MainActivity extends Activity {
         /** Only APK resources. Optional local artwork must never be confused with a user file. */
         @JavascriptInterface public String gameAssets() {
             org.json.JSONArray names = new org.json.JSONArray();
-            for (String dir : new String[]{"fish", "fish/roles", "duel", "covers", "naiwa"}) {
+            for (String dir : new String[]{"fish/roles", "duel", "covers", "naiwa"}) {
                 try {
                     String[] entries = getAssets().list("web/assets/" + dir);
                     if (entries != null) for (String name : entries) names.put(dir + "/" + name);
                 } catch (java.io.IOException ignored) { /* absent optional pack */ }
             }
             return names.toString();
+        }
+
+        @JavascriptInterface public boolean openNeonTide() {
+            if (webDead || !accountForeground) return false;
+            runOnUiThread(() -> {
+                if (!webAlive() || !accountForeground || !hasWindowFocus()) return;
+                try {
+                    startActivity(new Intent(MainActivity.this, WebGameActivity.class)
+                            .putExtra(NeonTidePlayer.EXTRA, true));
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "暂时无法打开潮汐航线", Toast.LENGTH_SHORT).show();
+                }
+            });
+            return true;
         }
 
         // Keep arbitrary URLs and the main WebView's privileged bridges out of web games.
@@ -1284,35 +1320,6 @@ public class MainActivity extends Activity {
             return bundledImage("web/assets/px/ref-" + id + ".png", "png", 512 * 1024);
         }
 
-        /** A file:// canvas cannot read local pixels. Only expose bundled guest sprites. */
-        @JavascriptInterface
-        public String fishPortrait(String id) {
-            if (id == null || !id.matches("[a-z]{2,16}")) return null;
-            return bundledImage("web/assets/fish/roles/" + id + ".jpg", "jpeg", 1024 * 1024);
-        }
-
-        /** Decode a single full-height pose, never pass the entire atlas over the bridge. */
-        @JavascriptInterface
-        public String fishPose(String mood, int x, int y, int width, int height) {
-            if (mood == null || !mood.matches("angry|masking|sly|joy|proud|cushion|sofa-[b-e]|busy-[a-e]|favorites")
-                    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > 640 || height > 900) return null;
-            try (java.io.InputStream in = getAssets().open("web/assets/fish/" + mood + ".png");
-                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-                android.graphics.BitmapRegionDecoder decoder = android.graphics.BitmapRegionDecoder.newInstance(in, false);
-                if (decoder == null) return null;
-                try {
-                    if (x > decoder.getWidth() - width || y > decoder.getHeight() - height) return null;
-                    android.graphics.Rect tile = new android.graphics.Rect(x, y, x + width, y + height);
-                    android.graphics.Bitmap bmp = decoder.decodeRegion(tile, null);
-                    if (bmp == null) return null;
-                    try {
-                        if (!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) return null;
-                        return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
-                    } finally { bmp.recycle(); }
-                } finally { decoder.recycle(); }
-            } catch (java.io.IOException | IllegalArgumentException e) { return null; }
-        }
-
         private String bundledImage(String path, String type, int limit) {
             try (java.io.InputStream in = getAssets().open(path);
                  java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
@@ -1432,6 +1439,39 @@ public class MainActivity extends Activity {
                     applySystemBars(dark);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void setThemePalette(String json) {
+            if (json == null || json.length() == 0 || json.length() > 16384) return;
+            try {
+                JSONObject in = new JSONObject(json);
+                JSONObject clean = new JSONObject();
+                String[] colorKeys = {
+                        "brand", "brandSolid", "onBrand", "accent", "brandSoft", "tint",
+                        "surface", "surface2", "bg", "background", "ink", "inkSecondary",
+                        "text", "textSecondary", "elevated", "mask", "warn", "warnSoft"
+                };
+                for (int i = 0; i < colorKeys.length; i++) {
+                    String key = colorKeys[i];
+                    Object v = in.opt(key);
+                    if (!(v instanceof String)) continue;
+                    String s = ((String) v).trim();
+                    if (s.matches("^#[0-9A-Fa-f]{6}$")) {
+                        clean.put(key, s.toUpperCase(java.util.Locale.US));
+                    }
+                }
+                Object d = in.opt("dark");
+                if (d instanceof Boolean) {
+                    clean.put("dark", ((Boolean) d).booleanValue());
+                } else if (d instanceof String) {
+                    String ds = ((String) d).trim();
+                    if ("true".equalsIgnoreCase(ds)) clean.put("dark", true);
+                    else if ("false".equalsIgnoreCase(ds)) clean.put("dark", false);
+                }
+                LingdaChoiceDialog.setPalette(clean);
+            } catch (Throwable ignored) {
+            }
         }
 
         @JavascriptInterface
@@ -1631,6 +1671,7 @@ public class MainActivity extends Activity {
             phoneApprovals().edit().clear().apply();
             if (accountClient != null) accountClient.close();
             store.clearAll();
+            runOnUiThread(() -> android.webkit.WebStorage.getInstance().deleteOrigin(NeonTidePlayer.ORIGIN));
             accountClient = accountService();
             if (accountClient != null) accountClient.foreground(accountForeground);
             return true;
@@ -1767,7 +1808,7 @@ public class MainActivity extends Activity {
             js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id) + ")");
         }
 
-        private boolean choosingApproval;
+        private volatile boolean choosingApproval;
         @JavascriptInterface
         public boolean phoneChooseApproval(final String id, final boolean dark, final String pendingId) {
             final PhoneCore core = phoneCore();
@@ -1775,41 +1816,42 @@ public class MainActivity extends Activity {
             final long owner = core.tasks().taskId();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || choosingApproval) return;
-                boolean active = core.tasks().approvalFor(id) != null;
-                String[] modes = active ? new String[]{"ask", "full", "task"} : new String[]{"ask", "full"};
-                String[] labels = active ? new String[]{"每步询问", "Full · 本会话", "只允许本轮"} :
-                        new String[]{"每步询问", "Full · 本会话"};
-                final String current = phoneApproval(id);
-                final int[] selected = {Math.max(0, java.util.Arrays.asList(modes).indexOf(current))};
-                android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(MainActivity.this,
-                        dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("手机审批 · 当前会话")
-                    .setSingleChoiceItems(labels, selected[0], (d, i) -> selected[0] = i)
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("应用", (d, which) -> {
-                        String mode = modes[selected[0]];
-                        if (!new ConversationApprovals(core.tasks(),phoneApprovals()).choose(id,owner,mode)) {
-                            toast("本轮任务已结束，审批未更改");
-                            return;
-                        }
-                        core.refreshApproval();
-                        toast("ask".equals(mode) ? "已恢复每步询问" :
-                                "task".equals(mode) ? "仅本轮普通操作免确认" : "本会话已开启 Full，敏感操作仍会询问");
-                        String resume = active && !"ask".equals(mode) && pendingId!=null &&
-                                pendingId.matches("[0-9a-f]{32}") ? pendingId : "";
-                        js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id)
-                                + "," + JSONObject.quote(resume) + ")");
-                    }).create();
-                android.widget.TextView note = new android.widget.TextView(MainActivity.this);
-                int pad = Math.round(20 * getResources().getDisplayMetrics().density);
-                note.setPadding(pad, 0, pad, pad / 2);
-                note.setTextColor(dark ? 0xffc6c9d8 : 0xff586078);
-                note.setText((active ? "选择 Full 或仅本轮并应用，将继续当前等待的普通步骤。" : "")
-                        + "Full 仅对当前会话生效。普通步骤免确认。单独允许过的同一应用查询、打开或本机查找和点数字可以复用。切回询问将清除记录。敏感操作、坐标点击和系统按键始终单独确认。");
-                dialog.getListView().addFooterView(note, null, false);
-                dialog.setOnDismissListener(d -> choosingApproval = false);
-                dialog.show();
                 choosingApproval = true;
+                try {
+                    final boolean active = core.tasks().approvalFor(id) != null;
+                    final String current = phoneApproval(id);
+                    final ApprovalChoiceModel model = ApprovalChoiceModel.create(id, active, current, false);
+                    final LingdaChoiceDialog[] holder = new LingdaChoiceDialog[1];
+                    LingdaChoiceDialog dlg = LingdaChoiceDialog.createApproval(MainActivity.this, model, dark,
+                        (mode, m) -> {
+                            if (!validChat(id)) return;
+                            boolean chosen = false;
+                            try {
+                                chosen = new ConversationApprovals(core.tasks(), phoneApprovals()).choose(id, owner, mode);
+                            } catch (Throwable t) {
+                                warn("MainActivity choose approval: " + t);
+                            }
+                            ApprovalChoiceModel.Decision dec = ApprovalChoiceModel.forResult(chosen, mode, active, pendingId);
+                            if (!dec.refreshApproval) {
+                                toast(dec.toastText);
+                                return;
+                            }
+                            try {
+                                core.refreshApproval();
+                                toast(dec.successToast);
+                                js("window.__phoneApprovalChanged && window.__phoneApprovalChanged(" + JSONObject.quote(id)
+                                        + "," + JSONObject.quote(dec.resumePendingId) + ")");
+                            } catch (Throwable t) {
+                                warn("MainActivity approval callback: " + t);
+                            }
+                        },
+                        () -> choosingApproval = false);
+                    holder[0] = dlg;
+                    if (dlg == null || !dlg.show()) choosingApproval = false;
+                } catch (Throwable t) {
+                    choosingApproval = false;
+                    warn("MainActivity phoneChooseApproval: " + t);
+                }
             });
             return true;
         }

@@ -21,6 +21,10 @@ REQUIRE_BUNDLED="${REQUIRE_BUNDLED:-0}"
 APK_SIZE_WARN_MB="${APK_SIZE_WARN_MB:-700}"
 AAPT_NOCOMPRESS=""
 BUNDLED_STAGED=0
+if [ "${RELEASE:-0}" = "1" ]; then
+  [ "$DEBUG" != "1" ] && [ -f "$ROOT/tools/debug.keystore" ] || { echo "Release requires an existing signing key and DEBUG=0" >&2; exit 1; }
+  : "${LINGDA_ACCOUNT_ORIGIN:?missing account service}" "${DSH_GO_APK:?missing DSH APK}" "${LINGDA_REMOTE:?missing Remote}"
+fi
 if [ "$DEBUG" = "1" ]; then
   APK_NAME="modelhub-debug.apk"
   AAPT_FLAGS="--debug-mode"
@@ -59,7 +63,7 @@ mkdir -p "$B/assets/web"
 if [[ -n "${LINGDA_ACCOUNT_ORIGIN:-}" ]]; then
   "$PY" tools/stage-account.py "$B/assets"
 fi
-cp -r web/index.html web/css web/js web/seed web/assets web/vendor "$B/assets/web/"
+"$PY" tools/app-assets.py --stage "$(cygpath -w "$B/assets/web")"
 
 # ---------- 随包预置端侧模型（t52）----------
 # Java 侧只认 assets/models/<BUNDLED_ID>.gguf（见 LlmModels.assetName()）。
@@ -170,6 +174,16 @@ else
 fi
 "$PY" tools/fix-apk-paths.py "$(cygpath -w "$B/base.apk")" "$(cygpath -w "$B/fixed.apk")"
 "$PY" tools/web-game-deps.py append "$(cygpath -w "$GAME_CACHE")" "$(cygpath -w "$B")" "$(cygpath -w "$B/fixed.apk")"
+if [[ -n "${DSH_GO_APK:-}" ]]; then
+  cache="${DSH_CACHE:-$B/dsh}"
+  "$PY" tools/assemble-dsh.py --tools "$(cygpath -w "$BT")" --build "$(cygpath -w "$cache")" \
+    --upstream "$(cygpath -w "$DSH_GO_APK")" --base "$(cygpath -w "$B/fixed.apk")" --out "$(cygpath -w "$B/integrated.apk")"
+  "$PY" tools/slim-apk.py "$(cygpath -w "$B/integrated.apk")" "$(cygpath -w "$B/integrated-slim.apk")" --aapt "$(cygpath -w "$BT/aapt.exe")"
+  mv -f "$B/integrated-slim.apk" "$B/fixed.apk"
+fi
+asset_check=--check
+if [ "${RELEASE:-0}" = "1" ]; then asset_check=--check-public; fi
+"$PY" tools/app-assets.py "$asset_check" "$(cygpath -w "$B/fixed.apk")"
 # -P 16：未压缩的 .so 落到 16KB 页边界（-P 与 -p 不能同时用）
 "$BT/zipalign.exe" -f -P 16 4 "$B/fixed.apk" "$B/aligned.apk"
 "$BT/zipalign.exe" -c -P 16 4 "$B/aligned.apk" && echo "[对齐] 16KB 页对齐校验通过"

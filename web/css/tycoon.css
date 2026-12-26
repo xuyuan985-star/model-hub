@@ -688,8 +688,8 @@
 /* ==================== 7. 全局 toast：商业街开着时抬到图层之上 ==================== */
 /* app.css 的 #toast 是 z-index 20，会被 #tycoonLayer（39）整层盖住（连同层内的弹层一起压住）。
    商业街打开期间抬到 46 且不拦点击（与 chat / duel / viewer / phone-agent / llm 同一手法）。 */
-body.tycoon-open #toast { z-index: 46; pointer-events: none; }
-body.ty-open #toast { z-index: 46; pointer-events: none; }
+
+
 
 /* ==================== 8. 系统「减少动态效果」降级 & 爽感反馈动效全套 ==================== */
 /* 8.1 Fever 模式全屏流光边框 + 震屏 + 按钮涟漪 */

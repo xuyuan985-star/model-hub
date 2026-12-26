@@ -593,9 +593,46 @@
     syncFoot();
   }
 
+  var llmExtSync = false;
+  function detachLlmExt(key, el) {
+    if (!w.LayerStack) return;
+    var prevL = llmExtSync; llmExtSync = true;
+    try { w.LayerStack.detachExternal(key); } catch (e) {} finally { llmExtSync = prevL; }
+    if (el && el.style) el.style.zIndex = '';
+  }
+  function syncLlmExt() {
+    if (!w.LayerStack) return;
+    var prevS = llmExtSync; llmExtSync = true;
+    try {
+      if (layer && !layer.hidden && st.opened) {
+        if (!(w.LayerStack.hasExternal && w.LayerStack.hasExternal('llm-layer'))) {
+          w.LayerStack.attachExternal('llm-layer', layer, { kind: 'modal', selfMask: true, onBack: function () { handleBack(); return true; }, onClosed: function () {} });
+        }
+      } else {
+        detachLlmExt('llm-layer', layer);
+      }
+      if (cfWrap && !cfWrap.hidden && st.cf) {
+        if (!(w.LayerStack.hasExternal && w.LayerStack.hasExternal('llm-cf'))) {
+          w.LayerStack.attachExternal('llm-cf', cfWrap, { kind: 'modal', selfMask: true, onBack: function () { if (st.cf) { st.cf = null; renderCf(); } else { syncLlmExt(); } return true; }, onClosed: function () {} });
+        }
+      } else {
+        detachLlmExt('llm-cf', cfWrap);
+      }
+    } catch (e) {} finally { llmExtSync = prevS; }
+  }
+  if (w.LayerStack && typeof w.LayerStack.onChange === 'function' && typeof w.LayerStack.hasExternal === 'function') {
+    w.LayerStack.onChange(function () {
+      if (llmExtSync) return;
+      var pL = llmExtSync; llmExtSync = true;
+      try {
+        if (st.opened && layer && !layer.hidden && !w.LayerStack.hasExternal('llm-layer')) { close(); return; }
+        if (st.cf && cfWrap && !cfWrap.hidden && !w.LayerStack.hasExternal('llm-cf')) { st.cf = null; renderCf(); }
+      } catch (eLC) {} finally { llmExtSync = pL; }
+    });
+  }
   function renderCf() {
     if (!cfWrap) return;
-    if (!st.cf) { cfWrap.hidden = true; cfWrap.innerHTML = ''; return; }
+    if (!st.cf) { cfWrap.hidden = true; cfWrap.innerHTML = ''; syncLlmExt(); return; }
     cfWrap.hidden = false;
     cfWrap.innerHTML =
       '<div class="llm-cf-mask" data-llm="cfno"></div>' +
@@ -606,6 +643,7 @@
           '<button type="button" class="btn main" data-llm="cfyes">' + esc(st.cf.yes || '确定') + '</button>' +
         '</div>' +
       '</div>';
+    syncLlmExt();
   }
 
   // 模型卡片 stagger：触发类只挂 .llm-body，卡片靠 CSS :nth-child 错峰；
@@ -1087,6 +1125,7 @@
     staggerArmed = true;                            // 模型卡片按 stagger 进一次场
     refreshAll();
     render();
+    syncLlmExt();
     resumeLoops();                                  // 关层时停掉的生成 / 下载轮询，接着跟
     return Llm;
   }
@@ -1109,6 +1148,8 @@
     st.cf = null;
     // 确认卡 DOM 立刻摘掉：退场的 200ms 里它还盖在层上，抬手的点击会落到卡上
     if (cfWrap) { cfWrap.hidden = true; cfWrap.innerHTML = ''; }
+    detachLlmExt('llm-cf', cfWrap);
+    detachLlmExt('llm-layer', layer);
     layer.classList.add('out');
     if (doc.body && doc.body.classList) doc.body.classList.remove('llm-open');
     closeT = setTimeout(function () {
@@ -1233,12 +1274,10 @@
   };
   w.Llm = Llm;
 
-  // 返回键：llm.js 排在 phone-agent.js 之后，所以这一层包在最外面
-  var prevBack = w.__onBack;
-  w.__onBack = function () {
-    if (st.opened && handleBack()) return true;     // 层没开就别拦返回键（第 31 条）
-    return prevBack ? prevBack.apply(w, arguments) : false;
-  };
+  // 返回键：BackDispatcher 按优先级调度（llm=700），层没开返回 false 继续下落
+  if (w.BackDispatcher) w.BackDispatcher.register('llm', function () {
+    return !!(st.opened && handleBack());
+  }, 700);
   var prevResume = w.__onResume;
   w.__onResume = function () {
     if (prevResume) { try { prevResume.apply(w, arguments); } catch (e) {} }

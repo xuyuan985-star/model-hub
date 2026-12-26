@@ -28,49 +28,43 @@ def pack_achievements(page):
     print('Pack achievements stay in the game, global badge navigation preserved')
 
 
-def fish_achievements(page):
-    if not offline['HAS_FISH']:return
+def live_achievements(page):
     page.tap('[data-tab=game]')
-    assert page.evaluate('GameLibrary.ids.join()===GameTrophies.games.map(g=>g.id).join()')
+    assert page.evaluate('GameTrophies.games.map(g=>g.id)') == ['pack','tycoon','brawl','duel']
     assert page.evaluate("""()=>{
         const unlockedDist={sakura:true,lantern:true,citadel:true,unknown:true};
         if(GameTrophies.districts({unlockedDist})!==1)return false;
         Object.assign(unlockedDist,{akiba:true,harajuku:true,skyline:true});
         return GameTrophies.districts({unlockedDist})===4;
     }""")
-    page.tap('[data-move="-1"]')
-    page.wait_for_function("document.querySelector('[data-launch=fish]').getAttribute('aria-current')==='true'")
-    page.tap('[data-start]')
-    page.set_viewport_size({'width':680,'height':320})
-    for action in ['new','go:tv']:
-        page.tap('[data-fish-action="'+action+'"]')
-    record=page.evaluate("Native.readFile('fish.json')")
-    assert page.evaluate("JSON.parse(Native.readFile('app-rewards.json')).progress['fish.air']") == 1
-    for _ in range(3):assert page.evaluate('__onBack()')
-    page.set_viewport_size({'width':320,'height':680})
+    # A completed brawl must update the hall immediately, before opening the reward dialog.
+    page.evaluate('Game.recordBrawl(1,[0,1],false,false)')
+    record=page.evaluate('Game.brawlStats()')
+    assert page.evaluate("JSON.parse(Native.readFile('app-rewards.json')).progress['brawl.seat']") == 1
     assert page.get_attribute('[data-launch=ach]','data-ready')
     page.tap('[data-launch=ach]')
-    assert '已达成 1 / 5' in page.inner_text('[data-app-game=fish]')
-    page.tap('[data-app-game=fish]')
-    page.tap('[data-app-claim="fish.air"]')
-    page.tap('[data-achg=fish]')
+    assert not page.locator('[data-app-game=fish], [data-achg=fish]').count()
+    assert '已达成 1 / 5' in page.inner_text('[data-app-game=brawl]')
+    page.tap('[data-app-game=brawl]')
+    page.tap('[data-app-claim="brawl.seat"]')
+    page.tap('[data-achg=brawl]')
     before=page.evaluate('Game.packCounts().basic')
-    page.tap('[data-trophy=fish-watch]')
+    page.tap('[data-trophy=brawl-match]')
     assert page.evaluate('Game.packCounts().basic')==before+2
-    assert not page.evaluate("Game.takeRewards('fish','fish-watch')")
+    assert not page.evaluate("Game.takeRewards('brawl','brawl-match')")
     for _ in range(2):
         page.reload(wait_until='networkidle')
         page.tap('[data-tab=game]')
         page.tap('[data-launch=ach]')
-        page.tap('[data-app-game=fish]')
-        assert page.locator('[data-badge="fish.air"].claimed').count()==1
+        page.tap('[data-app-game=brawl]')
+        assert page.locator('[data-badge="brawl.seat"].claimed').count()==1
         assert '15 XP' in page.inner_text('.rc-scene')
-        assert not page.locator('[data-app-claim="fish.air"]').count()
+        assert not page.locator('[data-app-claim="brawl.seat"]').count()
         assert page.evaluate('Game.packCounts().basic')==before+2
-        assert page.evaluate("Native.readFile('fish.json')")==record
-        assert page.evaluate("Game.rewardBook('fish').rows.find(r=>r.id==='fish-watch').claimed")
+        assert page.evaluate('Game.brawlStats()')==record
+        assert page.evaluate("Game.rewardBook('brawl').rows.find(r=>r.id==='brawl-match').claimed")
         assert not page.evaluate("requests.some(r=>/point|reward|wallet/.test(r))")
-    print('Fish broadcast -> live hall badge -> one claim, stable XP and packs after two restarts')
+    print('Brawl -> live hall badge -> one claim, stable XP and packs after two restarts')
 
 
 def trophies(page):
@@ -102,7 +96,7 @@ def trophies(page):
     click = page.tap
     click('[data-tab=game]')
     click('[data-launch=ach]')
-    assert page.locator('[data-achg]').count() == page.evaluate('GameLibrary.ids.length')
+    assert page.locator('[data-achg]').count() == page.evaluate('GameTrophies.games.length')
     assert not page.locator('[data-take-game]').count()
     before = page.evaluate('Game.packCounts()')
     click('[data-app-game=duel]')
@@ -159,7 +153,12 @@ def trophies(page):
     click('[data-launch=ach]')
     click('[data-achg=duel]')
     assert page.is_disabled('[data-take-game=duel]')
-    assert page.evaluate('Game.packCounts()') == state['packs']
+    # Game.packCounts() exposes draw credits only (basic/sr/ssr/ur/v). Sleeve markers
+    # ('three'/'five') are bookkeeping for grouping existing basic credits (see game.js grant/frontSize)
+    # and are not part of packCounts(); compare the credit keys, keeping all of them exact.
+    credits = {k: state['packs'].get(k, 0) for k in ('basic', 'sr', 'ssr', 'ur')}
+    credits['v'] = state['packs'].get('v', {})
+    assert page.evaluate('Game.packCounts()') == credits
     click('[data-achback]')
     page.evaluate("""() => {
         for(let i=1;i<20;i++)Game.recordBrawl(i%4,[i%6,(i+1)%6],i===3,i===7);
@@ -305,7 +304,7 @@ def reveal(page, reduced):
 if __name__ == '__main__':
     with offline['sync_playwright']() as p:
         browser = p.chromium.launch(headless=True)
-        for case in [pack_achievements, fish_achievements, trophies, single_ssr, lambda page: reveal(page, False), lambda page: reveal(page, True)]:
+        for case in [pack_achievements, live_achievements, trophies, single_ssr, lambda page: reveal(page, False), lambda page: reveal(page, True)]:
             pg = offline['new_scene'](browser)
             pg.set_viewport_size({'width':320,'height':660})
             errors = []

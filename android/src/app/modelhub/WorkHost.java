@@ -8,6 +8,11 @@ import java.util.concurrent.*;
 import java.util.regex.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import app.modelhub.LingdaRuntime.WorkError;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
 
 /** Port of DSH Go's connection, HTTP carrier, plugins and sessions APIs.
  * Pairings live only in this Activity. Never expose their credentials to chat or storage. */
@@ -96,36 +101,97 @@ final class WorkHost {
     }
     Object start(LingdaRuntime runtime)throws Exception{
         if(active())return handle("plugins",new JSONObject(),null);
-        if(android.os.Build.VERSION.SDK_INT<26)throw new WorkError("插件服务需要 Android 8 或更高版本");
+        ensureLocalPeer(runtime);
+        return handle("plugins",new JSONObject(),null);
+    }
+    Peer localPeer(){return local;}
+    String localOrigin(){Peer p=local;return p==null?"":p.originUrl();}
+    private static final int TAIL_LINES=6,TAIL_CHARS=600;
+    /** Never let pairing credentials or other secrets reach a diagnostic message. */
+    private static boolean sensitiveLine(String line){
+        String low=line.toLowerCase(Locale.ROOT);
+        return low.contains("token")||low.contains("authorization")||low.contains("bearer")||low.contains("secret")
+            ||low.contains("apikey")||low.contains("api_key")||low.contains("password");
+    }
+    private static void appendTail(ArrayDeque<String> tail,String line){
+        if(line==null)return;
+        String s=line.replaceAll("[\\x00-\\x08\\x0b-\\x1f\\x7f]","").trim();
+        if(s.isEmpty()||sensitiveLine(s))return;
+        if(s.length()>200)s=s.substring(0,200)+"…";
+        synchronized(tail){
+            tail.addLast(s);
+            while(tail.size()>TAIL_LINES)tail.removeFirst();
+        }
+    }
+    private static String tailSummary(ArrayDeque<String> tail){
+        StringBuilder sb=new StringBuilder();
+        synchronized(tail){
+            for(String line:tail){
+                if(sb.length()+line.length()+1>TAIL_CHARS)break;
+                if(sb.length()>0)sb.append(" | ");
+                sb.append(line);
+            }
+        }
+        return sb.toString();
+    }
+    synchronized Peer ensureLocalPeer(LingdaRuntime runtime)throws Exception{
+        if(local!=null&&server!=null&&server.isAlive())return local;
+        if(android.os.Build.VERSION.SDK_INT<26)throw new WorkError("需要 Android 8 或更高版本");
+        // First run or missing rootfs: unpack the bundled Linux runtime automatically; concurrent callers share one attempt.
+        runtime.ensureInstalled();
         int port;
         try(ServerSocket s=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){port=s.getLocalPort();}
         final Process proc;
-        synchronized(this){
-            if(closed)throw new IOException();
-            pidFile=runtime.guestRecord();
-            if(pidFile.exists()&&!pidFile.delete())throw new IOException();
-            server=proc=runtime.spawn(port);
-        }
-        String base="http://127.0.0.1:"+port;
-        String prefix="dsh web: "+base+"/?token=";
-        ArrayBlockingQueue<String> launched=new ArrayBlockingQueue<>(1);
-        new Thread(()->{
-            try(BufferedReader r=new BufferedReader(new InputStreamReader(proc.getInputStream(),UTF_8))){
-                for(String line;(line=r.readLine())!=null;){
-                    if(line.startsWith(prefix))launched.offer(line.substring(prefix.length()).trim());
-                }
-            }catch(Exception ignored){}
-            launched.offer("");
-            synchronized(this){if(server==proc){local=null;server=null;}}
-        },"WorkPlugins").start();
+        runtime.markEngineStarting();
         try {
-            String pairing=launched.poll(90,TimeUnit.SECONDS);
-            if(pairing==null||pairing.isEmpty())throw new WorkError("插件服务没有成功启动");
-            Peer peer=new Peer(base,pairing);
-            if(server!=proc||closed)throw new IOException();
-            local=peer;
-            return handle("plugins",new JSONObject(),null);
-        }catch(Exception e){stop();throw e;}
+            synchronized(this){
+                if(local!=null&&server!=null&&server.isAlive())return local;
+                if(closed)throw new IOException("本机插件服务已关闭");
+                pidFile=runtime.guestRecord();
+                if(pidFile.exists()&&!pidFile.delete())throw new IOException("无法清理旧的引擎运行记录");
+                server=proc=runtime.spawn(port);
+            }
+            String base="http://127.0.0.1:"+port;
+            String prefix="dsh web: "+base+"/?token=";
+            ArrayBlockingQueue<String> launched=new ArrayBlockingQueue<>(1);
+            final ArrayDeque<String> tail=new ArrayDeque<>();
+            Thread reader=new Thread(()->{
+                try(BufferedReader r=new BufferedReader(new InputStreamReader(proc.getInputStream(),UTF_8))){
+                    for(String line;(line=r.readLine())!=null;){
+                        if(line.startsWith(prefix)){launched.offer(line.substring(prefix.length()).trim());continue;}
+                        appendTail(tail,line);
+                    }
+                }catch(Exception ignored){}
+                launched.offer("");
+                synchronized(this){if(server==proc){local=null;server=null;}}
+            },"WorkPlugins");
+            reader.setDaemon(true);
+            reader.start();
+            try {
+                String pairing=launched.poll(90,TimeUnit.SECONDS);
+                if(pairing==null||pairing.isEmpty()){
+                    if(pairing!=null)try{proc.waitFor(800,TimeUnit.MILLISECONDS);}catch(InterruptedException ie){Thread.currentThread().interrupt();}
+                    int exit=-1;
+                    try{exit=proc.exitValue();}catch(IllegalThreadStateException running){exit=-1;}
+                    String detail=tailSummary(tail);
+                    StringBuilder msg=new StringBuilder("插件服务没有成功启动");
+                    if(exit>=0)msg.append("（进程退出码 ").append(exit).append("）");
+                    else msg.append(pairing==null?"（等待超时）":"（进程未输出配对信息）");
+                    if(!detail.isEmpty())msg.append("：").append(detail);
+                    throw new WorkError(msg.toString());
+                }
+                Peer peer=new Peer(base,pairing);
+                if(server!=proc||closed)throw new IOException("本机插件服务已关闭");
+                local=peer;
+                return peer;
+            }catch(Exception e){
+                stop();
+                if(proc.isAlive()){try{proc.destroyForcibly();}catch(Exception ignored){}}
+                throw e;
+            }
+        } finally {
+            runtime.markEngineIdle();
+        }
     }
     Object handle(String op,JSONObject data,MainActivity app)throws Exception{
         if(op.equals("pair")){
@@ -140,7 +206,7 @@ final class WorkHost {
             sessions.clear();requests.clear();pairingId=UUID.randomUUID().toString();pc=peer;return list;
         }
         if(op.equals("disconnect")){if(pc!=null&&pc.relay!=null)link.action("disconnect",new JSONObject());pc=null;sessions.clear();requests.clear();pairingId="";return "已断开";}
-        if(op.equals("pluginActions")||op.equals("plugin_run")){
+        if(op.equals("pluginActions")||op.equals("plugin_run")||op.equals("plugin_invoke")){
             Peer channel=local;
             if(channel==null)throw new WorkError("请先启动本机插件服务");
             JSONArray actions=channel.actions();
@@ -150,6 +216,7 @@ final class WorkHost {
                 JSONObject action=actions.getJSONObject(i);
                 if(key.equals(action.getString("key"))){
                     if(!action.optString("rev").equals(data.getString("rev")))throw new WorkError("插件版本已变化，请重新选择");
+                    if(op.equals("plugin_invoke"))return channel.invokeResult(action,data);
                     return channel.invoke(action,data);
                 }
             }
@@ -247,18 +314,28 @@ final class WorkHost {
             JSONObject item=list.getJSONObject(i);
             String id=item.optString("sessionId");
             if(item.has("parentSessionId")&&!item.isNull("parentSessionId"))continue;
-            out.put(new JSONObject().put("id",id.substring(0,Math.min(8,id.length()))).put("running",item.optBoolean("running")));
+            String shortId=id.substring(0,Math.min(8,id.length()));
+            String title="";
+            JSONObject proj=item.optJSONObject("projections");
+            JSONObject values=proj!=null?proj.optJSONObject("values"):null;
+            if(values!=null){Object t=values.opt("title");if(t instanceof String)title=(String)t;}
+            if(title.isEmpty())title=shortId;
+            Object cwdRaw=item.opt("cwd");
+            String cwd=cwdRaw instanceof String?(String)cwdRaw:"";
+            out.put(new JSONObject().put("id",shortId).put("running",item.optBoolean("running"))
+                .put("fullId",id).put("title",title).put("updatedAt",item.optLong("updatedAt",0L)).put("cwd",cwd));
         }
         return out;
     }
-    private static final class Peer {
+    static final class Peer {
         private final String origin;
         private final RemoteLink relay;
         private final String binding;
-        Peer(RemoteLink link,String id){origin=link.label();binding=id;relay=link;}
+        private final String token;
+        Peer(RemoteLink link,String id){origin=link.label();binding=id;relay=link;token="";}
         private final CookieManager jar=new CookieManager(null,CookiePolicy.ACCEPT_ORIGINAL_SERVER);
         Peer(String base,String token)throws Exception{
-            origin=base;relay=null;binding="";
+            origin=base;relay=null;binding="";this.token=token;
             if(!token.matches("[A-Za-z0-9_-]{12,256}"))throw new WorkError("配对链接格式不正确");
             HttpURLConnection c=open("/?token="+token);
             try{
@@ -274,6 +351,15 @@ final class WorkHost {
             c.setConnectTimeout(10000);c.setReadTimeout(25000);
             return c;
         }
+        HttpURLConnection openCompanion(String path)throws Exception{
+            if(relay!=null||!origin.startsWith("http://127.0.0.1:"))throw new WorkError("仅支持本机 DSH");
+            String route="/dsh-go/v1/companion/"+path;
+            List<String> cookies=jar.get(new URI(origin+route),Collections.<String,List<String>>emptyMap()).get("Cookie");
+            if(cookies==null||cookies.isEmpty())throw new WorkError("本机 DSH 未授权");
+            HttpURLConnection c=open(route);
+            for(String cookie:cookies)if(cookie!=null)c.addRequestProperty("Cookie",cookie);
+            return c;
+        }
         private JSONObject bridge(String path,JSONObject body)throws Exception{
             HttpURLConnection c=open("/dsh-go/v1/"+path);
             try{
@@ -286,7 +372,15 @@ final class WorkHost {
                     c.setFixedLengthStreamingMode(bytes.length);
                     try(OutputStream out=c.getOutputStream()){out.write(bytes);}
                 }
-                if(c.getResponseCode()!=200)throw new WorkError("插件未提供可用操作 · HTTP "+c.getResponseCode());
+                int code=c.getResponseCode();
+                if(code!=200){
+                    String detail=null;
+                    try(InputStream err=c.getErrorStream()){
+                        if(err!=null){String text=LingdaRuntime.read(err,65536);try{JSONObject j=new JSONObject(text);detail=extractErrorMessage(j);if(detail==null){Object e=j.opt("error");if(e instanceof String)detail=(String)e;}}catch(Exception ignored){}}
+                    }catch(Exception ignored){}
+                    if(detail!=null&&!detail.isEmpty())throw new WorkError("插件调用失败："+detail+"（HTTP "+code+"）");
+                    throw new WorkError("插件未提供可用操作 · HTTP "+code);
+                }
                 try(InputStream in=c.getInputStream()){return new JSONObject(LingdaRuntime.read(in,2*1024*1024));}
             }finally{c.disconnect();}
         }
@@ -314,32 +408,290 @@ final class WorkHost {
             return result;
         }
         String invoke(JSONObject action,JSONObject data)throws Exception{
-            String content=data.optString("text"),surface=action.getString("surface");
+            return invokeResult(action,data).getString("text");
+        }
+        JSONObject invokeResult(JSONObject action,JSONObject data)throws Exception{
+            JSONArray staticEffects=action.optJSONArray("staticEffects");
+            if(staticEffects!=null&&staticEffects.length()>0)return invokeResultJson(action,staticEffects,staticEffects,true);
+            JSONObject req=buildInvokeRequest(action,data);
+            JSONArray effects=null;
+            BridgeStream stream=new BridgeStream(origin,bridgeCookie());
+            try{
+                stream.open(10000L);
+                req.put("stream",stream.connId());
+                JSONObject res=bridge("invoke",req);
+                JSONObject pending=res.optJSONObject("pending");
+                if(pending!=null&&!pending.optString("id").isEmpty()){
+                    String pid=pending.getString("id");
+                    long tmo=pending.optLong("timeoutMs",30000L);
+                    long waitMs=Math.max(5000L,Math.min(90000L,tmo+5000L));
+                    try{effects=pendingFrameEffects(stream.await(pid,waitMs));}
+                    catch(Exception e){stream.sendCancel(pid);throw e;}
+                }else{
+                    checkErrorResult(res);
+                    effects=res.optJSONArray("effects");
+                }
+            }finally{stream.close();}
+            return invokeResultJson(action,effects,staticEffects,false);
+        }
+        static JSONObject buildInvokeRequest(JSONObject action,JSONObject data)throws Exception{
+            if(action==null||data==null)throw new WorkError("缺少插件运行参数");
+            String pkg=action.optString("pkg"),id=action.optString("id"),surface=action.optString("surface");
+            if(pkg.isEmpty()||id.isEmpty()||surface.isEmpty())throw new WorkError("插件操作信息不完整");
+            String content=data.optString("text");
             if(content.length()>4096)throw new WorkError("输入最多 4096 字");
             JSONObject ctx=new JSONObject();
             if(!surface.equals("session.actions"))ctx.put(surface.equals("message.actions")?"message":"draft",content);
             JSONObject req=new JSONObject().put("v",1).put("locale","zh-CN").put("context",ctx)
-                .put("scope",new JSONObject().put("sessionId",data.getString("thread")))
-                .put("surface",surface).put("pkg",action.getString("pkg")).put("id",action.getString("id"));
-            JSONArray effects=action.optJSONArray("staticEffects");
-            if(effects==null||effects.length()==0){
-                JSONObject res=bridge("invoke",req);
-                if(res.optJSONObject("pending")!=null)throw new WorkError("此插件使用异步回调，暂不支持读取");
-                effects=res.optJSONArray("effects");
-            }
+                .put("scope",new JSONObject()).put("surface",surface).put("pkg",pkg).put("id",id);
+            String thread=data.optString("thread");
+            if(!thread.isEmpty())req.getJSONObject("scope").put("sessionId",thread);
+            return req;
+        }
+        static String effectText(JSONArray effects){
             StringBuilder out=new StringBuilder();
             for(int i=0;effects!=null&&i<effects.length();i++){
-                JSONObject effect=effects.getJSONObject(i);
+                JSONObject effect=effects.optJSONObject(i);
+                if(effect==null)continue;
                 String type=effect.optString("type");
-                if(type.isEmpty()&&effect.length()==1)type=effect.keys().next();
+                JSONObject body=effect;
+                if(type.isEmpty()&&effect.length()==1){
+                    String k=effect.keys().next();
+                    type=k;
+                    if(effect.opt(k) instanceof JSONObject)body=(JSONObject)effect.opt(k);
+                }
                 if(type.matches("toast|insert|copy")){
-                    String value=effect.optString("text",effect.optString(type));
-                    if(value.isEmpty())continue;
-                    if(out.length()>0)out.append("\n");
-                    out.append(value);
+                    appendText(out,body.optString("text",body.optString(type)));
+                }else if(type.matches("modal|alert|confirm|sheet")){
+                    appendText(out,body.optString("title"));
+                    String v=body.optString("text");
+                    if(v.isEmpty())v=body.optString("body");
+                    if(v.isEmpty())v=body.optString("message");
+                    appendText(out,v);
+                }else if(type.equals("patch")){
+                    JSONObject d=body.optJSONObject("data");
+                    if(d!=null)for(String k:new String[]{"text","message","title","body"}){
+                        Object v=d.opt(k);
+                        if(v instanceof String)appendText(out,(String)v);
+                    }
                 }
             }
-            return out.length()==0?"插件已响应，没有文字结果。跳转和其他附加动作未执行。":out.substring(0,Math.min(8000,out.length()));
+            return out.toString();
+        }
+        private static void appendText(StringBuilder out,String value){
+            if(value==null||value.isEmpty())return;
+            if(out.length()>0)out.append("\n");
+            out.append(value);
+        }
+        static String displayText(JSONArray effects){
+            String text=effectText(effects);
+            return text.isEmpty()?"插件已响应，没有文字结果。跳转和其他附加动作未执行。":text.substring(0,Math.min(8000,text.length()));
+        }
+        static JSONArray pendingFrameEffects(JSONObject frame)throws WorkError{
+            if(frame==null)throw new WorkError("插件异步结果为空");
+            String t=frame.optString("t");
+            if("void".equals(t)){
+                String reason=frame.optString("reason");
+                String base=reason.equals("timeout")?"插件异步结果超时":reason.equals("cancelled")?"插件异步执行已取消":"插件异步执行失败";
+                String detail=extractErrorMessage(frame);
+                Object err=frame.opt("error");
+                if((detail==null||detail.isEmpty())&&err instanceof String)detail=(String)err;
+                throw new WorkError(detail!=null&&!detail.isEmpty()?base+"："+detail:base);
+            }
+            if(!"done".equals(t))throw new WorkError("未知的插件异步消息："+t);
+            checkErrorResult(frame);
+            JSONArray effects=frame.optJSONArray("effects");
+            return effects!=null?effects:new JSONArray();
+        }
+        static void checkErrorResult(JSONObject res)throws WorkError{
+            if(res==null)return;
+            Object err=res.opt("error");
+            boolean bad=res.optBoolean("isError",false)||(err instanceof JSONObject)||(err instanceof String&&!((String)err).isEmpty());
+            if(!bad)return;
+            String msg=err instanceof String?(String)err:extractErrorMessage(res);
+            if(msg==null||msg.isEmpty())msg=errorDetail(res);
+            throw new WorkError(msg==null||msg.isEmpty()?"插件返回错误结果":msg);
+        }
+        private static String errorDetail(JSONObject res){
+            JSONArray content=res.optJSONArray("content");
+            for(int i=0;content!=null&&i<content.length();i++){
+                JSONObject c=content.optJSONObject(i);
+                if(c!=null&&c.opt("text") instanceof String&&!c.optString("text").isEmpty())return c.optString("text");
+            }
+            JSONArray issues=res.optJSONArray("issues");
+            for(int i=0;issues!=null&&i<issues.length();i++){
+                JSONObject it=issues.optJSONObject(i);
+                if(it!=null&&!it.optString("message").isEmpty())return it.optString("message");
+            }
+            return null;
+        }
+        private static JSONObject invokeResultJson(JSONObject action,JSONArray effects,JSONArray staticEffects,boolean usedStatic)throws Exception{
+            return new JSONObject()
+                .put("key",action.optString("key"))
+                .put("text",displayText(effects))
+                .put("effects",effects!=null?effects:new JSONArray())
+                .put("staticEffects",staticEffects!=null?staticEffects:new JSONArray())
+                .put("usedStatic",usedStatic);
+        }
+        private String bridgeCookie(){
+            try{
+                List<String> list=jar.get(new URI(origin+"/dsh-go/v1/stream"),Collections.<String,List<String>>emptyMap()).get("Cookie");
+                if(list==null||list.isEmpty())return "";
+                StringBuilder sb=new StringBuilder();
+                for(String c:list){if(c==null||c.isEmpty())continue;if(sb.length()>0)sb.append("; ");sb.append(c);}
+                return sb.toString();
+            }catch(Exception e){return "";}
+        }
+        String originUrl(){return origin;}
+        String tokenUrl(){return token!=null&&!token.isEmpty()?origin+"/?token="+token:origin+"/";}
+        String cookieHeader(){
+            try{
+                List<String> list=jar.get(new URI(origin+"/api/"),Collections.<String,List<String>>emptyMap()).get("Cookie");
+                if(list==null||list.isEmpty())return "";
+                StringBuilder sb=new StringBuilder();
+                for(String c:list){if(c==null||c.isEmpty())continue;if(sb.length()>0)sb.append("; ");sb.append(c);}
+                return sb.toString();
+            }catch(Exception e){return "";}
+        }
+        List<String> cookies(){
+            List<String> out=new ArrayList<>();
+            for(HttpCookie c:jar.getCookieStore().getCookies()){
+                if(c==null||c.getName()==null||c.hasExpired())continue;
+                StringBuilder sb=new StringBuilder();
+                sb.append(c.getName()).append("=").append(c.getValue()!=null?c.getValue():"");
+                String p=c.getPath();
+                sb.append("; Path=").append(p!=null&&!p.isEmpty()?p:"/");
+                sb.append("; HttpOnly; SameSite=Strict");
+                if(c.getSecure())sb.append("; Secure");
+                out.add(sb.toString());
+            }
+            return out;
+        }
+        private boolean supportsSessionDeletion(){
+            HttpURLConnection c=null;
+            try{
+                c=open("/dsh-go/v1/sessions/deletion");
+                List<String> ck=jar.get(new URI(origin+"/dsh-go/v1/sessions/deletion"),Collections.<String,List<String>>emptyMap()).get("Cookie");
+                if(ck!=null)for(String cookie:ck)if(cookie!=null)c.addRequestProperty("Cookie",cookie);
+                if(c.getResponseCode()!=200)return false;
+                String text;
+                try(InputStream in=c.getInputStream()){text=LingdaRuntime.read(in,65536);}
+                JSONObject j=new JSONObject(text);
+                return j.optInt("version",-1)==1&&j.optBoolean("supported",false);
+            }catch(Exception e){return false;}
+            finally{if(c!=null)c.disconnect();}
+        }
+        Object safeDeleteSession(String sessionId)throws Exception{
+            if(sessionId==null||sessionId.isEmpty()||sessionId.length()>256)throw new WorkError("sessionId 不合法");
+            for(int i=0;i<sessionId.length();i++){char ch=sessionId.charAt(i);if(ch<0x20||ch==0x7f)throw new WorkError("sessionId 不合法");}
+            if(relay!=null)throw new WorkError("仅支持删除本机会话");
+            if(!supportsSessionDeletion())return archiveSession(sessionId);
+            HttpURLConnection c=open("/dsh-go/v1/sessions/delete");
+            try{
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type","application/json");
+                List<String> ck=jar.get(new URI(origin+"/dsh-go/v1/sessions/delete"),Collections.<String,List<String>>emptyMap()).get("Cookie");
+                if(ck!=null)for(String cookie:ck)if(cookie!=null)c.addRequestProperty("Cookie",cookie);
+                byte[] bytes=new JSONObject().put("sessionId",sessionId).toString().getBytes(UTF_8);
+                c.setFixedLengthStreamingMode(bytes.length);
+                try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+                int status=c.getResponseCode();
+                if(status==200){
+                    String text;
+                    try(InputStream in=c.getInputStream()){text=LingdaRuntime.read(in,262144);}
+                    JSONObject j;
+                    try{j=new JSONObject(text);}catch(Exception e){throw new WorkError("删除会话失败：服务端响应格式异常");}
+                    if(j.optBoolean("deleted",false)&&sessionId.equals(j.optString("sessionId","")))
+                        return new JSONObject().put("ok",true).put("mode","delete");
+                    throw new WorkError("删除会话未完成");
+                }
+                String code="",message="";
+                try{
+                    InputStream es=c.getErrorStream();
+                    if(es!=null){
+                        try(InputStream in=es){
+                            try{
+                                JSONObject j=new JSONObject(LingdaRuntime.read(in,65536));
+                                JSONObject error=j.optJSONObject("error");
+                                if(error!=null){
+                                    Object value=error.opt("code");
+                                    if(value instanceof String)code=(String)value;
+                                    value=error.opt("message");
+                                    if(value instanceof String)message=(String)value;
+                                }
+                            }catch(Exception ignored){}
+                        }
+                    }
+                }catch(Exception ignored){}
+                if((status==503&&(code.isEmpty()||"unavailable".equals(code)))||status==405||status==501)
+                    return archiveSession(sessionId);
+                if(status==404||"not-found".equals(code)){
+                    try{archiveSession(sessionId);}catch(Exception ignored){}
+                    return new JSONObject().put("ok",true).put("mode","archive");
+                }
+                if("session-active".equals(code))throw new WorkError("该会话正在执行任务，请先停止后再删除");
+                if("session-related".equals(code))throw new WorkError("该会话有关联的定时任务，请先处理后再删除");
+                if("writer-held".equals(code))throw new WorkError("会话正被占用，请稍后重试");
+                if(status==409)throw new WorkError("删除会话未完成：会话正忙或被占用");
+                String detail=safeDeleteFailureDetail(message);
+                if(detail!=null)throw new WorkError("删除会话失败："+detail);
+                throw new WorkError("删除会话失败，请稍后重试");
+            }finally{c.disconnect();}
+        }
+        private Object archiveSession(String sessionId)throws Exception{
+            JSONObject req=new JSONObject().put("request",new JSONObject().put("sessionId",sessionId).put("stopActivity",true));
+            rpcDetailed("workspace/archiveSession",req);
+            return new JSONObject().put("ok",true).put("mode","archive");
+        }
+        private static String safeDeleteFailureDetail(String message){
+            if(message==null||message.isEmpty()||message.length()>120||message.trim().isEmpty())return null;
+            for(int i=0;i<message.length();i++){
+                char ch=message.charAt(i);
+                if(Character.isISOControl(ch)||ch==0x2028||ch==0x2029)return null;
+            }
+            return message;
+        }
+        Object rpcDetailed(String method,JSONObject args)throws Exception{
+            if(relay!=null)return rpc(method,args);
+            String id=UUID.randomUUID().toString();
+            JSONObject body=new JSONObject().put("type","client-request").put("rpcId",id).put("method",method)
+                .put("payload",new JSONObject().put("args",args!=null?args:new JSONObject()));
+            HttpURLConnection c=open("/api/"+method);
+            try{
+                c.setDoOutput(true);
+                if("llm/discoverModels".equals(method))c.setReadTimeout(90000);
+                else if("commands/execute".equals(method))c.setReadTimeout(120000);
+                c.setRequestProperty("Content-Type","application/json");
+                List<String> ck=jar.get(new URI(origin+"/api/"+method),Collections.<String,List<String>>emptyMap()).get("Cookie");
+                if(ck!=null)for(String cookie:ck)if(cookie!=null)c.addRequestProperty("Cookie",cookie);
+                byte[] bytes=body.toString().getBytes(UTF_8);
+                c.setFixedLengthStreamingMode(bytes.length);
+                try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+                int status=c.getResponseCode();
+                if(status!=200){
+                    String errText="";
+                    InputStream es=c.getErrorStream();
+                    if(es!=null){try(InputStream in=es){errText=LingdaRuntime.read(in,262144);}catch(Exception ignored){}}
+                    String msg=null;
+                    try{msg=extractErrorMessage(new JSONObject(errText));}catch(Exception ignored){}
+                    if(msg==null||msg.isEmpty())msg="主机拒绝请求 · "+status;
+                    throw new RpcException("http_"+status,msg);
+                }
+                JSONObject res;
+                try(InputStream in=c.getInputStream()){res=new JSONObject(LingdaRuntime.read(in,8*1024*1024));}
+                if(!"server-response".equals(res.optString("type"))||!id.equals(res.optString("rpcId")))throw new WorkError("主机协议不兼容");
+                JSONObject result=res.optJSONObject("result");
+                if(result==null)throw new WorkError("主机协议不兼容");
+                if(!result.optBoolean("ok")){
+                    JSONObject err=result.optJSONObject("error");
+                    String code=err!=null?err.optString("code","rpc_error"):"rpc_error";
+                    String msg=err!=null?err.optString("message","操作未完成"):"操作未完成";
+                    if(code==null||code.isEmpty()||"null".equals(code))code="rpc_error";
+                    if(msg==null||msg.isEmpty()||"null".equals(msg))msg="操作未完成";
+                    throw new RpcException(code,msg);
+                }
+                return result.has("value")?result.opt("value"):null;
+            }finally{c.disconnect();}
         }
         Object rpc(String method,JSONObject args)throws Exception{
             if(relay!=null)return relay.rpc(method,args,binding);
@@ -363,5 +715,138 @@ final class WorkHost {
                 return result.opt("value");
             }finally{c.disconnect();}
         }
+    }
+    // One short-lived WebSocket per pending invocation, closed in the caller's finally block.
+    static final class BridgeStream extends WebSocketListener {
+        private final String origin, cookie;
+        private final Object lock = new Object();
+        private final Map<String, JSONObject> finished = new HashMap<>();
+        private final OkHttpClient client;
+        private volatile WebSocket socket;
+        private String connId, failure;
+        private boolean closed;
+
+        BridgeStream(String origin, String cookie) {
+            this.origin = origin;
+            this.cookie = cookie == null ? "" : cookie;
+            client = new OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.MILLISECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+                .build();
+        }
+
+        void open(long timeoutMs) throws WorkError {
+            Request.Builder b = new Request.Builder().url(origin + "/dsh-go/v1/stream");
+            if (!cookie.isEmpty()) b.header("Cookie", cookie);
+            socket = client.newWebSocket(b.build(), this);
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            synchronized (lock) {
+                while (connId == null) {
+                    if (failure != null) throw new WorkError("连接插件异步通道失败：" + failure);
+                    if (closed) throw new WorkError("插件异步通道已关闭");
+                    long left = deadline - System.currentTimeMillis();
+                    if (left <= 0) throw new WorkError("连接插件异步通道超时");
+                    try { lock.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new WorkError("连接插件异步通道被中断"); }
+                }
+            }
+        }
+
+        String connId() {
+            synchronized (lock) { return connId; }
+        }
+
+        // Protocol §4.7: done/void travels over WS and can beat the HTTP invoke response carrying pending.id.
+        JSONObject await(String pendingId, long timeoutMs) throws WorkError {
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            synchronized (lock) {
+                for (;;) {
+                    JSONObject frame = finished.remove(pendingId);
+                    if (frame != null) return frame;
+                    if (failure != null) throw new WorkError("读取插件异步结果失败：" + failure);
+                    if (closed) throw new WorkError("插件异步连接已断开");
+                    long left = deadline - System.currentTimeMillis();
+                    if (left <= 0) throw new WorkError("插件异步结果超时");
+                    try { lock.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new WorkError("读取插件异步结果被中断"); }
+                }
+            }
+        }
+
+        void sendCancel(String pendingId) {
+            WebSocket s = socket;
+            if (s == null || pendingId == null || pendingId.isEmpty()) return;
+            try { s.send(new JSONObject().put("t", "cancel").put("pending", pendingId).toString()); } catch (Exception ignored) {}
+        }
+
+        void close() {
+            synchronized (lock) { closed = true; lock.notifyAll(); }
+            WebSocket s = socket;
+            if (s != null) try { s.close(1000, "bye"); } catch (Exception ignored) {}
+            try { client.connectionPool().evictAll(); } catch (Exception ignored) {}
+            try { client.dispatcher().executorService().shutdownNow(); } catch (Exception ignored) {}
+        }
+
+        @Override public void onOpen(WebSocket webSocket, Response response) {
+            webSocket.send("{\"t\":\"hello\",\"v\":[1],\"locale\":\"zh-CN\"}");
+        }
+
+        @Override public void onMessage(WebSocket webSocket, String text) {
+            JSONObject msg;
+            try { msg = new JSONObject(text); } catch (Exception e) { return; }
+            String t = msg.optString("t");
+            synchronized (lock) {
+                if ("welcome".equals(t)) {
+                    connId = msg.optString("conn");
+                    lock.notifyAll();
+                } else if ("done".equals(t) || "void".equals(t)) {
+                    String pid = msg.optString("pending");
+                    if (!pid.isEmpty()) finished.put(pid, msg);
+                    lock.notifyAll();
+                } else if ("error".equals(t)) {
+                    if (failure == null) failure = msg.optString("message", msg.optString("code", "bridge error"));
+                    lock.notifyAll();
+                }
+            }
+        }
+
+        @Override public void onClosing(WebSocket webSocket, int code, String reason) {
+            webSocket.close(code, reason);
+            closedReason(code + (reason.isEmpty() ? "" : " " + reason));
+        }
+
+        @Override public void onClosed(WebSocket webSocket, int code, String reason) {
+            closedReason(code + (reason.isEmpty() ? "" : " " + reason));
+        }
+
+        @Override public void onFailure(WebSocket webSocket, Throwable t, Response response) {
+            synchronized (lock) {
+                closed = true;
+                if (failure == null) failure = t.getMessage() != null ? t.getMessage() : t.toString();
+                lock.notifyAll();
+            }
+        }
+
+        private void closedReason(String why) {
+            synchronized (lock) {
+                closed = true;
+                if (failure == null) failure = "连接关闭(" + why + ")";
+                lock.notifyAll();
+            }
+        }
+    }
+    static String extractErrorMessage(JSONObject o){
+        if(o==null)return null;
+        Object m=o.opt("message");
+        if(m instanceof String && !((String)m).isEmpty())return (String)m;
+        JSONObject e=o.optJSONObject("error");
+        if(e!=null){Object em=e.opt("message");if(em instanceof String && !((String)em).isEmpty())return (String)em;}
+        JSONObject r=o.optJSONObject("result");
+        if(r!=null)return extractErrorMessage(r);
+        return null;
+    }
+    public static final class RpcException extends Exception {
+        public final String code;
+        public RpcException(String code,String message){super(message);this.code=code!=null?code:"rpc_error";}
+        public String getCode(){return code;}
     }
 }

@@ -81,6 +81,13 @@
             android:launchMode="singleTop"
             android:theme="@style/WebGameTheme" />
 
+        <activity
+            android:name=".DshWebActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|fontScale"
+            android:theme="@style/AppTheme" />
+
         <receiver android:name=".UpdateInstall$Result" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

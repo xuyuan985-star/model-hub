@@ -454,6 +454,7 @@
     function close() {
       if (closed) return;
       closed=true;
+      if (view._offAccBack) { view._offAccBack(); view._offAccBack = null; }
       if (signup && signup.active()) signup.finish();
       refs.account.value=refs.password.value=code.value='';
       leaveAccount=null;
@@ -546,6 +547,15 @@
     document.addEventListener('keydown',keys);
     document.addEventListener('visibilitychange',resume);
     w.addEventListener('pagehide',close);
+    if (w.BackDispatcher) view._offAccBack = w.BackDispatcher.register('reg-account', function() {
+      if (closed) return false;
+      var dom = view.isConnected ? view : document.querySelector('.registration-page');
+      if (!dom) return false;
+      var z = 0;
+      try { z = parseInt(w.getComputedStyle(dom).zIndex || '0', 10) || 0; } catch (eZ) { z = 0; }
+      if (w.LayerStack && w.LayerStack.topZAbove && w.LayerStack.topZAbove(z)) return false;
+      return back();
+    }, 10600);
     refresh();
   }
   w.RegistrationPage={avatar:avatar,showIdentity:showIdentity,direct:direct,roomRequest:roomRequest,publicPool:publicPool,copyPool:copyPool,configured:configured,saved:saved,open:open,label:label,showAccount:showAccount,back:function(){return !!leaveAccount && leaveAccount();}};

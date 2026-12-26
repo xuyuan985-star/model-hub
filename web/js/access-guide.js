@@ -1,7 +1,7 @@
 /* First-run permission choices. Re-read Android state after every system screen. */
 (function(w,d){
   'use strict';
-  var n=w.Native, key='lingda.access.v1', stage,root,awaiting='',err='',last,focus,initial;
+  var n=w.Native, key='lingda.access.v1', stage,root,awaiting='',err='',focus,initial;
   try{initial=n.setupStep();}catch(_){}
   var items=[
     ['camera','扫码连接电脑','识别 DSH Remote 配对码','使用后置相机读取电脑上的配对二维码。相机只在扫码时打开，画面在本机识别。','相机','也可粘贴配对链接或选择二维码截图。'],
@@ -16,8 +16,19 @@
     try{return id==='notifications'?!!n.canNotify():!!n.hasPermission(id);}catch(e){return false;}
   }
   function selected(){return items.filter(function(row){return stage.ids.includes(row[0]);});}
+  var agExtSync=false;
+  if(w.LayerStack&&typeof w.LayerStack.onChange==='function'&&typeof w.LayerStack.hasExternal==='function'){
+    w.LayerStack.onChange(function(){
+      if(agExtSync||!root||w.LayerStack.hasExternal('access-guide'))return;
+      var pAg2=agExtSync;agExtSync=true;
+      try{var r=root;root=null;awaiting='';try{r.style.zIndex='';r.remove();}catch(eR){}}finally{agExtSync=pAg2;}
+    });
+  }
   function finish(){
-    stage={done:true};save();awaiting='';root.remove();root=null;
+    stage={done:true};save();awaiting='';
+    var pAg=agExtSync;agExtSync=true;try{if(w.LayerStack)w.LayerStack.detachExternal('access-guide');}catch(e){}finally{agExtSync=pAg;}
+    if(root&&root.style)root.style.zIndex='';
+    root.remove();root=null;
     if(initial==='permissions'){initial='done';try{n.advanceSetup('done');}catch(_){}}
     if(focus&&focus.isConnected)focus.focus();
   }
@@ -48,7 +59,7 @@
       foot=button('continue',rows.length?'逐项设置 · '+rows.length:'直接进入灵搭');
     }else if(summary){
       heading='权限设置完成';
-      sub='以后可以在「我的 → 设置 → 权限引导」中补开。已授权的项目可以在系统设置里关闭。';
+      sub='以后可以在「我的 → 权限引导」中补开。已授权的项目可以在系统设置里关闭。';
       main='<div class="ag-choices">'+items.map(function(a){
         var on=enabled(a[0]);
         return '<button data-guide="review" data-name="'+a[0]+'" '+(on?'disabled':'')+'><b>'+a[1]+'</b><em class="'+(on?'':'ag-off')+'">'+(on?'已开启':'未开启　›')+'</em></button>';
@@ -113,9 +124,9 @@
     root.setAttribute('aria-modal','true');root.setAttribute('aria-label','权限引导');
     d.body.appendChild(root);root.addEventListener('click',act);
     paint();root.querySelector('h1').focus();
+    var pAo=agExtSync;agExtSync=true;try{if(w.LayerStack)w.LayerStack.attachExternal('access-guide',root,{kind:'modal',selfMask:true,onBack:function(){if(!root)return true;back();return true;},onClosed:function(){}});}catch(e){}finally{agExtSync=pAo;}
   }
-  last=w.__onBack;
-  w.__onBack=function(){if(root)return back();return last&&last();};
+  if(w.BackDispatcher)w.BackDispatcher.register('access-guide',function(){return root?!!back():false;},1000);
   var resume=w.__onResume;
   w.__onResume=function(){
     if(root){if(awaiting)result(awaiting);else paint();}

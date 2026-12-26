@@ -11,7 +11,7 @@
  * ====================================================================== */
 
 #gpDlg {
-  position: fixed; inset: 0; z-index: 98;
+  position: fixed; inset: 0; z-index: var(--z-modal, 50);
   display: grid; place-items: center;
   padding: 20px;
   /* 【合成层预算 v1.1.7】backdrop-filter 整块摘掉：模糊整屏要额外两张全屏合成层（真机上巨型合成层会被整块丢弃），

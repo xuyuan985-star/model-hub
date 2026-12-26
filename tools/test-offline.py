@@ -6,8 +6,8 @@ from urllib.parse import unquote, urlparse
 from playwright.sync_api import sync_playwright
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-GAME_FILES = [p.relative_to(WEB/'assets').as_posix() for folder in ('duel','fish','fish/roles','covers','naiwa')
-              for p in (WEB/'assets'/folder).glob('*') if p.is_file()]
+GAME_FILES = [p.relative_to(WEB/'assets').as_posix() for folder in ('duel','fish/roles','covers','naiwa')
+              for p in (WEB/'assets'/folder).glob('*') if p.is_file() and not p.name.endswith('-sheet.jpg')]
 HAS_FISH = 'fish/apartment.png' in GAME_FILES and 'fish/roles/deepseek.jpg' in GAME_FILES
 SHIM = """
 window.requests = [];
@@ -187,10 +187,14 @@ def check_public_account(browser, out=None):
                     return r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
                 })""")
             shot('mine')
-            page.tap('#add span b')
+            page.tap('#mineUsage')
+            page.tap('[data-useg=quota]')
+            page.tap('.ld-quota-box [data-add-quota]')
             page.wait_for_selector('#ks:visible')
             page.tap('.sp-sheet #cl')
             page.wait_for_selector('#ks:visible',state='hidden')
+            assert page.is_visible('.ld-quota-box') and page.evaluate('window.__onBack()')
+            page.wait_for_selector('.ld-usage-wrap',state='hidden')
             page.evaluate("""() => {
                 window.accountWrites=[];
                 const write=Native.writeFile;
@@ -474,6 +478,8 @@ def check_work(browser, read_asset=None):
            Chat._internal.sessions()[0].msgs.at(-1).content.includes('A / B')""")
     page.click('.ch-top [data-chact=workspace]')
     page.click('[data-work=tab-linux]')
+    page.wait_for_selector('#wkMode + .ld-sel .ld-sel-t')
+    assert page.eval_on_selector('#wkMode + .ld-sel .ld-sel-t', 'n=>n.scrollWidth<=n.clientWidth+1')
     page.fill('#wkText','B A B')
     page.click('[data-work=run]')
     page.click('[data-work=insert]')
@@ -584,7 +590,8 @@ def check_work(browser, read_asset=None):
         Native.phoneRun=name=>{seen.push(name);return JSON.stringify(name==='task'?{ok:true}:{ok:false,error:'目标不唯一'})};
         Chat.completeMessages=async()=>tools(tool('tap',{text:'确定'}),tool('open'));
         await start('点击确定');
-        return seen.join()==='task,tap,tap';
+        // An ambiguous target must stop both the tap retry and the queued open.
+        return seen.join()==='task,tap';
     }""")
     page.click('[data-tab=game]')
     page.click('[data-launch=pack]')
@@ -658,12 +665,13 @@ def check_deepseek_balance(browser):
             };
         }""")
         page.click('[data-tab=mine]')
-        page.click('[data-acct=demo]')
+        page.click('#mineUsage')
+        page.click('.ld-quota-box [data-acct=demo]')
         page.click('[data-q=demo]')
         page.wait_for_selector('.sp-sheet .big.good')
         detail = page.inner_text('.sp-sheet')
         assert all(value in detail for value in ('¥23.65', '¥3.65', '¥20.00'))
-        assert '¥23.65' in page.inner_text('[data-acct=demo]')
+        assert '¥23.65' in page.inner_text('.ld-quota-box [data-acct=demo]')
         page.close()
     print('DeepSeek balance retry and CNY breakdown OK')
 
@@ -1375,12 +1383,12 @@ def check_remote(browser):
     print('First-run guide, denied permissions, chat link, QR decoding and Remote panel OK')
 
 
-def new_scene(browser,trial=False):
+def new_scene(browser,trial=False,bootstrap=""):
     page=browser.new_page(viewport={'width':360,'height':760},reduced_motion='reduce',is_mobile=True,has_touch=True)
     page.set_default_timeout(7000)
     page.set_default_navigation_timeout(30000)
     page.route('**/*',local_only)
-    page.add_init_script(SHIM+(';Native.trialBuild=()=>true;' if trial else ''))
+    page.add_init_script(SHIM+(';Native.trialBuild=()=>true;' if trial else '')+bootstrap)
     page.goto('https://app.test/web/index.html',wait_until='networkidle')
     return page
 
@@ -1728,7 +1736,20 @@ def check_model_guide(browser):
 
 def check_update_channels(browser):
     for trial in (False, True):
-        pg = new_scene(browser, trial)
+        # The real native bridge exists before the first script. Mock it before the
+        # startup check can consume the pending job, including on a slow reload.
+        pg = new_scene(browser, trial, bootstrap="""
+          if (localStorage.getItem('pending-update.json')) {
+            const pending=JSON.parse(localStorage.getItem('pending-update.json'));
+            window.resumeChecks=[];
+            Native.info=()=>JSON.stringify({version:'1.1.8',versionCode:10111,updateSigner:'9'.repeat(64),
+              packageName:Native.trialBuild()?'app.modelhub.trial':'app.modelhub'});
+            Native.updateWifi=()=>true;
+            Native.updateRequest=raw=>{resumeChecks.push(JSON.parse(raw));return true;};
+            Native.updateState=()=>JSON.stringify({sha:pending.sha256,delta:true,install:'exit',
+              state:Native.trialBuild()?'ready':'missing'});
+          }
+        """)
         # Load progress into the game itself so flushForUpdate saves the same session.
         progress = {'level': 19, 'drawn': 42, 'brawlStats': {'rounds': 7}}
         pg.add_init_script("""
@@ -1779,8 +1800,7 @@ def check_update_channels(browser):
           Native.updateDiscard=sha=>{if(sha!==job.sha)return false;job.state='discarded';return true;};
         }""")
         pg.click('[data-tab=mine]')
-        pg.click('#miscOpen')
-        pg.click('#mUp')
+        pg.click('#mineUpd')
         if trial:
             assert '请联系开发者获取内测更新包' in pg.locator('.sp-page').inner_text()
             assert not pg.locator('#dl,#ck,#mir,#cpUrl,#udGo,#autoWifi').count()
@@ -1933,12 +1953,8 @@ def check_update_channels(browser):
         pg.evaluate("""() => {
           Object.assign(Core.info, {version:'1.1.8',versionCode:10111,updateSigner:'9'.repeat(64),
             packageName:Update.privateOnly?'app.modelhub.trial':'app.modelhub'});
-          window.resumeChecks=[];
           const prev=Core.store.get('pending-update.json',null);
           if(!prev)throw Error('lost update state');
-          Native.updateWifi=()=>true;
-          Native.updateRequest=raw=>{ resumeChecks.push(JSON.parse(raw));return true; };
-          Native.updateState=()=>JSON.stringify({sha:prev.sha256,delta:true,install:'exit',state:Update.privateOnly?'ready':'missing'});
           Core.net=async()=>({status:200,body:JSON.stringify({packageName:'app.modelhub',signerSha256:Core.info.updateSigner,version:prev.tag,
             versionCode:prev.versionCode,sha256:prev.sha256,size:prev.apk.size,patches:prev.patches})});
           return Update.autoCheck(true);
@@ -1947,8 +1963,7 @@ def check_update_channels(browser):
         if trial:
             assert pg.evaluate('Update.ready && Update.installPhase==="exit" && !Update.needsPrompt()')
             pg.click('[data-tab=mine]')
-            pg.click('#miscOpen')
-            pg.click('#mUp')
+            pg.click('#mineUpd')
             pg.wait_for_function('Update.ready')
             pg.evaluate('''Native.updateState=()=>JSON.stringify({sha:Update.latest.sha256,state:"ready",delta:true,install:"confirm"});
                 Update.resume();Update.resume()''')
@@ -1977,7 +1992,7 @@ def check_companion(browser):
             Native.hasPermission=()=>true;
             Native.desktopPetActive=()=>desk;
             Native.desktopPet=(act,art)=>{desk=act!=='stop';window.petArt=art;return true;};
-            Native.workState=()=>JSON.stringify({bundled:true,voice:true,offlineVoice:true});
+            Native.workState=()=>JSON.stringify({bundled:true,voice:true});
             Native.workOp=(id,name,raw)=>{
               if(name==='voice')voices.push(JSON.parse(raw));
               setTimeout(()=>__workResult(id,{value:true}),10);
@@ -2147,9 +2162,15 @@ def check_mobile_layout(browser):
                 assert pg.evaluate("""getComputedStyle(document.querySelector('.ld-news')).backgroundColor!=='rgba(0, 0, 0, 0)'""")
                 assert '**' not in pg.locator('.news-sum').first.inner_text()
             if selector == '[data-tab=mine]':
-                assert pg.is_visible('.mine-identity') and pg.is_visible('#add')
-        assert pg.is_visible('.wk-ranges') and pg.is_visible('#tabs [data-tab=chat].on')
-        pg.evaluate('Chat.handleBack()')
+                assert pg.is_visible('.mine-identity') and pg.is_visible('#mineUsage')
+                assert not pg.locator('#add,#mineAlert,[data-acct]').count()
+        assert pg.is_visible('.ld-router-screen') and pg.is_visible('[data-useg]')
+        pg.click('[data-useg=quota]')
+        assert pg.is_visible('.ld-quota-box [data-add-quota]') and pg.is_visible('.ld-quota-box #mineAlert')
+        assert not pg.is_visible('.ch')
+        pg.evaluate('AppRouter.closeAll()')
+        pg.click('[data-tab=chat]')
+        pg.wait_for_selector('.ch', state='visible')
         pg.click('.ch-top [data-chact=workspace]')
         assert pg.is_visible('.wk-handset [data-phone-approval]')
         pg.click('.wk-handset [data-chact=phone]')
@@ -2230,10 +2251,13 @@ def check_motion(browser):
     # 在同一帧连续切换，方向以当前高亮的标签为准，只有一次入场。
     assert pg.evaluate("""()=>{
         const find=s=>document.querySelector(s);
-        for(const [tab,sign] of [['mine',1],['chat',-1],['game',1],['chat',-1],['rank',-1],['news',1]]) {
+        for(const [tab,sign] of [['mine',1],['chat',-1],['game',1],['chat',0],['rank',-1],['news',1]]) {
             find('[data-tab='+tab+']').click();
-            const view=find(tab==='chat'?'.ch':'#page'), [a,...others]=view.getAnimations();
-            if (!a || others.length || find('#tabs [aria-current=page]').dataset.tab!==tab ||
+            const view=find(tab==='chat'?'.ch':'#page'), anims=view.getAnimations();
+            if (find('#tabs [aria-current=page]').dataset.tab!==tab) return false;
+            if (sign===0) { if (anims.length || find('#page').getAnimations().length) return false; continue; }
+            const [a,...others]=anims;
+            if (!a || others.length ||
                 !a.effect.getKeyframes()[0].transform.includes((sign*18)+'px') ||
                 getComputedStyle(view).opacity!=='1') return false;
         }
@@ -2414,8 +2438,8 @@ def check_app_plugins(browser):
     pg.route('**/*',local_only)
     pg.add_init_script(SHIM+";Native.info=()=>JSON.stringify({version:'1.1.8'});")
     pg.goto('https://app.test/web/index.html',wait_until='networkidle')
-    pg.click('[data-tab=mine]')
-    pg.click('#wsOpen')
+    pg.click('[data-tab=chat]')
+    pg.click('.ch-launch [data-worktab=plugins]')
     pg.click('[data-scope=app]')
     assert pg.locator('.ws-entry').count()==5
     for mod_id in catalog:
@@ -2424,6 +2448,7 @@ def check_app_plugins(browser):
         Mods.enabledId==='rose-ink' && Mods.effectId==='hall-podium' &&
         Mods.petId==='desktop-pet' && Mods.backgroundId==='palace'""")
     pg.click('[data-switch=ocean-blue]')
+    pg.click('.ch-page-back')
     pg.click('[data-tab=rank]')
     pg.wait_for_selector('#petSprite')
     pg.click('#petSprite')
@@ -2538,8 +2563,8 @@ def check_shop(browser):
      }
      window.confirm=()=>true
     }""")
-    pg.click('[data-tab=mine]')
-    pg.click('#wsOpen')
+    pg.click('[data-tab=chat]')
+    pg.click('.ch-launch [data-worktab=plugins]')
     pg.wait_for_selector('[data-scope=app]')
     pg.click('[data-scope=app]')
     pg.evaluate("Workshop.cached=()=>[{id:'unknown',category:'custom',name:'test',version:'1.0.0'}]")
@@ -2582,8 +2607,9 @@ def check_shop(browser):
     pg.wait_for_selector('[data-wfilter=all][aria-pressed=true]')
     pg.click('[data-plugin-op=start]')
     pg.wait_for_selector('[data-plugin-op=stop]')
-    pg.click('[data-tab=chat]')
-    pg.click('[data-worktab=plugins]')
+    pg.click('.ch-page-back')
+    pg.click('.ch-top [data-chact=workspace]')
+    pg.click('[data-work=workshop]')
     pg.wait_for_selector('.wk-shop .ws-query')
     assert not pg.input_value('.ch-input textarea')
     pg.evaluate('window.__onBack()')
@@ -2595,6 +2621,7 @@ def check_shop(browser):
     assert 'demo:clean' in pg.input_value('.ch-input textarea')
     pg.fill('.ch-input textarea','/电脑 计算一个结果')
     pg.click('.ch-action')
+    pg.locator('.ld-ok').click()
     pg.wait_for_selector('.wk-computer pre')
     assert pg.locator('.wk-computer pre').inner_text()=='任务回复'
     assert pg.evaluate("ops.filter(o=>o[0]==='pc_send').length===1")
@@ -2609,16 +2636,29 @@ def check_preferences(browser):
         pg.on('pageerror',lambda e:errors.append(str(e)))
         def prefs():
             pg.click('[data-tab=mine]')
-            pg.click('#miscOpen')
-            pg.click('#mSt')
-            pg.wait_for_selector('#pf_cur')
+            pg.wait_for_selector('#minePrice')
+        themes={'auto':'跟随系统','dark':'深色','light':'浅色'}
         def choose(key,value):
-            pg.click('#pf_'+key)
+            if key=='th':
+                pg.click('#mineTheme')
+                pg.locator('.ld-sheet').get_by_text(themes[value],exact=True).click()
+                pg.wait_for_selector('.lopt-label',state='hidden')
+                return
+            if key in ('cur', 'bl'):
+                pg.click('#minePrice')
+                pg.click('#pf_'+key+' [data-pv="'+value+'"]')
+                pg.click('#sheet #cl')
+                pg.wait_for_selector('#sheet',state='hidden')
+                return
+            assert key=='dr'
+            pg.click('#mAa')
+            pg.click('#pf_dr')
             pg.click('#dlg [data-pv="'+value+'"]')
             pg.wait_for_selector('#dlg',state='hidden')
+            pg.click('[data-mine-back]')
         def check_state(cur,theme,night=False):
-            assert pg.inner_text('#pf_cur')==('美元 $' if cur=='USD' else '人民币 ¥')
-            assert pg.inner_text('#pf_th')=={'auto':'跟随系统','dark':'深色','light':'浅色'}[theme]
+            assert ('美元 $' if cur=='USD' else '人民币 ¥') in pg.inner_text('#minePriceVal')
+            assert pg.inner_text('#mineThemeVal')==themes[theme]
             expected=('dark' if night else 'light') if theme=='auto' else theme
             assert pg.evaluate("""()=>{const s=JSON.parse(Native.readFile('settings.json'));
                 return [Core.settings.currency,s.currency,Core.settings.theme,s.theme,document.documentElement.dataset.theme]}""")==[cur,cur,theme,theme,expected]
@@ -2644,7 +2684,7 @@ def check_preferences(browser):
             check_state(cur,theme,True)
             pg.evaluate('window.__onSystemTheme(false)')
             pg.evaluate('window.__onBack()')
-            pg.click('#mSt')
+            prefs()
             check_state(cur,theme)
             pg.reload(wait_until='networkidle')
             prefs()
@@ -2652,9 +2692,15 @@ def check_preferences(browser):
             prices(cur)
         prefs()
         choose('bl','5')
-        choose('dd','0')
+        assert '5 : 1' in pg.inner_text('#minePriceVal')
+        pg.click('[data-tab=rank]')
+        pg.click('[data-rm=llm]')
+        pg.click('#fBtn')
+        pg.click('#dlg [data-tier=all]')
+        pg.click('#fCl')
+        prefs()
         choose('dr','mirror')
-        assert pg.evaluate("Core.settings.blend===5 && !Core.settings.aaDedupe && Core.settings.dataRoute==='mirror'")
+        assert pg.evaluate("Core.settings.blend===5 && Core.settings.rankFilters.llm.tier==='all' && Core.settings.dataRoute==='mirror'")
         pg.evaluate("()=>{Native.writeFile=()=>false}")
         choose('cur','CNY')
         choose('th','dark')
@@ -2840,7 +2886,7 @@ def check_web_games(browser):
     pg.tap('[data-shelf=web]')
     assert not pg.is_visible('.lib-track') and not pg.is_visible('.lib-actions')
     assert pg.inner_text('.lib-hall header em') == '10 款'
-    assert pg.evaluate('GameLibrary.ids.join() === GameTrophies.games.map(g => g.id).join()')
+    assert not set(ids).intersection(pg.evaluate('GameLibrary.ids'))
     assert pg.locator('[data-web-game] b').all_text_contents() == [g['name'] for g in entries]
     assert pg.locator('[data-web-game] img').evaluate_all('images=>images.map(i=>i.src)') == posters
     failed = pg.locator('[data-web-game=tissue-rush]')
@@ -2883,6 +2929,46 @@ def check_web_games(browser):
     print('Official web game posters, offline fallback, retry, dispatch, layout and return OK')
 
 
+def check_neon_tide(browser):
+    pg = new_scene(browser)
+    errors = []
+    pg.on('pageerror', lambda exc: errors.append(str(exc)))
+    pg.tap('[data-tab=game]')
+    pg.tap('[data-move="-1"]')
+    card = pg.locator('[data-launch=neon-tide][aria-current=true]')
+    card.wait_for()
+    assert pg.inner_text('.lib-hall header em').replace(' ', '') == '05/05'
+    assert pg.is_hidden('.lib-friend') and pg.inner_text('[data-start]') == '进入潮汐航线'
+    assert card.locator('b').all_text_contents() == ['潮汐航线']
+    assert card.locator('img').evaluate("img=>img.naturalWidth>0 && img.naturalWidth*5===img.naturalHeight*4")
+    pg.evaluate("""() => {
+        window.starts=0;
+        Native.openNeonTide=()=>{starts++;return true};
+    }""")
+    card.tap()
+    pg.tap('[data-start]')
+    assert pg.evaluate('starts') == 2 and card.is_visible()
+    pg.evaluate('Native.openNeonTide=()=>false')
+    pg.tap('[data-start]')
+    assert '无法启动潮汐航线' in pg.inner_text('#toast') and card.is_visible()
+    # An older app shell must never navigate the main WebView into game code.
+    pg.evaluate("""() => {
+        delete Native.openNeonTide;
+        Native.info=()=>JSON.stringify({packageName:'app.modelhub'});
+    }""")
+    card.tap()
+    assert '版本' in pg.inner_text('#toast') and card.is_visible()
+    # A browser preview can follow the packaged relative URL without the Android bridge.
+    pg.evaluate("Native.info=()=>'{}'")
+    url = 'https://app.test/web/assets/neon-tide/index.html'
+    pg.route(url, lambda route: route.fulfill(content_type='text/html', body='<title>Neon Tide</title>'))
+    pg.tap('[data-start]')
+    pg.wait_for_url(url)
+    assert pg.title() == 'Neon Tide' and not errors, errors
+    pg.close()
+    print('Neon Tide offline cover, native handoff, old-shell guard and browser fallback OK')
+
+
 def check_library(browser):
     pg=new_scene(browser)
     pg.set_viewport_size({'width':320,'height':650})
@@ -2890,8 +2976,9 @@ def check_library(browser):
     assert pg.inner_text('[data-tab=game]')=='游戏'
     pg.wait_for_function("Array.from(document.querySelectorAll('.lib-cover img')).every(img=>img.naturalWidth)")
     assert pg.locator('.lib-cover').count()==5
+    assert pg.evaluate("GameLibrary.ids.join(',')==='pack,tycoon,brawl,duel,neon-tide' && !window.Fish && !window.GamePacks.fish")
     assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth && getComputedStyle(document.querySelector('.lib-cover')).animationName==='none'")
-    for name in ['商业街','电子斗蛐蛐','对决','寻找伪鱼','抽卡']:
+    for name in ['商业街','电子斗蛐蛐','对决','潮汐航线','抽卡']:
         pg.click('[data-move="1"]')
         pg.wait_for_timeout(100)
         assert pg.inner_text('[data-start]')=='进入'+name
@@ -2899,7 +2986,7 @@ def check_library(browser):
         pg.click('[data-launch='+k+']')
         if k=='ach':
             pg.wait_for_selector('.rc-dialog .rc-entry')
-            assert pg.locator('[data-app-game]').count()==pg.evaluate('GameLibrary.ids.length')
+            assert pg.locator('[data-app-game]').count()==pg.evaluate('GameTrophies.games.length')
         elif k=='book':
             pg.wait_for_selector('.gp-album-nav [data-book-back][aria-label="返回游戏"]')
             assert not pg.locator('.gp-sections').count()
@@ -2993,7 +3080,7 @@ def check_friend_entry(browser):
         assert pg.inner_text(entry) == '好友排位'
         pg.tap(entry)
         panel = pg.locator('.friend-room')
-        assert title in panel.inner_text() and '版本更新' in panel.inner_text()
+        assert title in panel.inner_text() and '我的 → 检查更新' in panel.inner_text()
         assert not panel.locator('input').count()
         assert pg.evaluate('window.__onBack()') and pg.is_visible(entry)
         pg.evaluate("() => {Object.assign(Native,{accountConfigured:()=>true,roomSession:()=>''})}")
@@ -3094,6 +3181,7 @@ if __name__ == '__main__':
             check_tool_states(chromium)
             check_library_swipes(chromium)
             check_library(chromium)
+            check_neon_tide(chromium)
             check_web_games(chromium)
             check_friend_entry(chromium)
             check_pack_touch(chromium)

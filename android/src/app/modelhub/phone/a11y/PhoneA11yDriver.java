@@ -81,6 +81,49 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         return !closed && a.live != null && a.live.allowed();
     }
 
+    private static final String VIVO_CALCULATOR = "com.android.bbkcalculator";
+    private volatile PhoneContracts.Action.Live numericGrant;
+
+    @Override public synchronized boolean enableNumericDisplay(String pkg, PhoneContracts.Action.Live valid) {
+        if (Build.VERSION.SDK_INT < 30 || !VIVO_CALCULATOR.equals(pkg) || closed || !valid.allowed()) return false;
+        try {
+            android.content.pm.ApplicationInfo app = service.getPackageManager().getApplicationInfo(pkg, 0);
+            if ((app.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) return false;
+        } catch (Exception unavailable) { return false; }
+        numericGrant = valid;
+        return true;
+    }
+
+    private static void findDisplay(PhoneContracts.UiNode n, PhoneContracts.Box[] boxes) {
+        if (n == null || n.password) return;
+        if ((VIVO_CALCULATOR+":id/formula").equals(n.viewId)) boxes[0]=n.bounds;
+        if ((VIVO_CALCULATOR+":id/result").equals(n.viewId)) boxes[1]=n.bounds;
+        for (PhoneContracts.UiNode child : n.children) findDisplay(child, boxes);
+    }
+
+    private void readDisplay(TreeCapture.Result cap, PhoneContracts.ScreenSnapshot s) {
+        PhoneContracts.Action.Live grant = numericGrant;
+        if (grant == null) return;
+        if (!VIVO_CALCULATOR.equals(s.packageName) || !grant.allowed() || closed || screenOff()) {
+            numericGrant = null;
+            return;
+        }
+        VisionWindow window=VisionWindow.from(cap.capture, cap.covered, cap.targetComplete);
+        if (window == null) return;
+        PhoneContracts.Box[] boxes = new PhoneContracts.Box[2];
+        findDisplay(cap.capture.windows.get(0).root,boxes);
+        for (PhoneContracts.Box b : boxes) {
+            if (b==null || b.isEmpty() || b.intersect(window.window).area()!=b.area()
+                    || b.intersect(window.screen).area()!=b.area() || b.height()>window.screen.height()/4) return;
+            for (PhoneContracts.Box cover : cap.covered) if (!cover.intersect(b).isEmpty()) return;
+        }
+        if (boxes[0].bottom > boxes[1].top) return;
+        String reading = ScreenShooter.digits(service,window,boxes[0],boxes[1]);
+        if (reading == null || !stillVisible(window) || grant!=numericGrant || !grant.allowed()) return;
+        s.numericDisplay=reading;
+        s.text="本机视觉读数 "+reading+"（空括号表示空白）"+(char)10+s.text;
+    }
+
     private volatile State last;
     private volatile boolean closed;
 
@@ -94,6 +137,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
     /** 服务断开时调用：停掉手势线程（D-20），不再对外宣称可用。 */
     public void close() {
         closed = true;
+        numericGrant = null;
         last = null;
         actuator.close();
     }
@@ -351,23 +395,26 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         s.elements = f.elements;
         s.takenAt = SystemClock.elapsedRealtime();
 
+        if (!image && numericGrant!=null) readDisplay(cap, s);
         int imageWidth = 0;
         int imageHeight = 0;
-        if (image && !hidden && !unreadable && !c.ownAppInFront && !ownPackage.equals(pkg)) {
-            List<PhoneContracts.Box> secrets = UiTree.secretFieldBounds(c.windows);
+        VisionWindow visual = image && !screenOff() && !ownPackage.equals(pkg)
+                ? VisionWindow.from(c, cap.covered, cap.targetComplete) : null;
+        if (visual != null && previous != null && previous.topWindowId == visual.id
+                && pkg.equals(previous.snapshot.packageName) && previous.keys.equals(f.keys)
+                && sameTargets(previous.snapshot.elements, s.elements)
+                && previous.screen.width() == screen.width() && previous.screen.height() == screen.height()) {
             List<ScreenShooter.Mark> marks = new ArrayList<ScreenShooter.Mark>();
             for (int i = 0; i < f.elements.size(); i++) {
                 PhoneContracts.Element e = f.elements.get(i);
                 if (e == null || e.bounds == null || e.bounds.isEmpty()) continue;
                 marks.add(new ScreenShooter.Mark(e.bounds, e.id, e.kind));
             }
-            // R3-P2-17：按最上层窗口截（API 34+）；按窗口截失败时 ScreenShooter 自己回落整屏。
-            int topWindowId = c.windows.isEmpty() ? -1 : c.windows.get(0).id;
-            ScreenShooter.Shot shot = ScreenShooter.take(service, gate, topWindowId, secrets, marks, SHOT_MS);
+            ScreenShooter.Shot shot = ScreenShooter.take(service, visual, marks, SHOT_MS);
             if (shot.secure) {
                 s.secure = true;
                 s.text = s.text + "\n提示：这个窗口禁止截屏，只有文字，没有截图；不能使用 tap_xy。";
-            } else if (shot.data != null && shot.data.length > 0) {
+            } else if (shot.data != null && shot.data.length > 0 && stillVisible(visual)) {
                 s.image = shot.data;
                 s.imageMime = shot.mime;
                 int[] size = imageSize(shot.data);
@@ -414,9 +461,31 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         }
 
         State state = new State(s, screen, picks, cap.targetComplete, f.keys, imageWidth, imageHeight,
-                c.windows.isEmpty() ? -1 : c.windows.get(0).id);
+                c.windows.isEmpty() ? -1 : c.windows.get(0).id, s.image == null ? null : visual);
         last = state;
         return s;
+    }
+
+    private static boolean sameTargets(List<PhoneContracts.Element> previous, List<PhoneContracts.Element> current) {
+        if (previous.size() != current.size()) return false;
+        for (int i = 0; i < current.size(); ++i) {
+            PhoneContracts.Element a = previous.get(i), b = current.get(i);
+            if (a == null || b == null || a.windowId != b.windowId || a.enabled != b.enabled ||
+                    a.checked != b.checked || a.selected != b.selected ||
+                    !java.util.Objects.equals(a.viewId, b.viewId) || !java.util.Objects.equals(a.label, b.label) ||
+                    !String.valueOf(a.bounds).equals(String.valueOf(b.bounds))) return false;
+        }
+        return true;
+    }
+
+    private boolean stillVisible(VisionWindow visual) {
+        TreeCapture.Result current = capture();
+        try {
+            return !screenOff() && visual.sameCapture(
+                    VisionWindow.from(current.capture, current.covered, current.targetComplete));
+        } finally {
+            current.recycle();
+        }
     }
 
     private PhoneContracts.TargetInfo info(String screenId, Pick pick) {
@@ -698,7 +767,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         if (st.snapshot.hidden) {
             return refuse("这一屏读不到内容（可能受敏感视图策略限制），不盲点。请 handoff。");
         }
-        if (st.imageWidth <= 0 || st.imageHeight <= 0) {
+        if (st.imageWidth <= 0 || st.imageHeight <= 0 || st.visual == null) {
             return refuse("屏幕 " + a.screenId + " 没有已通过本次过滤的截图。坐标操作要先用 screen 加 image 拿一张实际保留的截图。");
         }
         String gesture = a.gesture == null ? "tap" : a.gesture;
@@ -728,15 +797,18 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             if (ProtectedPages.isProtected(c.packageName, ProtectedPages.titleTexts(topRoot(c), c.screen.height()))) {
                 return refuse("此页限制坐标操作。可继续读屏，列表可尝试 scroll。需点击或输入时用 handoff 交给用户。");
             }
+            VisionWindow current = VisionWindow.from(c, now.covered, now.targetComplete);
+            if (screenOff() || !st.visual.samePage(current)
+                    || SystemClock.elapsedRealtime() - st.snapshot.takenAt > 30000L) return stale(SCREEN_CHANGED);
             double fx = (double) c.screen.width() / (double) st.imageWidth;
             double fy = (double) c.screen.height() / (double) st.imageHeight;
             int sx = (int) Math.round(a.x * fx);
             int sy = (int) Math.round(a.y * fy);
             int sx2 = swipe ? (int) Math.round(a.x2 * fx) : sx;
             int sy2 = swipe ? (int) Math.round(a.y2 * fy) : sy;
-            List<PhoneContracts.Box> secrets = UiTree.secretFieldBounds(c.windows);
-            if (UiTree.crossesSecretField(secrets, sx, sy, sx2, sy2)) {
-                return refuse("截图手势经过已遮罩的密码 / 验证码区域，不代操作。请交给用户。");
+            if (UiTree.crossesSecretField(st.visual.masks, sx, sy, sx2, sy2)
+                    || UiTree.crossesSecretField(current.masks, sx, sy, sx2, sy2)) {
+                return refuse("截图手势经过遮罩、系统或敏感区域，请交给用户。");
             }
             if(!live(a))return refuse(HALTED);
             boolean ok = swipe
@@ -1135,12 +1207,14 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
     private PhoneContracts.ActionResult observe(PhoneContracts.Action a,long previous,int action,
                                                   boolean scroll,boolean accepted,String submitted) {
         PhoneContracts.ActionResult r=after(submitted,accepted);
-        if(accepted && previous!=0 && previous==ActionFeedback.surface(r.screen) && live(a)){
+        boolean missingDigits = numericGrant != null && (r.screen == null || r.screen.numericDisplay == null);
+        if(accepted && (missingDigits || (previous!=0 && previous==ActionFeedback.surface(r.screen))) && live(a)){
             // Give a slow transition one more read. Never re-dispatch the write.
-            try{Thread.sleep(185);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
-            if(live(a))r.screen=snapshot(false,false);
+            try{Thread.sleep(missingDigits ? 380 : 185);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+            if(live(a))r.screen=postActionScreen();
         }
         boolean readable=ActionFeedback.readable(r.screen);
+        if (numericGrant!=null && (r.screen==null || r.screen.numericDisplay==null)) readable=false;
         boolean unchanged=readable && previous!=0 && previous==ActionFeedback.surface(r.screen);
         if(!accepted||!readable||unchanged){
             feedback.hold(a.owner,previous,action);
@@ -1152,13 +1226,25 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         return r;
     }
 
+    // The compact floating control may dock exactly over a readout after a tap.
+    // Use the same brief overlay suppression as an explicit screen observation.
+    private PhoneContracts.ScreenSnapshot postActionScreen() {
+        if (numericGrant==null || gate==null) return snapshot(false,false);
+        try {
+            gate.hideForCapture(true);
+            return snapshot(false,false);
+        } finally {
+            gate.hideForCapture(false);
+        }
+    }
+
     private PhoneContracts.ActionResult after(String message, boolean ok) {
         awaitUiQuiet();
         PhoneContracts.ActionResult r = refuse(message);
         r.ok = ok;
         PhoneContracts.ScreenSnapshot fresh;
         try {
-            fresh = snapshot(false, false);
+            fresh = postActionScreen();
         } catch (Throwable t) {
             fresh = null;
         }
@@ -1180,9 +1266,10 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
         final int imageWidth;
         final int imageHeight;
         final int topWindowId;
+        final VisionWindow visual;
 
         State(PhoneContracts.ScreenSnapshot snapshot, PhoneContracts.Box screen, Map<Integer, Pick> picks,
-              boolean captureComplete, Set<String> keys, int imageWidth, int imageHeight, int topWindowId) {
+              boolean captureComplete, Set<String> keys, int imageWidth, int imageHeight, int topWindowId, VisionWindow visual) {
             this.snapshot = snapshot;
             this.screen = screen;
             this.picks = picks;
@@ -1191,6 +1278,7 @@ public final class PhoneA11yDriver implements PhoneContracts.PhoneDriver {
             this.imageWidth = imageWidth;
             this.imageHeight = imageHeight;
             this.topWindowId = topWindowId;
+            this.visual = visual;
         }
     }
 

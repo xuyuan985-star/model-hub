@@ -63,6 +63,16 @@ $deviceBuild = $InstalledCode -gt $VCODE
 if ($deviceBuild) { $VCODE = $InstalledCode }
 Write-Host "[APK] Building modelhub.apk v$VER (versionCode=$VCODE)..."
 
+$publicRelease = $env:RELEASE -eq "1"
+if ($publicRelease) {
+  if ($TrialInput -or $deviceBuild) { throw "Public releases cannot be trial or device-only builds" }
+  if (-not $env:LINGDA_ACCOUNT_ORIGIN -or -not $env:DSH_GO_APK -or -not $env:LINGDA_REMOTE) {
+    throw "Public release requires LINGDA_ACCOUNT_ORIGIN, DSH_GO_APK and LINGDA_REMOTE"
+  }
+  if (-not (Test-Path -LiteralPath "$ROOT\tools\debug.keystore" -PathType Leaf)) {
+    throw "Missing existing signing key. Cannot sign an upgrade with a new key."
+  }
+}
 $B = if ($env:BUILD_DIR) { $env:BUILD_DIR } else { "$ROOT\build" }
 # DIST_DIR：产物落盘目录。默认仓库 dist/；验证阶段可指到 E:/apk/.tmp/build/ 之类的隔离目录，不覆盖 dist/。
 $DIST = if ($env:DIST_DIR) { $env:DIST_DIR } else { "$ROOT\dist" }
@@ -110,9 +120,8 @@ if ($env:LINGDA_ACCOUNT_ORIGIN) {
   & $PY "$ROOT\tools\stage-account.py" "$B\assets"
   if ($LASTEXITCODE) { throw 'Account origin rejected' }
 }
-foreach ($item in @("index.html", "css", "js", "seed", "assets", "vendor")) {
-  Copy-Item -Path "$ROOT\web\$item" -Destination "$B\assets\web\$item" -Recurse -Force
-}
+& $PY "$ROOT\tools\app-assets.py" --stage "$B\assets\web"
+if ($LASTEXITCODE) { throw "Web staging failed" }
 
 # ---------- 随包预置端侧模型（t52，与 tools/build-apk.sh 同口径）----------
 # Java 侧只认 assets/models/<BUNDLED_ID>.gguf（见 LlmModels.assetName()）。
@@ -248,8 +257,19 @@ if ($env:DSH_GO_APK) {
   & $PY "$ROOT\tools\assemble-dsh.py" --tools $btDir --build $cache --upstream $env:DSH_GO_APK --base $fixedApk --out $combined
   if ($LASTEXITCODE -ne 0) { throw "Integrated build failed" }
   $fixedApk = $combined
+  # 融合包在安装时提取原生库。压缩原生库，保留直接映射资源的存储方式。
+  if ($env:LINGDA_SKIP_SLIM -ne '1') {
+    $slimApk = Join-Path $B 'integrated-slim.apk'
+    if (Test-Path -LiteralPath $slimApk) { Remove-Item -LiteralPath $slimApk -Force }
+    & $PY "$ROOT\tools\slim-apk.py" $fixedApk $slimApk --aapt $AAPT
+    if ($LASTEXITCODE -ne 0) { throw "Fusion APK compression failed" }
+    $fixedApk = $slimApk
+  }
 }
 
+$assetCheck = if ($publicRelease) { "--check-public" } else { "--check" }
+& $PY "$ROOT\tools\app-assets.py" $assetCheck $fixedApk
+if ($LASTEXITCODE) { throw "Android asset policy check failed" }
 # -P 16：未压缩的 .so 落到 16KB 页边界（-P 与 -p 不能同时用）
 & $ZIPALIGN -f -P 16 4 $fixedApk "$B\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }

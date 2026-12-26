@@ -516,63 +516,6 @@
         tone('triangle',172,125,t+.11,.15,.09,.055,.004);
         hiss(t+.11,.083,.045,{f0:990,f1:490});
         break;
-      // A wooden door, with separate contact, hollow panel and room resonance.
-      case 'doorKnock':
-        [0,.236,.73].forEach(function(delta,k){
-          var at=t+delta, gain=[1,.76,1.06][k];
-          hiss(at,.041,.11*gain,{f0:1650+k*120,f1:650,attack:.002,q:.75,wet:.16});
-          thump(at,211-k*8,82,.19,.2*gain);
-          tone('triangle',376-k*11,306,at+.003,.104,.086*gain,.35,.003);
-          tone('sine',135,118,at+.028,.257,.069*gain,.5);
-        });
-        break;
-      case 'hallStep':
-        thump(t,lv?117:129,59,.16,.125);
-        hiss(t,.085,.066,{f0:680,f1:370,q:.6,attack:.004,pan:lv?.29:-.29});
-        hiss(t+.073,.103,.033,{f0:1520,f1:890,q:.75,pan:lv?.23:-.23});
-        break;
-      case 'doorHinge':
-        thump(t,370,161,.078,.108);
-        hiss(t,.064,.055,{f0:2600,f1:700,q:1.2,attack:.003});
-        tone('triangle',291,441,t+.048,.238,.041,.3,.042);
-        tone('sine',596,803,t+.09,.216,.022,.21,.058);
-        break;
-      case 'doorLatch':
-        thump(t,186,68,.24,.18);
-        hiss(t,.084,.074,{f0:1120,f1:465});
-        tone('triangle',640,448,t+.067,.063,.058,.22,.002);
-        break;
-      case 'fishLook':
-        tone('sine',95,75,t,1.45,.074,.21,.15);
-        tone('sine',101,78,t,1.28,.057,.26,.19);
-        hiss(t,.41,.035,{f0:1600,f1:300,attack:.09,wet:.25});
-        break;
-      case 'broadcast':
-        hiss(t,.225,.08,{type:'highpass',f0:1250,f1:3700,attack:.005});
-        tone('sine',882,882,t+.132,.115,.051,.1,.003);
-        hiss(t+.212,.105,.036,{f0:2970,f1:880});
-        break;
-      case 'fishCheck':
-        hiss(t,.135,.063,{f0:670,f1:3150,attack:.024});
-        tone('sine',650,415,t+.088,.142,.05,.27);
-        break;
-      case 'croak':
-        [0,.31,.73].forEach(function(dt,i){
-          tone('triangle',i===2?285:326,222,t+dt,.19,.065,.18);
-          tone('triangle',156,124,t+dt+.045,.22,.085,.22);
-        });
-        break;
-      case 'echo':
-      case 'listen':
-        tone('triangle',354,320,t,.26,.076,.21);
-        tone('triangle',kind==='echo'?354:660,kind==='echo'?316:560,t+.32,.17,.067,.32);
-        break;
-      case 'fishEnd':
-        thump(t,111,47,.55,.19);
-        tone('sine',188,135,t+.07,1.42,.085,.38,.16);
-        tone('triangle',197,127,t+.09,1.1,.065,.45,.25);
-        hiss(t+.26,.79,.045,{f0:990,f1:310,attack:.13});
-        break;
       // Dice hit the board in an uneven cascade, with faster, quieter rebounds.
       case 'dice':
         [0,.043,.091,.145,.225,.313].slice(0,lv===1?3:6).forEach(function(dt,i){

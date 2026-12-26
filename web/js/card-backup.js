@@ -13,6 +13,7 @@
   var screen = 'cards', registration = null, nickname = '', profileRev = null, compare = null, decision = '';
   var behind = null;
   var pending = Object.create(null), seq = 0, epoch = 0, failed = false;
+  var offBack = null;
   var errors = {
     invalid_login:'测试账号或口令不正确，请重新输入。', invalid_login_format:'请使用 test- 开头的测试账号与分配的口令。',
     offline:'未连接存档服务。检查私有连接后重试，本机仍可照常抽卡。',
@@ -435,6 +436,7 @@
     if (!panel) return false;
     if (registration && registration.active()) return registration.back();
     registration=null;
+    if (offBack) { offBack(); offBack = null; }
     if (behind) {
       if (!behind.inert) behind.root.removeAttribute('inert');
       if (behind.hidden===null) behind.root.removeAttribute('aria-hidden');
@@ -487,6 +489,14 @@
       run('login',credentials);
     };
     document.body.appendChild(panel); document.addEventListener('keydown',keys);
+    if (w.BackDispatcher && !offBack) offBack = w.BackDispatcher.register('card-backup', function () {
+      if (!panel) return false;
+      var node = panel.isConnected ? panel : (document.querySelector('.registration-page') || panel);
+      var z = 0;
+      try { z = parseInt(w.getComputedStyle(node).zIndex || '0', 10) || 0; } catch (eZ) { z = 0; }
+      if (w.LayerStack && w.LayerStack.topZAbove && w.LayerStack.topZAbove(z)) return false;
+      return close();
+    }, 10600);
     draw(); panel.querySelector('[data-card-close]').focus({preventScroll:true});
     var page=document.getElementById('page'), root=page && page.parentElement;
     if (root && root!==document.body) {

@@ -52,16 +52,35 @@ public final class PhonePlanTest implements SystemApi, PhoneDriver {
     }
 
     private void test() {
+        // No accessibility driver and no WebView task owner for a standalone lookup.
+        long lifecycle = core.tasks().lifecycle();
+        call("apps", "{\"query\":\"test.calc\"}", false);
         core.setSystemFallback(this);
+        Map<String,Object> found = call("apps", "{\"query\":\"test.calc\"}", true);
+        if (!String.valueOf(found.get("dataJson")).contains("test.calc")) throw new AssertionError(found);
+        call("apps", "{\"query\":\"missing.app\"}", true);
+        call("apps", "{oops", false);
+        if (core.tasks().isActive() || core.tasks().lifecycle() != lifecycle || launches != 0 || reads != 0)
+            throw new AssertionError("idle lookup created or stopped a phone task");
+        core.requestStop("user");
+        call("apps", "{\"query\":\"test.calc\"}", false);
+        if (core.tasks().isActive() || !core.tasks().isStopped()) throw new AssertionError("lookup bypassed stop");
+        core.tasks().resume();
         PhoneRegistry.driver = this;
         try {
             call("task", "{\"goal\":\"打开计算器\"}", true);
+            long owner = core.tasks().taskId();
             Map<String,Object> missing = call("open", "{\"app\":\"不存在\"}", false);
             if (!Boolean.TRUE.equals(missing.get("appUnresolved")) || launches != 0) throw new AssertionError();
             call("apps", "{\"query\":\"计算器\"}", true);
+            if (!core.tasks().isActive() || core.tasks().taskId() != owner)
+                throw new AssertionError("lookup replaced an active task");
             call("open", "{\"app\":\"计算器\"}", true);
             if (launches != 1) throw new AssertionError();
             core.pauseTask(true);
+            call("apps", "{\"query\":\"计算器\"}", false);
+            if (!core.tasks().isPaused() || core.tasks().taskId() != owner)
+                throw new AssertionError("lookup resumed or replaced a paused task");
             call("open", "{\"app\":\"计算器\"}", false);
             core.pauseTask(false);
             steerOnRead = true;

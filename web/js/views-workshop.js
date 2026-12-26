@@ -344,13 +344,13 @@
 
     // ---------- 页面 ----------
     function scopes(){
-      var heading=A.insert?'':'<div class="ws-heading"><button data-ws-home aria-label="返回我的">‹</button><b>插件工坊</b></div>';
+      var heading=A.insert?'':'<div class="ws-heading"><button data-ws-home aria-label="返回">‹</button><b>插件工坊</b></div>';
       return heading+'<div class="ws-scopes">'+[['work','AI 工作插件'],['app','App 插件']].map(function(t){
         return '<button data-scope="'+t[0]+'" aria-pressed="'+(st.scope===t[0])+'">'+t[1]+'</button>';
       }).join('')+'</div>';
     }
     function switchScope(e){
-      if(e.target.closest('[data-ws-home]')){go('mine');return true;}
+      if(e.target.closest('[data-ws-home]')){if(w.AppRouter)w.AppRouter.backFromWorkshop();else go('mine');return true;}
       var target=e.target.closest('[data-scope]');if(!target)return false;
       if (st.scope === target.dataset.scope) return true;
       st.scope=target.dataset.scope;st.detail=null;st.sumTok++;render();
@@ -392,7 +392,7 @@
           (b.removable?btn('remove','卸载'):'')):btn(p.local?'local':'install',p.local?'安装并启用':'安装');
         return '<section class="ws-package"><div><b>'+esc(p.title)+'</b><small>'+workCats[workCategory(p)]+' · '+esc(detail)+'</small></div>'+
           '<p>'+esc(p.desc||'暂无说明')+'</p><div class="ws-ops">'+options+'</div>'+
-          p.actions.map(function(a){return '<button class="ws-act" data-use="'+esc(a.key)+'">在对话里使用 · '+esc(a.label)+'　›</button>';}).join('')+
+          p.actions.map(function(a){return '<div class="ws-act-wrap"><button class="ws-act" data-use="'+esc(a.key)+'">在对话里使用 · '+esc(a.label)+'　›</button>'+(bundled?'<div class="ws-subacts"><button type="button" class="ws-subact" data-ws-run="'+esc(a.key)+'">直接运行</button><button type="button" class="ws-subact" data-ws-chip="'+esc(a.key)+'">带入对话</button></div>':'')+'</div>';}).join('')+
           '</section>';
       }).join('');
     }
@@ -622,6 +622,137 @@
     // 社区数据回来 / 有新推送时，只有当前真的停在工坊页才重绘
     C.on('community', function () { if (page.querySelector('[data-seg]')) render(); });
     C.on('community-push', function () { if (page.querySelector('[data-seg]')) render(); });
+
+    function findWorkAction(key){
+      try{
+        var inv=w.Workbench?w.Workbench.inventory():null;
+        var items=inv&&inv.items||[];
+        for(var i=0;i<items.length;i++){
+          var acts=items[i].actions||[];
+          for(var j=0;j<acts.length;j++)if(acts[j]&&acts[j].key===key)return acts[j];
+        }
+      }catch(e){}
+      return null;
+    }
+    function bridgeReq(op,args,timeoutMs){
+      if(typeof w.workRequest==='function')return w.workRequest(op,args,timeoutMs);
+      return Promise.reject(new Error('本机请求通道未就绪'));
+    }
+    function ensurePluginService(){
+      if(!w.Workbench)return Promise.reject(new Error('本机插件模块未加载'));
+      var stNow=w.Workbench.state();
+      if(!stNow.bundled)return Promise.reject(new Error('当前安装包不含本机运行环境，无法直接运行插件'));
+      if(w.Workbench.inventory().running)return Promise.resolve();
+      return w.Workbench.manage('start','');
+    }
+    function invokeAction(a,text){
+      return ensurePluginService().then(function(){
+        return bridgeReq('plugin_invoke',{key:a.key,rev:a.rev||'',text:text||''},150000);
+      }).catch(function(err){
+        var msg=String(err&&err.message||err||'');
+        if(msg.indexOf('请先启动本机插件服务')>=0){
+          return w.Workbench.manage('start','').then(function(){
+            return bridgeReq('plugin_invoke',{key:a.key,rev:a.rev||'',text:text||''},150000);
+          });
+        }
+        if(msg.indexOf('版本已变化')>=0||msg.indexOf('不再可用')>=0){
+          return bridgeReq('pluginActions',{},30000).then(function(list){
+            var fresh=null;
+            (list||[]).forEach(function(x){if(x&&x.key===a.key)fresh=x;});
+            if(!fresh)throw new Error('动作已下线，请刷新工坊后重试');
+            a.rev=fresh.rev||'';
+            return bridgeReq('plugin_invoke',{key:a.key,rev:a.rev,text:text||''},150000);
+          });
+        }
+        throw err;
+      }).then(function(res){
+        if(typeof res==='string')return res;
+        if(res&&typeof res.text==='string')return res.text;
+        return res?JSON.stringify(res,null,2):'';
+      },function(err){
+        var msg=String(err&&err.message||err||'');
+        if(msg.indexOf('不支持')>=0||msg.indexOf('未知')>=0||/unknown op/i.test(msg)){
+          return bridgeReq('plugin_run',{key:a.key,rev:a.rev||'',text:text||''},150000).then(function(r2){
+            return typeof r2==='string'?r2:(r2&&r2.text!=null?String(r2.text):'');
+          });
+        }
+        throw err;
+      });
+    }
+    function openDirectRunSheet(key){
+      var a=findWorkAction(key);
+      if(!a){toast('动作信息未加载，请先启动服务或刷新工坊');return;}
+      if(!w.LayerStack||!w.LayerStack.sheet){toast('弹层组件不可用');return;}
+      var lastText='';
+      w.LayerStack.sheet({
+        title:'直接运行 · '+(a.label||a.key),
+        cls:'ws-run-sheet',
+        footer:'<button type="button" class="btn" data-ws-run-cancel>关闭</button><button type="button" class="btn main" data-ws-run-go>运行</button>',
+        html:'<p style="margin:0 0 10px;font-size:12px;color:var(--c-ink-3);word-break:break-all">'+esc(a.key)+'</p>'+
+          '<label class="fld"><span>输入内容</span><textarea id="wsRunInput" rows="4" maxlength="4096" placeholder="输入要交给插件处理的文本（部分动作可留空）"></textarea></label>'+
+          '<div class="ws-run-status" role="status" style="margin:10px 0;font-size:13px;color:var(--c-ink-2)">将直接在本机运行环境执行，无需经过对话模型。</div>'+
+          '<div class="ws-run-result" hidden style="margin-top:10px">'+
+          '<div class="sec" style="margin:0 0 6px">运行结果</div>'+
+          '<pre class="ws-run-pre" style="white-space:pre-wrap;word-break:break-word;background:var(--c-surface-2,var(--surface-2));padding:12px;border-radius:10px;max-height:260px;overflow:auto;margin:0 0 10px;font-size:13px"></pre>'+
+          '<div class="btns"><button type="button" class="btn sm" data-ws-run-copy>复制</button><button type="button" class="btn sm main" data-ws-run-insert>插入到对话</button></div></div>',
+        onMount:function(shell,handle){
+          var input=shell.querySelector('#wsRunInput'),
+              status=shell.querySelector('.ws-run-status'),
+              box=shell.querySelector('.ws-run-result'),
+              pre=shell.querySelector('.ws-run-pre'),
+              goBtn=shell.querySelector('[data-ws-run-go]'),
+              busy=false;
+          shell.querySelector('[data-ws-run-cancel]').onclick=function(){handle.close({reason:'cancel'});};
+          goBtn.onclick=function(){
+            if(busy)return;
+            busy=true;goBtn.disabled=true;goBtn.textContent='运行中…';
+            status.style.color='var(--c-ink-2)';
+            status.textContent='正在准备本机插件服务并执行…';
+            invokeAction(a,input?input.value:'').then(function(out){
+              if(!shell.isConnected)return;
+              lastText=String(out==null?'':out);
+              pre.textContent=lastText||'（插件执行成功，无文本输出）';
+              box.hidden=false;box.style.display='block';
+              status.textContent='运行完成';
+              busy=false;goBtn.disabled=false;goBtn.textContent='再次运行';
+            },function(err){
+              if(!shell.isConnected)return;
+              status.style.color='var(--c-danger,#B42318)';
+              status.textContent='运行失败：'+String(err&&err.message||err||'未知错误');
+              busy=false;goBtn.disabled=false;goBtn.textContent='重试';
+            });
+          };
+          shell.querySelector('[data-ws-run-copy]').onclick=function(){
+            var t=lastText||pre.textContent||'';
+            try{
+              if(w.Native&&w.Native.copy){w.Native.copy(t);toast('已复制');}
+              else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){toast('已复制');},function(){toast('复制失败');});}
+              else toast('当前环境不支持自动复制');
+            }catch(e){toast('复制失败');}
+          };
+          shell.querySelector('[data-ws-run-insert]').onclick=function(){
+            var t=lastText||'';
+            handle.close({reason:'insert'});
+            if(A.insert)A.insert(t);
+            else if(w.Chat)w.Chat.open({prompt:t});
+          };
+        }
+      });
+    }
+    function attachActionToChat(key){
+      var a=findWorkAction(key);
+      if(!a){toast('动作信息未加载，请刷新工坊');return;}
+      var chip={key:a.key,rev:a.rev||'',label:a.label||a.key};
+      if(w.Chat&&w.Chat.attachPluginChip){w.Chat.attachPluginChip(chip);return;}
+      if(A.insert)A.insert('请使用插件动作 '+chip.key+' 处理下面的内容：\n');
+      else if(w.Chat)w.Chat.open({pluginPrompt:'请使用插件动作 '+chip.key+' 处理下面的内容：\n'});
+    }
+    page.addEventListener('click',function(e){
+      var rb=e.target.closest('[data-ws-run]');
+      if(rb){openDirectRunSheet(rb.getAttribute('data-ws-run'));return;}
+      var cb=e.target.closest('[data-ws-chip]');
+      if(cb){attachActionToChat(cb.getAttribute('data-ws-chip'));}
+    });
 
     return {
       view: viewWorkshop,

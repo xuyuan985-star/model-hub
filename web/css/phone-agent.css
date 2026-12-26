@@ -29,7 +29,7 @@
 body.pa-open { overflow: hidden; }
 /* 全局 #toast：app.css 里是 z-index 20，会被手机层（37）和确认卡（45）整层盖住，
    手机层打开期间把提示提到确认卡之上，且不拦点击（与 llm.css 的 body.llm-open #toast 同一手法）。 */
-body.pa-open #toast { z-index: 46; pointer-events: none; }
+
 /* 真正的滚动容器是 #page（app.css 里 overflow-y:auto），只锁 body 拦不住底页滚动 */
 body.pa-open #page { overflow: hidden; }
 
@@ -247,7 +247,7 @@ body.pa-open #page { overflow: hidden; }
   position: fixed;
   inset: auto 12px calc(74px + env(safe-area-inset-bottom));
   margin-inline: auto;
-  z-index: 36;
+  z-index: var(--z-float, 34);
   display: flex;
   align-items: center;
   max-width: 304px;
@@ -283,7 +283,7 @@ body.pa-open #page { overflow: hidden; }
   border-radius: 50%;
   fill: #85e5cb;
 }
-.pa-island:is(.t-pause,.t-wait) .pa-isl-open svg { fill: #ffcd86; background: #41372a; }
+.pa-island.t-pause .pa-isl-open svg, .pa-island.t-wait .pa-isl-open svg { fill: #ffcd86; background: #41372a; }
 .pa-isl-open > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pa-isl-open b { font: 600 15px/1.3 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pa-isl-open small { font: 11px/1.35 var(--sans); color: #adc0c3; }

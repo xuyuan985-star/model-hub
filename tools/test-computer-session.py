@@ -13,7 +13,6 @@ def connect(page, pairing):
         window.ops = [];
         window.sent = [];
         window.notices = [];
-        window.confirm = () => true;
         Native.workState = () => JSON.stringify(pcLink);
         Native.workOp = (id, name, raw) => {
             if (name.startsWith('pc_')) ops.push({id, name, data:JSON.parse(raw)});
@@ -44,6 +43,7 @@ def reply(page, ticket, **value):
 def send(page, text):
     page.fill(field, '/电脑 ' + text)
     page.tap('.ch-action')
+    page.locator('.ld-ok').click()
 
 
 def query_status(page, index, thread, pairing='first'):

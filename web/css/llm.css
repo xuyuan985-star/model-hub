@@ -284,7 +284,7 @@ body.llm-open #page { overflow: hidden; }
  * 只在端侧模型层开着的时候把它抬到 46（盖过确认浮层），并关掉点击拦截，避免挡住「发送 / 停止」。
  * 作用域锁在 body.llm-open，别的页面一律不受影响。
  */
-body.llm-open #toast { z-index: 46; pointer-events: none; }
+
 
 /* ---------- 确认浮层（45，盖过查看器） ---------- */
 .llm-cf-wrap {

@@ -181,6 +181,7 @@
     menuEl.style.top = Math.round(r.bottom + 8) + 'px';
   }
   function openMenu() {
+    ensureVMenuLsOn();
     if (!menuEl || menuOpen) return false;
     menuOpen = true;
     clearTimeout(menuTimer);
@@ -189,9 +190,33 @@
     void menuEl.offsetWidth;
     menuEl.classList.add('on');
     if (moreBtn) moreBtn.setAttribute('aria-expanded', 'true');
+    if (w.LayerStack) {
+      var pv2 = vMenuExtSync; vMenuExtSync = true;
+      try {
+        w.LayerStack.attachExternal('viewer-menu', menuEl, {
+          kind: 'modal', selfMask: false,
+          onBack: function () { closeMenu(); return true; },
+          onClosed: function () {}
+        });
+      } catch (e) {} finally { vMenuExtSync = pv2; }
+    }
     return true;
   }
+  var vMenuExtSync = false;
+  var vMenuLsOn = false;
+  function ensureVMenuLsOn() {
+    if (vMenuLsOn || !w.LayerStack || typeof w.LayerStack.onChange !== 'function' || typeof w.LayerStack.hasExternal !== 'function') return;
+    vMenuLsOn = true;
+    w.LayerStack.onChange(function () {
+      if (vMenuExtSync || !menuOpen || !menuEl || w.LayerStack.hasExternal('viewer-menu')) return;
+      vMenuExtSync = true;
+      try { closeMenu(); } finally { vMenuExtSync = false; }
+    });
+  }
+  ensureVMenuLsOn();
   function closeMenu() {
+    if (w.LayerStack) { var pv1 = vMenuExtSync; vMenuExtSync = true; try { w.LayerStack.detachExternal('viewer-menu'); } catch (e) {} finally { vMenuExtSync = pv1; } }
+    if (menuEl && menuEl.style) menuEl.style.zIndex = '';
     if (!menuEl || !menuOpen) return false;
     menuOpen = false;
     menuEl.classList.remove('on');

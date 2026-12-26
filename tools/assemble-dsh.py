@@ -80,24 +80,6 @@ def assemble(a):
                 if header[:6]!=b'\x7fELF\x02\x01' or header[18:20]!=b'\xb7\x00':
                     raise ValueError('Expected AArch64 Linux DSH Remote executable')
                 apk.write(relay,'assets/runtime/lingda-remote',zipfile.ZIP_DEFLATED)
-            if os.getenv('LINGDA_VOICE'):
-                voice=Path(os.environ['LINGDA_VOICE'])
-                for name in ('libonnxruntime.so','libsherpa-onnx-c-api.so'):
-                    loc='lib/arm64-v8a/'+name
-                    apk.writestr(loc,z.read(loc))
-                apk.write(voice/'liblingda_asr.so','lib/arm64-v8a/liblingda_asr.so')
-                for key,sha in {
-                    'encoder':'8fa764187a261844f859d7143ebaa563af5d10adfece4c18a8f414c88cba2a9b',
-                    'decoder':'1a70c593d71e53f023f5f55b0b4cfff5055abb786ee3992e5f63dc2e273cc4fa',
-                    'joiner':'1ed689c5ed19dbaa725d9d191bb4822b5f4855a39e1ffd28cbc1f340d25b2ee0',
-                    'tokens':'a8e0e4ec53810e433789b54a5c0134a7eaa2ffca595a6334d54c00da858841d3'
-                }.items():
-                    src=voice/(key+'-epoch-99-avg-1.int8.onnx' if key!='tokens' else 'tokens.txt')
-                    with src.open('rb') as stream:
-                        if hashlib.file_digest(stream,'sha256').hexdigest()!=sha:raise ValueError('Bad speech file '+key)
-                    apk.write(src,'assets/speech/'+key+src.suffix)
-                if os.getenv('LINGDA_VOICE_CHECK')=='1':
-                    apk.write(voice/'check.pcm','assets/speech/check.pcm')
             for loc in z.namelist():
                 if loc.startswith(RUNTIME+'licenses/') and not loc.endswith('/'):
                     apk.writestr(loc,z.read(loc),zipfile.ZIP_DEFLATED)

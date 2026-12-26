@@ -13,20 +13,24 @@ final class WorkVoice {
     private SpeechRecognizer recognizer;
     private TextToSpeech speaker;
     private boolean initialized,closed;
-    final OfflineSpeech offline;
     private String speaking;
     private int generation;
-    WorkVoice(MainActivity app){ this.app=app;offline=new OfflineSpeech(app); }
+    WorkVoice(MainActivity app){ this.app=app; }
+    private boolean onDevice(){
+        return android.os.Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app);
+    }
     void pause(){
         generation++;
-        offline.stop();
         if(speaker!=null)speaker.stop();
         if(recognizer!=null)recognizer.cancel();
         speaking=null;
     }
-    boolean available(){return offline.bundled || SpeechRecognizer.isRecognitionAvailable(app);}
+    boolean available(){
+        try{return onDevice()||SpeechRecognizer.isRecognitionAvailable(app);}
+        catch(RuntimeException unavailable){return false;}
+    }
     void close(){
-        closed=true;offline.close();
+        closed=true;
         if(recognizer!=null){recognizer.destroy();recognizer=null;}
         if(speaker!=null){speaker.stop();speaker.shutdown();speaker=null;}
     }
@@ -37,9 +41,6 @@ final class WorkVoice {
             if(action.equals("stop")){
                 pause();
                 runtime.reply(id,true,null);return;
-            }
-            if(action.equals("check") && (app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)!=0){
-                offline.listen(id,runtime,true);return;
             }
             if(!app.hasWindowFocus()){runtime.reply(id,null,"请在前台使用语音");return;}
             int ticket=++generation;
@@ -57,10 +58,27 @@ final class WorkVoice {
             }
             if(!action.equals("listen")||!available()){runtime.reply(id,null,"系统没有可用的语音识别服务");return;}
             if(speaker!=null)speaker.stop();
-            if(offline.bundled){offline.listen(id,runtime,false);return;}
+            boolean local=onDevice();
+            android.content.SharedPreferences prefs=app.getSharedPreferences("speech-input",0);
+            if(!local && !prefs.getBoolean("use-system-service",false)){
+                new LingdaChoiceDialog.Builder(app).setTitle("使用系统语音识别")
+                    .setMessage("设备没有可用的本机识别服务。系统语音服务可能联网处理录音。也可以改用输入法语音输入。")
+                    .setCancelable(false)
+                    .setNegativeButton("取消",()->runtime.reply(id,null,"已取消语音输入"))
+                    .setPositiveButton("使用系统服务",()->{
+                        if(closed || ticket!=generation){runtime.reply(id,null,"已停止语音输入");return;}
+                        prefs.edit().putBoolean("use-system-service",true).apply();
+                        listen(id,ticket,runtime,false);
+                    }).show();
+                return;
+            }
+            listen(id,ticket,runtime,local);
+        }catch(Exception e){runtime.reply(id,null,"无法启动系统语音服务");}
+    }
+    private void listen(String id,int ticket,LingdaRuntime runtime,boolean local){
+        try{
             if(recognizer!=null)recognizer.destroy();
-            recognizer=android.os.Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)
-                ?SpeechRecognizer.createOnDeviceSpeechRecognizer(app):SpeechRecognizer.createSpeechRecognizer(app);
+            recognizer=local?SpeechRecognizer.createOnDeviceSpeechRecognizer(app):SpeechRecognizer.createSpeechRecognizer(app);
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onError(int e){runtime.reply(id,null,"本次未识别到语音，请检查系统语音服务");}
                 public void onResults(Bundle b){

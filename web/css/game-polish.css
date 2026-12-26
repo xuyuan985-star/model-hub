@@ -49,7 +49,7 @@
  * ====================================================================== */
 
 #gpFx {
-  position: fixed; inset: 0; z-index: 96;
+  position: fixed; inset: 0; z-index: var(--z-gp-fx, 68);
   pointer-events: none; overflow: hidden;
   -webkit-user-select: none; user-select: none;
 }

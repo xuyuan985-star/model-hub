@@ -85,3 +85,43 @@ python -B tools/test-phone-full.py --jvm-classpath $TestsCp
 从「我的 → 成就 → 积分与模型体验」进入。用虚构账号和一次性邀请码打开全屏注册页，填写四项并查看条款。返回保留当前表单，退出后清空。隐私设置里的在线统计默认关闭。
 
 签到并完成「凑一对」，然后运行固定文字示例。从「AI 工作 → 侧边栏 → 用量统计 → 灵搭积分」核对余额、调用统计和用量明细。测试服务仅绑定回环地址，使用独立数据与模拟上游。普通账号、离线存档和第三方账单均不参与。详见 [积分试验启动、限额与回退](../card_service/POINTS_LAB.md)。
+
+---
+
+## 10. 现行状态勘误（阶段 1–4 合并后，以此为准）
+
+上文记录的是 1.1.8 时期「我的 → 更多」规划与实施过程。阶段 1–4 完成后，实际 UI 与底层机制已按下列结构落地：
+
+1. **底栏五 tab 与「我的」分组**
+   - 底栏顺序：**榜单 / AI 工作 / 游戏 / 快讯 / 我的**（`data-tab` 为 `rank` / `chat` / `game` / `news` / `mine`）。AI 工作直接占底栏第二项，不再收在「我的」里。
+   - 「我的」现行结构（`web/js/views-more.js` 的 `viewMine`）：
+     - 顶部：`#mineAccount`（账户卡）、`#mineRewards`（每日奖励）与「账户余额」卡片（含 `#add`）。
+     - 「AI 与工具」：两张大卡 `#phoneOpen`（手机助手）、`#mineDsh`（本机 DSH，`.mine-tool-card`，点击执行 `Chat.open({ engine: 'dsh' })` 进入当前对话并选用 DSH 引擎，不再调 `LingdaDsh.open`）；列表行为 `#minePet`（桌宠）、`#wsOpen`（插件工坊）、`#mineLlm`（端侧模型，替代旧 `#llmOpen`）。
+     - 「数据与服务」：`#mineUsage`（API 用量统计 / 用量统计，走 `AppRouter.open('usage', { tab: 'stats' })` 路由页）、`#mineUsageHub`（用量与额度中心，`AppRouter.open('usage', { tab: 'quota' })`）、`#mineAlert`（低余额提醒）、`#minePoints`（积分）、`#minePublicPool`（公益 API 申请）。
+     - 「榜单与价格」提供显示币种、混合价比例、榜单档位、数据抓取线路和数据源。
+     - 「外观与系统」提供外观与主题 `#mineTheme`、权限引导 `#mPermissions`、检查更新 `#mineUpd`、存储与备份 `#mineStorage` 和致谢 `#mineThanks`。
+     - 早期文中的 `#mineBackup` / `#mineSkin` / `#mineUpdate` / `#chatOpen` 不再作为我的页入口存在（功能分别由 `#mineStorage`、`#mineTheme`、`#mineUpd`、底栏 `chat` 承接）。
+   - `app-base`（优先级 10）从检查更新、数据源、存储与备份或致谢直接回到「我的」并恢复滚动位置。系统返回和页内按钮使用相同逻辑。
+
+2. **弹层、选择器与 z-index 标尺（统一 token）**
+   - 弹层全部由 `web/js/layer-stack.js` 的 `LayerStack` 管理（动态节点挂 `#layerHost`）；`openSheet` / `confirmSheet` / `openDlg` / `pickDlg` 只是 legacy `#sheet` / `#dlg` 的薄包装，同样纳入 LayerStack 栈管理。确认走 `LayerStack.confirm`（支持 `requireCheck`、`tone` 与固定 `okId/cancelId`），选项选择走 `LayerStack.picker`（分组 chips、搜索、多选、disabledReason、图标与勾选圆章）。
+   - 原生 `<select>` 由 `web/js/select-upgrade.js` 升级为按钮 + picker，原 select 保留在 `.ld-sel-wrap` 内（`opacity:0`）兼容程序化赋值与自动化测试。
+   - z 标尺（`web/css/tokens.css`）：`--z-tabs:10`、`--z-screen:20`、`--z-float:34`、`--z-mask:39`、`--z-sheet:40`、`--z-modal:50`、`--z-nested:55`、`--z-gp-fx:68`、`--z-toast:70`、`--z-system:80`。`#toast` 统一 `z-index:var(--z-toast)!important;pointer-events:none`。整屏浮层由 `trackScreen` 分配内联 `z-index`（20 起递增，`.vw` 在已开弹层之上），LayerStack 弹层按栈序递增（无遮挡时 sheet 39/40、modal 49/50）。
+
+3. **返回键派发（单一出口）**
+   - `window.__onBack` 只在 `layer-stack.js` 赋值一次（返回同步布尔值），全库不再包装覆盖，改为 `BackDispatcher.register(name, fn, priority)`。高优先级先执行，任一返回 `true` 即停止：
+     - 10600 `card-backup` / `reg-account`（按需注册，若 `LayerStack.topZAbove(z)` 有更高弹层则返回 false 让位）
+      - 10500 `viewer`（仅在 `.vw` 之上没有 LayerStack 弹层时关闭 viewer）
+     - 10000 `layer-stack`（关闭栈顶弹层 / external 层）
+     - 1200 `app-router`（路由子页退栈并智能恢复来源 tab / 对话层）
+     - 1100→600：media(1100)、access-guide(1000)、reward-center(900)、fish(850)、tycoon(800)、duel(750)、llm(700)、phone-agent(650)、`dsh-overlay-*`(650，LingdaDsh 独立调试覆盖层保留项，`LingdaDsh.open()` 全屏覆盖层内部逐级后退；灵搭自身入口不再打开它)、chat(600)（同优先级后注册者先执行）。融合后的本机 DSH 对话无内嵌分段项：AI 工作层内返回与普通灵搭对话一致，工作区文件/受控终端等 LayerStack 弹层先由 10000 `layer-stack` 关闭，再由 chat(600) 依次关附件/相机、侧边抽屉、子页/模型选择、工具箱、页面面板，最后关 Chat 层；切到底栏其他 tab 时 `Chat.park()` 驻留保留 DSH 引擎选择、会话草稿与流式状态
+     - 10 `app-base`（抽卡详情/卡包等 → 工坊详情与来源感知返回 → 子页直接回到「我的」 → 榜单子模式回退 → 根层返回 `false` 交原生退出）
+
+4. **本机 DSH 原生链路不变量与坑点**
+   - 原生链路：`DshRuntimeBridge`（`dsh_*` op，自带 4 线程池）→ `DshAgentBridge` / `DshMuxClient`（OkHttp WebSocket 连 `ws://127.0.0.1:<port>/api/remote.mux`）→ `WorkHost.ensureLocalPeer` 拉起 `LingdaRuntime`（PRoot 内 `dsh web`）。`LingdaRuntime.request` 对 `dsh_` 前缀 op 直接分发给 `dshBridge`，回调统一走 `window.__workResult(id, {value, error})`；引擎推送经 `window.__dshNativeEvent`（数组批次，前端 `chat-dsh-fusion.js` / `dsh-agent.js` 兼容解析）。
+   - `WorkHost.ensureLocalPeer` 在 `spawn` 前必须先走 `LingdaRuntime.ensureInstalled()`（`install` 并发去重、二次 `ready()` 检查，进度经 `dsh_state` 的 `installPercent/installPhase/progress` 暴露给前端状态卡/引导页），否则首次使用未解压 rootfs 会直接报「请先在工具中准备 Linux」。
+   - **坑点（PRoot `--link2symlink` 与事件落盘）**：`lingda.json` 的引擎 argv 模板带 `--link2symlink`，在部分设备 rootfs 上会导致引擎 `materializePosix` 的 `link(tmp, final) + rm(tmp)` 后 `open(final)` 永久 `ENOENT`，表现为 `session/prompt` 返回 `accepted:true` 但事件不落盘、标题不更新、`session/follow` 无 snapshot、一直「1 条待确认」。因此 `LingdaRuntime.spawn` 对 `port > 0` 的 web 引擎启动**剔除 `--link2symlink`**（引擎自身在硬链失败时回退 `rename`），而 `port == 0` 的 remote / 插件安装保留原参数。
+   - `dsh-agent.js` 发送消息以 `session/prompt` 的 `accepted === true` 为保留待确认回执的唯一依据（`accepted:false` 或缺失立即撤回并提示原因）；引擎错误以 `turn/end` 的 `reason.kind === "error"` 渲染为对话内错误气泡，不在引导页无条件渲染空 `.dsh-guide-err` 容器。
+   - 融合对话 `chat-dsh-fusion.js`（`window.ChatDshFusion`，配套 `chat-dsh-fusion.css`，由 `index.html` 在 `dsh-agent.js/css` 之后引入）复用同一原生链路：传输用 `w.workRequest` 的 `dsh_*` op（18+1 个原生 op）与 `window.__dshNativeEvent`，经 `session/follow`（snapshot + event + assistant-stream compact chunks）同步消息与工具状态，经 `session/prompt`、`session/cancel`、`session/create`、`session/selectModel`、`session/modelCatalog`、`commands/execute`（`/compact`）、`workspaceFiles/list`、`workspaceFiles/read`、`userQuestions/*` 与 `$events` waterfall outcome 完成交互。本机 DSH 是当前对话的一种执行引擎（`s.engine==='dsh'`），与云端/端侧模型并列于模型选择器（`LayerStack.picker` 末尾「本机 DSH 引擎」分组、`.ch-sub` 的 `#chDshCat`）；工具调用在灵搭原生 assistant 气泡内以折叠卡 `.ch-dtool`（`data-st=run/ok/err`，含参数摘要与执行结果）展示，审批卡（`allowOnce` / `reject`）与提问卡（单选/多选/`custom` 文本/`plan-review`，timed 提问超时回 `ASK_TIMED_OUT`）渲染在输入框正上方的 `#chDshCards`，工作区文件浏览/预览/@引用与受控终端（`terminal/attach` 流式输入输出，关闭面板即关闭终端）走 `LayerStack.sheet`。`dsh-agent.js` 与 `LingdaDsh` 仅保留为独立调试/兼容模块（`test-dsh-agent-ui.py` 仍要求 `index.html` 保留其 script/link 且 `LingdaDsh.open` 可用），灵搭自身入口不再打开独立 DSH 覆盖层。
+   - 正式包保持 `MainActivity` 原有 `FLAG_DEBUGGABLE` 检查（仅 debuggable 开启 WebView 远程调试），不为真机联调放宽该开关；`MainActivity.Bridge.openDshWeb()`（打开 `DshWebActivity`）与独立调试模块 `LingdaDsh.mount` 均保留且不依赖 WebView 调试即可工作，但融合体验不要求打开它们。
+   - 还原历史回复时，优先采用 `assistant/message` 中的 `message.source.model`，其次读取消息自带的模型字段或该轮之前的 `model/selection`。缺少记录时显示「未记录模型」和「价格未知」。引擎返回用量时按步骤累加，输入量包含未缓存输入、缓存读取和缓存写入。切换模型只改变后续请求。运行 `python tools/test-chat-dsh-fusion.py` 可验证。

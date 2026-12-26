@@ -91,7 +91,10 @@
   }
   async function act(key,text){
     if(busy)return;
-    if(key==='forget'&&!w.confirm('移除此手机保存的电脑配对和任务关联？如需撤销授权，请同时在电脑 Remote 插件中移除此设备。'))return;
+    if(key==='forget'){
+      var okFg=await w.LayerStack.confirm({title:'移除电脑配对',text:'移除此手机保存的电脑配对和任务关联？如需撤销授权，请同时在电脑 Remote 插件中移除此设备。',okText:'移除配对',cancelText:'取消',danger:true}).catch(function(){return false;});
+      if(!okFg)return;
+    }
     stopCamera();clearTimeout(timer);error='';
     busy=({inspect:'正在识别配对信息…',resolve:'正在查询电脑…',claim:'正在申请配对…',connect:'正在连接电脑…',restore:'正在恢复连接…'})[key]||'正在更新…';
     paint();

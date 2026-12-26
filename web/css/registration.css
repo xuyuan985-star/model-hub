@@ -3,7 +3,7 @@
   --rg-blue:#3935cc;--rg-glyph:#5455ad;--rg-fill:#f4f5fb;--rg-caption:#616982;
   --rg-edge:#e9ebf5;--rg-halo:rgba(66,62,209,.095);--rg-cta:#fff;
   --rg-row:58px;--rg-gap:13px;--rg-inset:50px;
-  position:fixed;inset:0;z-index:9001;overflow:auto;overscroll-behavior:contain;
+  position:fixed;inset:0;z-index: var(--z-screen, 20);overflow:auto;overscroll-behavior:contain;
   background:var(--surface);color:var(--ink);font:16px/1.55 var(--sans);
   text-align:left;-webkit-overflow-scrolling:touch;scroll-padding-block:18px;
   isolation:isolate
@@ -135,7 +135,7 @@
 .registration-page .rg-field .rg-error{display:block;padding:5px 5px 0}
 .registration-page .rg-field .rg-error:empty{display:none}
 .registration-page .rg-actions .rg-error{text-align:center;margin-top:5px}
-.registration-page :is(button,input[type=checkbox]):focus-visible{outline:2px solid var(--rg-blue);outline-offset:3px}
+.registration-page button:focus-visible,.registration-page input[type=checkbox]:focus-visible{outline:2px solid var(--rg-blue);outline-offset:3px}
 .registration-page[data-route=registration-terms] header{margin:0;text-align:left}
 .registration-page[data-route=registration-terms] h1{margin:8px 0 22px}
 .registration-page article{font-size:15px;line-height:1.86;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}

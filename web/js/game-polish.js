@@ -41,9 +41,7 @@
   var dlgOutHandler = null; // 面板外 pointerdown（capture）监听：遮罩不拦截点击
   var dlgAutoT = 0;         // autoCloseMs 自动关闭定时器
   var dlgSession = 0;       // 每次 openDialog 自增；旧节点的回调全部作废（防 onClose 被调两次）
-  var dlgPrevBack = null;   // 被我们包起来的旧 __onBack
-  var dlgMine = null;       // 我们装上去的 __onBack
-  var dlgHasPrev = false;
+  var dlgExternalKey = 'gp-dlg'; // 在 LayerStack 注册的外部层 id
   var dlgClickFns = [];     // onDialogClick 注册的回调
 
   var LAYER_KEYS = ['dim', 'rays', 'beat', 'flash', 'cutin', 'splash', 'beam', 'feature', 'lv', 'skip'];
@@ -989,6 +987,20 @@
 
   function dialogOpen() { return !!dlgNode; }
 
+  var gpLsSyncing = false;
+  var gpLsOn = false;
+  function ensureGpLsOn() {
+    if (gpLsOn || !w.LayerStack || typeof w.LayerStack.onChange !== 'function' || typeof w.LayerStack.hasExternal !== 'function') return;
+    gpLsOn = true;
+    w.LayerStack.onChange(function () {
+      if (gpLsSyncing || !dlgNode || w.LayerStack.hasExternal(dlgExternalKey)) return;
+      var prevSync = gpLsSyncing;
+      gpLsSyncing = true;
+      try { hideDialog(dlgOnClose); } catch (eSync) { /* 静默 */ } finally { gpLsSyncing = prevSync; }
+    });
+  }
+  ensureGpLsOn();
+
   function unbindDialog() {
     dlgSession++;                                 // 让上一场绑在旧节点上的回调全部作废
     if (dlgKeyHandler && doc && typeof doc.removeEventListener === 'function') {
@@ -1000,13 +1012,7 @@
     }
     dlgOutHandler = null;
     if (dlgAutoT) { try { clearTimeout(dlgAutoT); } catch (e) { /* 静默 */ } dlgAutoT = 0; }
-    if (dlgMine && w.__onBack === dlgMine) {     // 只还原自己装上去的那一层
-      try {
-        if (dlgHasPrev) w.__onBack = dlgPrevBack;
-        else if (typeof w.__onBack !== 'undefined') delete w.__onBack;
-      } catch (e2) { /* 静默 */ }
-    }
-    dlgMine = null; dlgPrevBack = null; dlgHasPrev = false;
+    if (w.LayerStack) { gpLsSyncing = true; try { w.LayerStack.detachExternal(dlgExternalKey); } catch (e2) { /* 静默 */ } finally { gpLsSyncing = false; } }
     dlgOnClose = null;
   }
 
@@ -1016,7 +1022,7 @@
     dlgNode = null; dlgStale = null;
     unbindDialog();
     if (node) {
-      try { node.classList.remove('in'); } catch (e2) { /* 静默 */ }
+      try { node.style.zIndex = ''; node.classList.remove('in'); } catch (e2) { /* 静默 */ }
       removeNode(node);
     }
     removeNode(stale);
@@ -1027,7 +1033,7 @@
     if (!node) { if (cb) { try { cb(); } catch (e) { /* 静默 */ } } return; }
     dlgNode = null;
     unbindDialog();
-    try { node.classList.remove('in'); } catch (e) { /* 静默 */ }
+    try { node.style.zIndex = ''; node.classList.remove('in'); } catch (e) { /* 静默 */ }
     if (cb) { try { cb(); } catch (e2) { /* 静默 */ } }
     dlgStale = node;
     if (dlgCloseT) { try { clearTimeout(dlgCloseT); } catch (e3) { /* 静默 */ } }
@@ -1039,6 +1045,7 @@
   }
 
   function openDialog(o) {
+    ensureGpLsOn();
     o = o || {};
     if (!doc || !doc.body || typeof doc.createElement !== 'function') return;
     var title = o.title == null ? '' : String(o.title);
@@ -1053,7 +1060,7 @@
     // 上一个对话框正在淡出：先把它收掉，避免同时出现两个 #gpDlg
     if (dlgCloseT) { try { clearTimeout(dlgCloseT); } catch (e) { /* 静默 */ } dlgCloseT = 0; }
     if (dlgStale) { removeNode(dlgStale); dlgStale = null; }
-    if (dlgNode) unbindDialog();                 // 复用节点前先摘掉上一场的 Esc / __onBack
+    if (dlgNode) unbindDialog();                 // 复用节点前先摘掉上一场的 Esc 与返回栈条目
 
     var session = ++dlgSession;
     var live = function () { return session === dlgSession && dlgNode === node; };
@@ -1158,12 +1165,18 @@
       }, autoMs);
     }
 
-    // 返回键：临时包一层，关闭时还原（只动自己装上去的那个）
-    var prev = w.__onBack;
-    dlgHasPrev = (typeof prev !== 'undefined' && prev !== null);
-    dlgPrevBack = prev;
-    dlgMine = function () { closeDialog(); return true; };
-    try { w.__onBack = dlgMine; } catch (e9) { dlgMine = null; }
+    // 接入 LayerStack 外部层：统一分配 z-index，返回键优先关它且不丢遮罩外点击穿透特性
+    if (w.LayerStack && node) {
+      gpLsSyncing = true;
+      try {
+        w.LayerStack.attachExternal(dlgExternalKey, node, {
+          kind: 'modal',
+          selfMask: true,
+          onBack: function () { hideDialog(dlgOnClose); return true; },
+          onClosed: function () {}
+        });
+      } catch (e9) { /* 静默 */ } finally { gpLsSyncing = false; }
+    }
 
     // 下一帧加 .in（两次 rAF 保证过渡生效；没有 rAF 就直接加）
     var addIn = function () { try { node.classList.add('in'); } catch (e10) { /* 静默 */ } };

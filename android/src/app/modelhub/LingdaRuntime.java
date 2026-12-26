@@ -15,14 +15,23 @@ final class LingdaRuntime {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final File base,root,tmp;
     private final JSONObject config;
+    private static boolean stagingChecked;
     private volatile String phase="";
     private volatile boolean closed;
+    private final Object installLock=new Object();
+    private boolean installing;          // guarded by installLock
+    private Exception installError;      // guarded by installLock
+    private long installSeq;             // guarded by installLock
+    private volatile int installPercent=-1;
+    private volatile String installPhase="";
     private final WorkHost host;
+    private final DshRuntimeBridge dshBridge;
     private final boolean remoteBundled;
     private final WorkVoice voice;
     LingdaRuntime(MainActivity a) {
         app=a;
         host=new WorkHost(new RemoteLink(a,this));
+        dshBridge=new DshRuntimeBridge(this,a,host);
         boolean included=false;
         try(InputStream test=a.getAssets().open("runtime/lingda-remote")){included=true;}catch(IOException ignored){}
         remoteBundled=included;
@@ -35,6 +44,31 @@ final class LingdaRuntime {
             info=new JSONObject(read(in,65536));
         } catch(Exception ignored) {}
         config=info;
+        worker.execute(this::cleanOldFiles);
+    }
+    // Remove only obsolete app-owned ASR data and interrupted staging files. Never touch DSH workspaces.
+    private void cleanOldFiles(){
+        synchronized(LingdaRuntime.class){
+            if(stagingChecked)return;
+            purgeParts(app.getCacheDir(),"dsh--?[0-9]+[.]ldx[.]gz",false);
+            File oldVoice=new File(app.getFilesDir(),"speech-zh-en-1");
+            purgeParts(oldVoice,"(encoder|decoder|joiner)[.]onnx|tokens[.]txt|(?:import-|zipformer)-?[0-9]+[.]part",false);
+            oldVoice.delete(); // Only succeeds when empty.
+            purgeParts(base,"unpacking-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}",true);
+            stagingChecked=true;
+        }
+    }
+    private void purgeParts(File folder,String pattern,boolean directories){
+        try{
+            if(!android.system.OsConstants.S_ISDIR(Os.lstat(folder.getPath()).st_mode))return;
+            java.util.regex.Pattern allowed=java.util.regex.Pattern.compile(pattern);
+            File[] parts=folder.listFiles((dir,name)->allowed.matcher(name).matches());
+            if(parts==null)return;
+            for(File part:parts){
+                if(directories)removeStage(part);
+                else part.delete();
+            }
+        }catch(Exception ignored){}
     }
     static String read(InputStream in,int limit) throws IOException {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -47,17 +81,37 @@ final class LingdaRuntime {
     }
     String state() {
         try {
-            return new JSONObject().put("bundled",config!=null).put("ready",ready())
+            return new JSONObject().put("bundled",isBundled()).put("ready",ready())
                 .put("phase",phase).put("remote",host.remote()).put("pairing",host.connection()).put("plugins",host.active())
                 .put("relayReady",remoteBundled).put("relaySaved",host.link.paired()).put("relayAuto",host.link.auto())
-                .put("offlineVoice",voice.offline.bundled).put("voice",voice.available()).toString();
+                .put("voice",voice.available()).toString();
         } catch(Exception ignored) {return "{}";}
     }
-    private boolean ready(){return config!=null && new File(root,".lingda-ready").isFile();}
+    boolean ready(){return config!=null && new File(root,".lingda-ready").isFile();}
+    boolean isBundled(){return config!=null;}
+    int installPercent(){return installPercent;}
+    String installPhase(){return installPhase;}
+    /** Engine spawn started: feeds dsh_state.installPhase while pairing. */
+    void markEngineStarting(){
+        if(installPercent>=0)return;
+        phase="正在启动本机 DSH 引擎";
+        installPhase="正在启动本机 DSH 引擎";
+    }
+    void markEngineIdle(){
+        if("正在启动本机 DSH 引擎".equals(installPhase))installPhase="";
+        if("正在启动本机 DSH 引擎".equals(phase))phase="";
+    }
     void pause(){voice.pause();}
-    void close() { closed=true; worker.shutdownNow(); voice.close(); host.close(); }
+    void close() { closed=true; if(dshBridge!=null)dshBridge.close(); worker.shutdownNow(); voice.close(); host.close(); }
+    WorkHost host() { return host; }
+    void openDshWeb() { dshBridge.openDshWeb(); }
     void request(String id,String op,String args) {
-        if (closed || id==null || !id.matches("w[0-9]+") || op==null || args==null || args.length()>65536) return;
+        if (closed || id==null || op==null || args==null) return;
+        if (op.startsWith("dsh_")) {
+            if (!id.matches("(?:w|wd)[0-9]+") || args.length()>2097152) return;
+            dshBridge.request(id,op,args); return;
+        }
+        if (!id.matches("w[0-9]+") || args.length()>65536) return;
         if ("voice".equals(op)) {app.runOnUiThread(()->voice.run(id,args,this));return;}
         worker.execute(()->{
             try {
@@ -66,10 +120,10 @@ final class LingdaRuntime {
                 switch(op){
                     case "relay":
                         if(!remoteBundled)throw new WorkError("此安装包未包含 DSH Remote");
-                        if(!ready()&&"inspect".equals(data.optString("action")))install();
+                        if(!ready()&&"inspect".equals(data.optString("action")))ensureInstalled();
                         value=host.relay(data);break;
                     case "setup":
-                        if(!ready()) install();
+                        if(!ready()) ensureInstalled();
                         value=run("version",""); break;
                     case "linux_text": value=run(data.getString("mode"),data.optString("text")); break;
                     case "textPlugin": value=installTextPlugin();break;
@@ -97,39 +151,123 @@ final class LingdaRuntime {
         if(size>4096) throw new IOException();
         byte[] b=new byte[size];in.readFully(b);return new String(b,UTF_8);
     }
-    private void install() throws Exception {
-        if(config==null) throw new WorkError("当前版本没有打包 Linux 环境");
+    /** Unpacks the bundled rootfs once. Concurrent callers wait for the same attempt and reuse its result or failure. */
+    void ensureInstalled() throws Exception {
+        if(ready())return;
+        if(config==null)throw new WorkError("当前版本没有打包 Linux 环境");
+        synchronized(installLock){
+            if(ready())return;
+            if(installing){
+                long seq=installSeq;
+                boolean interrupted=false;
+                while(installing&&installSeq==seq){
+                    try{installLock.wait();}catch(InterruptedException e){interrupted=true;}
+                }
+                if(interrupted)Thread.currentThread().interrupt();
+                if(ready())return;
+                Exception err=installError;
+                if(err!=null)throw err;
+                throw new WorkError("Linux 运行环境未就绪，请重试");
+            }
+            if(closed)throw new WorkError("本机服务已关闭");
+            installing=true;
+            installSeq++;
+            installError=null;
+        }
+        Exception failure=null;
+        try {
+            doInstall();
+        } catch(Exception e){
+            failure=e;
+            throw e;
+        } finally {
+            synchronized(installLock){
+                installError=failure;
+                installing=false;
+                installPercent=-1;
+                installPhase="";
+                phase="";
+                installLock.notifyAll();
+            }
+        }
+    }
+    /** Counts compressed bytes read from the packed asset so the UI can show unpack progress. */
+    private static final class CountingInputStream extends FilterInputStream {
+        private final long total;
+        private long count;
+        CountingInputStream(InputStream in,long total){super(in);this.total=total;}
+        @Override public int read() throws IOException {
+            int b=super.read();
+            if(b>=0)count++;
+            return b;
+        }
+        @Override public int read(byte[] b,int off,int len) throws IOException {
+            int n=super.read(b,off,len);
+            if(n>0)count+=n;
+            return n;
+        }
+        @Override public long skip(long n) throws IOException {
+            long s=super.skip(n);
+            if(s>0)count+=s;
+            return s;
+        }
+        int percent(){
+            if(total<=0)return 0;
+            long p=count*100L/total;
+            if(p<0)p=0;
+            if(p>99)p=99;
+            return (int)p;
+        }
+    }
+    private void reportInstallProgress(CountingInputStream counted){
+        int pct=counted.percent();
+        if(pct!=installPercent){
+            installPercent=pct;
+            phase=installPhase+" "+pct+"%";
+        }
+    }
+    private void doInstall() throws Exception {
+        cleanOldFiles();
         if(app.getFilesDir().getUsableSpace()<1600L*1024*1024) throw new WorkError("请预留至少 1.6 GB 空间");
         base.mkdirs();
         File stage=new File(base,"unpacking-"+UUID.randomUUID());
-        if(!stage.mkdir()) throw new IOException();
-        phase="正在准备 Linux";
+        if(!stage.mkdir()) throw new IOException("无法创建解压目录");
+        installPhase="正在展开 Linux 运行环境";
+        installPercent=0;
+        phase=installPhase;
         Map<File,String> links=new LinkedHashMap<>();
         MessageDigest hash=MessageDigest.getInstance("SHA-256");
+        long packedBytes=config.optLong("bytes",0L);
+        if(packedBytes<=0)packedBytes=258038422L;
         try {
-            try (DigestInputStream packed=new DigestInputStream(app.getAssets().open("runtime/linux.ldx.gz"),hash);
+            try (CountingInputStream counted=new CountingInputStream(app.getAssets().open("runtime/linux.ldx.gz"),packedBytes);
+                 DigestInputStream packed=new DigestInputStream(counted,hash);
                  DataInputStream in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(packed,131072),131072))) {
-                if(in.readInt()!=0x4c445831) throw new IOException();
+                if(in.readInt()!=0x4c445831) throw new IOException("Linux 资源格式错误");
                 byte[] buf=new byte[65536];
                 long total=0;
                 for(int type;(type=in.readUnsignedByte())!=0;){
-                    if(closed)throw new InterruptedIOException();
+                    if(closed)throw new InterruptedIOException("本机服务已关闭");
                     int mode=in.readUnsignedShort(),len=in.readUnsignedShort(),linkLen=in.readUnsignedShort(),n=in.readInt();
                     String name=string(in,len),target=string(in,linkLen);
-                    if(name.isEmpty()||name.startsWith("/")||("/"+name+"/").contains("/../")||n<0)throw new IOException();
+                    if(name.isEmpty()||name.startsWith("/")||("/"+name+"/").contains("/../")||n<0)throw new IOException("Linux 资源条目无效");
                     File file=new File(stage,name);
                     if(type==1) { file.mkdirs();continue;}
                     file.getParentFile().mkdirs();
                     if(type==2){ links.put(file,target); continue; }
-                    if(type!=3)throw new IOException();
+                    if(type!=3)throw new IOException("Linux 资源类型无效");
                     total+=n;
                     try(OutputStream out=new FileOutputStream(file)){
-                        while(n>0){int k=Math.min(n,buf.length);in.readFully(buf,0,k);out.write(buf,0,k);n-=k;}
+                        while(n>0){
+                            if(closed)throw new InterruptedIOException("本机服务已关闭");
+                            int k=Math.min(n,buf.length);in.readFully(buf,0,k);out.write(buf,0,k);n-=k;
+                            reportInstallProgress(counted);
+                        }
                     }
                     Os.chmod(file.getPath(),0600|(mode&0100));
-                    phase="已展开 "+(total>>20)+" MB";
+                    reportInstallProgress(counted);
                 }
-                if(in.read()!=-1) throw new IOException();
+                if(in.read()!=-1) throw new IOException("Linux 资源末尾格式错误");
             }
             StringBuilder hex=new StringBuilder();
             for(byte b:hash.digest())hex.append(Integer.toHexString(256+(b&255)).substring(1));
@@ -137,7 +275,8 @@ final class LingdaRuntime {
             for(String name:new String[]{"root/.l2s","root/workspace","var/lib/dsh-app/empty","var/lib/dsh-app/shm","tmp"})
                 new File(stage,name).mkdirs();
             for(Map.Entry<File,String> e:links.entrySet()) Os.symlink(e.getValue(),e.getKey().getPath());
-            if(!new File(stage,".lingda-ready").createNewFile()||!stage.renameTo(root)) throw new IOException();
+            if(!new File(stage,".lingda-ready").createNewFile()||!stage.renameTo(root)) throw new IOException("无法完成 Linux 环境安装");
+            installPercent=100;
         } finally { if(stage.exists()) removeStage(stage); }
     }
     private void removeStage(File f) {
@@ -176,6 +315,8 @@ final class LingdaRuntime {
         for(int i=0;i<argv.length();i++){
             String a=argv.getString(i);
             if("{GUEST_ENV}".equals(a)){ if(port==0) break; continue; }
+            // PRoot l2s links die when the materialization temp alias is removed: the engine cannot reopen its session log (append gets ENOENT, events stall). Native hard links work here; without them the engine falls back to rename.
+            if(port>0 && "--link2symlink".equals(a)) continue;
             args.add(expand(a,port));
         }
         Collections.addAll(args,command);

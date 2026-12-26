@@ -33,6 +33,7 @@ public final class WebGameActivity extends Activity {
     private static final int INK = 0xff101526;
     private static final int GOLD = 0xffffdf99;
     private WebGame game;
+    private NeonTidePlayer tide;
     private WebView web;
     private GeckoGamePlayer engine;
     private LinearLayout bar;
@@ -55,6 +56,10 @@ public final class WebGameActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getIntent().getBooleanExtra(NeonTidePlayer.EXTRA, false)) {
+            tide = new NeonTidePlayer(this);
+            return;
+        }
         game = new WebGame(getIntent().getStringExtra("id"));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -221,19 +226,26 @@ public final class WebGameActivity extends Activity {
                 : View.SYSTEM_UI_FLAG_VISIBLE);
     }
 
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if (tide == null || !tide.onResult(request, result, data)) super.onActivityResult(request, result, data);
+    }
+
     @Override public void onBackPressed() {
+        if (tide != null) { tide.back(); return; }
         if (fullScreen) setFullScreen(false);
         else finish();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (tide != null) tide.resume();
         if (web != null) web.onResume();
         if (engine != null && !failure.isShown()) engine.setActive(true);
         if (fullScreen) setFullScreen(true);
     }
 
     @Override protected void onPause() {
+        if (tide != null) tide.pause();
         if (web != null) web.onPause();
         if (engine != null) engine.setActive(false);
         super.onPause();
@@ -247,7 +259,8 @@ public final class WebGameActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        progress.removeCallbacks(timeout);
+        if (tide != null) { tide.release(); tide = null; }
+        if (progress != null) progress.removeCallbacks(timeout);
         releaseWebView();
         if (engine != null) {
             engine.close();

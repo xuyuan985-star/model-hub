@@ -714,6 +714,48 @@
       '<div class="tide-questions">'+(g.asked?(g.pressed?'':button('press','再问一句'))+button('go:sheet-'+g.id,'查看图鉴'):button('ask','追问来意'))+
       '</div><div class="fy-row">'+button('deny','拒绝','fy-danger')+button('allow','开门接纳','fy-primary')+'</div></section></div>';
   }
+  var fishExtNodes={cf:null,al:null},fishExtSync=false;
+  function clearFishExt(key,slot,node){
+    if(node&&node.style){try{node.style.zIndex='';}catch(e){}}
+    fishExtNodes[slot]=null;
+    var pF=fishExtSync;fishExtSync=true;
+    try{if(w.LayerStack)w.LayerStack.detachExternal(key);}catch(e){}finally{fishExtSync=pF;}
+  }
+  function syncFishOverlays(){
+    if(!w.LayerStack||typeof w.LayerStack.attachExternal!=='function')return;
+    var cf=null,al=null;
+    if(layer){
+      if(world&&overlay)cf=overlay.querySelector('.fy-confirm');
+      else{cf=layer.querySelector('.fy-confirm');al=layer.querySelector('.fy-allot');}
+    }
+    if(fishExtNodes.cf&&fishExtNodes.cf!==cf)clearFishExt('fish-confirm','cf',fishExtNodes.cf);
+    if(fishExtNodes.al&&fishExtNodes.al!==al)clearFishExt('fish-allot','al',fishExtNodes.al);
+    if(cf&&(fishExtNodes.cf!==cf||!(w.LayerStack.hasExternal&&w.LayerStack.hasExternal('fish-confirm')))){
+      fishExtNodes.cf=cf;
+      var pA=fishExtSync;fishExtSync=true;
+      try{w.LayerStack.attachExternal('fish-confirm',cf,{kind:'modal',selfMask:true,onBack:function(){
+        if(pending){pending=null;sound('cancel');paint(true);}else{syncFishOverlays();}
+        return true;
+      },onClosed:function(){}});}catch(e){}finally{fishExtSync=pA;}
+    }
+    if(al&&(fishExtNodes.al!==al||!(w.LayerStack.hasExternal&&w.LayerStack.hasExternal('fish-allot')))){
+      fishExtNodes.al=al;
+      var pB=fishExtSync;fishExtSync=true;
+      try{w.LayerStack.attachExternal('fish-allot',al,{kind:'sheet',selfMask:true,onBack:function(){
+        if(pending){pending=null;sound('cancel');paint(true);}else{syncFishOverlays();}
+        return true;
+      },onClosed:function(){}});}catch(e){}finally{fishExtSync=pB;}
+    }
+  }
+  if(w.LayerStack&&typeof w.LayerStack.onChange==='function'&&typeof w.LayerStack.hasExternal==='function'){
+    w.LayerStack.onChange(function(){
+      if(fishExtSync)return;
+      if((fishExtNodes.cf&&!w.LayerStack.hasExternal('fish-confirm'))||(fishExtNodes.al&&!w.LayerStack.hasExternal('fish-allot'))){
+        var pC=fishExtSync;fishExtSync=true;
+        try{pending=null;paint(true);}catch(eF2){}finally{fishExtSync=pC;}
+      }
+    });
+  }
   function paint(keep){
     if(loading||!layer)return;
     if(!world){paintClassic(keep);return;}
@@ -744,6 +786,7 @@
       note.textContent=message;message='';overlay.appendChild(note);
       setTimeout(function(){note.remove();},2600);
     }
+    syncFishOverlays();
   }
   function paintClassic(keep){
     var old=layer.querySelector('.fy-guest')||layer.querySelector('.fy-body'),y=keep&&old?old.scrollTop:0;
@@ -790,6 +833,7 @@
       layer.appendChild(confirm);
       confirm.querySelector('[data-fish-action="cancel"]').focus({preventScroll:true});
     }
+    syncFishOverlays();
   }
   function walk(k,out){
     if(world||!w.FishWalk)return false;
@@ -1022,10 +1066,13 @@
     if(w.Native && w.Native.fishDisplay)w.Native.fishDisplay(true);
   }
   function close(){
+    clearFishExt('fish-confirm','cf',fishExtNodes.cf);
+    clearFishExt('fish-allot','al',fishExtNodes.al);
     if(!layer)return;
     if(world)world.close();
     world=overlay=null;loading=false;
     if(w.FishWalk)w.FishWalk.stop(false);
+    try{layer.style.zIndex='';}catch(e0){}
     stopSound();layer.close();layer.remove();layer=null;pending=preview=null;
     w.FishLens.clear();
     if(w.Native && w.Native.fishDisplay)w.Native.fishDisplay(false);
@@ -1033,8 +1080,7 @@
     opener=null;
     if(w.__flushData)w.__flushData();
   }
-  var oldBack=w.__onBack;
-  w.__onBack=function(){return back()||!!(oldBack&&oldBack.apply(w,arguments));};
+  if(w.BackDispatcher)w.BackDispatcher.register('fish',function(){return !!back();},850);
   d.addEventListener('visibilitychange',function(){if(d.hidden&&audio){audio.pause();audio=null;}});
   w.FishGame={open:open,close:close,stats:achievementStats,isOpen:function(){return !!layer;}};
 })(window,document);

@@ -1,7 +1,7 @@
 # 生成 latest.json（仅发版时由 build-apk.sh 在 RELEASE=1 下调用）。
 # 用法：python tools/sync-latest.py <apk路径> <版本号> <仓库根>
 # 仅在同一个包上沿用原有发布说明，以免同名版本沿用旧的下载地址及文件校验值。
-import json, os, sys, datetime
+import json, os, sys, datetime, runpy
 from pathlib import Path
 from apk_delta import digest, generate, identify, public_tag, PUBLIC, REPO
 
@@ -23,6 +23,7 @@ if os.path.exists(path):
 target = Path(apk)
 if target.name != 'modelhub.apk':
     raise SystemExit('Expected a public modelhub.apk')
+runpy.run_path(str(Path(__file__).with_name("app-assets.py")))["check_public"](target)
 bases = [Path(s) for s in os.environ.get('APK_DELTA_BASE', '').split(os.pathsep) if s]
 tools = os.environ.get('ANDROID_BUILD_TOOLS')
 if bases:

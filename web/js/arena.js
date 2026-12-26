@@ -11,43 +11,14 @@
   var ORG = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', meta: 'Meta', xai: 'SpaceXAI', alibaba: 'Alibaba', tencent: 'Tencent', moonshot: 'Kimi', zai: 'Z AI', minimax: 'MiniMax', deepseek: 'DeepSeek', mistral: 'Mistral', nvidia: 'NVIDIA', amazon: 'Amazon', xiaomi: 'Xiaomi', stepfun: 'StepFun', upstage: 'Upstage', reflection: 'Reflection', thinky: 'Thinky' };
   function orgName(o) { return ORG[o] || (o ? o.charAt(0).toUpperCase() + o.slice(1) : '未知'); }
 
-  // 榜单定义：f 为数据字段；pct 为小数位（字段是比例，展示成百分比）；low 为越低越好
-  var BOARDS = [
-    { k: 'idx', n: '综合指数', f: 'idx', grp: '综合', u: '指数' },
-    { k: 'work', n: '工作', f: 'work', grp: '分项', u: '指数' },
-    { k: 'code', n: '编程', f: 'code', grp: '分项', u: '指数' },
-    { k: 'chat', n: '对话', f: 'chat', grp: '分项', u: '指数' },
-    { k: 'task', n: '任务完成', f: 'task', grp: '分项', u: '指数' },
-    { k: 'net', n: '净改进率', f: 'net', grp: '信号', pct: 1 },
-    { k: 'praise', n: '好评率', f: 'praise', grp: '信号', pct: 1 },
-    { k: 'steer', n: '可控性', f: 'steer', grp: '信号', pct: 1 },
-    { k: 'bash', n: 'Bash 恢复率', f: 'bash', grp: '信号', pct: 1 },
-    { k: 'halluc', n: '工具幻觉率', f: 'halluc', grp: '信号', pct: 2, low: true },
-    { k: 'cost', n: '每任务成本', f: 'cost', grp: '成本', money: true, low: true, u: '每任务' },
-    { k: 'tok', n: '每任务输出 token', f: 'tok', grp: '成本', tok: true, low: true, u: '每任务' }
-  ];
-  var GROUPS = ['综合', '分项', '信号', '成本'];
-  var INLINE = ['idx', 'work', 'code', 'chat', 'task'];   // 榜单页默认露出的几个；全部榜单在「筛选」面板里
-
-  function boardOf(k) { return BOARDS.filter(function (b) { return b.k === k; })[0] || BOARDS[0]; }
-  /** 智能体榜用独立的榜单键（st.metric 归 Artificial Analysis 大语言榜用），互不串台 */
-  function curBoard() { return boardOf(D.st.arenaMetric || 'idx'); }
-  function pickBoard(k) { D.st.arenaMetric = k; D.st.rankLimit = 60; }
-  function val(m, b) { return m[b.f]; }
   function isOpen(m) { return !!m.lic && m.lic !== 'Proprietary'; }
-  function fmtVal(v, b) {
-    if (b.money) return C.money(v);
-    if (b.tok) return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.round(v / 1000) + 'K';
-    if (b.pct) return (v * 100).toFixed(b.pct) + '%';
-    return String(Math.round(v));
-  }
   function fmtPct(v, nd) { return v == null ? '—' : (v * 100).toFixed(nd == null ? 1 : nd) + '%'; }
   function fmtNum(v, nd) { return v == null ? '—' : (+v).toFixed(nd == null ? 1 : nd); }
   function fmtInt(v) { return v == null ? '—' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function fmtTok(v) { return v == null ? '—' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.round(v / 1000) + 'K'; }
   function fmtCtx(n) { return !n ? '—' : n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : Math.round(n / 1000) + 'K'; }
   // 条形长度：最好的一格占满，最差的留 10%
-  function barPct(v, lo, hi, low) { if (!(hi > lo)) return 100; var t = (v - lo) / (hi - lo); return 10 + 90 * (low ? 1 - t : t); }
+  function barPct(v, lo, hi) { return hi > lo ? 10 + 90 * (v - lo) / (hi - lo) : 100; }
   function seal(n) { return '<span class="seal' + (n <= 3 ? ' top' : '') + '">' + n + '</span>'; }
   function logo(name, cls) {
     var f = w.LOGOS && w.LOGOS[name];
@@ -72,18 +43,16 @@
     return best;
   }
 
-  // ---------- 档位折叠（复用「更多 › 榜单档位」偏好：只留每个模型的最高档） ----------
+  // ---------- 档位折叠 ----------
   function baseName(n) { return String(n || '').replace(/\s*\(([^()]*)\)\s*$/, '').trim(); }
-  /** 同名多档（Max / xHigh / High / Medium / Low）只留综合指数最高的一档，其余折叠 */
-  function dedupeTiers(ms) {
-    var best = {};
-    ms.forEach(function (m) {
-      var k = baseName(m.name), a = m.idx == null ? -Infinity : m.idx, b = best[k] ? (best[k].idx == null ? -Infinity : best[k].idx) : -Infinity;
-      if (!best[k] || a > b) best[k] = m;
-    });
-    return ms.filter(function (m) { return best[baseName(m.name)] === m; });
+  function dedupeTiers(ms, tier) {
+    return w.Filters.byTier(ms, tier || 'top', function (m) { return baseName(m.name); });
   }
-  function allTiersOn() { return !C.settings.aaDedupe; }
+  function rankModels(tier) {
+    var ms = C.sources.arena.data.models.filter(function (m) { return m.idx != null; });
+    return dedupeTiers(ms, tier);
+  }
+  function creator(m) { return orgName(m.org); }
   var TIER_ZH = { max: '最高档', xhigh: '极高档', high: '高档', medium: '中档', low: '低档' };
   function tierOf(m) {
     var mm = String(m.name || '').match(/\(([^()]+)\)\s*$/);
@@ -228,18 +197,6 @@
     return html;
   }
 
-  /** 厂商统计（与榜单同口径：只留最高档）：cnt 计数、tops 主流厂商、rest 其余按模型数排 */
-  function vendorStats() {
-    var d = C.sources.arena && C.sources.arena.data;
-    var base = d && d.models ? (allTiersOn() ? d.models : dedupeTiers(d.models)) : [];
-    var F = w.Filters, cnt = {};
-    base.forEach(function (m) { var o = orgName(m.org); cnt[o] = (cnt[o] || 0) + 1; });
-    var tops = F.TIER1.filter(function (n) { return cnt[n]; });
-    var rest = Object.keys(cnt).filter(function (n) { return tops.indexOf(n) < 0; })
-      .sort(function (x, y) { return (cnt[y] - cnt[x]) || (x < y ? -1 : 1); });
-    return { cnt: cnt, tops: tops, rest: rest, all: tops.concat(rest) };
-  }
-
   // ---------- 榜单页 ----------
   A.view = function (topSeg) {
     var page = D.page, st = D.st, src = C.sources.arena, d = src && src.data;
@@ -249,126 +206,59 @@
       D.bindSeg('.seg', 'data-rm', 'rankMode');
       return;
     }
-    var F = w.Filters, b = curBoard(), sc = st.scope || 'all';
-    // 「只留最高档」：同名多档（Max / xHigh / High / Medium / Low）折叠成综合指数最高的一档
-    var base = allTiersOn() ? d.models : dedupeTiers(d.models);
-    var hidden = d.models.length - base.length;
-    var VS = vendorStats();
-    var cnt = VS.cnt;
-    if (st.creator && !cnt[st.creator]) st.creator = '';
-
-    var rows = base.filter(function (m) { return val(m, b) != null && scopeOk(m, sc); });
-    if (st.creator) rows = rows.filter(function (m) { return orgName(m.org) === st.creator; });
-    if (st.favOnly) rows = rows.filter(function (m) { return D.isFav(m.name); });
-    if (st.q) { var q = st.q.toLowerCase(); rows = rows.filter(function (m) { return (m.name + ' ' + orgName(m.org)).toLowerCase().indexOf(q) >= 0; }); }
-    rows.sort(function (x, y) { return b.low ? val(x, b) - val(y, b) : val(y, b) - val(x, b); });
-    var lo = Infinity, hi = -Infinity;
-    rows.forEach(function (m) { var v = val(m, b); if (v < lo) lo = v; if (v > hi) hi = v; });
+    var F = w.Filters, f = F.read('llm');
+    var rows = rankModels(f.tier).filter(function (m) {
+      return scopeOk(m, f.scope) && (!f.creator || F.brand(creator(m)) === f.creator);
+    });
+    if (f.favOnly) rows = rows.filter(function (m) { return D.isFav(m.name); });
+    if (st.arenaQ) { var q = st.arenaQ.toLowerCase(); rows = rows.filter(function (m) { return (m.name + ' ' + orgName(m.org)).toLowerCase().indexOf(q) >= 0; }); }
+    rows.sort(function (x, y) { return y.idx - x.idx; });
+    var lo = rows.length ? rows[rows.length - 1].idx : 0, hi = rows.length ? rows[0].idx : 0;
     var shown = rows.slice(0, st.rankLimit || 60);
-
-    // 筛选按钮：有生效条件时高亮并带小红点
-    var sum = [];
-    if (sc !== 'all') sum.push(1);
-    if (st.creator) sum.push(1);
-    if (st.favOnly) sum.push(1);
-    if (b.k !== 'idx') sum.push(1);
+    var filtered = f.scope !== 'all' || f.creator || f.favOnly || f.tier !== 'top';
 
     var html =
-      '<div class="rk-search">' + searchBox('q', st.q, '搜索模型或厂商') +
-      '<button class="rk-fbtn' + (sum.length ? ' on' : '') + '" id="fBtn">' + ico('steer', 15) +
-      '筛选' + (sum.length ? '<i class="rk-fdot"></i>' : '') + '</button></div>' +
+      '<div class="rk-search">' + searchBox('q', st.arenaQ, '搜索模型或厂商') +
+      '<button class="rk-fbtn' + (filtered ? ' on' : '') + '" id="fBtn">' + ico('steer', 15) +
+      '筛选' + (filtered ? '<i class="rk-fdot"></i>' : '') + '</button></div>' +
       '<div class="rk-tabs">' + topSeg + '</div>';
 
     if (!shown.length) {
-      html += '<div class="empty"><b>' + (st.favOnly ? '这里还没有自选模型' : '没有符合的模型') + '</b>' +
-        (st.favOnly ? '<p>点开任意模型，选「加入自选」即可收藏。</p>' : '') +
+      html += '<div class="empty"><b>' + (f.favOnly ? '这里还没有自选模型' : '没有符合的模型') + '</b>' +
+        (f.favOnly ? '<p>点开任意模型，选「加入自选」即可收藏。</p>' : '') +
         '<div class="btns"><button class="btn sm" id="clrFil">清除筛选</button></div></div>';
     } else {
       html += '<div class="list">' + shown.map(function (m, i) {
-        var v = val(m, b), fav = D.isFav(m.name), org = orgName(m.org);
+        var v = m.idx, fav = D.isFav(m.name), org = orgName(m.org);
         return '<button class="row ar-row' + (i < 3 ? ' pod pod-' + (i + 1) : '') + (fav ? ' fav' : '') + '" data-i="' + i + '">' +
           (fav ? '<i class="gdot"></i>' : '') + seal(i + 1) +
           '<div class="mid"><div class="nm">' + logo(org) + '<span class="nt">' + esc(baseName(m.name)) + '</span></div>' +
-          '<div class="sub">' + esc(org) + flag(org) + (isOpen(m) ? ' · 开源' : '') + (m.sess != null ? ' · ' + fmtInt(m.sess) + ' 次会话' : '') + '</div>' +
-          '<div class="bar-track"><div class="bar" style="width:' + barPct(v, lo, hi, b.low).toFixed(1) + '%"></div></div></div>' +
-          '<div class="val">' + fmtVal(v, b) + (b.u ? '<small>' + b.u + '</small>' : '') + '</div></button>';
+          '<div class="sub">' + esc(org) + flag(org) + (f.tier === 'all' && tierOf(m) ? ' · ' + esc(tierOf(m)) : '') + (isOpen(m) ? ' · 开源' : '') + (m.sess != null ? ' · ' + fmtInt(m.sess) + ' 次会话' : '') + '</div>' +
+          '<div class="bar-track"><div class="bar" style="width:' + barPct(v, lo, hi).toFixed(1) + '%"></div></div></div>' +
+          '<div class="val">' + fmtNum(v, 0) + '<small>指数</small></div></button>';
       }).join('') + '</div>';
     }
     if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreRank">再看 ' + Math.min(40, rows.length - shown.length) + ' 个</button></div>';
     html += '<p class="foot">共 ' + rows.length + ' 个模型 · 数据来自 Arena 智能体榜' + (d.meta && d.meta.updated ? ' · 更新于 ' + esc(d.meta.updated) : '') + '</p>';
-    if (hidden > 0) html += '<p class="foot ar-foot">已折叠 ' + hidden + ' 个较低思考档位，<button class="linkbtn" id="tierOn">展开全部档位</button></p>';
     page.innerHTML = html;
     D.bindSeg('.seg', 'data-rm', 'rankMode');
-    page.querySelector('#fBtn').onclick = function () { filterDlg(); };
+    page.querySelector('#fBtn').onclick = function () { F.modelPanel(D, 'llm', rankModels, creator, logo); };
     page.querySelector('#q').addEventListener('input', D.debounce(function (e) {
-      st.q = e.target.value; var pos = e.target.selectionStart; D.render();
+      if (!e.target.isConnected) return;
+      st.arenaQ = e.target.value; var pos = e.target.selectionStart; D.render();
       var q2 = page.querySelector('#q'); if (q2) { q2.focus(); q2.setSelectionRange(pos, pos); }
     }, 250));
     var clr = page.querySelector('[data-clr="q"]');
-    if (clr) clr.onclick = function () { st.q = ''; D.render(); };
+    if (clr) clr.onclick = function () { st.arenaQ = ''; D.render(); };
     var cf = page.querySelector('#clrFil');
-    if (cf) cf.onclick = function () { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.arenaMetric = 'idx'; st.rankLimit = 60; D.render(); };
+    if (cf) cf.onclick = function () { F.apply(D, 'llm', null); };
     var mr = page.querySelector('#moreRank');
     if (mr) mr.onclick = function () { st.rankLimit += 40; D.render(); };
-    var ton = page.querySelector('#tierOn');
-    if (ton) ton.onclick = function () { C.saveSettings({ aaDedupe: false }); st.rankLimit = 60; D.render(); D.toast('已展开全部思考档位'); };
     var lst = page.querySelector('.list');
     if (lst) lst.addEventListener('click', function (e) {
       var x = e.target.closest('[data-i]'); if (x) A.sheet(shown[+x.getAttribute('data-i')]);
     });
   };
-
-  /** 筛选面板：地区 / 厂商 / 榜单三排都收在这里；点一下立即生效并重渲染，面板不关，方便连选 */
-  function filterDlg() {
-    var st = D.st, F = w.Filters, VS = vendorStats();
-    var b = curBoard(), sc = st.scope || 'all';
-    function cell(c) {
-      return '<button class="vcell' + (c === st.creator ? ' on' : '') + '" data-cr="' + esc(c) + '">' +
-        logo(c) + '<b>' + esc(c) + '</b><em>' + VS.cnt[c] + '</em></button>';
-    }
-    var html = '<h3>筛选</h3>' +
-      // 地区
-      '<p class="dgrp">地区</p><div class="dgrid">' + F.SCOPES.map(function (s) {
-        return '<button class="chip' + (s[0] === sc ? ' on' : '') + '" data-scp="' + s[0] + '">' + s[1] + '</button>';
-      }).join('') + '</div>' +
-      // 榜单（按用途分组）
-      GROUPS.map(function (g) {
-        return '<p class="dgrp">榜单 · ' + esc(g) + '</p><div class="dgrid">' + BOARDS.filter(function (x) { return x.grp === g; }).map(function (x) {
-          return '<button class="chip' + (x.k === b.k ? ' on' : '') + '" data-m="' + x.k + '">' + esc(x.n) + '</button>';
-        }).join('') + '</div>';
-      }).join('') +
-      // 厂商
-      '<p class="dgrp">厂商</p><div class="dgrid">' +
-      '<button class="chip' + (st.favOnly ? ' on' : '') + '" data-fav="1">★ 只看自选</button>' +
-      '<button class="chip' + (!st.creator ? ' on' : '') + '" data-cr="">全部厂商</button></div>' +
-      (VS.tops.length ? '<p class="dgrp">主流厂商</p><div class="vgrid">' + VS.tops.map(cell).join('') + '</div>' : '') +
-      (VS.rest.length ? '<p class="dgrp">其他厂商（按模型数量）</p><div class="vgrid">' + VS.rest.map(cell).join('') + '</div>' : '') +
-      // 档位：同名多档只留最高的一档
-      '<p class="dgrp">思考档位</p><div class="dgrid">' +
-      '<button class="chip' + (!allTiersOn() ? ' on' : '') + '" data-tier="top">只留最高档</button>' +
-      '<button class="chip' + (allTiersOn() ? ' on' : '') + '" data-tier="all">展开全部档位</button></div>' +
-      '<div class="dbtns"><button class="btn" id="fClr">清除筛选</button><button class="btn main" id="fCl">完成</button></div>';
-    D.openDlg(html, function (dl) {
-      // 每次点选后整块重画，勾选状态跟着变
-      function repaint() { D.closeDlg(); filterDlg(); }
-      dl.onclick = function (e) {
-        var x;
-        if ((x = e.target.closest('[data-scp]'))) { st.scope = x.getAttribute('data-scp'); st.rankLimit = 60; D.render(); repaint(); return; }
-        if ((x = e.target.closest('[data-m]'))) { pickBoard(x.getAttribute('data-m')); D.render(); repaint(); return; }
-        if ((x = e.target.closest('[data-cr]'))) { st.creator = x.getAttribute('data-cr'); st.rankLimit = 60; D.render(); repaint(); return; }
-        if (e.target.closest('[data-fav]')) { st.favOnly = !st.favOnly; st.rankLimit = 60; D.render(); repaint(); return; }
-        if ((x = e.target.closest('[data-tier]'))) {
-          var top = x.getAttribute('data-tier') === 'top';
-          if (!!C.settings.aaDedupe === top) return;
-          C.saveSettings({ aaDedupe: top }); st.rankLimit = 60; D.render(); repaint();
-          D.toast(top ? '只显示每个模型的最高档' : '已展开全部思考档位');
-          return;
-        }
-        if (e.target.id === 'fClr') { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.arenaMetric = 'idx'; st.rankLimit = 60; D.render(); repaint(); return; }
-        if (e.target.id === 'fCl') D.closeDlg();
-      };
-    }, 'wide');
-  }
 
   // ---------- 模型详情（智能体榜的一条） ----------
   A.sheet = function (m, inPlace) {
@@ -385,7 +275,7 @@
       '<p class="mut" style="margin:-4px 0 10px;font-size:12.5px">' + esc(org) + (m.lic ? ' · ' + esc(m.lic) : '') +
       (tier ? ' · <span class="ar-tier">' + esc(tier) + '</span>' : '') + '</p>' +
       // 头部：综合指数大字 + 名次 + 置信区间 + 全榜百分位
-      '<div class="ar-hero"><div class="ar-hero-l"><i class="ar-ic">' + ico('idx', 18) + '</i><b>' + fmtVal(m.idx, BOARDS[0]) + '</b><small>综合指数</small></div>' +
+      '<div class="ar-hero"><div class="ar-hero-l"><i class="ar-ic">' + ico('idx', 18) + '</i><b>' + fmtNum(m.idx, 0) + '</b><small>综合指数</small></div>' +
       '<div class="ar-hero-r"><span>第 ' + (m.rank != null ? m.rank : '—') + ' 名' + (half != null ? ' · ±' + half : '') + '</span>' +
       '<span>' + (pr == null ? '' : '超过全榜 ' + pr + '% 模型') + '</span>' +
       '<span>' + (m.sess != null ? fmtInt(m.sess) + ' 次会话' : '') + '</span></div></div>' +
@@ -411,7 +301,7 @@
       html += sec('思考档位', 'steer') + '<div class="tiers" id="atv">' + ts.map(function (x) {
         return '<button class="tier' + (x.name === m.name ? ' on' : '') + '" data-n="' + esc(x.name) + '">' +
           '<span class="tier-n">' + esc(tierOf(x) || '标准') + '</span>' +
-          '<span class="tier-s">' + fmtVal(x.idx, BOARDS[0]) + ' 综合' +
+          '<span class="tier-s">' + fmtNum(x.idx, 0) + ' 综合' +
           (x.rank != null ? ' · 第 ' + x.rank + ' 名' : '') + '</span></button>';
       }).join('') + '</div>';
     }

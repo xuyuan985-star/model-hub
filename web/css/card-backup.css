@@ -8,7 +8,7 @@
 .card-backup-open span:last-child {font-size:24px; color:var(--ink2)}
 .card-backup-open:active {background:var(--surface-2)}
 #cardBackup {
-  position:fixed; inset:0; z-index:9000; display:flex; align-items:flex-end; justify-content:center;
+  position:fixed; inset:0; z-index: var(--z-screen, 20); display:flex; align-items:flex-end; justify-content:center;
   background:var(--mask); overscroll-behavior:contain; color:var(--ink); text-align:left;
 }
 #cardBackup .cs-panel {

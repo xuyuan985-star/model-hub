@@ -3,8 +3,8 @@
   'use strict';
   var C = w.Core, N = w.Norm, X = w.Extra, esc = C.esc;
   var $ = function (s, r) { return (r || document).querySelector(s); };
-  var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', mine: '我的', misc: '设置', setting: '偏好设置', update: '版本更新', aasrc: '数据源', storage: '存储与备份', thanks: '赞赏', workshop: '插件工坊', game: '游戏' };
-  var st = { tab: 'rank', rankMode: 'llm', priceMode: 'prov', metric: 'ii', q: '', favOnly: false, scope: 'all', creator: '', provider: null, sort: 'in', pq: '', vq: '', showFree: false, rankLimit: 60 };
+  var page = $('#page'), TABS = { rank: '榜单', price: '价格', news: 'AI 快讯', mine: '我的', update: '版本更新', aasrc: '数据源', storage: '存储与备份', thanks: '致谢', workshop: '插件工坊', game: '游戏' };
+  var st = { tab: 'rank', rankMode: 'llm', priceMode: 'prov', q: '', arenaQ: '', provider: null, sort: 'in', pq: '', vq: '', showFree: false, rankLimit: 60 };
   var sheetOpen = false;
   /** sheet 开着时收到了新数据：先记账，等 sheet 关掉再补一次 render()（见 C.on('data') / flushData） */
   var dataDirty = false;
@@ -30,6 +30,7 @@
     // 主题属性写好之后再通知：依赖深浅的模块（宫殿背景）要在这之后读取
     C.emit('theme');
     try { w.Native.setTheme(dark); } catch (e) {}
+    try { if (w.ThemeBridge) w.ThemeBridge.sync(); } catch (e2) {}
   }
   // C.info 为空时系统主题落在 sysNight；C.info 可写就同步进去（其它模块读的仍是 C.info.night）
   w.__onSystemTheme = function (night) {
@@ -97,20 +98,27 @@
     el.addEventListener('animationend', done);
     el._wcT = setTimeout(function () { done(null); }, 400);   // 动画被系统关闭时的兜底
   }
-  function openSheet(html, onMount) {
-    var s = $('#sheet'), m = $('#sheetMask');
-    cancelHide(s); cancelHide(m);
-    s.onclick = null; s.innerHTML = html;
-    s.hidden = false; m.hidden = false; s.scrollTop = 0;
-    promote(s);
-    sheetOpen = true; if (onMount) onMount(s);
-    upgradeSelects(s);
+  function openSheet(html, onMount, opts) {
+    opts = opts || {};
+    if (w.LayerStack) {
+      w.LayerStack.sheet({
+        legacy: opts.legacy !== false,
+        cls: opts.cls || '',
+        html: html || '',
+        onMount: function (s) { if (onMount) onMount(s); },
+        onClosed: function () {
+          sheetOpen = !!(w.LayerStack && w.LayerStack.hasLegacy('sheet'));
+          flushData();
+        }
+      });
+      sheetOpen = true;
+    }
   }
-  /** 退场：先播 .out 动画，播完再隐藏；标记位立刻清掉，返回键语义不变 */
+  /** 退场：先播 .out 动画，播完再隐藏；标记位立刻清掉，返回键语义不变（供非 LayerStack 兜底复用） */
   function hideAfter(el, done) {
     cancelHide(el);
     var fin = function (e) {
-      if (e && e.target !== el) return;   // 子元素冒泡上来的 animationend 不算
+      if (e && e.target !== el) return;
       clearTimeout(el._hideT); el.removeEventListener('animationend', fin); el._hideFin = null;
       el.classList.remove('out'); done();
     };
@@ -118,7 +126,7 @@
     el.classList.add('out');
     promote(el);
     el.addEventListener('animationend', fin);
-    el._hideT = setTimeout(function () { fin(null); }, 220);   // 动画被系统关闭时的兜底
+    el._hideT = setTimeout(function () { fin(null); }, 220);
   }
   /** sheet 开着时来的新数据记在 dataDirty：sheet 一关就补一次 render()，不让旧页面一直留在底下 */
   function flushData() {
@@ -127,63 +135,90 @@
     if (page.contains(el) && el.matches('input,textarea,[contenteditable]')) return;
     render();
   }
-  // 整屏层正常退场（不是切 tab 强制收）时由 motion.js 在全部层收起后调用，补画被记账的那一次。
-  // sheet / 居中对话框还开着时继续记账：它们收起时由 closeSheet / forceCloseLayers 自己 flush
   w.__flushData = function () {
-    if (sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden) return;
+    if (sheetOpen || dlgOpen || (w.LayerStack && w.LayerStack.count() > 0) || !$('#sheet').hidden || !$('#dlg').hidden) return;
     flushData();
   };
   function closeSheet() {
+    if (w.LayerStack) {
+      w.LayerStack.closeLegacy('sheet');
+      sheetOpen = w.LayerStack.hasLegacy('sheet');
+      flushData();
+      return;
+    }
     var s = $('#sheet'), m = $('#sheetMask');
-    sheetOpen = false;
-    if (s.hidden) { m.hidden = true; flushData(); return; }
-    hideAfter(s, function () { s.hidden = true; flushData(); });
-    hideAfter(m, function () { m.hidden = true; });
+    sheetOpen = false; s.hidden = true; m.hidden = true; flushData();
   }
   function confirmSheet(title, okText, onOk) {
     openSheet('<h2>' + esc(title) + '</h2><div class="btns"><button class="btn main" id="okDo">' + esc(okText) + '</button><button class="btn" id="okNo">取消</button></div>', function () {
-      $('#okDo').onclick = function () { closeSheet(); onOk(); };
-      $('#okNo').onclick = closeSheet;
+      var ok = $('#okDo'), no = $('#okNo');
+      if (ok) ok.onclick = function () { closeSheet(); if (onOk) onOk(); };
+      if (no) no.onclick = function () { closeSheet(); };
     });
   }
-  $('#sheetMask').addEventListener('click', closeSheet);
 
   // ---------- 居中对话框（更新提醒、选项选择器共用） ----------
   var dlgOpen = false;
   function openDlg(html, onMount, cls) {
-    var d = $('#dlg'), m = $('#dlgMask');
-    cancelHide(d); cancelHide(m);
-    d.onclick = null; d.className = cls || ''; d.innerHTML = html;
-    d.hidden = false; m.hidden = false; d.scrollTop = 0;
-    promote(d);
-    dlgOpen = true; if (onMount) onMount(d);
-    upgradeSelects(d);
+    if (w.LayerStack) {
+      w.LayerStack.modal({
+        legacy: true,
+        cls: cls || '',
+        html: html || '',
+        onMount: function (d) { if (onMount) onMount(d); },
+        onClosed: function () {
+          dlgOpen = !!(w.LayerStack && w.LayerStack.hasLegacy('modal'));
+          flushData();
+        }
+      });
+      dlgOpen = true;
+    }
   }
   function closeDlg() {
+    if (w.LayerStack) {
+      w.LayerStack.closeLegacy('modal');
+      dlgOpen = w.LayerStack.hasLegacy('modal');
+      flushData();
+      return;
+    }
     var d = $('#dlg'), m = $('#dlgMask');
-    dlgOpen = false;
-    if (d.hidden) { m.hidden = true; flushData(); return; }
-    hideAfter(d, function () { d.hidden = true; flushData(); });
-    hideAfter(m, function () { m.hidden = true; });
+    dlgOpen = false; d.hidden = true; m.hidden = true; flushData();
   }
-  w.askCompanion=function(title,detail,action,yes){
-    if(dlgOpen)return;
-    openDlg('<h3>'+esc(title)+'</h3><p class="dsub">'+esc(detail)+'</p>'+
-      '<div class="dbtns"><button class="btn" id="bdNo">取消</button><button class="btn main" id="bdYes">'+esc(action)+'</button></div>',function(){
-        $('#bdNo').onclick=closeDlg;
-        $('#bdYes').onclick=function(){this.disabled=true;closeDlg();yes();};
+  // 确认框走独立 LayerStack.confirm（非 legacy 动态 modal），可叠放、不吞窗；#bdYes 点击同步执行 yes()
+  w.askCompanion = function (title, detail, action, yes) {
+    if (w.LayerStack) {
+      w.LayerStack.confirm({
+        title: title || '',
+        text: detail || '',
+        okText: action || '确定',
+        okId: 'bdYes',
+        cancelId: 'bdNo',
+        onOk: function () { if (yes) yes(); }
       });
+      return;
+    }
+    openDlg('<h3>' + esc(title) + '</h3><p class="dsub">' + esc(detail) + '</p><div class="dbtns"><button class="btn" id="bdNo">取消</button><button class="btn main" id="bdYes">' + esc(action) + '</button></div>', function () {
+      $('#bdNo').onclick = function () { closeDlg(); };
+      $('#bdYes').onclick = function () { closeDlg(); if (yes) yes(); };
+    });
   };
-  $('#dlgMask').addEventListener('click', closeDlg);
+  if (w.LayerStack && w.LayerStack.onChange) {
+    w.LayerStack.onChange(function (st) {
+      sheetOpen = w.LayerStack.hasLegacy('sheet');
+      dlgOpen = w.LayerStack.hasLegacy('modal');
+      if (!st.depth) flushData();
+    });
+  }
   /** 切 tab 时同步关掉弹层：不能等退场动画（220ms），否则遮罩会挡住新页面和底栏，底栏点不到 */
   /** keepChat：底栏再点一次「对话」时只收别的层，对话层自己留着（它本来就不走 go()） */
   function forceCloseLayers(keepChat) {
+    if (w.LayerStack) w.LayerStack.closeAll({ immediate: true, silent: true });
+    if (w.AppRouter && w.AppRouter.closeAll) w.AppRouter.closeAll();
     sheetOpen = false; dlgOpen = false;
     // 查看器（文章 / 实测）层级最高，切页时一并收掉，不留遮罩挡住新页面
     if (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) w.Viewer.close({ all: true, silent: true });
     if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) w.Duel.close();
     if (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) w.Tycoon.close();
-    if (w.FishGame && w.FishGame.isOpen()) w.FishGame.close();
     // 手机 agent / 端侧模型同样是盖满整屏的图层：切页时一并收掉，否则 body.pa-open / body.llm-open 的
     // overflow:hidden 会一直锁住底页滚动。两者的 close() 都只是收起图层，不中断进行中的任务
     // （手机层有任务岛、端侧模型不取消下载），所以这里直接关是安全的（rev-phone D-17）。
@@ -231,94 +266,46 @@
       };
     }, cls);
   }
-  /**
-   * 大语言榜的筛选面板（t11 权重布局）：地区 / 厂商 / 思考档位 / 榜单四组全部收进这一个 wide 弹窗。
-   * 原来这三排胶囊直接摊在页面头部，占掉首屏约 156px；现在头部只留「搜索 + 筛选钮 + 主分段」。
-   * 点一下立即生效并重画面板（面板不关，方便连选）；数据每次都重新算，切了地区厂商格子也跟着变。
-   */
-  function aaFilterDlg() {
-    var aa = C.sources.aa.data;
-    if (!aa) return;
-    var F = w.Filters, sc = st.scope || 'all';
-    var all = boardList(aa);
-    var met = all.filter(function (m) { return m.k === st.metric; })[0] || all[0];
-    var VL = F.vendorLists(aa.models.filter(function (m) { return F.scopeOk(m, sc); }));
-    var by = {}, used = {};
-    all.forEach(function (m) { by[m.k] = m; });
-    function chip(m) { used[m.k] = 1; return '<button class="chip' + (m.k === met.k ? ' on' : '') + '" data-m="' + esc(m.k) + '">' + esc(m.n) + '</button>'; }
-    function cell(c) { return '<button class="vcell' + (c === st.creator ? ' on' : '') + '" data-cr="' + esc(c) + '">' + logo(c) + '<b>' + esc(c) + '</b><em>' + VL.counts[c] + '</em></button>'; }
-    var allTiers = !C.settings.aaDedupe;
-    var html = '<h3>筛选</h3>' +
-      '<p class="dgrp">地区</p><div class="dgrid">' + F.SCOPES.map(function (s) {
-        return '<button class="chip' + (s[0] === sc ? ' on' : '') + '" data-scp="' + s[0] + '">' + s[1] + '</button>';
-      }).join('') + '</div>' +
-      '<p class="dgrp">厂商</p><div class="dgrid">' +
-      '<button class="chip' + (st.favOnly ? ' on' : '') + '" data-fav="1">★ 只看自选</button>' +
-      '<button class="chip' + (!st.creator ? ' on' : '') + '" data-cr="">全部厂商</button></div>' +
-      (VL.top.length ? '<p class="dgrp">主流厂商</p><div class="vgrid">' + VL.top.map(cell).join('') + '</div>' : '') +
-      (VL.rest.length ? '<p class="dgrp">其他厂商（按模型数量）</p><div class="vgrid">' + VL.rest.map(cell).join('') + '</div>' : '') +
-      '<p class="dgrp">思考档位</p><div class="dgrid">' +
-      '<button class="chip' + (!allTiers ? ' on' : '') + '" data-tier="top">只留最高档</button>' +
-      '<button class="chip' + (allTiers ? ' on' : '') + '" data-tier="all">展开全部档位</button></div>' +
-      '<p class="dgrp">榜单</p>';
-    F.BOARD_GROUPS.forEach(function (g) {
-      var ms = g[1].map(function (k) { return by[k]; }).filter(Boolean);
-      if (ms.length) html += '<p class="dgrp">· ' + esc(g[0]) + '</p><div class="dgrid">' + ms.map(chip).join('') + '</div>';
-    });
-    var rest = all.filter(function (m) { return !used[m.k]; });
-    if (rest.length) html += '<p class="dgrp">· 其他评测</p><div class="dgrid">' + rest.map(chip).join('') + '</div>';
-    html += '<div class="dbtns"><button class="btn" id="fClr">清除筛选</button><button class="btn main" id="fCl">完成</button></div>';
-    openDlg(html, function (d) {
-      function repaint() { closeDlg(); aaFilterDlg(); }
-      d.onclick = function (e) {
-        var x;
-        if ((x = e.target.closest('[data-scp]'))) { st.scope = x.getAttribute('data-scp'); st.rankLimit = 60; render(); repaint(); return; }
-        if ((x = e.target.closest('[data-m]'))) { st.metric = x.getAttribute('data-m'); st.rankLimit = 60; render(); repaint(); return; }
-        if ((x = e.target.closest('[data-cr]'))) { st.creator = x.getAttribute('data-cr'); st.rankLimit = 60; render(); repaint(); return; }
-        if (e.target.closest('[data-fav]')) { st.favOnly = !st.favOnly; st.rankLimit = 60; render(); repaint(); return; }
-        if ((x = e.target.closest('[data-tier]'))) {
-          var top = x.getAttribute('data-tier') === 'top';
-          if (!!C.settings.aaDedupe === top) return;
-          C.saveSettings({ aaDedupe: top }); st.rankLimit = 60; render(); repaint();
-          toast(top ? '只显示每个模型的最高档' : '已展开全部思考档位');
-          return;
-        }
-        if (e.target.id === 'fClr') { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.rankLimit = 60; render(); repaint(); return; }
-        if (e.target.id === 'fCl') closeDlg();
-      };
-    }, 'wide');
+  var rankApi = { openDlg: openDlg, closeDlg: closeDlg, st: st, toast: toast, render: render };
+
+  // app-base 优先级 10：只处理页面/整屏层回退；sheet / modal 由 LayerStack（10000）统一先收
+  if (w.BackDispatcher) {
+    w.BackDispatcher.register('viewer', function () {
+      var vw = document.querySelector('.vw');
+      if (!vw || vw.hidden || !(w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen())) return false;
+      var vz = parseInt(vw.style.zIndex || '0', 10) || 0;
+      if (w.LayerStack && w.LayerStack.topZAbove && w.LayerStack.topZAbove(vz)) return false;
+      w.Viewer.close();
+      return true;
+    }, 10500);
+    w.BackDispatcher.register('app-base', function () {
+      if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
+      if (w.RegistrationPage && w.RegistrationPage.back()) return true;
+      if (w.CardBackup && w.CardBackup.close()) return true;
+      if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) { w.Duel.close(); return true; }
+      if (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) {
+        if (w.Tycoon.handleBack) { if (w.Tycoon.handleBack()) return true; }
+        else { w.Tycoon.close(); return true; }
+      }
+      if (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) { w.Viewer.close(); return true; }
+      if (st.tab === 'game' && w.Game && w.Game.handleBack && w.Game.handleBack()) return true;
+      if (st.tab === 'workshop') {
+        if (page.querySelector('#back')) { page.querySelector('#back').click(); return true; }
+        if (w.AppRouter) { w.AppRouter.backFromWorkshop(); return true; }
+        go('mine'); return true;
+      }
+      if (isMineSubpage(st.tab)) {
+        go('mine');
+        return true;
+      }
+      if (st.tab === 'rank') {
+        if (st.rankMode === 'price' && st.priceMode !== 'prov') { st.priceMode = 'prov'; render(); page.scrollTop = 0; return true; }
+        if (st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); page.scrollTop = 0; return true; }
+      }
+      if (st.tab !== 'rank') { go('rank'); return true; }
+      return false;
+    }, 10);
   }
-  w.__onBack = function () {
-    if (w.GameRoomPilotView && w.GameRoomPilotView.close()) return true;
-    if (w.RegistrationPage && w.RegistrationPage.back()) return true;
-    if (w.CardBackup && w.CardBackup.close()) return true;
-    if (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) { w.Duel.close(); return true; }
-    // 商业街：tycoon.js 在本文件之后加载并外包一层 __onBack（先 handleBack 再落到这里），
-    // 正常情况下走不到这条；显式补一条做双保险 —— 万一脚本顺序变了 / 外层包装没挂上，
-    // 返回键也不会把底下的页面先退掉。
-    if (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) {
-      if (w.Tycoon.handleBack) { if (w.Tycoon.handleBack()) return true; }
-      else { w.Tycoon.close(); return true; }
-    }
-    // 查看器在最顶层：先关它，再轮到 dlg / sheet（否则返回键会把底下的弹层先关掉）
-    if (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) { w.Viewer.close(); return true; }
-    if (dlgOpen) { closeDlg(); return true; }
-    if (sheetOpen) { closeSheet(); return true; }
-    // 抽卡页的遮罩 / 详情 / 图鉴独立入口只在抽卡页里有效，别的 tab 不让它们拦截返回键
-    if (st.tab === 'game' && w.Game && w.Game.handleBack && w.Game.handleBack()) return true;
-    // 工坊详情页：先退回工坊列表，而不是直接跳回「我的」
-    if (st.tab === 'workshop' && page.querySelector('#back')) { page.querySelector('#back').click(); return true; }
-    if (st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage') { go('misc'); return true; }
-    if (st.tab === 'thanks' || st.tab === 'workshop' || st.tab === 'misc') { go('mine'); return true; }
-    if (st.tab === 'rank') {
-      // 价格是榜单页的次级页：先退价格自己的子页（比价 / 套餐 / 算费用 → 按平台），再退到智能体榜
-      if (st.rankMode === 'price' && st.priceMode !== 'prov') { st.priceMode = 'prov'; render(); page.scrollTop = 0; return true; }
-      if (st.rankMode !== 'llm') { st.rankMode = 'llm'; render(); page.scrollTop = 0; return true; }
-    }
-    // 从别的 tab 退回来一律落到榜单根页（智能体榜），不要停在上次留下的子榜 / 「其他榜单」列表
-    if (st.tab !== 'rank') { st.rankMode = 'llm'; go('rank'); return true; }
-    return false;
-  };
 
   // ---------- 模型对比（最多 4 个） ----------
   var cmpKeys = [], CMP_MAX = 4;
@@ -366,7 +353,7 @@
   }
   function renderCmpBar() {
     var bar = $('#cmpBar'); if (!bar) return;
-    if (!cmpKeys.length || st.tab === 'mine' || st.tab === 'misc' || st.tab === 'setting' || st.tab === 'update' || st.tab === 'aasrc' || st.tab === 'storage' || st.tab === 'game' || st.tab === 'thanks' || st.tab === 'news' || st.tab === 'workshop') { bar.hidden = true; bar.innerHTML = ''; return; }
+    if (!cmpKeys.length || st.tab === 'mine' || isMineSubpage(st.tab) || st.tab === 'game' || st.tab === 'news' || st.tab === 'workshop') { bar.hidden = true; bar.innerHTML = ''; return; }
     bar.hidden = false;
     bar.innerHTML = '<button class="cmpdots" id="cmpList" aria-label="已选的模型">' +
       [0, 1, 2, 3].map(function (i) { return '<i' + (i < cmpKeys.length ? '' : ' class="off"') + '></i>'; }).join('') +
@@ -409,6 +396,10 @@
   function syncMineBadge() {
     var b = document.querySelector('#tabs button[data-tab=mine]');
     if (b) b.classList.toggle('hasupd', mineBadge.usage || mineBadge.update);
+    var md = document.getElementById('mineUpdDot');
+    if (md) md.style.display = mineBadge.update ? '' : 'none';
+    var mv = document.getElementById('mineUpdVal');
+    if (mv && mineBadge.update) { mv.textContent = '有新版本'; mv.style.color = 'var(--c-brand)'; }
   }
   function updateUsageBadge() {
     mineBadge.usage = !!(w.Tools && w.Tools.alerts().length > 0);
@@ -517,25 +508,7 @@
 
   /** 把页面里的原生下拉换成按钮 + 居中选择器（原生下拉在手机上会弹出很大的系统抽屉） */
   function upgradeSelects(root) {
-    [].forEach.call(root.querySelectorAll('select'), function (s) {
-      if (s.__up) return; s.__up = 1;
-      var fld = s.closest('.fld') || s.closest('.kv');
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'sel' + (s.closest('.fld') ? ' full' : '');
-      function sync() { var o = s.options[s.selectedIndex]; b.textContent = o ? o.textContent : ''; }
-      s.__sync = sync; sync();
-      s.style.display = 'none';
-      s.parentNode.insertBefore(b, s.nextSibling);
-      b.onclick = function (e) {
-        e.preventDefault(); e.stopPropagation();
-        var lab = fld ? fld.querySelector('span') : null;
-        var title = s.getAttribute('data-title') || (lab ? lab.textContent : '请选择');
-        pickDlg(title, [].map.call(s.options, function (o) { return [o.value, o.textContent]; }), s.value, function (v) {
-          s.value = v; sync(); s.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-      };
-    });
+    if (w.SelectUpgrade) w.SelectUpgrade.upgrade(root || document);
   }
 
   // ---------- 页面切换动画（只用 transform / opacity） ----------
@@ -558,8 +531,9 @@
   }
   // 输入和后台数据刷新均不重新进场。
   function viewSig() {
-    return [st.tab, st.rankMode, st.priceMode, st.metric, st.arenaMetric, st.scope, st.creator, st.favOnly,
-      st.showFree, st.provSort, st.provScope, st.mediaScope, st.cnSort, st.scene, st.chart, st.provider, st.sort, st.newsCat].join('|');
+    var filters = st.tab === 'rank' ? w.Filters.read(st.rankMode) : {};
+    return [st.tab, st.rankMode, st.priceMode, filters.scope, filters.creator, filters.favOnly, filters.tier,
+      filters.domestic, filters.sort, st.showFree, st.cnSort, st.scene, st.chart, st.provider, st.sort, st.newsCat].join('|');
   }
   function playPageAnim(changed) {
     var dir = navDirection;
@@ -579,19 +553,31 @@
 
   /** 有没有盖在页面上的弹层 / 整屏图层开着（切 tab 前要同步收掉，否则遮罩或整屏层会压住新页面和底栏） */
   function anyLayerOpen() {
-    return !!(sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden ||
+    return !!(sheetOpen || dlgOpen || !$('#sheet').hidden || !$('#dlg').hidden || (w.LayerStack && w.LayerStack.count() > 0) ||
       (w.Viewer && w.Viewer.isOpen && w.Viewer.isOpen()) ||
       (w.Duel && w.Duel.isOpen && w.Duel.isOpen()) ||
       (w.Tycoon && w.Tycoon.isOpen && w.Tycoon.isOpen()) ||
-      (w.FishGame && w.FishGame.isOpen()) ||
       (w.PhoneAgent && w.PhoneAgent.isOpen && w.PhoneAgent.isOpen()) ||
       (w.Llm && w.Llm.isOpen && w.Llm.isOpen()) ||
       (w.Chat && w.Chat.isOpen && w.Chat.isOpen()));
   }
+  // 「我的」子页只有一层，记住点入时的列表位置即可。
+  var mineScrollTop = 0;
+  function isMineSubpage(tab) {
+    return ['update', 'aasrc', 'storage', 'thanks'].indexOf(tab) >= 0;
+  }
   function go(tab, sub) {
+    var top = tab === 'mine' && isMineSubpage(st.tab) ? mineScrollTop : 0;
+    if (tab !== st.tab && isMineSubpage(tab)) mineScrollTop = st.tab === 'mine' ? page.scrollTop : 0;
     // 切 tab 前先同步关掉弹层：遮罩 z-index 高于底栏，等退场动画会挡住新页面
     // 查看器（z40/z41）盖在最上面，只开它时也得收掉，否则遮罩会一直压在新页面上
+    var prevPlace = w.AppRouter && w.AppRouter.currentPlace ? w.AppRouter.currentPlace() : { tab: st.tab, chat: false };
+    if (w.Chat && w.Chat.park && w.Chat.isOpen && w.Chat.isOpen() && tab !== 'chat') w.Chat.park();
     if (anyLayerOpen()) forceCloseLayers();
+    if (w.AppRouter) {
+      if (w.AppRouter.closeAll) w.AppRouter.closeAll();
+      if (w.AppRouter.noteGo) w.AppRouter.noteGo(tab, prevPlace);
+    }
     // 离开工坊后重置工坊内部状态：再点「插件工坊」必须回到列表，而不是卡在上次的详情页
     if (st.tab === 'workshop' && tab !== 'workshop' && wsMod && wsMod.reset) wsMod.reset();
     // 抽卡页的图鉴独立入口只在抽卡页有效，离开就复位，免得残留状态去劫持别的 tab 的返回键
@@ -601,13 +587,11 @@
       if (sub === 'library' && st.tab === 'game') w.Game.leave();
       w.Game.enter(sub === 'library' ? 'library' : sub === 'book' ? 'book' : 'pack', sub === 'book');
     }
-    // 从底栏点「榜单」回到榜单页时，子榜层级一并归位到智能体榜；返回键退回来的路径在 __onBack 里已先置 llm
-    if (tab === 'rank') st.rankMode = 'llm';
     st.tab = tab;
-    var hi = (tab === 'game' && sub === 'book' || tab === 'workshop' || tab === 'setting' || tab === 'update' || tab === 'aasrc' || tab === 'storage' || tab === 'misc' || tab === 'thanks') ? 'mine' : tab;
+    var hi = (tab === 'game' && sub === 'book' || tab === 'workshop' || isMineSubpage(tab)) ? 'mine' : tab;
     navDirection = selectTab(hi);
-    render(); page.scrollTop = 0;
-    if (toTopEl) toTopEl.hidden = true;
+    render(); page.scrollTop = top;
+    if (toTopEl) toTopEl.hidden = page.scrollTop < 480;
   }
   var lastSig = '';
   /** 抽卡页锁上下滑动：game.js 的 w.Game.noScroll() 返回 true 时给 #page 加 .noscroll */
@@ -639,7 +623,6 @@
   C.on('workVisible', function (visible) {
     if (visible) {
       if (w.Brawl) w.Brawl.close();
-      if (w.FishGame && w.FishGame.isOpen()) w.FishGame.close();
       if (selectedTab !== 'chat') beforeWork = selectedTab;
       motion.stop(page);
       motion.enter($('.ch'), selectTab('chat'));
@@ -654,9 +637,13 @@
     var t = b.getAttribute('data-tab');
     // 底栏第 2 颗是「对话」：它是盖在页面上的整层，不走 go()，否则会先把底下的页重画一遍
     if (t === 'chat') {
-      if (w.Chat && w.Chat.isOpen() && document.body.classList.contains('ch-open')) return;
+      if (w.Chat && w.Chat.isOpen() && document.body.classList.contains('ch-open')) {
+        var cs = document.querySelector('.ch:not([hidden]) .ch-msgs:not([hidden])') || document.querySelector('.ch:not([hidden]) .ch-body:not([hidden])') || document.querySelector('.ch:not([hidden])');
+        if (cs && cs.scrollTo) { try { cs.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { cs.scrollTop = 0; } }
+        return;
+      }
       if (anyLayerOpen()) forceCloseLayers(true);
-      if (w.Chat && w.Chat.open) w.Chat.open(); else toast('AI 工作还没加载好');
+      if (w.Chat && w.Chat.open) { motion.stop(page); motion.stop($('.ch')); w.Chat.open(); selectTab('chat'); } else toast('AI 工作还没加载好');
       return;
     }
     if (t === selectedTab && t === st.tab && !anyLayerOpen() &&
@@ -671,14 +658,12 @@
   function usesSource(id) {
     if (st.tab === 'rank') {
       if (id === RANK_SOURCES[st.rankMode]) return true;
-      if (id === 'fx') return (st.rankMode === 'llm' && st.arenaMetric === 'cost') ||
-        ['aa', 'price', 'prov', 't2i', 't2v'].indexOf(st.rankMode) >= 0;
+      if (id === 'fx') return ['aa', 'price', 'prov', 't2i', 't2v'].indexOf(st.rankMode) >= 0;
       return st.rankMode === 'price' && id === 'aa' && st.priceMode === 'calc';
     }
     if (st.tab === 'news') return ['news', 'aa', 'prices', 'fx'].indexOf(id) >= 0;
     if (st.tab === 'game') return ['aa', 'aa_t2i', 'aa_t2v'].indexOf(id) >= 0;
     if (st.tab === 'aasrc') return id === 'aa';
-    if (st.tab === 'misc') return id === 'prices' || id === 'aa' || id === 'fx';
     return st.tab === 'storage';
   }
   function queueData(id) {
@@ -754,7 +739,7 @@
     if(!l||!l.newer){closeDlg();return;}
     var d=Up.dl||Up.record, progress=Up.progress();
     var detail=Up.ready?Up.installDetail():
-      Up.dl?(d.notifications?'可切换应用，点通知返回。后台受限时进度会保留。':'通知未开启。可从「我的 → 设置 → 版本更新」查看进度。'):
+      Up.dl?(d.notifications?'可切换应用，点通知返回。后台受限时进度会保留。':'通知未开启。可从「我的 → 检查更新」查看进度。'):
       Up.problem||
       (Up.hasDelta()?'仅下载变动内容，在本机还原完整安装包。':'没有匹配的增量包。下载完整包需要你确认。');
     function label(sel,text){var node=$(sel);if(node.textContent!==text)node.textContent=text;}
@@ -804,38 +789,12 @@
       });
   }
   // ================= 榜单 =================
-  var METRICS = [
-    { k: 'ii', n: '综合智能', f: 'intelligenceIndex', d: 1 },
-    { k: 'cost', n: '省钱', blend: true, low: true, money: true },
-    { k: 'speed', n: '速度', f: 'outputTokensPerSecond', d: 0, u: '字/秒' },
-    { k: 'ttft', n: '首字延迟', f: 'timeToFirstTokenSeconds', low: true, d: 1, u: '秒' },
-    { k: 'ttfa', n: '出答案', f: 'timeToFirstAnswerTokenSeconds', low: true, d: 1, u: '秒' },
-    { k: 'omni', n: '知识可靠', f: 'omniscienceIndex', d: 1 },
-    { k: 'ctx', n: '上下文', f: 'contextWindowTokens', ctx: true }
-  ];
-  var CAPS = [['capabilityFinanceAndAccountingIndex', '财会'], ['capabilityStrategyAndOpsIndex', '战略运营'], ['capabilityLegalIndex', '法律'], ['capabilityHealthcareAndMedicalIndex', '医疗'], ['capabilityEngineeringIndex', '工程'], ['capabilityEconomicsIndex', '经济']];
-  var boardCache = { ver: -1, list: [] };
-  /** 当前数据里真正有成绩的全部榜单（少于 15 个模型有分的冷门评测不列出） */
-  function boardList(aa) {
-    var ver = C.sources.aa.version;
-    if (boardCache.ver === ver) return boardCache.list;
-    function cover(f) { var n = 0; for (var i = 0; i < aa.models.length; i++) if (aa.models[i][f] != null) n++; return n; }
-    var list = METRICS.filter(function (m) { return m.blend || cover(m.f) > 0; });
-    CAPS.forEach(function (c) { if (cover(c[0]) >= 5) list.push({ k: c[0], n: c[1], f: c[0], d: 1 }); });
-    (aa.evals || []).forEach(function (e) {
-      var n = e.count != null ? e.count : cover(e.key);
-      if (n >= 15) list.push({ k: e.key, n: w.Filters.evalName(e.key, e.name), f: e.key, d: e.scale === 'elo' ? 0 : 1, pct: e.scale !== 'elo', elo: e.scale === 'elo' });
-    });
-    boardCache = { ver: ver, list: list };
-    return list;
-  }
   function blendPrice(m) { return N.blended(m.priceInputPer1M, m.priceOutputPer1M, C.settings.blend); }
-  function metricVal(m, met) { return met.blend ? blendPrice(m) : m[met.f]; }
-  function dedupeVariants(ms) {
-    var best = {};
-    ms.forEach(function (m) { var k = m.releaseName || m.name; if (!best[k] || (m.intelligenceIndex || 0) > (best[k].intelligenceIndex || 0)) best[k] = m; });
-    return Object.keys(best).map(function (k) { return best[k]; });
+  function aaRows(tier) {
+    var models = C.sources.aa.data.models.filter(function (m) { return m.intelligenceIndex != null; });
+    return w.Filters.byTier(models, tier, function (m) { return m.releaseName || m.name; });
   }
+  function aaCreator(m) { return m.creatorName || m.creator || ''; }
   function rawVariant(m) {
     if (m.variant) return String(m.variant);
     var mm = String(m.name || '').match(/\(([^()]+)\)\s*$/);
@@ -1048,59 +1007,41 @@
     if (st.rankMode === 't2i' || st.rankMode === 't2v') { subMod.viewMedia(topSeg, st.rankMode); centerRankSeg(); return; }
     var aa = C.sources.aa.data;
     if (!aa) { page.innerHTML = '<div class="rk-tabs">' + topSeg + '</div>' + empty('正在获取榜单', '联网完成后会自动显示'); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); centerRankSeg(); return; }
-    var ms = aa.models;
-    var F = w.Filters, sc = st.scope || 'all';
-    var all = boardList(aa);
-    var met = all.filter(function (m) { return m.k === st.metric; })[0] || all[0];
-    var pool = ms.filter(function (m) { return F.scopeOk(m, sc); });
-    var VL = F.vendorLists(pool);
-    if (st.creator && !VL.counts[st.creator]) st.creator = '';
-    var allTiers = !C.settings.aaDedupe;
-    var rows = pool.filter(function (m) { return metricVal(m, met) != null; });
-    if (!allTiers) rows = dedupeVariants(rows);
-    if (st.creator) rows = rows.filter(function (m) { return m.creatorName === st.creator; });
-    if (st.favOnly) rows = rows.filter(function (m) { return isFav(m.releaseName || m.name); });
+    var F = w.Filters, f = F.read('aa'), sc = f.scope;
+    var rows = aaRows(f.tier).filter(function (m) {
+      return F.scopeOk(m, sc) && (!f.creator || F.brand(aaCreator(m)) === f.creator);
+    });
+    if (f.favOnly) rows = rows.filter(function (m) { return isFav(m.releaseName || m.name); });
     if (st.q) { var q = st.q.toLowerCase(); rows = rows.filter(function (m) { return (m.name + ' ' + m.creatorName).toLowerCase().indexOf(q) >= 0; }); }
-    rows.sort(function (a, b) { return met.low ? metricVal(a, met) - metricVal(b, met) : metricVal(b, met) - metricVal(a, met); });
-    var max = 0, min = Infinity; rows.forEach(function (m) { var v = metricVal(m, met); if (v > max) max = v; if (v < min) min = v; });
+    rows.sort(function (a, b) { return b.intelligenceIndex - a.intelligenceIndex; });
+    var max = rows.length ? rows[0].intelligenceIndex : 0;
     var shown = rows.slice(0, st.rankLimit || 60);
-
-    // 筛选按钮：有生效条件时高亮并带小红点（与智能体榜同一套交互）
-    var fsum = [];
-    if (sc !== 'all') fsum.push(1);
-    if (st.creator) fsum.push(1);
-    if (st.favOnly) fsum.push(1);
-    if (met.k !== 'ii') fsum.push(1);
-    // 「只留最高档」是默认视图（aaDedupe:true），不算生效条件；只有手动展开全部档位才亮红点
-    if (C.settings.aaDedupe === false) fsum.push(1);
+    var filtered = sc !== 'all' || f.creator || f.favOnly || f.tier !== 'top';
 
     var html =
       '<div class="rk-search">' + searchBox('q', st.q, '搜索模型或厂商') +
-      '<button class="rk-fbtn' + (fsum.length ? ' on' : '') + '" id="fBtn">' + icoSteer() + '筛选' + (fsum.length ? '<i class="rk-fdot"></i>' : '') + '</button></div>' +
+      '<button class="rk-fbtn' + (filtered ? ' on' : '') + '" id="fBtn">' + icoSteer() + '筛选' + (filtered ? '<i class="rk-fdot"></i>' : '') + '</button></div>' +
       '<div class="rk-tabs">' + topSeg + '</div>' +
-      (st.favOnly && rows.length >= 2 ? '<div class="slim"><button class="fmore" id="cmpFav">一键对比这些自选 ›</button></div>' : '');
+      (f.favOnly && rows.length >= 2 ? '<div class="slim"><button class="fmore" id="cmpFav">一键对比这些自选 ›</button></div>' : '');
 
     if (!shown.length) {
-      html += '<div class="empty"><b>' + (st.favOnly ? '这里还没有自选模型' : '没有符合的模型') + '</b>' +
-        (st.favOnly ? '<p>点开任意模型，选「加入自选」即可收藏。</p>' : '') +
+      html += '<div class="empty"><b>' + (f.favOnly ? '这里还没有自选模型' : '没有符合的模型') + '</b>' +
+        (f.favOnly ? '<p>点开任意模型，选「加入自选」即可收藏。</p>' : '') +
         '<div class="btns"><button class="btn sm" id="clrFil">清除筛选</button></div></div>';
     } else {
       html += '<div class="list">' + shown.map(function (m, i) {
-        var v = metricVal(m, met), key = m.releaseName || m.name;
-        var w1 = met.low ? Math.max(6, 100 * (min || 0.0001) / Math.max(v, 0.0001))
-          : met.elo ? Math.max(6, 100 * (v - min + 40) / Math.max(1, max - min + 40))
-          : Math.max(4, 100 * v / (max || 1));
-        var vs = met.money ? C.money(v) : met.ctx ? fmtCtx(v) : fmtNum(met.pct ? v * 100 : v, met.d);
-        var unit = met.money ? '每百万字' : met.pct ? '%' : met.elo ? '对战分' : (met.u || '');
+        var v = m.intelligenceIndex, key = m.releaseName || m.name;
+        var w1 = Math.max(4, 100 * v / (max || 1));
+        var vs = fmtNum(v, 1);
         var title = m.releaseName || m.shortName || m.name;
-        var tier = allTiers ? effortName(m) : '';
+        var tier = f.tier === 'all' ? effortName(m) : '';
         // 前三名加 pod-N 标记，由「殿堂感」效果插件（若启用）决定外观；未启用时无任何变化
         var pod = (i < 3) ? ' pod pod-' + (i + 1) : '';
         return '<button class="row' + pod + (isFav(key) ? ' fav' : '') + '" data-i="' + i + '">' + (isFav(key) ? '<i class="gdot"></i>' : '') + seal(i + 1) +
           '<div class="mid"><div class="nm">' + logo(m.creatorName) + '<span class="nt">' + esc(title) + '</span></div>' +
           '<div class="sub">' + esc(m.creatorName || '') + (flagImg(m.creatorName) ? ' ' + flagImg(m.creatorName) : '') + (tier ? ' · ' + esc(tier) : '') + (F.isOpen(m) ? ' · 开源' : '') + '</div>' +
           '<div class="bar-track"><div class="bar" style="width:' + w1.toFixed(1) + '%"></div></div></div>' +
-          '<div class="val">' + vs + (unit ? '<small>' + unit + '</small>' : '') + '</div></button>';
+          '<div class="val">' + vs + '</div></button>';
       }).join('') + '</div>';
     }
     if (rows.length > shown.length) html += '<div class="morewrap"><button class="btn sm" id="moreRank">再看 ' + Math.min(40, rows.length - shown.length) + ' 个</button></div>';
@@ -1109,8 +1050,8 @@
     subMod.bindSeg('.seg', 'data-rm', 'rankMode');
     centerRankSeg();
 
-    $('#fBtn').onclick = function () { aaFilterDlg(); };
-    $('#q').addEventListener('input', debounce(function (e) { st.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('#q'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
+    $('#fBtn').onclick = function () { F.modelPanel(rankApi, 'aa', aaRows, aaCreator, logo); };
+    $('#q').addEventListener('input', debounce(function (e) { if (!e.target.isConnected) return; st.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('#q'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
     var clrQ = page.querySelector('[data-clr="q"]'); if (clrQ) clrQ.onclick = function () { st.q = ''; render(); };
     if ($('#cmpFav')) $('#cmpFav').onclick = function () {
       cmpKeys = [];
@@ -1119,7 +1060,7 @@
     };
     $('#aal').onclick = function (e) { e.preventDefault(); w.Native.openUrl('https://artificialanalysis.ai/'); };
     if ($('#moreRank')) $('#moreRank').onclick = function () { st.rankLimit += 40; render(); };
-    if ($('#clrFil')) $('#clrFil').onclick = function () { st.q = ''; st.creator = ''; st.favOnly = false; st.scope = 'all'; st.rankLimit = 60; render(); };
+    if ($('#clrFil')) $('#clrFil').onclick = function () { F.apply(rankApi, 'aa', null); };
     var lst = page.querySelector('.list');
     if (lst) {
       lst.addEventListener('click', function (e) { var b = e.target.closest('[data-i]'); if (b) modelSheet(shown[+b.getAttribute('data-i')]); });
@@ -1274,11 +1215,18 @@
   // ================= 性价比（并入价格页的「性价比」子页） =================
   // ---------- 注册子视图与额度/更多/赞赏页并启动 ----------
   subMod = w.registerSubViews({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, modelSheet: modelSheet, openDlg: openDlg, closeDlg: closeDlg });
+  if (w.AppRouter && w.AppRouter.bind) {
+    w.AppRouter.bind({
+      go: function (t) { go(t); },
+      getTab: function () { return st.tab; },
+      openChat: function () { if (w.Chat && w.Chat.open) w.Chat.open(); },
+      isChatOpen: function () { return !!(w.Chat && w.Chat.isOpen && w.Chat.isOpen() && document.body.classList.contains('ch-open')); }
+    });
+  }
   moreMod = w.registerMoreViews({ page: page, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, go: go, openDlg: openDlg, closeDlg: closeDlg, pickDlg: pickDlg });
-  VIEWS.mine = moreMod.mine; VIEWS.misc = moreMod.misc;
-  // ---------- 「手机」入口（网页层手机 agent） ----------
-  // 不改 views-more.js：在这里给「我的」页的「常用」列表追加一行，模块没加载也只提示。
-   VIEWS.setting = moreMod.setting; VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc; VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
+  VIEWS.mine = moreMod.mine;
+  VIEWS.update = moreMod.update; VIEWS.aasrc = moreMod.aasrc;
+  VIEWS.storage = moreMod.storage; VIEWS.thanks = moreMod.thanks;
   if (w.registerWorkshopView) {
     var workshopUI={toast:toast,openSheet:openSheet,closeSheet:closeSheet,confirmSheet:confirmSheet,go:go};
     wsMod=w.registerWorkshopView(Object.assign({page:page,render:render},workshopUI));

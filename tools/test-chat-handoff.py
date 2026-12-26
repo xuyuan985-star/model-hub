@@ -67,9 +67,8 @@ def check_entries(browser):
     switch(page, a)
     assert '16:9' in page.inner_text('[data-studio=pick]')
     assert page.input_value(field) == '雪山日出'
-    tap('[data-tab=mine]')
-    tap('#wsOpen')
-    tap('[data-scope=work]')
+    tap('.ch-launch [data-worktab=plugins]')
+    tap('.wk-shop [data-scope=work]')
     tap('[data-wfilter=installed]')
     tap('[data-use]')
     assert page.evaluate('Trial.active()') and page.input_value(field) == '雪山日出'

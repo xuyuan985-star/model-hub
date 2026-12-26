@@ -60,49 +60,22 @@
     /** 局部重绘（算费用结果区）不再重播入场 */
     function disarmNav() { var r = page.querySelector('.sp'); if (r) r.classList.remove('sp-nav'); }
 
-    /**
-     * 子榜的筛选面板（t11 权重布局）：地区 / 排序从页面头部收进这一个 wide 弹窗。
-     * 原来这两排胶囊直接摊在头部，占掉首屏约 104px；现在头部只留「搜索 + 筛选钮 + 主分段」。
-     * 点一下立即生效并重画面板（面板不关，方便连选）。
-     */
     function subFilterDlg(kind) {
       var F = w.Filters;
-      var isProv = kind === 'prov';
-      var sc = isProv ? (st.provScope || 'all') : (st.mediaScope || 'all');
-      var pSort = st.provSort || 'speed';
-      var html = '<h3>筛选</h3>' +
-        '<p class="dgrp">地区</p><div class="dgrid">' + F.SCOPES.map(function (s) {
-          return '<button class="chip' + (s[0] === sc ? ' on' : '') + '" data-scp="' + s[0] + '">' + s[1] + '</button>';
-        }).join('') + '</div>' +
-        (isProv ? '<p class="dgrp">排序</p><div class="dgrid">' + [['speed', '最快吐字'], ['ttft', '最低首字延迟'], ['price', '最省钱']].map(function (x) {
-          return '<button class="chip' + (pSort === x[0] ? ' on' : '') + '" data-ps="' + x[0] + '">' + x[1] + '</button>';
-        }).join('') + '</div>' : '') +
-        '<div class="dbtns"><button class="btn" id="fClr">清除筛选</button><button class="btn main" id="fCl">完成</button></div>';
-      openDlg(html, function (d) {
-        function repaint() { closeDlg(); subFilterDlg(kind); }
-        d.onclick = function (e) {
-          var x;
-          if ((x = e.target.closest('[data-scp]'))) {
-            if (isProv) st.provScope = x.getAttribute('data-scp'); else st.mediaScope = x.getAttribute('data-scp');
-            st.rankLimit = 60; render(); repaint(); return;
-          }
-          if ((x = e.target.closest('[data-ps]'))) { st.provSort = x.getAttribute('data-ps'); st.rankLimit = 60; render(); repaint(); return; }
-          if (e.target.id === 'fClr') {
-            if (isProv) { st.provScope = 'all'; st.provSort = 'speed'; st.provQ = ''; }
-            else { st.mediaScope = 'all'; st.mediaQ = ''; }
-            st.rankLimit = 60; render(); repaint(); return;
-          }
-          if (e.target.id === 'fCl') closeDlg();
-        };
-      }, 'wide sp');
+      F.panel(A, kind, function (f) {
+        return F.regions(f.scope) + (kind === 'prov' ? '<p class="dgrp">排序</p><div class="dgrid">' +
+          [['speed', '最快吐字'], ['ttft', '最低首字延迟'], ['price', '最省钱']].map(function (x) {
+            return '<button class="chip' + (f.sort === x[0] ? ' on' : '') + '" data-ps="' + x[0] + '">' + x[1] + '</button>';
+          }).join('') + '</div>' : '');
+      }, function (f, b) {
+        if (!b.hasAttribute('data-ps')) return false;
+        f.sort = b.dataset.ps;
+        return true;
+      });
     }
-    /** 筛选按钮：有生效条件时高亮并带小红点（与大语言榜 / 智能体榜同一套交互） */
     function fBtn(kind) {
-      var n = 0;
-      if (kind === 'prov') {
-        if ((st.provScope || 'all') !== 'all') n++;
-        if ((st.provSort || 'speed') !== 'speed') n++;
-      } else if ((st.mediaScope || 'all') !== 'all') n++;
+      var f = w.Filters.read(kind);
+      var n = f.scope !== 'all' || (kind === 'prov' && f.sort !== 'speed');
       return '<button class="rk-fbtn' + (n ? ' on' : '') + '" id="fBtn">' +
         '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>' +
         '筛选' + (n ? '<i class="rk-fdot"></i>' : '') + '</button>';
@@ -130,8 +103,7 @@
         bindSeg('.seg', 'data-rm', 'rankMode');
         return;
       }
-      var pSort = st.provSort || 'speed';
-      var sc = st.provScope || 'all';
+      var f = w.Filters.read('prov'), pSort = f.sort, sc = f.scope;
       var rows = s.data.rows.filter(function (r) { return w.Filters.scopeOk(r, sc); });
       if (pSort === 'speed') rows = rows.filter(function (r) { return r.speed > 0; }).sort(function (a, b) { return b.speed - a.speed; });
       else if (pSort === 'ttft') rows = rows.filter(function (r) { return r.ttft > 0; }).sort(function (a, b) { return a.ttft - b.ttft; });
@@ -164,7 +136,7 @@
       page.innerHTML = html;
       bindSeg('.seg', 'data-rm', 'rankMode');
       $('#fBtn').onclick = function () { subFilterDlg('prov'); };
-      $('#provQ').addEventListener('input', debounce(function (e) { st.provQ = e.target.value; st.rankLimit = 60; var pos = e.target.selectionStart; render(); var q = $('#provQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
+      $('#provQ').addEventListener('input', debounce(function (e) { if (!e.target.isConnected) return; st.provQ = e.target.value; st.rankLimit = 60; var pos = e.target.selectionStart; render(); var q = $('#provQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
       bindClr(page, 'provQ', function () { st.provQ = ''; }, render, function () { st.rankLimit = 60; });
       if ($('#moreP')) $('#moreP').onclick = function () { st.rankLimit += 40; render(); };
       var lst = page.querySelector('.list');
@@ -184,8 +156,6 @@
       });
     }
 
-    function curScope() { return st.mediaScope || 'all'; }
-
     // ---------- 2) 榜单子视图：生图 / 视频多模态榜 ----------
     function viewMedia(topSeg, kind) {
       var sid = 'aa_' + kind, s = C.useSource(sid);
@@ -197,16 +167,16 @@
         bindSeg('.seg', 'data-rm', 'rankMode');
         return;
       }
-      var mediaSc = curScope();
+      var mediaSc = w.Filters.read(kind).scope, queryKey = kind + 'Q';
       var rows = s.data.rows.filter(function (r) { return w.Filters.scopeOk(r, mediaSc); });
-      if (st.mediaQ) {
-        var q = st.mediaQ.toLowerCase();
+      if (st[queryKey]) {
+        var q = st[queryKey].toLowerCase();
         rows = rows.filter(function (r) { return (r.name + ' ' + r.creator).toLowerCase().indexOf(q) >= 0; });
       }
       var shown = rows.slice(0, st.rankLimit || 60);
       var maxE = rows.length ? rows[0].elo : 1300, minE = rows.length ? Math.max(800, rows[rows.length - 1].elo - 40) : 900;
       var html = '<div class="sp' + subNav('data') + '">' +
-        '<div class="rk-search">' + searchBox('mediaQ', st.mediaQ, '搜索' + (kind === 't2i' ? '生图' : '视频') + '模型或厂商') + fBtn(kind) + '</div>' +
+        '<div class="rk-search">' + searchBox('mediaQ', st[queryKey], '搜索' + (kind === 't2i' ? '生图' : '视频') + '模型或厂商') + fBtn(kind) + '</div>' +
         '<div class="rk-tabs">' + topSeg + '</div>' +
         '<div class="hint"><span>Artificial Analysis ' + (kind === 't2i' ? '文生图 Elo' : '文生视频 Elo') + ' · ' + rows.length + ' 款</span><span>' + (s.data.source === 'api' ? '官方接口' : '公开榜') + '</span></div>';
       html += shown.length ? '<div class="list">' + shown.map(function (r, i) {
@@ -223,8 +193,8 @@
       page.innerHTML = html;
       bindSeg('.seg', 'data-rm', 'rankMode');
       $('#fBtn').onclick = function () { subFilterDlg(kind); };
-      $('#mediaQ').addEventListener('input', debounce(function (e) { st.mediaQ = e.target.value; st.rankLimit = 60; var pos = e.target.selectionStart; render(); var q = $('#mediaQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
-      bindClr(page, 'mediaQ', function () { st.mediaQ = ''; }, render, function () { st.rankLimit = 60; });
+      $('#mediaQ').addEventListener('input', debounce(function (e) { if (!e.target.isConnected) return; st[queryKey] = e.target.value; st.rankLimit = 60; var pos = e.target.selectionStart; render(); var q = $('#mediaQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250));
+      bindClr(page, 'mediaQ', function () { st[queryKey] = ''; }, render, function () { st.rankLimit = 60; });
       if ($('#moreM')) $('#moreM').onclick = function () { st.rankLimit += 40; render(); };
       var lst = page.querySelector('.list');
       if (lst) lst.addEventListener('click', function (e) {

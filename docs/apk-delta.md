@@ -22,7 +22,7 @@ python tools/verify-apk-delta.py --base $base --target $next --manifest "$out\tr
 
 ### 从内测版验证
 
-进入「我的 → 设置 → 版本更新」。内测版不会请求公测更新源。可以手动粘贴开发者提供的私有 HTTPS 链接，文件名必须为 `trial-update.json`。清单需直连可读，同目录补丁也必须独立可读，清单 URL 的查询参数不会转发到补丁。应用只保留下载摘要和版本信息，重启后如需续传可重新检查清单。
+进入「我的 → 检查更新」。内测版不会请求公测更新源。可以手动粘贴开发者提供的私有 HTTPS 链接，文件名必须为 `trial-update.json`。清单需直连可读，同目录补丁也必须独立可读，清单 URL 的查询参数不会转发到补丁。应用只保留下载摘要和版本信息，重启后如需续传可重新检查清单。
 
 也可以通过已授权的 USB 调试连接本机临时服务。先在一个终端运行下列命令，省略 `--interrupt-once` 可关闭首轮传输的断线模拟。
 
@@ -72,7 +72,7 @@ python tools/verify-apk-delta.py --base $env:APK_DELTA_BASE --target dist/modelh
 
 ## 后台下载和进度恢复
 
-应用可见时启动一个[数据同步前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types)。切到桌面、关闭弹窗、重建 WebView 不会取消任务。通知可暂停或返回版本更新。系统[关闭通知权限](https://developer.android.com/develop/ui/views/notifications/notification-permission)时，仍能从「我的 → 设置 → 版本更新」查看或暂停。应用不会自动申请安装权限、要求忽略电池优化或保持屏幕常亮。
+应用可见时启动一个[数据同步前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types)。切到桌面、关闭弹窗、重建 WebView 不会取消任务。通知可暂停或返回版本更新。系统[关闭通知权限](https://developer.android.com/develop/ui/views/notifications/notification-permission)时，仍能从「我的 → 检查更新」查看或暂停。应用不会自动申请安装权限、要求忽略电池优化或保持屏幕常亮。
 
 下载中间文件保存在应用私有的 noBackupFilesDir。下载记录绑定本机版本、目标版本、大小和 SHA-256，增量另记录基线和补丁 SHA-256。确认无误后才会向文件追加数据。断点按临时文件实际长度计算，下载进度独立于基线检查、还原和验证。收到强 ETag 时，重连发送 If-Range 并要求同一标识。续传必须返回 206 且区间起点、终点、总长度和响应长度一致。忽略 Range、区间无效或文件标识改变均停止，保留可检查的原始进度。只有重新校验完整目标、包名、版本和签名后才能调起系统安装。
 

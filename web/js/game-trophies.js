@@ -5,8 +5,7 @@
     {id:'pack',name:'抽卡',color:'#6852b8',art:'pack',title:'典藏大师'},
     {id:'tycoon',name:'商业街',color:'#b24e6d',art:3,title:'不夜城'},
     {id:'brawl',name:'电子斗蛐蛐',color:'#147673',art:4,title:'擂台传奇'},
-    {id:'duel',name:'对决',color:'#375dac',art:7,title:'巅峰战术家'},
-    {id:'fish',name:'寻找伪鱼',color:'#147367',cover:'assets/covers/hall/fish.webp',title:'守夜人'}
+    {id:'duel',name:'对决',color:'#375dac',art:7,title:'巅峰战术家'}
   ];
   var icons=w.GAME_ACH.icons;
   function districts(s){
@@ -32,15 +31,6 @@
       goal('levels','百级街市','所有店铺等级之和达到 100','medal',2,levels.reduce(function(n,l){return n+l;},0),100);
       goal('city','满城灯火','解锁全部 4 个经营街区','trophy',2,count,4);
       goal('citadel','星钻之巅','解锁星钻秘境','gem',2,s.unlockedDist&&s.unlockedDist.citadel);
-    }else if(game==='fish'){
-      goal('watch','调准频道','首次收看电视播报','eye',0,s.broadcasts);
-      goal('ask','门后之声','追问一位夜访者','flag',0,s.asked);
-      goal('guest','为你留灯','接纳第一位来客','shield',0,s.admitted);
-      goal('trial','亲自核实','在房间内完成一次查验','book',1,s.checks);
-      goal('signal','信号清晰','单局收看 5 期不同的电视播报','bolt',1,s.broadcasts,5);
-      goal('week','长夜将明','到达第 7 天','star',1,s.day,7);
-      goal('end','落幕时分','达成任一结局','medal',2,s.ending);
-      goal('last','第十四天','坚持到第 14 天','trophy',2,s.day,14);
     }else if(game==='duel'){
       var rounds=(s.win||0)+(s.lose||0)+(s.draw||0);
       goal('match','初临战场','完成一场对决','flag',0,rounds);
@@ -183,7 +173,7 @@
   w.GameTrophies={
     get games(){
       var ids=w.GameLibrary&&w.GameLibrary.ids;
-      return games.filter(function(g){return ids?ids.indexOf(g.id)>=0:g.id!=='fish';});
+      return games.filter(function(g){return !ids||ids.indexOf(g.id)>=0;});
     },
     districts:districts,goals:goals,build:build,detail:detail,motion:motion
   };

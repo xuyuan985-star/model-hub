@@ -1694,6 +1694,41 @@
     if (S.over) return 'over';
     return S.phase;
   }
+  var duelShadeNode = null, duelExtSync = false;
+  function detachDuelShade() {
+    var prevD = duelExtSync; duelExtSync = true;
+    try { if (w.LayerStack) w.LayerStack.detachExternal('duel-shade'); } catch (e) {} finally { duelExtSync = prevD; }
+    if (duelShadeNode && duelShadeNode.style) duelShadeNode.style.zIndex = '';
+    duelShadeNode = null;
+  }
+  function syncDuelShade() {
+    if (!w.LayerStack || typeof w.LayerStack.attachExternal !== 'function') return;
+    var shade = (layer && opened) ? layer.querySelector('.dl-shade') : null;
+    if (duelShadeNode && duelShadeNode !== shade) detachDuelShade();
+    if (shade) {
+      var need = duelShadeNode !== shade || !(w.LayerStack.hasExternal && w.LayerStack.hasExternal('duel-shade'));
+      duelShadeNode = shade;
+      if (need) {
+        var prevA = duelExtSync; duelExtSync = true;
+        try {
+          w.LayerStack.attachExternal('duel-shade', shade, {
+            kind: 'modal', selfMask: true,
+            onBack: function () { if (sub) { sub = null; render(); } else { syncDuelShade(); } return true; },
+            onClosed: function () {}
+          });
+        } catch (eD) {} finally { duelExtSync = prevA; }
+      }
+    } else if (duelShadeNode) {
+      detachDuelShade();
+    }
+  }
+  if (w.LayerStack && typeof w.LayerStack.onChange === 'function' && typeof w.LayerStack.hasExternal === 'function') {
+    w.LayerStack.onChange(function () {
+      if (duelExtSync || !duelShadeNode || w.LayerStack.hasExternal('duel-shade')) return;
+      duelExtSync = true;
+      try { sub = null; render(); } catch (eD2) {} finally { duelExtSync = false; }
+    });
+  }
   function render() {
     if (!layer) return;
     var prevPhase = lastPhase;
@@ -1711,6 +1746,7 @@
     layer.classList.remove('dl-resolving','dl-dealing');
     w.DuelBoard.unmount();
     layer.innerHTML=h;
+    syncDuelShade();
     w.DuelBoard.mount(layer,function(key,to){
       if(!sub&&myTurn())playerAct({type:'card',key:key,to:to});
     });
@@ -1968,6 +2004,7 @@
     }
   }
   function close() {
+    detachDuelShade();
     if (!opened) return;
     opened = false; sub = null;
     lastPhase = '';           // t45：关层后复位，下次开层首屏不叠内容动效
@@ -1997,11 +2034,9 @@
   if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', function () {
     if (doc.hidden && opened && S) saveGame();
   });
-  var prevBack = w.__onBack;
-  w.__onBack = function () {
-    if (opened && handleBack()) return true;
-    return prevBack ? prevBack.apply(w, arguments) : false;
-  };
+  if (w.BackDispatcher) w.BackDispatcher.register('duel', function () {
+    return !!(opened && handleBack());
+  }, 750);
 
   // Rotate the server seats into the normal board's orientation. The local
   // player is always south. Never synthesize the opponent's hand or deck.

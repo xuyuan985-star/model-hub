@@ -17,7 +17,7 @@ final class ActionFeedback {
 
     static long surface(PhoneContracts.ScreenSnapshot s) {
         if (!readable(s)) return 0;
-        long hash = Objects.hash(s.packageName, s.keyboardShown, s.screenWidth, s.screenHeight);
+        long hash = Objects.hash(s.packageName, s.keyboardShown, s.screenWidth, s.screenHeight, s.numericDisplay);
         for (PhoneContracts.Element e : s.elements) {
             if (e == null || e.secret || e.password) continue;
             hash = hash * 1000003 + Objects.hash(e.role, e.viewId, e.label, e.checked, e.selected,

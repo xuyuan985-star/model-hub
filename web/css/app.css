@@ -531,8 +531,9 @@ html[data-theme=dark] body.has-bg .chartbox .g1{
   --paper:#101827;--surface:#172336;--surface-2:#1D2D46;--line:#2B4059;--line2:#21354A;
   --ld-glass:#152337EB;--ld-bar:#101B2CF5;
 }
-:root[data-theme=dark]:is([data-app-theme=ocean-blue],[data-app-theme=rose-ink],[data-app-theme=cm-ink-night])
-:is(.btn.main,.wk-primary,.ws-categories button[aria-pressed=true],body:not(.pod-gold) .seal.top){color:var(--paper)}
+:root[data-theme=dark][data-app-theme=ocean-blue] .btn.main,:root[data-theme=dark][data-app-theme=ocean-blue] .wk-primary,:root[data-theme=dark][data-app-theme=ocean-blue] .ws-categories button[aria-pressed=true],:root[data-theme=dark][data-app-theme=ocean-blue] body:not(.pod-gold) .seal.top,
+:root[data-theme=dark][data-app-theme=rose-ink] .btn.main,:root[data-theme=dark][data-app-theme=rose-ink] .wk-primary,:root[data-theme=dark][data-app-theme=rose-ink] .ws-categories button[aria-pressed=true],:root[data-theme=dark][data-app-theme=rose-ink] body:not(.pod-gold) .seal.top,
+:root[data-theme=dark][data-app-theme=cm-ink-night] .btn.main,:root[data-theme=dark][data-app-theme=cm-ink-night] .wk-primary,:root[data-theme=dark][data-app-theme=cm-ink-night] .ws-categories button[aria-pressed=true],:root[data-theme=dark][data-app-theme=cm-ink-night] body:not(.pod-gold) .seal.top{color:var(--paper)}
 
 /* 殿堂榜首与宫殿共用列表底色。金属光泽只在徽章和分数条上出现。 */
 body.pod-gold .pod-1{--metal:#AE7014;--tint:#F1B43C28;--medal:url(../assets/podium/medal-gold.webp)}
@@ -567,7 +568,7 @@ body.pod-gold .row.pod .bar{background:var(--metal);position:relative;overflow:h
 @keyframes podSheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 
 #petSprite{
-  position:fixed;left:0;top:0;z-index:29;object-fit:contain;touch-action:none;
+  position:fixed;left:0;top:0;z-index: var(--z-float, 34);object-fit:contain;touch-action:none;
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   filter:drop-shadow(0 3px 4px #10223926);
 }

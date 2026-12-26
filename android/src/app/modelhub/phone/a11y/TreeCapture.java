@@ -46,6 +46,8 @@ public final class TreeCapture {
         public int visitedNodes;
         /** 未过滤的窗口 id 列表（含当前在屏外的窗口）。 */
         public int[] allWindowIds;
+        /** Areas outside the app, including small system and floating windows omitted from the text tree. */
+        final List<PhoneContracts.Box> covered = new ArrayList<PhoneContracts.Box>();
         /** 前台窗口读不到内容的标题（受敏感视图策略限制）。 */
         public String hiddenTitle;
         /** 前台窗口在但只给空布局壳的标题。 */
@@ -137,6 +139,7 @@ public final class TreeCapture {
                 PhoneContracts.Box box = new PhoneContracts.Box(st.rect.left, st.rect.top, st.rect.right, st.rect.bottom)
                         .intersect(screen);
                 if (box.isEmpty()) continue;
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) result.covered.add(box);
                 if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
                         || (w.getType() == AccessibilityWindowInfo.TYPE_SYSTEM
                             && box.area() / screenArea >= 0.5)) {

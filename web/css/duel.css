@@ -15,7 +15,7 @@
  body.duel-open dialog.rc-dialog{width:100vh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
 }
 body.duel-open,body.duel-open #page{overflow:hidden}
-body.duel-open #toast{z-index:46;pointer-events:none}
+
 .duel button{min-width:0;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 .duel button:enabled:active{filter:brightness(.91)}
 .duel button:focus-visible{outline:3px solid #f38146;outline-offset:-2px}

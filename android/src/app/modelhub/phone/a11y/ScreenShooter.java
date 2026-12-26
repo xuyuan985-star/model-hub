@@ -66,8 +66,37 @@ public final class ScreenShooter {
         String error;
     }
 
-    public static Shot take(AccessibilityService service, PhoneContracts.UserGate gate, int windowId,
-                            List<PhoneContracts.Box> secrets, List<Mark> marks, long budgetMs) {
+    // Read only the two known native display fields. This path never produces an image payload.
+    static String digits(AccessibilityService service, VisionWindow window, PhoneContracts.Box formula,
+                         PhoneContracts.Box result) {
+        if (Build.VERSION.SDK_INT < 30) return null;
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Bitmap bitmap = null;
+        try {
+            Raw raw = request(service, window.id, executor, SystemClock.uptimeMillis()+2600L, 0);
+            bitmap = raw.bitmap;
+            if (bitmap == null || looksBlack(bitmap)) return null;
+            if (bitmap.getWidth() != window.screen.width() || bitmap.getHeight() != window.screen.height()) {
+                if (Build.VERSION.SDK_INT < 34 || bitmap.getWidth() != window.window.width()
+                        || bitmap.getHeight() != window.window.height()) return null;
+                formula = offset(formula, window.window);
+                result = offset(result, window.window);
+            }
+            String expression = NumberReadout.read(bitmap, formula);
+            String value = NumberReadout.read(bitmap, result);
+            if (expression == null || value == null || expression.length()>48 || value.length()>48) return null;
+            return "算式[" + expression + "] 结果[" + value + "]";
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+            executor.shutdownNow();
+        }
+    }
+
+    private static PhoneContracts.Box offset(PhoneContracts.Box b, PhoneContracts.Box area) {
+        return new PhoneContracts.Box(b.left-area.left, b.top-area.top, b.right-area.left, b.bottom-area.top);
+    }
+
+    static Shot take(AccessibilityService service, VisionWindow window, List<Mark> marks, long budgetMs) {
         Shot shot = new Shot();
         if (Build.VERSION.SDK_INT < 30) {
             shot.error = "本机系统低于 Android 11，不支持无障碍截图";
@@ -77,7 +106,7 @@ public final class ScreenShooter {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         Raw raw;
         try {
-            raw = request(service, gate, windowId, executor, deadline, 0);
+            raw = request(service, window.id, executor, deadline, 0);
         } finally {
             executor.shutdownNow();
         }
@@ -102,8 +131,24 @@ public final class ScreenShooter {
         Bitmap bitmap = raw.bitmap;
         try {
             shot.black = looksBlack(bitmap);
-            if (shot.black) shot.error = "截图全黑，无法判断原因；可继续使用文字";
-            annotate(bitmap, secrets, marks);
+            if (shot.black) {
+                shot.error = "截图全黑，无法判断原因；可继续使用文字";
+                return shot;
+            }
+            // Window captures can omit the status bar. Put them back into display coordinates
+            // before masking, so both tap_xy and redaction use exactly the same origin.
+            if (bitmap.getWidth() != window.screen.width() || bitmap.getHeight() != window.screen.height()) {
+                if (Build.VERSION.SDK_INT < 34 || bitmap.getWidth() != window.window.width()
+                        || bitmap.getHeight() != window.window.height()) {
+                    shot.error = "无法核对窗口与截图的坐标，仅使用文字";
+                    return shot;
+                }
+                Bitmap display = Bitmap.createBitmap(window.screen.width(), window.screen.height(), Bitmap.Config.ARGB_8888);
+                new Canvas(display).drawBitmap(bitmap, window.window.left, window.window.top, null);
+                bitmap.recycle();
+                bitmap = display;
+            }
+            annotate(bitmap, window.masks, marks);
             int w = bitmap.getWidth();
             int h = bitmap.getHeight();
             shot.width = w;
@@ -125,8 +170,8 @@ public final class ScreenShooter {
         return shot;
     }
 
-    private static Raw request(final AccessibilityService service, final PhoneContracts.UserGate gate,
-                               final int windowId, Executor executor, long deadline, int attempt) {
+    // PhoneCore holds the overlay hidden until the post-capture window check is complete.
+    private static Raw request(final AccessibilityService service, final int windowId, Executor executor, long deadline, int attempt) {
         final CountDownLatch latch = new CountDownLatch(1);
         final Raw raw = new Raw();
         AccessibilityService.TakeScreenshotCallback callback =
@@ -150,13 +195,7 @@ public final class ScreenShooter {
                 };
 
         boolean byWindow = Build.VERSION.SDK_INT >= 34 && windowId >= 0;
-        boolean hid = false;
         try {
-            // 两条路都要先让悬浮层让开：按窗口截同样会把胶囊 / 确认卡拍进去。
-            if (gate != null) {
-                gate.hideForCapture(true);
-                hid = true;
-            }
             if (byWindow) {
                 service.takeScreenshotOfWindow(windowId, executor, callback);
             } else {
@@ -166,22 +205,13 @@ public final class ScreenShooter {
             latch.await(wait, TimeUnit.MILLISECONDS);
         } catch (Throwable e) {
             raw.error = "截图失败：" + e.getMessage();
-        } finally {
-            if (hid && gate != null) gate.hideForCapture(false);
         }
 
         if (raw.bitmap == null && attempt == 0) {
-            // R3-P2-17：按窗口截失败（窗口已不在 / 内部错误）就回落整屏，别让模型白丢一张图。
-            boolean windowGone = byWindow
-                    && (raw.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_WINDOW
-                        || raw.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR);
-            if (windowGone && SystemClock.uptimeMillis() + 400L < deadline) {
-                return request(service, gate, -1, executor, deadline, attempt + 1);
-            }
             if (raw.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
                     && SystemClock.uptimeMillis() + RETRY_SLEEP_MS + 400L < deadline) {
                 SystemClock.sleep(RETRY_SLEEP_MS);
-                return request(service, gate, windowId, executor, deadline, attempt + 1);
+                return request(service, windowId, executor, deadline, attempt + 1);
             }
         }
         return raw;

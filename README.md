@@ -8,40 +8,59 @@
 
 **GitHub 版 1.1.6 用户请保留旧版数据。** 从 1.1.7 起公测包更换了签名，无法直接覆盖 1.1.6。卸载会删除本机数据，配置导出无法完整备份游戏存档和聊天记录。仍需这些数据时，请保留旧版。
 
-从 1.1.7 公测版起，可在「我的 → 设置 → 版本更新」检查同签名的新版。安装包适用于 ARM64 Android 设备。公开 Release 仅提供正式包名的安装文件。
+融合版可在「我的 → 检查更新」检查同签名的新版。安装包适用于 ARM64 Android 设备。公开 Release 仅提供正式包名的安装文件。
 
 ### [灵搭 1.1.9 公测版（10114）](https://github.com/xuyuan985-star/model-hub/releases/tag/1.1.9)
 
-如果 1.1.7、1.1.8 或早期 1.1.9 仍提示「已是最新」，可[直接下载新版 APK](https://github.com/xuyuan985-star/model-hub/releases/download/1.1.9/modelhub.apk)，保留原应用并覆盖安装。安装后在「我的 → 设置 → 版本更新」核对版本码 10114。
+如果 1.1.7、1.1.8 或早期 1.1.9 仍提示「已是最新」，可[直接下载新版 APK](https://github.com/xuyuan985-star/model-hub/releases/download/1.1.9/modelhub.apk)，保留原应用并覆盖安装。该历史版本安装后在「我的 → 设置 → 版本更新」核对版本码 10114。
 
 - 在「我的 → 工作与工具」点「桌宠」即可打开控制页，原有语音陪伴入口保留。
 - 首次启动可登录、注册或跳过登录。游客可离线使用本机功能，权限引导可逐项或整体跳过。
 - 选中已授权的账号专属文字模型后，可按次确认翻译快讯。支持工具调用并已开通手机助手的模型可从「AI 工作」输入 `/手机` 加任务目标，也可以从手机助手发起任务。仍需系统授权和操作审批。
-- 游戏大厅同步显示新解锁的成就。《寻找伪鱼》和对决增加敲门、走路、开门、投掷及命中等音效，支持静音。
+- 游戏大厅同步显示新解锁的成就。对决加入投掷及命中等音效，支持静音。
 
 ### 其他功能
 
-- [奶蛙](docs/naiwa.md)是抽卡、《寻找伪鱼》和电子斗蛐蛐里的隐藏角色。
-- 在《寻找伪鱼》的潮声公寓度过 14 天，夜里听来客陈述，白天根据电视线索查验住客。商业街开放第六地区「星钻秘境」和困难夜巡，抽卡图鉴有了独立页面。
+- [奶蛙](docs/naiwa.md)是抽卡和电子斗蛐蛐里的隐藏角色。
+- 商业街开放第六地区「星钻秘境」和困难夜巡，抽卡图鉴有了独立页面。
 - 从「我的」注册灵搭账号，邀请码选填。已注册用户也可以补填邀请码，获分配的专属文字模型会出现在「AI 工作」里。
 - [AI 工作](docs/work-1.1.8.md) 支持分别选择文字、生图和视频服务，明确提出创作请求后可在当前会话跟踪进度。
 
-自行构建时，[账号服务](card_service/ACCOUNT.md)需要配置 HTTPS 地址，未配置时保持离线。[《寻找伪鱼》](docs/fish.md)等游戏的部分美术和音频仅随公测包分发，源码构建会根据本地素材启用对应入口。[私有存档试验](docs/card-cloud-1.1.8.md)与[本机管理页](card_service/README.md)继续使用独立测试库。
+本仓库前端兼容 Android Chrome 91 WebView：CSS 禁用 `:is()`、`:where()`、`:has()`、`color-mix()`、`oklch()` 及原生嵌套，JS 禁用 `.at(` 与 `Object.hasOwn(` 调用，`layer-stack.js` / `select-upgrade.js` / `theme-bridge.js` 保持严格 ES5。提交前运行兼容性门禁 `python tools/check-chrome91.py`。
+
+自行构建时，[账号服务](card_service/ACCOUNT.md)需要配置 HTTPS 地址，未配置时保持离线。《寻找伪鱼》仅保留独立网页导出。Android 构建排除其专属素材和脚本，对决仍使用共用角色头像。[私有存档试验](docs/card-cloud-1.1.8.md)与[本机管理页](card_service/README.md)继续使用独立测试库。
 
 ## 页面与离线数据
 
 底栏包括榜单、AI 工作、游戏、快讯和我的。
 
+「我的」现行分组（`web/js/views-more.js` 的 `viewMine`）：
+- 顶部：账户卡 `#mineAccount`、每日奖励 `#mineRewards` 与「账户余额」卡片（含充值/余额按钮 `#add`）。
+- 「AI 与工具」：两张大工具卡（`.mine-tool-grid` 内 `.mine-tool-card`）——手机助手 `#phoneOpen`、本机 DSH `#mineDsh`（`views-more.js` 现执行 `Chat.open({ engine: 'dsh' })`，进入当前对话并选用 DSH 引擎，不再调 `LingdaDsh.open`）；下方列表行为桌宠 `#minePet`、插件工坊 `#wsOpen`、端侧模型 `#mineLlm`（早期 `#llmOpen` 已更名）。
+- 「数据与服务」：API 用量统计 / 用量统计 `#mineUsage`（走 `AppRouter.open('usage', { tab: 'stats' })` 路由页，不强开对话层）、用量与额度中心 `#mineUsageHub`（`AppRouter.open('usage', { tab: 'quota' })`）、低余额提醒 `#mineAlert`、积分 `#minePoints`、公益 API 申请 `#minePublicPool`。
+- 在「榜单与价格」直接选择显示币种、混合价比例、榜单档位和数据抓取线路，或打开数据源 `#mAa`。
+- 「外观与系统」包含外观与主题 `#mineTheme`、权限引导 `#mPermissions`、检查更新 `#mineUpd`、存储与备份 `#mineStorage` 和致谢 `#mineThanks`。从子页返回时，系统返回键与页内返回按钮都会回到「我的」原滚动位置。
+
+弹层与返回键：所有动态弹层统一走 `web/js/layer-stack.js` 的 `LayerStack`（`sheet` / `modal` / `confirm` / `picker` / `attachExternal`），`app.js` 原 `openSheet` / `confirmSheet` / `openDlg` / `pickDlg` 只是 legacy `#sheet`/`#dlg` 的薄包装并同样纳入 LayerStack 栈；原生 `<select>` 由 `select-upgrade.js` 升级为按钮 + picker。z-index 统一走 `web/css/tokens.css` 的 `--z-*` 标尺（`--z-tabs:10`、`--z-screen:20`、`--z-float:34`、`--z-mask:39`、`--z-sheet:40`、`--z-modal:50`、`--z-nested:55`、`--z-gp-fx:68`、`--z-toast:70`、`--z-system:80`），`#toast` 恒在最上且 `pointer-events:none`。全库 `window.__onBack` 只在 `layer-stack.js` 赋值一次并同步返回布尔值，各模块经 `BackDispatcher.register(name, fn, priority)` 按优先级分发：10600 card-backup / reg-account（按需注册，含 LayerStack 更高层让位检查）→ 10500 viewer（其上无 LayerStack 弹层时才关）→ 10000 layer-stack → 1200 app-router → 1100~600 各整屏模块（media 1100、access-guide 1000、reward-center 900、tycoon 800、duel 750、llm 700、phone-agent 650、dsh-overlay-* 650（LingdaDsh 独立调试覆盖层保留项，`LingdaDsh.open` 全屏覆盖层）、chat 600；同优先级后注册者先执行）→ 10 app-base（游戏/抽卡、工坊来源感知返回、子页直接回到「我的」、榜单子模式回退，根层返回 false 交系统）。融合后的本机 DSH 对话不再有内嵌分段项：在 AI 工作层内的返回与普通灵搭对话一致——工作区文件、受控终端等 LayerStack 弹层先由 10000 `layer-stack` 关闭，其次由 chat(600) 依次关附件/相机、侧边抽屉、子页/模型选择、工具箱、页面面板，最后关闭 Chat 层；切到底栏其他 tab 时 `Chat.park()` 驻留保留 DSH 引擎选择、会话草稿与流式状态。
+
 - **榜单**默认显示智能体榜。顶部分段可切换价格、中文、大语言、生图、视频和场景。「全部榜单 → 供应商速度」可比较吐字速度、首字延迟和报价。
 - **价格**位于「榜单 → 价格」，支持按平台查看、跨平台比价、订阅套餐和算费用。
-- **AI 工作**可在顶部切换云端和本地模型。通过左侧抽屉管理接口、人格卡、记忆、用量和会话。设置接口时按模型声明视觉、流式输出和工具调用。开启视觉后，聊天会同时发送当前人格卡的提示词和形象图。
+- **AI 工作**首页为 2×2 轻能力卡（第一张即「本机 DSH」，`data-chact=openDsh`；另有电脑任务、手机助手、插件与技能）+ 单行横滑 chips；输入区为一张圆角卡（左＋展开 4 列宫格，右三态合一主按钮：空输入=麦克风、有字=发送、运行中=停止，另保留唯一 `[data-chact=voice]` 听写入口）；会话抽屉含顶部搜索、行尾 ⋯ 菜单（重命名/置顶/归档/删除二次确认）、4 个快捷入口、3 行次要项与底部全宽新建会话。原「助手对话 | 本机 DSH」分段条（`.ch-segbar`）与内嵌 `.ch-dsh` 独立页已移除：本机 DSH 是当前对话的一种执行引擎（`s.engine==='dsh'`），与云端模型、端侧模型并列在模型选择器中（`LayerStack.picker` 末尾有「本机 DSH 引擎」分组，`.ch-sub` 模型子页有 `#chDshCat` 本机 DSH 引擎区）。开启入口全部汇入当前对话：AI 工作首页 2×2 能力卡第一张「本机 DSH」（`data-chact=openDsh`）、我的页「本机 DSH」工具卡（`#mineDsh`，执行 `Chat.open({ engine: 'dsh' })`，不再调 `LingdaDsh.open`）、工具箱 `workbench.js` 的 DSH 状态卡（「在当前对话使用」`openDsh`、「工作区文件」`openDshFiles`、「本机终端」`openDshTerm`、「连接引擎」`dshInit`）以及输入区＋号扩展面板里的 DSH 入口。融合交互：用户在同一个灵搭聊天输入框发消息，DSH 的流式回复与思考直接显示为灵搭原生 assistant 气泡（provider 显示「本机 DSH」、模型显示本机模型服务名），工具调用以灵搭气泡内折叠卡 `.ch-dtool`（`data-st=run/ok/err`，含参数摘要与执行结果）展示；审批卡（`allowOnce` / `reject`）与提问卡（单选/多选/`custom` 文本/`plan-review`，timed 提问超时回 `ASK_TIMED_OUT`）以灵搭风格卡片显示在输入框正上方的 `#chDshCards` 容器；工作区文件浏览/预览/@引用到输入框、受控终端（`terminal/attach` 流式输入输出，关闭面板即关闭终端）都用灵搭统一 `LayerStack.sheet` 弹层呈现。实现上，`web/js/chat-dsh-fusion.js`（`window.ChatDshFusion`）与 `web/css/chat-dsh-fusion.css` 由 `index.html` 在 `dsh-agent.js` / `dsh-agent.css` 之后引入；传输直接复用原生桥 `w.workRequest` 的 `dsh_*` op（18+1 个原生 op）与原生推送 `window.__dshNativeEvent`（数组批次），经 `session/follow`（snapshot + event + assistant-stream compact chunks）同步消息与工具状态，经 `session/prompt`、`session/cancel`、`session/create`、`session/selectModel`、`session/modelCatalog`、`commands/execute`（`/compact`）、`workspaceFiles/list`、`workspaceFiles/read`、`userQuestions/*` 与 `$events` waterfall outcome 完成交互。原生桥 Java 侧：`DshAgentBridge`（`dsh_*` op、waterfall 原生处理与转发、`workRequest` 回调 `window.__workResult`）、`DshMuxClient` / `DshMuxProtocol`（OkHttp WebSocket 连 `/api/remote.mux`）、`WorkHost`（Linux rootfs 自动准备与 PRoot 拉起 `dsh web`、token Cookie 配对、插件桥异步 pending WS 支持）均已实现并上真机验证引擎能启动并连接；首次连接会自动展开内置 `linux.ldx.gz` 运行环境（约 1.6 GB，前端显示解压进度），无需先去其他工具准备 Linux。`dsh-agent.js` 与 `LingdaDsh` 仍保留在包内作为独立调试/兼容模块（其 UI 测试 `test-dsh-agent-ui.py` 仍要求 `index.html` 保留它的 script/link 且 `LingdaDsh.open` 可用），但灵搭自身入口不再打开独立 DSH 覆盖层。`DshWebActivity` 仍存在于原生（原生 `dsh_open_web` 入口），融合体验不要求打开它。开启视觉后，聊天会同时发送当前人格卡的提示词和形象图。
 - **手机助手**使用支持工具调用的云端模型。仅查询指定应用时回传是否找到。跨应用操作需要手动启用无障碍服务，执行时会向所选接口发送屏幕文字。可通过控制条或任务通知停止。本项目移植的 DSH Go 模块见[来源说明](web/assets/licenses/dsh-go.md)。
-- **游戏**包括抽卡、商业街、对决、电子斗蛐蛐和寻找伪鱼。成就大厅可以查看已接入游戏的奖杯和领取奖励。商业街统一使用像素角色，未分配专属图的型号在卡面标注「待补专属」。
+- **游戏**包括抽卡、商业街、对决和电子斗蛐蛐。成就大厅可以查看已接入游戏的奖杯和领取奖励。商业街统一使用像素角色，未分配专属图的型号在卡面标注「待补专属」。
 - **快讯**汇总远程资讯与本机记录的上新、调价信息。英文列表、X 帖子和文章可以点按翻译，使用 AI 工作当前模型。选择云端模型时会发送待翻译文字，可能产生费用。翻译按段处理，点击停止后不再提交后续段落。译文仅在内存中缓存，按日汇总的翻译用量会计入 AI 工作统计。
 - **电子斗蛐蛐**在「抽卡」页，进入即自动比赛。支持单挑、三人乱斗、双人组队、三人挑战，可暂停、加速、连续观赛和回看原局。六套示例技能不参与抽卡或资源结算。配置见 [对战配置说明](docs/brawl.md)。
-- **设置**位于「我的 → 设置」。在「偏好设置」选择抓取线路，在「存储与备份」手动刷新全部数据或导出配置。
+- 在「我的 → 数据抓取线路」切换线路，在「我的 → 存储与备份」手动刷新全部数据或导出配置。
 
 首次启动可直接读取 APK 内置的 9 份数据快照。后续优先使用有效缓存，后台刷新失败时保留本地数据。供应商速度、生图和视频在首次进入对应榜单后才参加自动刷新。切换到「仅直连原站」或「仅国内镜像」会限制快照获取线路。
+
+### 会话内切换模型
+
+点「AI 工作」顶部的模型名即可选择模型。DSH 会话将模型选择和发送按点击顺序交给引擎。正在生成的回答保留原模型，新消息使用确认后的选择。切换失败时，等待发送的内容回到草稿。普通云端对话可以在回复中途选择下一轮模型。端侧模型与云端之间仍隔离会话，避免自动上传本地历史。
+
+用 `python tools/test-model-switch.py` 验证连续选择、切换中发送、失败恢复、旧会话重开和多轮对话。用 `python tools/test-chat-dsh-fusion.py` 验证 DSH 融合链路。
+
+同一服务商的多个独立接口可分别导入本机 DSH。选择模型时，面板顶部显示当前 DSH 接口，同名模型下方也会标明所属接口。新会话沿用上次确认的模型和线路。普通云端的思考档位仅影响普通对话。真机测试范围和安装包体积见[融合版测试记录](docs/dsh-fusion-slim-test.md)。
 
 ## 本地构建
 
@@ -59,11 +78,15 @@ Windows 上可用 PowerShell 运行 `./tools/build-apk-win.ps1`。通过 `ANDROI
 
 安装 Python Playwright 和 Chromium 后，在仓库根目录运行 `python tools/test-offline.py`。测试使用本地资源和模拟原生桥，覆盖断网浏览、切页、搜索焦点、弹层、刷新去重和无数据重试。压缩快照读取与原生缓存大小限制需用打包后的 APK 在设备上验证。
 
+DSH 深度融合离线测试运行 `python tools/test-chat-dsh-fusion.py`（覆盖融合引擎选择、消息/工具卡、审批与提问卡、文件与终端弹层及返回链）。
+
 ### 灵搭完整版构建
+
+Windows 融合版在签名前运行 `tools/slim-apk.py`。脚本检查编译后的清单已开启 `extractNativeLibs`，再无损压缩原生库。Linux 运行包、GGUF 和 Gecko 资源沿用原存储方式。随后照常执行 zipalign 和签名。需要对比原体积时，可在本次构建设置 `LINGDA_SKIP_SLIM=1`。
 
 Windows 下将环境变量 DSH_GO_APK 指向 DSH Go v1.8.2 arm64 官方发行 APK，设置 SKIP_BUNDLED=1 并运行 tools/build-apk-win.ps1。需 Python 3.11 或更新版本。构建脚本验证上游包摘要、签名和转换后文件系统内容，仅打包 arm64 原生运行库、Linux 文件系统与许可。DSH_CACHE 可指定可复用的构建缓存目录。省略 DSH_GO_APK 时生成不带本机 Linux 的版本。
 
-打开「AI 工作 → 工具」准备本机环境，首次展开预留 1.6 GB。模型需在 API 设置中声明工具能力，手动文本工具可离线使用。插件目录快照来自 https://go.chimneys.ai/market/index.json 。电脑任务需要本人运行的 DSH 电脑端，授权与执行状态由电脑端管理。首次打开可以选择功能并逐项申请权限，也可全部跳过。以后在「我的 → 设置 → 权限引导」中补开。上游版本及许可见 web/assets/licenses/dsh-go.md。
+打开「AI 工作 → 工具」准备本机环境，首次展开预留 1.6 GB。模型需在 API 设置中声明工具能力，手动文本工具可离线使用。插件目录快照来自 https://go.chimneys.ai/market/index.json 。电脑任务需要本人运行的 DSH 电脑端，授权与执行状态由电脑端管理。首次打开可以选择功能并逐项申请权限，也可全部跳过。以后在「我的 → 权限引导」中补开。上游版本及许可见 web/assets/licenses/dsh-go.md。
 
 ### 管理 AI 工作会话
 
@@ -90,9 +113,11 @@ Windows 下将环境变量 DSH_GO_APK 指向 DSH Go v1.8.2 arm64 官方发行 AP
 - 如需启用 Remote，准备 [DSH Go 源码](https://github.com/ccch1mneyyy/dsh-Go/tree/5f8d072ea3cc605270a377f5a484d5458d995bd1)、Dart SDK 3.14.3、Git 和 tar。在同一 PowerShell 中运行 `./tools/build-remote.ps1 -DshRoot <源码目录> -BuildDir <新建的仓库外目录>` 后按上文构建完整版。脚本固定上游版本及依赖，并设置 `LINGDA_REMOTE`。离线测试参见 `tools/test-remote.py`。
 - 模拟电脑端协议的测试见 `tools/ComputerReplyTest.java`，需 org.json 20240303。对话工具和离线播放回归使用 `python tools/test-offline.py`。
 
-### 离线识别构建
+### 语音与安装包
 
-设置 `LINGDA_VOICE` 为仓库外的语音构建目录，同时设置 `DSH_GO_APK`。从[固定版本的双语 Zipformer 模型](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4)下载三个 `*-epoch-99-avg-1.int8.onnx` 与 `tokens.txt`，将 [sherpa-onnx v1.13.4 头文件](https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.4/sherpa-onnx/c-api/c-api.h) 保存为同目录的 `c-api.h`。从固定版本的上游 APK 提取 `lib/arm64-v8a/libsherpa-onnx-c-api.so` 供链接。运行 `./tools/build-asr.ps1 -VoiceDir $env:LINGDA_VOICE -LibDir <动态库目录> -Zig <Zig 0.13.0 可执行文件>`，再启动正常打包。构建会核验头文件、语音模型和上游 APK 摘要。未提供语音目录时使用系统语音识别。
+Android 版本内置 Linux / DSH 和网页兼容引擎，使用一个 APK 安装。打包时不再携带语音识别模型或相关 ONNX 运行库。麦克风入口优先使用 Android 已有的设备端识别，若只能用可能联网的系统识别服务，首次使用前会提示并请求确认。无可用识别服务时可使用输入法。朗读继续使用系统中文语音。旧版解压到应用目录的语音识别模型在升级后清理。
+
+两个 Android 构建入口均通过 `tools/app-assets.py` 选择资源并校验产物。可单独运行 `python tools/app-assets.py --check <APK>` 复核。
 
 ### 内测包
 

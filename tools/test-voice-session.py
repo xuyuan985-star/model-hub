@@ -123,9 +123,9 @@ def check(browser):
     # 连续通话接管麦克风后，听写的旧结果不能占用输入框或发出消息。
     field.fill('')
     ticket = listen()
-    page.evaluate('window.confirm = () => true')
     page.click('[data-worktab=voice]')
     page.click('[data-work=call]')
+    page.locator('.ld-ok').click()
     page.wait_for_selector('#wkCall [data-call=end]')
     assert page.evaluate("ops.at(-1).action === 'listen'")
     finish(ticket)

@@ -1,0 +1,147 @@
+/* tokens.css — 语义设计令牌：只定义 --c-* / --r-* / --sp-* / --z-* / 动效令牌，
+   不覆写 --zhu / --paper / --ink 等旧变量（主题包与测试直接读写它们）。 */
+:root {
+  --c-bg: var(--paper, #F5F1E8);
+  --c-surface: var(--surface, #FCFAF5);
+  --c-surface-2: var(--surface-2, #F4F5F7);
+  --c-surface-3: #ECEEF2;
+  --c-elevated: #FFFFFF;
+  --c-ink-1: #1C2026;
+  --c-ink: #1C2026;
+  --c-ink-2: #535C68;
+  --c-ink-3: #67707B;
+  --c-accent: #2D5A88;
+  --c-line: var(--line, rgba(33, 29, 25, .12));
+  --c-line-strong: rgba(33, 29, 25, .22);
+  --c-brand: var(--zhu, #C93B2B);
+  --c-brand-solid: #C0282E;
+  --c-on-brand: #FFFFFF;
+  --c-brand-soft: #FBECEE;
+  --c-ok: #1E6B44;
+  --c-ok-bg: #E6F4EC;
+  --c-success: #1E6B44;
+  --c-success-bg: #E6F4EC;
+  --c-warn: #8C5A0B;
+  --c-warn-bg: #FBF2DF;
+  --c-danger: #C0282E;
+  --c-danger-bg: #FBECEE;
+  --c-mask: var(--mask, rgba(24, 20, 17, .46));
+
+  --c-paper-1: #F7F2E7;
+  --c-paper-2: #F1EADA;
+  --c-paper-3: #FBF8F1;
+  --c-paper-4: #EAE1CF;
+  --c-paper-5: #E4D7BE;
+  --c-foil-hi: rgba(255, 250, 232, .78);
+  --c-foil-mid: rgba(212, 178, 106, .32);
+  --c-foil-edge: rgba(140, 102, 44, .42);
+
+  --c-font: var(--sans, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+  --c-font-serif: var(--serif, "Songti SC", serif);
+
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-17: 17px;
+  --fs-22: 22px;
+
+  --sh-sm: 0 2px 8px rgba(20, 16, 12, .06);
+  --sh-md: 0 10px 30px rgba(20, 16, 12, .14);
+  --sh-sheet: 0 -12px 36px rgba(20, 16, 12, .20);
+  --sh-modal: 0 18px 48px rgba(20, 16, 12, .24);
+
+  /* 层级刻度：10 tabs / 20-33 屏幕层（LayerStack.trackScreen 内联分配） / 34 浮层宠物与任务岛 /
+     39/40 与 49/50 起 LayerStack 遮罩与面板（步进 2 依次递增） / 68 抽卡粒子（pointer-events:none） / 70 toast */
+  --z-base: 0;
+  --z-tabs: 10;
+  --z-screen: 20;
+  --z-float: 34;
+  --z-mask: 39;
+  --z-sheet: 40;
+  --z-modal: 50;
+  --z-pop: 50;
+  --z-nested: 55;
+  --z-gp-fx: 68;
+  --z-toast: 70;
+  --z-system: 80;
+
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.28, 1.22, .46, 1);
+  --dur-fast: 140ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+}
+
+:root[data-theme="dark"] {
+  --c-bg: #121417;
+  --c-surface: #1A1E25;
+  --c-surface-2: #232932;
+  --c-surface-3: #2B323E;
+  --c-elevated: #1A1E25;
+  --c-ink-1: #ECEEF2;
+  --c-ink: #ECEEF2;
+  --c-ink-2: #B3BAC5;
+  --c-ink-3: #98A1AE;
+  --c-accent: #8CB8E6;
+  --c-line-strong: rgba(236, 239, 244, .22);
+  --c-brand: var(--zhu, #E86A70);
+  /* 白字对比度 5.60:1：#C4323A 实测仅 5.43:1，不满足两态 ≥5.5:1 不变量 */
+  --c-brand-solid: #C13038;
+  --c-on-brand: #FFFFFF;
+  --c-brand-soft: #351E23;
+  --c-ok: #6AD6A5;
+  --c-ok-bg: #17352A;
+  --c-success: #6AD6A5;
+  --c-success-bg: #17352A;
+  --c-warn: #E8B964;
+  --c-warn-bg: #3A2C15;
+  --c-danger: #FF8A8E;
+  --c-danger-bg: #3D1F24;
+
+  --c-paper-1: #20242E;
+  --c-paper-2: #262B37;
+  --c-paper-3: #1B1F28;
+  --c-paper-4: #2C3240;
+  --c-paper-5: #343B4B;
+  --c-foil-hi: rgba(255, 236, 180, .30);
+  --c-foil-mid: rgba(212, 178, 106, .16);
+  --c-foil-edge: rgba(212, 178, 106, .34);
+
+  --sh-sm: 0 2px 8px rgba(0, 0, 0, .28);
+  --sh-md: 0 10px 30px rgba(0, 0, 0, .36);
+  --sh-sheet: 0 -12px 36px rgba(0, 0, 0, .42);
+  --sh-modal: 0 18px 48px rgba(0, 0, 0, .50);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+  }
+}
+
+/* 内置主题语义别名：让弹层跟随墨夜皮肤 */
+[data-app-theme="cm-ink-night"][data-theme="dark"] {
+  --c-bg: #101827;
+  --c-surface: #172336;
+  --c-surface-2: #1D2D46;
+  --c-elevated: #172336;
+  --c-line: #2B4059;
+  --c-brand-soft: rgba(79, 195, 217, .14);
+}

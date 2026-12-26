@@ -174,14 +174,45 @@
     if (!el) { el = document.createElement('style'); el.id = 'modStyle'; document.head.appendChild(el); }
     var m = state.enabled && mods[state.enabled];
     function block(sel, vars) {
-      var keys = Object.keys(vars);
-      return keys.length ? sel + '{' + keys.map(function (k) { return k + ':' + vars[k] + ';'; }).join('') + '}' : '';
+      vars = vars || {};
+      var out = {};
+      Object.keys(vars).forEach(function (k) { out[k] = vars[k]; });
+      var alias = { '--zhu': '--c-brand', '--paper': '--c-bg', '--surface': '--c-surface', '--surface-2': '--c-surface-2', '--surface-3': '--c-surface-3', '--ink': '--c-ink-1', '--ink2': '--c-ink-2', '--line': '--c-line', '--mask': '--c-mask', '--good': '--c-ok', '--bad': '--c-danger' };
+      Object.keys(alias).forEach(function (k) { if (vars[k] != null && out[alias[k]] == null) out[alias[k]] = vars[k]; });
+      if (vars['--surface'] != null && out['--c-elevated'] == null) out['--c-elevated'] = vars['--surface'];
+      if (vars['--zhu-soft'] != null && out['--c-brand-soft'] == null) out['--c-brand-soft'] = vars['--zhu-soft'];
+      if (vars['--ink3'] != null) out['--c-ink-3'] = vars['--ink3'];
+      if (vars['--zhu']) {
+        var hex = String(vars['--zhu']).replace('#', '');
+        if (hex.length === 3) hex = hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2);
+        if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+          var toRgb = function (h) { return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; };
+          var lum = function (rgb) {
+            var f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+          };
+          var cr = function (a, b) { var la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+          var rgb = toRgb(hex), white = [255, 255, 255], dark = [31, 27, 24];
+          if (cr(rgb, white) >= 4.5) { out['--c-brand-solid'] = '#' + hex.toUpperCase(); out['--c-on-brand'] = '#FFFFFF'; }
+          else if (cr(rgb, dark) >= 4.5) { out['--c-brand-solid'] = '#' + hex.toUpperCase(); out['--c-on-brand'] = '#1F1B18'; }
+          else {
+            var c = rgb.slice(), n = 0;
+            while (cr(c, white) < 4.5 && n < 30) { c = c.map(function (v) { return Math.round(v * 0.9); }); n++; }
+            var hx = function (v) { var s = Math.max(0, Math.min(255, v)).toString(16); return s.length < 2 ? '0' + s : s; };
+            out['--c-brand-solid'] = '#' + (hx(c[0]) + hx(c[1]) + hx(c[2])).toUpperCase();
+            out['--c-on-brand'] = '#FFFFFF';
+          }
+        }
+      }
+      var keys = Object.keys(out);
+      return keys.length ? sel + '{' + keys.map(function (k) { return k + ':' + out[k] + ';'; }).join('') + '}' : '';
     }
     // 只有主题类插件写入颜色变量；深色块选择器特异性更高（0,2,0），无需在 JS 里判断主题
     el.textContent = (m && m.type === 'theme') ? block(':root', m.light) + block(':root[data-theme=dark]', m.dark) : '';
     if (m) document.documentElement.dataset.appTheme = m.id;
     else delete document.documentElement.dataset.appTheme;
     applyEffect();
+    if (w.ThemeBridge) { try { w.ThemeBridge.sync(); } catch (e) {} }
   }
 
   /** 效果：给 <body> 加上内置样式类，并打标记让榜单前三名套用。与主题互不影响。 */

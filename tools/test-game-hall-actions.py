@@ -78,10 +78,23 @@ def market():
     print('market ok')
 def covers():
     p=scene()
+    games=['pack','tycoon','brawl','duel']
+    assert p.locator('.lib-track [data-launch]').evaluate_all('els=>els.map(e=>e.dataset.launch)') == games+['neon-tide']
+    assert not p.locator('[data-launch=fish],.lib-fish').count()
+    assert p.evaluate('!window.FishGame && !window.FishRules')
     p.tap('[data-launch=ach]')
-    p.wait_for_selector('.rc-cover.lib-fish img')
-    assert p.evaluate("""()=>{const pics=Array.from(document.querySelectorAll('.rc-entry .rc-cover'));return pics.length===5 && pics.every(c=>c.querySelector('img').src===document.querySelector('.lib-cover.'+c.classList[1]+' img').src)&&getComputedStyle(document.querySelector('.rc-cover.lib-fish img')).mixBlendMode==='multiply'}""")
-    print('5 covers OK')
+    p.wait_for_selector('.rc-entry .rc-cover img')
+    assert p.locator('.rc-entry [data-app-game]').evaluate_all('els=>els.map(e=>e.dataset.appGame)') == games
+    # Every trophy thumbnail must decode and match the corresponding library cover.
+    p.wait_for_function("""() => [...document.querySelectorAll('.rc-entry .rc-cover img')]
+        .every(img=>img.complete)""")
+    assert p.evaluate("""games=>games.every(id=>{
+        const img=document.querySelector('.rc-cover.lib-'+id+' img');
+        const lib=document.querySelector('.lib-cover.lib-'+id+' img');
+        return img && lib && img.src===lib.src && img.naturalWidth>0 &&
+            getComputedStyle(img).mixBlendMode===getComputedStyle(lib).mixBlendMode;
+    })""", games)
+    print('5 local games and 4 trophy covers OK')
     p.close()
 def staff():
     p=scene()

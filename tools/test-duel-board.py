@@ -21,8 +21,16 @@ def exercise(page, width, height, reduced):
     click('[data-dl=rewards]')
     assert page.evaluate("document.querySelector('dialog.rc-dialog[open]').clientWidth")==max(width,height)
     click('[data-rc-close]')
+    # Shared portraits remain part of the duel art even after removing the apartment game.
+    if 'duel/harbor.png' in offline['GAME_FILES']:
+        portraits = 'deepseek qwen claude gpt gemini grok kimi glm seed doubao minimax mistral llama perplexity wenxin'.split()
+        assert all(f'fish/roles/{name}.jpg' in offline['GAME_FILES'] for name in portraits)
+        assert page.evaluate('GamePacks.duel')
     if page.evaluate('GamePacks.duel'):
-        assert page.locator('.dl-team img[src*="/fish/roles/"]').count() == 3
+        faces = page.locator('.dl-team img[src*="/fish/roles/"]')
+        assert faces.count() == 3
+        faces.evaluate_all('images=>Promise.all(images.map(img=>img.decode()))')
+        assert faces.evaluate_all('images=>images.every(img=>img.naturalWidth>0 && img.naturalHeight>0)')
     else:
         assert page.locator('.dl-team .dl-face.dl-legacy').count() == 3
     click('[data-dl=rivals]')

@@ -32,21 +32,18 @@
       ['guard','守阵人','全队存活时获胜一次','shield','flawless',1],
       ['victory','十胜谋士','累计赢得 10 场对决','crown','win',10],
       ['peak','星盘执棋者']
-    ],
-    fish:[
-      ['air','守在电视前','首次收看电视播报','eye','broadcasts',1],
-      ['light','一盏灯','接纳第一位来客','shield','admitted',1],
-      ['verify','细心查验','单局完成 3 次住客查验','book','checks',3],
-      ['dawn','见证者','达成任一结局','star','ending',1],
-      ['watch','长夜守望者']
     ]
   };
   var data=C.store.get(file,null)||{};
-  var state={version:1,progress:data.progress||{},claimed:data.claimed||{},wearing:data.wearing||'',fishBest:data.fishBest||{}};
+  // 保留旧版写入的额外字段及已领记录，界面只展示当前游戏。
+  var state=Object.assign({},data,{version:1,progress:data.progress||{},claimed:data.claimed||{},wearing:data.wearing||''});
+  // 下架前已发放的 XP 计入总额，不再展示、佩戴或补领旧徽章。
+  var archivedXp=['fish.air','fish.light','fish.verify','fish.dawn','fish.watch'].reduce(function(sum,key,i){
+    return sum+(state.claimed[key]?points[i]:0);
+  },0);
   var dialog,body,trail=[],current,afterClose,timer;
   function stats(id){
     if(id==='pack')return w.Game.status();
-    if(id==='fish')return w.FishGame?w.FishGame.stats():{};
     if(id==='brawl'){
       var b=w.Game.brawlStats();
       return {rounds:b.rounds,cast:Object.keys(b.picks||{}).length,series:b.series};
@@ -67,13 +64,10 @@
   }
   // 各项记录历史最佳值。重置、覆盖游戏存档不会撤回已经达成的 App 目标。
   function sync(only){
-    var progress=Object.assign({},state.progress),fishBest=Object.assign({},state.fishBest),dirty=false;
+    var progress=Object.assign({},state.progress),dirty=false;
     T.games.forEach(function(g){
       if(only&&g.id!==only)return;
       var raw=stats(g.id),done=0;
-      if(g.id==='fish')Object.keys(raw).forEach(function(k){
-        if(raw[k]>(fishBest[k]||0)){fishBest[k]=raw[k];dirty=true;}
-      });
       sets[g.id].forEach(function(def){
         var key=g.id+'.'+def[0],need=def[5]||sets[g.id].length-1;
         var value=def[4]?Number(raw[def[4]])||0:done;
@@ -82,7 +76,7 @@
         if(have>(progress[key]||0)){progress[key]=have;dirty=true;}
       });
     });
-    var saved=!dirty||commit(Object.assign({},state,{progress:progress,fishBest:fishBest}));
+    var saved=!dirty||commit(Object.assign({},state,{progress:progress}));
     if(saved&&(dirty||!only))hall();
     return saved;
   }
@@ -99,7 +93,7 @@
     return b;
   }
   function summary(){
-    var s={total:0,owned:0,ready:0,xp:0};
+    var s={total:0,owned:0,ready:0,xp:archivedXp};
     s.books=T.games.map(book);
     s.books.forEach(function(b){
       s.total+=b.rows.length;s.owned+=b.owned;s.ready+=b.ready;s.xp+=b.xp;
@@ -202,8 +196,18 @@
     if(current){current.top=body.scrollTop;trail.push(current);}
     display({view:view,game:g,filter:'all',category:'',top:0});
   }
+  var rcExtSync=false;
+  if(w.LayerStack&&typeof w.LayerStack.onChange==='function'&&typeof w.LayerStack.hasExternal==='function'){
+    w.LayerStack.onChange(function(){
+      if(rcExtSync||!dialog||w.LayerStack.hasExternal('reward-center'))return;
+      var pR2=rcExtSync;rcExtSync=true;
+      try{close();}finally{rcExtSync=pR2;}
+    });
+  }
   function close(){
     if(!dialog)return;
+    var pR=rcExtSync;rcExtSync=true;try{if(w.LayerStack)w.LayerStack.detachExternal('reward-center');}catch(e){}finally{rcExtSync=pR;}
+    if(dialog.style)dialog.style.zIndex='';
     if(w.GameSound)w.GameSound.hush();
     clearTimeout(timer);
     dialog.close();dialog.remove();
@@ -264,7 +268,7 @@
     }
   }
   function open(id,cb){
-    if(dialog)return;
+    if(dialog||(id&&!T.games.some(function(g){return g.id===id;})))return;
     afterClose=cb;
     dialog=d.createElement('dialog');dialog.className='rc-dialog';
     dialog.setAttribute('aria-labelledby','rcTitle');
@@ -274,14 +278,13 @@
     dialog.onclick=onClick;
     dialog.oncancel=function(e){e.preventDefault();back();};
     dialog.showModal();
+    var pRo=rcExtSync;rcExtSync=true;try{if(w.LayerStack)w.LayerStack.attachExternal('reward-center',dialog,{kind:'modal',selfMask:true,onBack:function(){back();return true;},onClosed:function(){}});}catch(e){}finally{rcExtSync=pRo;}
     go(id?'game':'app',id);
   }
-  var prevBack=w.__onBack;
-  w.__onBack=function(){if(dialog){back();return true;}return prevBack&&prevBack();};
+  if(w.BackDispatcher)w.BackDispatcher.register('reward-center',function(){if(dialog){back();return true;}return false;},900);
   w.addEventListener('keydown',function(e){
     if(dialog&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back();}
   },true);
-  w.RewardCenter={sync:sync,profile:profile,claimedXp:function(){return summary().xp;},open:function(){open();},openGame:open,
-    fishStats:function(){return Object.assign({},state.fishBest);}};
+  w.RewardCenter={sync:sync,profile:profile,claimedXp:function(){return summary().xp;},open:function(){open();},openGame:open};
   sync();profile();
 })(window,document);
