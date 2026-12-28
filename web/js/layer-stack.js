@@ -529,6 +529,9 @@
             value: it.value != null ? it.value : it.label,
             label: it.label != null ? String(it.label) : String(it.value),
             sub: it.sub || it.desc || it.description || '',
+            keywords: it.keywords || '',
+            literalLabel: !!it.literalLabel,
+            literalSub: !!it.literalSub,
             icon: it.icon || '',
             badge: it.badge || '',
             group: it.group || '',
@@ -592,8 +595,8 @@
       }
       return '<button type="button" role="option" aria-selected="' + (on ? 'true' : 'false') + '" class="lopt' + (on ? ' on' : '') + '" data-idx="' + idx + '"' + extraAttrs + (it.disabled ? ' disabled aria-disabled="true"' : '') + '>' +
         sealHtml(it) +
-        '<span class="lopt-main"><span class="lopt-label">' + esc(it.label) + '</span>' +
-        (subTxt ? '<small class="lopt-sub">' + esc(subTxt) + '</small>' : '') + '</span>' +
+        '<span class="lopt-main"><span class="lopt-label"' + (it.literalLabel ? ' data-no-i18n' : '') + '>' + esc(it.label) + '</span>' +
+        (subTxt ? '<small class="lopt-sub"' + (it.literalSub ? ' data-no-i18n' : '') + '>' + esc(subTxt) + '</small>' : '') + '</span>' +
         badge +
         '<span class="lopt-check' + (on ? ' on' : '') + '" aria-hidden="true">' + (on ? CHECK_SVG : '') + '</span></button>';
     }
@@ -609,7 +612,7 @@
         }
         if (singleGroup && (it.group || '') !== gFilter) continue;
         if (q) {
-          var hay = (String(it.label) + ' ' + String(it.sub) + ' ' + String(it.value) + ' ' + String(it.group)).toLowerCase();
+          var hay = (String(it.label) + ' ' + String(it.sub) + ' ' + String(it.value) + ' ' + String(it.group) + ' ' + (it.keywords || '')).toLowerCase();
           if (hay.indexOf(q) < 0) continue;
         }
         var g = it.group || '';
@@ -640,7 +643,7 @@
     var fixedFooter = (typeof customFoot === 'string') ? customFoot : '';
     var footCombined = (fixedFooter || multiBtns) ? (fixedFooter + multiBtns) : undefined;
     var fullHtml = (showSearch ? '<input type="search" class="ld-search" placeholder="' + esc(opts.searchPlaceholder || '搜索') + '" autocomplete="off" aria-label="' + esc(opts.searchPlaceholder || '搜索选项') + '">' : '') +
-      (showGChips ? '<div class="ld-gchips-slot">' + gchipsHtml('') + '</div>' : '') +
+      (showGChips || opts.dynamicItems ? '<div class="ld-gchips-slot">' + gchipsHtml('') + '</div>' : '') +
       '<div class="ld-list-wrap"><div class="ld-list" role="listbox">' + listHtml('', '') + '</div></div>';
 
     var simpleItems = simpleCount <= 5 && plain;
@@ -700,6 +703,28 @@
           listWrap.innerHTML = listHtml(searchEl ? searchEl.value : '', curGroup);
           hlIdx = -1;
         }
+        // A catalog may finish loading after the picker opens. Refresh only
+        // the choices, retaining the query, filter, focus and the same sheet.
+        if (opts.dynamicItems && !multi) h.setItems = function (next, value) {
+          if (!h.isOpen() || !shell.isConnected) return;
+          var keep = listWrap.closest('.ld-list-wrap');
+          var top = keep ? keep.scrollTop : 0;
+          var left = gSlot && gSlot.firstElementChild ? gSlot.firstElementChild.scrollLeft : 0;
+          items = normalizeItems(next);
+          groups = [];
+          items.forEach(function (it) {
+            if (it.group && groups.indexOf(it.group) < 0) groups.push(it.group);
+          });
+          showGChips = groups.length >= 2 && opts.groupFilter !== false;
+          if (value != null) curStr = String(value);
+          if (groups.indexOf(curGroup) < 0) curGroup = '';
+          if (gSlot) {
+            gSlot.innerHTML = gchipsHtml(curGroup);
+            if (gSlot.firstElementChild) gSlot.firstElementChild.scrollLeft = left;
+          }
+          refresh();
+          if (keep) keep.scrollTop = top;
+        };
         if (searchEl) {
           searchEl.addEventListener('input', refresh);
           searchEl.addEventListener('keydown', function (e) {
@@ -717,7 +742,9 @@
           var gb = e.target.closest ? e.target.closest('.ld-gchip') : null;
           if (!gb) return;
           curGroup = gb.getAttribute('data-g') || '';
+          var left = gb.parentElement.scrollLeft;
           gSlot.innerHTML = gchipsHtml(curGroup);
+          if (gSlot.firstElementChild) gSlot.firstElementChild.scrollLeft = left;
           refresh();
         });
         shell.addEventListener('keydown', function (e) {

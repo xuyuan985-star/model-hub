@@ -65,6 +65,23 @@ def check(browser):
     read = ['screen', {}]
     tap = lambda i: ['tap', {'screen': f's{i}', 'id': i}]
     stale = {'ok': False, 'error': '屏幕已更新，请重新读屏。'}
+    panel = screen(1, '二级页', packageName='test.app')
+    back = ['key', {'key':'back'}]
+    result = run([read, back], [panel, screen(2,'主页', packageName='test.app')], 'screen key')
+    assert result['ops'][-1][1] == {'key':'back','screen':'s1','expected_app':'test.app'}
+    for conflict in ({'screen':'s0'}, {'expected_app':'another.app'}):
+        run([read, ['key',dict(back[1],**conflict)]], [panel], 'screen')
+    outgoing = screen(2,'二级页',packageName='test.app',captureComplete=True)
+    returned = screen(3,'主页',packageName='test.app',captureComplete=True)
+    result = run([read,back], [panel,outgoing,returned], 'screen key screen')
+    assert '主页' in result['queries'][-1][-1]['content']
+    assert '二级页' not in json.dumps(result['queries'][-1],ensure_ascii=False)
+    assert result['ops'][-1][1]['image'] is False
+    for final in (screen(3,'二级页',packageName='test.app',captureComplete=True),
+                  screen(3,'主页',packageName='other.app',captureComplete=True),
+                  screen(3,'主页',packageName='test.app',captureComplete=False)):
+        result=run([read,back,tap(3)], [panel,outgoing,final], 'screen key screen')
+        assert '没有再次按键或点击' in result['result']['text']
     result = run([read, tap(1), tap(2)], [screen(1), stale, screen(2, '新目标', image='FAKE_IMAGE_DATA'), screen(3, '已选中')],
                  'screen tap screen tap')
     assert result['ops'][-1] == tap(2)
@@ -102,6 +119,55 @@ def check(browser):
     submit = ['type', {'text': '草稿', 'submit': True}]
     result = run([read, submit, submit], [screen(1), {'ok': True}], 'screen type')
     assert '没有可核对的新界面' in result['result']['task']['steps'][1]['label']
+
+    # ScreenFormat marks newly discovered controls with +, including in a row
+    # of several buttons. A detail read adds center coordinates to each one.
+    marked = screen(1, ' +[1] 按钮 1 @50,120   +[2] 按钮 2 @150,120', detail=True)
+    plain = screen(2, ' [1] 按钮 1   [2] 按钮 2')
+    result = run([read, tap(1), ['tap', {'screen':'s2','id':1}]], [marked, plain], 'screen tap')
+    assert '可见内容未变' in result['result']['task']['steps'][1]['label']
+    assert '已拦截' in result['result']['text']
+    # A changed value is real progress even when the same digit is tapped twice.
+    result = run([read, tap(1), ['tap', {'screen':'s2','id':1}]],
+                 [marked, screen(2, ' [1] 按钮 1   [2] 按钮 2\n算式[1+]'),
+                  screen(3, ' [1] 按钮 1   [2] 按钮 2\n算式[1+1]')], 'screen tap tap')
+    assert all('可见内容已变化' in s['label'] for s in result['result']['task']['steps'][1:])
+    target = {'id':1,'label':'展开','enabled':True,'clickable':True}
+    by_name = ['tap', {'screen':'s2','text':'展开'}]
+    run([read, tap(1), by_name], [screen(1,' [1] 按钮 展开',elements=[target]),
+                                  screen(2,' [1] 按钮 展开',elements=[target])], 'screen tap')
+
+    # PhoneActionTarget.bind reports ambiguity before any action is dispatched.
+    # Only a fresh detailed text snapshot can disambiguate ordinary controls.
+    ambiguous = {'ok':False,'isError':True,'error':'当前屏幕有多个匹配项，请重新读屏后指定元素编号。'}
+    matches = [target, dict(target, id=2)]
+    pick = ['tap', {'screen':'s1','text':'展开'}]
+    first = screen(1, ' [1] 按钮 展开   [2] 按钮 展开', elements=matches, captureComplete=True)
+    result = run([read, pick, tap(2)], [first, ambiguous,
+                 screen(2,' [1] 按钮 展开 @80,50   [2] 按钮 展开 @80,250', detail=True,
+                        elements=matches, captureComplete=True), screen(3,'已展开')], 'screen tap screen tap')
+    assert result['ops'][2][1] == {'detail':True, 'image':False}
+    assert '目标重名' in result['result']['task']['steps'][1]['issue']
+    assert '@80,250' in result['queries'][2][-1]['content']
+    for unsafe in (screen(1, ' ⚠[1] 按钮 展开   [2] 按钮 展开', elements=matches, captureComplete=True),
+                   screen(1, elements=[target,dict(target,id=2,secret=True)],captureComplete=True),
+                   screen(1, elements=matches, captureComplete=False)):
+        run([read, pick, tap(2)], [unsafe, ambiguous], 'screen tap')
+    run([read, pick, tap(2)], [first, ambiguous, screen(2, packageName='another.app')], 'screen tap screen')
+    run([read, pick, tap(2)], [first, ambiguous], 'screen tap', 'approval')
+
+    # Some older bridge replies append a screen to an action receipt. The
+    # screen belongs only to the latest observation, never a historical tool.
+    recorded = screen(2,'仅本轮需要的临时内容')
+    recorded['text'] = '用户已确认。\n' + recorded['snapshot']['text']
+    result = run([read, tap(1), read], [screen(1,'第一页'), recorded, screen(3,'最后一页')],
+                 'screen tap screen')
+    assert json.dumps(result['queries'][2], ensure_ascii=False).count('仅本轮需要的临时内容') == 1
+    last = result['queries'][-1]
+    assert [m['tool_call_id'] for m in last if m['role']=='tool'] == ['qa1','qa2','qa3']
+    assert [m['role'] for m in last].count('user') == 2
+    assert '最后一页' in last[-1]['content'] and '仅本轮需要的临时内容' not in json.dumps(last, ensure_ascii=False)
+    assert '已附在下一条' not in json.dumps(last[:-1], ensure_ascii=False)
     page.close()
     print('PASS phone feedback, bounded re-planning, unchanged UI, protected pages and cancellations')
 

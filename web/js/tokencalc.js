@@ -163,7 +163,7 @@
           var idx = +b.getAttribute('data-tci'), item = shown[idx];
           if (!item) return;
           var o = item.o, one = item.one;
-          // 名次 / 比最贵便宜多少：与中文榜、设计场景榜的详情页同一套「左大数字 + 右三行」头部
+          // 名次 / 比最贵便宜多少：与设计场景榜的详情页同一套「左大数字 + 右三行」头部
           var pr = shown.length > 1 ? Math.round(shown.filter(function (x) { return (x.totalN || x.o.b) > (item.totalN || o.b); }).length / (shown.length - 1) * 100) : 0;
           var src = o.price.source === 'platform' ? esc(o.price.platform) + ' 报价' : '官方标价';
           openSheet('<h2 class="h2lg">' + logo(o.creator) + '<span>' + esc(o.name) + '</span></h2>' +

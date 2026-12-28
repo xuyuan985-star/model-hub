@@ -1,5 +1,7 @@
 package app.modelhub.phone.a11y;
 
+import app.modelhub.phone.core.VisualComparison;
+
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -50,6 +52,7 @@ public final class ScreenShooter {
 
     public static final class Shot {
         public byte[] data;
+        int[] cells;
         public String mime = "image/jpeg";
         public int width;
         public int height;
@@ -97,18 +100,35 @@ public final class ScreenShooter {
     }
 
     static Shot take(AccessibilityService service, VisionWindow window, List<Mark> marks, long budgetMs) {
+        return take(service,window,marks,budgetMs,false);
+    }
+
+    static Shot compare(AccessibilityService service, VisionWindow window,long budgetMs) {
+        return take(service,window,java.util.Collections.emptyList(),budgetMs,true);
+    }
+
+    private static Shot take(AccessibilityService service, VisionWindow window,List<Mark> marks,long budgetMs,boolean local) {
         Shot shot = new Shot();
-        if (Build.VERSION.SDK_INT < 30) {
+        if (window.contentToken == 0 && Build.VERSION.SDK_INT < 30) {
             shot.error = "本机系统低于 Android 11，不支持无障碍截图";
             return shot;
         }
-        long deadline = SystemClock.uptimeMillis() + (budgetMs > 0 ? budgetMs : 8000L);
-        ExecutorService executor = Executors.newSingleThreadExecutor();
         Raw raw;
-        try {
-            raw = request(service, window.id, executor, deadline, 0);
-        } finally {
-            executor.shutdownNow();
+        if (window.contentToken > 0) {
+            raw = new Raw();
+            raw.bitmap = ContentTouch.capture(window, budgetMs);
+            if (raw.bitmap == null) {
+                shot.error = "当前内容窗口已切换或无法安全取图。";
+                return shot;
+            }
+        } else {
+            long deadline = SystemClock.uptimeMillis() + (budgetMs > 0 ? budgetMs : 8000L);
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try {
+                raw = request(service, window.id, executor, deadline, 0);
+            } finally {
+                executor.shutdownNow();
+            }
         }
 
         if (raw.bitmap == null) {
@@ -135,9 +155,25 @@ public final class ScreenShooter {
                 shot.error = "截图全黑，无法判断原因；可继续使用文字";
                 return shot;
             }
+            boolean liveContent = window.contentToken > 0;
             // Window captures can omit the status bar. Put them back into display coordinates
             // before masking, so both tap_xy and redaction use exactly the same origin.
-            if (bitmap.getWidth() != window.screen.width() || bitmap.getHeight() != window.screen.height()) {
+            if (liveContent) {
+                PhoneContracts.Box reduced=ContentTouch.frameBox(window.screen,window.screen);
+                if (bitmap.getWidth()!=reduced.width() || bitmap.getHeight()!=reduced.height()) {
+                    shot.error="无法核对内容截图尺寸。";
+                    return shot;
+                }
+                // Outward padding protects both pixel resampling and rounding at
+                // the padded view boundary. Keep the original masks for touch.
+                Canvas canvas=new Canvas(bitmap);
+                Paint fill=new Paint();
+                fill.setColor(Color.rgb(128,128,128));
+                for (PhoneContracts.Box hidden:window.masks) {
+                    PhoneContracts.Box mask=ContentTouch.frameBox(window.screen,hidden);
+                    canvas.drawRect(mask.left-2,mask.top-2,mask.right+2,mask.bottom+2,fill);
+                }
+            } else if (bitmap.getWidth() != window.screen.width() || bitmap.getHeight() != window.screen.height()) {
                 if (Build.VERSION.SDK_INT < 34 || bitmap.getWidth() != window.window.width()
                         || bitmap.getHeight() != window.window.height()) {
                     shot.error = "无法核对窗口与截图的坐标，仅使用文字";
@@ -148,17 +184,27 @@ public final class ScreenShooter {
                 bitmap.recycle();
                 bitmap = display;
             }
-            annotate(bitmap, window.masks, marks);
+            Bitmap pooled=Bitmap.createScaledBitmap(bitmap,2*VisualComparison.COLS,2*VisualComparison.ROWS,true);
+            int[] sample=new int[pooled.getWidth()*pooled.getHeight()];
+            try {
+                pooled.getPixels(sample,0,pooled.getWidth(),0,0,pooled.getWidth(),pooled.getHeight());
+                shot.cells=VisualComparison.measure(sample,window.screen,window.masks);
+            } finally {
+                java.util.Arrays.fill(sample,0);
+                if (pooled!=bitmap) pooled.recycle();
+            }
+            if (local) return shot;
+            if (!liveContent) annotate(bitmap, window.masks, marks);
             int w = bitmap.getWidth();
             int h = bitmap.getHeight();
             shot.width = w;
             shot.height = h;
-            float factor = Math.min(1f, (float) MAX_EDGE / (float) Math.max(w, h));
+            float factor = liveContent ? 1f : Math.min(1f, (float)MAX_EDGE / (float)Math.max(w,h));
             Bitmap scaled = factor >= 1f ? bitmap
                     : Bitmap.createScaledBitmap(bitmap, Math.max(1, Math.round(w * factor)),
                             Math.max(1, Math.round(h * factor)), true);
             ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
-            scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out);
+            scaled.compress(Bitmap.CompressFormat.JPEG, liveContent ? 68 : JPEG_QUALITY, out);
             shot.data = out.toByteArray();
             if (scaled != bitmap) scaled.recycle();
         } catch (Throwable e) {

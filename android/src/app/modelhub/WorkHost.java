@@ -52,7 +52,11 @@ final class WorkHost {
         return view;
     }
     boolean active(){return local!=null;}
-    private volatile File pidFile;
+    // Activity recreation can overlap the old Activity's asynchronous close(). The two
+    // hosts share a workspace and pid file, so only one may start/retire a web engine.
+    private static final Object ENGINE_LOCK=new Object();
+    private static WorkHost engineOwner;
+    private EngineChildren children;
     void close(){
         closed=true;
         link.close();
@@ -63,41 +67,118 @@ final class WorkHost {
     private static String readFile(File file)throws Exception{
         try(InputStream in=new FileInputStream(file)){return LingdaRuntime.read(in,32768).trim();}
     }
-    private static final class Owned {
+    static final class Owned {
         final int pid,parent;
         final String started;
-        Owned(int id,String expect)throws Exception{
-            if(id<=1||android.system.Os.stat("/proc/"+id).st_uid!=android.os.Process.myUid())throw new IOException();
+        Owned(int id,String raw)throws IOException{
             pid=id;
-            String[] fields=stat();
+            int end=raw.lastIndexOf(") ");
+            if(id<=1||end<0||!raw.startsWith(id+" ("))throw new IOException();
+            String[] fields=raw.substring(end+2).split(" +");
+            if(fields.length<20||"Z".equals(fields[0])||"X".equals(fields[0])
+                    ||!fields[1].matches("[0-9]+")||!fields[19].matches("[0-9]+"))throw new IOException();
             parent=Integer.parseInt(fields[1]);started=fields[19];
-            if(!readFile(new File("/proc/"+id+"/cmdline")).contains(expect))throw new IOException();
         }
-        String[] stat()throws Exception{
-            String raw=readFile(new File("/proc/"+pid+"/stat"));
-            return raw.substring(raw.lastIndexOf(')')+2).split(" +");
-        }
-        void signal(int value)throws Exception{
-            if(started.equals(stat()[19])&&android.system.Os.stat("/proc/"+pid).st_uid==android.os.Process.myUid())
-                android.system.Os.kill(pid,value);
+        boolean same(Owned now){
+            return now!=null&&pid==now.pid&&started.equals(now.started);
         }
     }
-    synchronized void stop(){
+    static class Processes {
+        Owned current(int pid){
+            try{
+                if(pid>1&&android.system.Os.stat("/proc/"+pid).st_uid==android.os.Process.myUid())
+                    return new Owned(pid,readFile(new File("/proc/"+pid+"/stat")));
+            }catch(Exception ignored){}
+            return null;
+        }
+        String command(int pid){
+            try{return readFile(new File("/proc/"+pid+"/cmdline"));}catch(Exception ignored){return "";}
+        }
+        String[] pids(){return new File("/proc").list();}
+        void signal(int pid,int signal)throws Exception{android.system.Os.kill(pid,signal);}
+    }
+    static final class EngineChildren {
+        final Processes table;
+        final File record;
+        final int appPid,port;
+        Owned parent,guest;
+        EngineChildren(Processes table,File record,int appPid,int port){
+            this.table=table;this.record=record;this.appPid=appPid;this.port=port;
+        }
+        boolean launcher(Owned proc){
+            if(proc==null||proc.parent!=appPid)return false;
+            String[] args=table.command(proc.pid).split("\0");
+            if(args.length<2||!"libproot.so".equals(new File(args[0]).getName()))return false;
+            String root="--rootfs="+record.getParentFile().getParent();
+            // Distinguish the web engine from PRoot sessions running Remote or Linux tools.
+            return Arrays.asList(args).contains(root)&&args[args.length-1].contains(
+                    "exec /usr/local/bin/dsh web ")&&args[args.length-1].contains(" --port "+port+" ");
+        }
+        void capture(int pid,boolean fallback){
+            if(guest!=null)return; // Never retarget a later process reusing the pid file.
+            Owned child=table.current(pid);
+            if(child!=null){
+                Owned candidate=table.current(child.parent);
+                if((parent==null?launcher(candidate):parent.same(candidate))
+                        &&table.command(pid).contains("dsh")&&child.same(table.current(pid))){
+                    parent=candidate;
+                    guest=child;
+                    return;
+                }
+            }
+            // Startup may fail before the shell writes its pid. A verified PRoot
+            // can still reap the entire guest with SIGQUIT even without that file.
+            if(!fallback||parent!=null)return;
+            String[] names=table.pids();
+            if(names!=null)for(String name:names){
+                if(!name.matches("[0-9]{1,9}"))continue;
+                Owned candidate=table.current(Integer.parseInt(name));
+                if(launcher(candidate)){parent=candidate;break;}
+            }
+        }
+        void capture(boolean fallback){
+            int pid=-1;
+            try{
+                if(android.system.OsConstants.S_ISREG(android.system.Os.lstat(record.getPath()).st_mode))
+                    pid=Integer.parseInt(readFile(record));
+            }catch(Exception ignored){}
+            capture(pid,fallback);
+        }
+        boolean signal(Owned proc,int value){
+            try{
+                if(proc!=null&&proc.same(table.current(proc.pid))){
+                    table.signal(proc.pid,value);
+                    return true;
+                }
+            }catch(Exception ignored){}
+            return false;
+        }
+    }
+    void stop(){synchronized(ENGINE_LOCK){stopLocked();}}
+    private void stopLocked(){
         Process p=server;
         if(p==null)return;
-        if(android.os.Build.VERSION.SDK_INT<26){p.destroy();return;}
-        try{
-            if(p.isAlive()){
-                Owned child=new Owned(Integer.parseInt(readFile(pidFile)),"dsh");
-                Owned parent=new Owned(child.parent,"libproot.so");
-                if(parent.parent!=android.os.Process.myPid())throw new IOException();
-                child.signal(android.system.OsConstants.SIGTERM);
-                if(!p.waitFor(5,TimeUnit.SECONDS))parent.signal(android.system.OsConstants.SIGQUIT);
-                if(!p.waitFor(2,TimeUnit.SECONDS))child.signal(android.system.OsConstants.SIGKILL);
-            }
-        }catch(Exception ignored){}
-        if(p.isAlive())p.destroyForcibly();
-        local=null;server=null;
+        EngineChildren owned=children;
+        if(p.isAlive()){
+            owned.capture(true);
+            if(owned.signal(owned.guest,android.system.OsConstants.SIGTERM))waitExit(p,5000L);
+            if(p.isAlive()&&owned.signal(owned.parent,android.system.OsConstants.SIGQUIT))waitExit(p,2000L);
+        }
+        // A launcher exit alone doesn't prove node has exited. Check the cached
+        // identity again even if init has already adopted that same guest.
+        owned.signal(owned.guest,android.system.OsConstants.SIGKILL);
+        if(p.isAlive()){p.destroyForcibly();waitExit(p,1000L);}
+        local=null;server=null;children=null;
+        if(engineOwner==this)engineOwner=null;
+    }
+    private static void waitExit(Process proc,long ms){
+        long until=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(ms);
+        boolean interrupted=false;
+        while(proc.isAlive()&&System.nanoTime()<until){
+            try{if(proc.waitFor(100,TimeUnit.MILLISECONDS))break;}
+            catch(InterruptedException e){interrupted=true;}
+        }
+        if(interrupted)Thread.currentThread().interrupt();
     }
     Object start(LingdaRuntime runtime)throws Exception{
         if(active())return handle("plugins",new JSONObject(),null);
@@ -105,6 +186,13 @@ final class WorkHost {
         return handle("plugins",new JSONObject(),null);
     }
     Peer localPeer(){return local;}
+    // A direct RPC can start the engine before the event socket connects.
+    // Never take ENGINE_LOCK in a status poll while launch() is pairing.
+    String localEnginePhase(){
+        Process p=server;
+        if(p==null||!p.isAlive())return "idle";
+        return local!=null?"ready":"starting";
+    }
     String localOrigin(){Peer p=local;return p==null?"":p.originUrl();}
     private static final int TAIL_LINES=6,TAIL_CHARS=600;
     /** Never let pairing credentials or other secrets reach a diagnostic message. */
@@ -134,8 +222,18 @@ final class WorkHost {
         }
         return sb.toString();
     }
-    synchronized Peer ensureLocalPeer(LingdaRuntime runtime)throws Exception{
-        if(local!=null&&server!=null&&server.isAlive())return local;
+    Peer ensureLocalPeer(LingdaRuntime runtime)throws Exception{
+        synchronized(ENGINE_LOCK){
+            if(closed)throw new IOException("本机插件服务已关闭");
+            if(local!=null&&server!=null&&server.isAlive())return local;
+            if(engineOwner!=null){
+                if(engineOwner!=this&&!engineOwner.closed)throw new WorkError("本机 DSH 正在另一个窗口运行");
+                engineOwner.stopLocked();
+            }
+            return launch(runtime);
+        }
+    }
+    private Peer launch(LingdaRuntime runtime)throws Exception{
         if(android.os.Build.VERSION.SDK_INT<26)throw new WorkError("需要 Android 8 或更高版本");
         // First run or missing rootfs: unpack the bundled Linux runtime automatically; concurrent callers share one attempt.
         runtime.ensureInstalled();
@@ -144,13 +242,12 @@ final class WorkHost {
         final Process proc;
         runtime.markEngineStarting();
         try {
-            synchronized(this){
-                if(local!=null&&server!=null&&server.isAlive())return local;
-                if(closed)throw new IOException("本机插件服务已关闭");
-                pidFile=runtime.guestRecord();
-                if(pidFile.exists()&&!pidFile.delete())throw new IOException("无法清理旧的引擎运行记录");
-                server=proc=runtime.spawn(port);
-            }
+            if(closed)throw new IOException("本机插件服务已关闭");
+            File pidFile=runtime.guestRecord();
+            if(!pidFile.delete()&&pidFile.exists())throw new IOException("无法清理旧的引擎运行记录");
+            children=new EngineChildren(new Processes(),pidFile,android.os.Process.myPid(),port);
+            server=proc=runtime.spawn(port);
+            engineOwner=this;
             String base="http://127.0.0.1:"+port;
             String prefix="dsh web: "+base+"/?token=";
             ArrayBlockingQueue<String> launched=new ArrayBlockingQueue<>(1);
@@ -163,7 +260,7 @@ final class WorkHost {
                     }
                 }catch(Exception ignored){}
                 launched.offer("");
-                synchronized(this){if(server==proc){local=null;server=null;}}
+                synchronized(ENGINE_LOCK){if(server==proc)stopLocked();}
             },"WorkPlugins");
             reader.setDaemon(true);
             reader.start();
@@ -180,13 +277,13 @@ final class WorkHost {
                     if(!detail.isEmpty())msg.append("：").append(detail);
                     throw new WorkError(msg.toString());
                 }
+                children.capture(false);
                 Peer peer=new Peer(base,pairing);
                 if(server!=proc||closed)throw new IOException("本机插件服务已关闭");
                 local=peer;
                 return peer;
             }catch(Exception e){
-                stop();
-                if(proc.isAlive()){try{proc.destroyForcibly();}catch(Exception ignored){}}
+                stopLocked();
                 throw e;
             }
         } finally {
@@ -225,44 +322,17 @@ final class WorkHost {
         if(op.equals("plugins")||op.equals("install")||op.equals("enable")||op.equals("remove")){
             Peer p=local;
             if(p==null)throw new WorkError("请先启动本机插件服务");
-            Object outcome=null;
+            JSONArray market=null;
             if(op.equals("install")){
-                String spec=data.getString("spec");
-                boolean found=false;
                 try(InputStream in=app.getAssets().open("web/seed/work-market.json")){
-                    JSONArray market=new JSONArray(LingdaRuntime.read(in,1024*1024));
-                    for(int i=0;i<market.length();i++)if(spec.equals(market.getJSONObject(i).getString("spec")))found=true;
+                    market=new JSONArray(LingdaRuntime.read(in,1024*1024));
                 }
-                if(!found)throw new WorkError("请从插件目录选择");
-                JSONObject options=new JSONObject().put("enabled",false).put("saveExact",true).put("requestId",UUID.randomUUID().toString());
-                outcome=p.rpc("pluginManager/installBundle",new JSONObject().put("spec",spec).put("options",options));
-            }else if(!op.equals("plugins")){
-                JSONArray existing=(JSONArray)p.rpc("pluginManager/listBundles",new JSONObject());
-                String name=data.optString("name");
-                JSONObject selected=null;
-                for(int i=0;i<existing.length();i++){
-                    JSONObject bundle=existing.getJSONObject(i);
-                    if(!name.isEmpty() && name.equals(bundle.optString("name")) && bundle.optBoolean("installed",true))selected=bundle;
-                }
-                if(selected==null)throw new WorkError("插件不在本机已安装列表，请刷新");
-                if(!selected.isNull("readOnlyReason")&&!selected.optString("readOnlyReason").isEmpty())throw new WorkError("此插件由运行环境管理");
-                JSONObject args=new JSONObject().put("name",name);
-                if(op.equals("remove")){
-                    if(!selected.optBoolean("removable"))throw new WorkError("此插件不允许卸载");
-                    outcome=p.rpc("pluginManager/removeBundle",args);
-                }else outcome=p.rpc("pluginManager/setBundleEnabled",args.put("enabled",data.getBoolean("enabled")));
             }
-            if(outcome instanceof JSONObject && !((JSONObject)outcome).optBoolean("ok",true))
-                throw new WorkError("插件操作未完成，请刷新后重试");
-            JSONArray items=(JSONArray)p.rpc("pluginManager/listBundles",new JSONObject());
-            JSONArray output=new JSONArray();
-            for(int i=0;i<items.length();i++){
-                JSONObject item=items.getJSONObject(i);
-                if(!item.optBoolean("installed",true)||item.optString("name").isEmpty())continue;
-                output.put(new JSONObject().put("name",item.getString("name")).put("enabled",item.optBoolean("enabled"))
-                    .put("version",item.optString("version","")).put("description",item.optString("description",""))
-                    .put("removable",item.optBoolean("removable")).put("readOnly",!item.isNull("readOnlyReason")&&!item.optString("readOnlyReason").isEmpty()));
-            }
+            JSONArray output=p.bundles.run(op,data,market);
+            if("remove".equals(op)&&app!=null&&p.bundles.needsRestart(data.optString("name")))
+                app.runOnUiThread(()->android.widget.Toast.makeText(app,AppLanguage.text(
+                        "插件已卸载，请在当前任务结束后重启本机 DSH 生效",
+                        "Plugin removed. Restart local DSH after this task to apply it."),android.widget.Toast.LENGTH_LONG).show());
             return output;
         }
         Peer p=pc;
@@ -328,6 +398,7 @@ final class WorkHost {
         return out;
     }
     static final class Peer {
+        private final PluginBundles bundles=new PluginBundles(this::rpc);
         private final String origin;
         private final RemoteLink relay;
         private final String binding;
@@ -386,11 +457,11 @@ final class WorkHost {
         }
         JSONArray actions()throws Exception{
             String[] surfaces={"composer.actions","composer.tools","message.actions","session.actions"};
-            JSONObject catalog=bridge("contributions?v=1&app=1.8.2&locale=zh-CN&surfaces=composer.actions,composer.tools,message.actions,session.actions",null);
+            JSONObject catalog=bridge("contributions?v=1&app=2.3.3&locale=zh-CN&surfaces=composer.actions,composer.tools,message.actions,session.actions",null);
             JSONArray plugins=catalog.getJSONArray("plugins"),result=new JSONArray();
             for(int i=0;i<plugins.length();i++){
                 JSONObject plugin=plugins.getJSONObject(i),items=plugin.optJSONObject("contributes");
-                if(items==null||!"ok".equals(plugin.optString("state","ok")))continue;
+                if(items==null||!"ok".equals(plugin.optString("state","ok"))||bundles.blocked(plugin.optString("pkg")))continue;
                 for(String surface:surfaces){
                     JSONArray choices=items.optJSONArray(surface);
                     for(int j=0;choices!=null && j<choices.length() && result.length()<80;j++){
@@ -653,6 +724,18 @@ final class WorkHost {
         }
         Object rpcDetailed(String method,JSONObject args)throws Exception{
             if(relay!=null)return rpc(method,args);
+            // Both the WebView and DshPhone use the catalog. DSH Go moved it
+            // to models/catalog. Only an absent endpoint permits legacy retry.
+            if("session/modelCatalog".equals(method)||"models/catalog".equals(method)){
+                try{return localRpc("models/catalog",args);}
+                catch(RpcException e){
+                    if(!e.endpointAbsent)throw e;
+                    return localRpc("session/modelCatalog",args);
+                }
+            }
+            return localRpc(method,args);
+        }
+        private Object localRpc(String method,JSONObject args)throws Exception{
             String id=UUID.randomUUID().toString();
             JSONObject body=new JSONObject().put("type","client-request").put("rpcId",id).put("method",method)
                 .put("payload",new JSONObject().put("args",args!=null?args:new JSONObject()));
@@ -675,7 +758,7 @@ final class WorkHost {
                     String msg=null;
                     try{msg=extractErrorMessage(new JSONObject(errText));}catch(Exception ignored){}
                     if(msg==null||msg.isEmpty())msg="主机拒绝请求 · "+status;
-                    throw new RpcException("http_"+status,msg);
+                    throw new RpcException("http_"+status,msg,status==404);
                 }
                 JSONObject res;
                 try(InputStream in=c.getInputStream()){res=new JSONObject(LingdaRuntime.read(in,8*1024*1024));}
@@ -688,7 +771,9 @@ final class WorkHost {
                     String msg=err!=null?err.optString("message","操作未完成"):"操作未完成";
                     if(code==null||code.isEmpty()||"null".equals(code))code="rpc_error";
                     if(msg==null||msg.isEmpty()||"null".equals(msg))msg="操作未完成";
-                    throw new RpcException(code,msg);
+                    JSONObject details=err!=null?err.optJSONObject("details"):null;
+                    throw new RpcException(code,msg,"gateway/invocation-unavailable".equals(code)
+                            && details!=null && method.equals(details.opt("endpoint")));
                 }
                 return result.has("value")?result.opt("value"):null;
             }finally{c.disconnect();}
@@ -846,7 +931,11 @@ final class WorkHost {
     }
     public static final class RpcException extends Exception {
         public final String code;
-        public RpcException(String code,String message){super(message);this.code=code!=null?code:"rpc_error";}
+        private final boolean endpointAbsent;
+        public RpcException(String code,String message){this(code,message,false);}
+        private RpcException(String code,String message,boolean absent){
+            super(message);this.code=code!=null?code:"rpc_error";endpointAbsent=absent;
+        }
         public String getCode(){return code;}
     }
 }

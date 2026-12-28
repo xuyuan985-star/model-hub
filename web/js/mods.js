@@ -41,6 +41,20 @@
   var BACKGROUNDS = { 'palace': { label: '宫殿' } };
 
   function str(v, max) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
+  function validVersion(v) { return typeof v === 'string' && v.length <= 20 && SEMVER_RE.test(v); }
+  function validRange(raw) {
+    return [raw.minApp, raw.maxApp].every(function (v) { return v == null || v === '' || validVersion(v); }) &&
+      (!raw.minApp || !raw.maxApp || cmp(raw.minApp, raw.maxApp) <= 0);
+  }
+  // Index paths must stay inside the selected repository and branch.
+  function validPath(path) {
+    return typeof path === 'string' && path.length <= 200 && !/[\\?#:%\x00-\x1F]/.test(path) &&
+      path.split('/').every(function (s) { return s && s.trim() === s && s !== '.' && s !== '..'; });
+  }
+  function validEntry(entry) {
+    return !!(entry && typeof entry.id === 'string' && ID_RE.test(entry.id) &&
+      validVersion(entry.version) && validRange(entry));
+  }
 
   /** 当前 App 版本（来自原生 info，取不到时视为 0.0.0，即只能安装不限版本的插件）。 */
   function appVersion() {
@@ -71,24 +85,25 @@
     if (!ID_RE.test(id)) return { ok: false, error: 'id 只能用小写字母、数字和连字符，1-40 位' };
     var name = str(raw.name, 30);
     if (!name) return { ok: false, error: '缺少 name' };
-    var version = str(raw.version, 20);
-    if (!SEMVER_RE.test(version)) return { ok: false, error: 'version 需为 x.y.z 格式' };
-    var cat = Object.prototype.hasOwnProperty.call(CATEGORIES,raw.category) ? raw.category : 'ui';
+    var version = raw.version;
+    if (!validVersion(version)) return { ok: false, error: 'version 需为 x.y.z 格式' };
+    if (!validRange(raw)) return {ok:false,error:'插件的适配版本范围无效'};
+    var cat = typeof raw.category === 'string' && Object.prototype.hasOwnProperty.call(CATEGORIES,raw.category) ? raw.category : 'ui';
     var base = { id: id, name: name, version: version, author: str(raw.author, 30), description: str(raw.description, 120), category: cat,
       minApp: str(raw.minApp, 20), maxApp: str(raw.maxApp, 20), demo: raw.demo === true };
     if (raw.type === 'background') {
-      if (!Object.prototype.hasOwnProperty.call(BACKGROUNDS,raw.background)) return { ok: false, error: '背景只能是 ' + Object.keys(BACKGROUNDS).join(' / ') };
+      if (typeof raw.background !== 'string' || !Object.prototype.hasOwnProperty.call(BACKGROUNDS,raw.background)) return { ok: false, error: '背景只能是 ' + Object.keys(BACKGROUNDS).join(' / ') };
       base.type = 'background'; base.background = raw.background;
       return { ok: true, mod: base };
     }
     if (raw.type === 'pet') {
-      if (!Object.prototype.hasOwnProperty.call(PETS,raw.sprite)) return { ok: false, error: '宠物形象只能是 ' + Object.keys(PETS).join(' / ') };
+      if (typeof raw.sprite !== 'string' || !Object.prototype.hasOwnProperty.call(PETS,raw.sprite)) return { ok: false, error: '宠物形象只能是 ' + Object.keys(PETS).join(' / ') };
       base.type = 'pet'; base.sprite = raw.sprite;
       return { ok: true, mod: base };
     }
     if (raw.type === 'effect') {
       // 效果插件只能从内置样式表里选，不接受任何自定义 CSS
-      if (!Object.prototype.hasOwnProperty.call(EFFECTS,raw.style)) return { ok: false, error: '效果样式只能是 ' + Object.keys(EFFECTS).join(' / ') };
+      if (typeof raw.style !== 'string' || !Object.prototype.hasOwnProperty.call(EFFECTS,raw.style)) return { ok: false, error: '效果样式只能是 ' + Object.keys(EFFECTS).join(' / ') };
       base.type = 'effect'; base.style = raw.style;
       return { ok: true, mod: base };
     }
@@ -104,7 +119,8 @@
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
     ALLOWED.forEach(function (k) {
       var v = obj[k];
-      if (typeof v === 'string' && COLOR_RE.test(v.trim())) out[k] = v.trim();
+      if (typeof v === 'string' && v.length <= 80 && COLOR_RE.test(v.trim()) &&
+          (!w.CSS || !w.CSS.supports || w.CSS.supports('color', v.trim()))) out[k] = v.trim();
     });
     return out;
   }
@@ -163,9 +179,19 @@
   if (changed) save();
 
   function save() {
-    C.store.set(STORE, {enabled:state.enabled, effect:state.effect, pet:state.pet, background:state.background,
-      list:Object.keys(mods).map(function(k){return mods[k];}).concat(unavailable)});
+    if (C.store.set(STORE, {enabled:state.enabled, effect:state.effect, pet:state.pet, background:state.background,
+      list:Object.keys(mods).map(function(k){return mods[k];}).concat(unavailable)}) === false) return false;
     C.emit('mods');
+    return true;
+  }
+  function activate(slot, id) {
+    if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== slots[slot])) return false;
+    var previousId = state[slot];
+    state[slot] = id || null;
+    if (!save()) { state[slot] = previousId; return false; }
+    apply();
+    if (slot === 'background' || slot === 'pet') C.emit(slot);
+    return true;
   }
 
   /** 把当前启用的主题覆盖写入页面（<style id="modStyle">，在 app.css 之后生效） */
@@ -230,6 +256,8 @@
 
   var mods_api = {
     validate: validate,
+    validEntry: validEntry,
+    validPath: validPath,
     bundled: bundled,
     list: function () { return Object.keys(mods).map(function (k) { return mods[k]; }); },
     get: function (id) { return mods[id] || null; },
@@ -281,67 +309,52 @@
     get backgroundId() { return state.background; },
     BACKGROUNDS: BACKGROUNDS,
     /** 启用/停用背景（与主题、效果、宠物独立）。传 null 关闭。 */
-    enableBackground: function (id) {
-      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'background')) return false;
-      state.background = id || null;
-      save(); apply();
-      C.emit('background');
-      return true;
-    },
+    enableBackground: function (id) { return activate('background', id); },
     PETS: PETS,
     /** 启用/停用宠物（与主题、效果独立）。传 null 关闭。 */
-    enablePet: function (id) {
-      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'pet')) return false;
-      state.pet = id || null;
-      save(); apply();
-      C.emit('pet');
-      return true;
-    },
+    enablePet: function (id) { return activate('pet', id); },
     /** 启用/停用效果插件（与主题独立）。传 null 关闭效果。 */
-    enableEffect: function (id) {
-      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'effect')) return false;
-      state.effect = id || null;
-      save(); apply();
-      return true;
-    },
+    enableEffect: function (id) { return activate('effect', id); },
     /** 导入一份清单（对象或 JSON 字符串）。同 id 覆盖。 */
     install: function (src, entry) {
       var raw;
       try { raw = typeof src === 'string' ? JSON.parse(src) : src; } catch (e) { return { ok: false, error: 'JSON 解析失败' }; }
-      var r = validate(upgrade(raw));
+      if (entry && !validEntry(entry)) return {ok:false,error:'插件列表中的版本或标识无效'};
+      var r = validate(entry ? raw : upgrade(raw));
       if (!r.ok) return r;
       if (entry && entry.id !== r.mod.id) return {ok:false,error:'清单 id 与插件列表不一致'};
-      if (entry && entry.version && cmp(r.mod.version,entry.version) < 0)
-        return {ok:false,error:'下载的版本过旧，请刷新列表后再试'};
+      if (entry && entry.version !== r.mod.version)
+        return {ok:false,error:'清单版本与插件列表不一致，请刷新后再试'};
       if (entry && mods[entry.id] && cmp(r.mod.version,mods[entry.id].version) < 0)
         return {ok:false,error:'已安装更新版本'};
       // Incompatible installed plugins stay listed, but cannot be activated.
-      var blocked = compat(r.mod);
+      var blocked = (entry && compat(entry)) || compat(r.mod);
       if (blocked) return { ok: false, error: blocked };
       var before = mods[r.mod.id];
       if (before && before.type !== r.mod.type) return {ok:false,error:'同名插件类型不同，请先确认要保留的插件'};
       mods[r.mod.id] = r.mod;
-      save();
+      if (!save()) {
+        if (before) mods[r.mod.id] = before;
+        else delete mods[r.mod.id];
+        return {ok:false,error:'插件未能保存，请检查本机存储空间'};
+      }
       apply();
       return { ok: true, mod: r.mod };
     },
     remove: function (id) {
       if (!mods[id]) return false;
+      var before = mods[id], prev = Object.assign({}, state);
       delete mods[id];
       if (state.enabled === id) state.enabled = null;
       if (state.effect === id) state.effect = null;
       if (state.pet === id) state.pet = null;
       if (state.background === id) state.background = null;
-      save(); apply();
+      if (!save()) { mods[id] = before; state = prev; return false; }
+      apply();
       return true;
     },
     /** 启用某个插件；传 null 恢复默认配色 */
-    enable: function (id) {
-      if (id && (!mods[id] || compat(mods[id]) || mods[id].type !== 'theme')) return false;
-      state.enabled = id || null;
-      save(); apply();
-      return true;
-    },
+    enable: function (id) { return activate('enabled', id); },
     apply: apply
   };
   w.Mods = mods_api;

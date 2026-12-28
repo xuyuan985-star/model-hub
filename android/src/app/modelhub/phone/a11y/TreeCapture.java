@@ -42,6 +42,8 @@ public final class TreeCapture {
         public Boolean keyboardShown;
         /** 所有在屏的内容窗口都扫过了。 */
         public boolean targetComplete;
+        /** Native registration identity only. Never derived from a title, text or view id. */
+        long contentToken;
         /** 访问过的节点数（含元数据根与不可见节点）。 */
         public int visitedNodes;
         /** 未过滤的窗口 id 列表（含当前在屏外的窗口）。 */
@@ -203,13 +205,19 @@ public final class TreeCapture {
                     topPackage = pkg;
                     ownFront = pkg != null && pkg.equals(ownPackage);
                     systemFront = type == AccessibilityWindowInfo.TYPE_SYSTEM;
+                    if (ownFront && !systemFront && w.isFocused() && w.getId() >= 0
+                            && root.getWindowId() == w.getId()
+                            && (Build.VERSION.SDK_INT < 30 || w.getDisplayId() == android.view.Display.DEFAULT_DISPLAY)) {
+                        result.contentToken = app.modelhub.PhoneContentSurface.token(
+                                pkg, w.getId(), screen.width(), screen.height());
+                    }
                 }
                 String title = titleOf(w);
                 PhoneContracts.UiNode node = convert(root, 0, st);
                 // 看整棵子树，不只是根的子节点数：一串空布局仍然是读不到；没有标签的画布不算被过滤。
                 boolean emptyFront = chosen.isEmpty()
                         && type == AccessibilityWindowInfo.TYPE_APPLICATION
-                        && !st.truncated && !WindowContent.usable(node);
+                        && result.contentToken <= 0 && !st.truncated && !WindowContent.usable(node);
                 if (emptyFront) unreadable = title == null ? "" : title;
 
                 PhoneContracts.UiWindow window = new PhoneContracts.UiWindow();
@@ -252,6 +260,7 @@ public final class TreeCapture {
         result.unreadableTitle = unreadable;
         result.targetComplete = allTargetWindowsRead && !st.truncated && !st.partial
                 && hidden == null && unreadable == null;
+        if (!result.targetComplete || cap.keyboardShown || chosen.size() != 1) result.contentToken = 0;
         return result;
     }
 
@@ -458,6 +467,19 @@ public final class TreeCapture {
         out.actionClick = actionClick;
         out.subtreeReadComplete = subtreeComplete;
         out.packageName = textOf(node.getPackageName());
+        if (subtreeComplete && "com.android.settings:id/dragList".equals(out.viewId)
+                && "com.android.settings".equals(out.packageName)) {
+            for (PhoneContracts.UiNode row : out.children) {
+                AccessibilityNodeInfo nativeRow = st.natives.get(row.ref);
+                if (LocalePreference.moveToTop(nativeRow) == 0) continue;
+                String title = LocalePreference.rowTitle(nativeRow);
+                if (title == null || title.isEmpty()) continue;
+                row.text = PhoneContracts.LOCALE_PREFIX + title;
+                row.viewId = PhoneContracts.LOCALE_FIRST;
+                row.clickable = true;
+                row.longClickable = false;
+            }
+        }
         return out;
     }
 

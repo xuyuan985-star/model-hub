@@ -1,0 +1,16 @@
+/* Allow longer English labels without changing the Chinese layout. */
+html:lang(en) #tabs button span { font-size: 11px; letter-spacing: 0; }
+html:lang(en) .ld-mine .mine-action { height: auto; min-height: 46px; }
+html:lang(en) .ld-mine .mine-action > span:first-of-type { white-space: normal; line-height: 1.25; }
+html:lang(en) .ld-mine .mine-pref-val { max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+html:lang(en) .rk-tabs .seg button { white-space: nowrap; }
+html:lang(en) .lib-hall header { gap: 8px; padding: 0 16px; }
+html:lang(en) .lib-hall header em { flex-shrink: 0; letter-spacing: 0; white-space: nowrap; }
+html:lang(en) .lib-hall header button { white-space: nowrap; font-size: 12px; }
+html:lang(en) .lib-nav small { line-height: 1.35; }
+html:lang(en) .lib-art b { letter-spacing: 0; text-align: center; }
+html:lang(en) .lib-extra button { font-size: 12px; }
+html:lang(en) .sec,
+html:lang(en) .ld-screen-hd,
+html:lang(en) .ld-pagehead h1,
+html:lang(en) .lib-head h1 { letter-spacing: normal; }

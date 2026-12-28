@@ -1,6 +1,8 @@
 package app.modelhub;
 
 import android.system.Os;
+import android.system.OsConstants;
+import android.system.ErrnoException;
 import org.json.*;
 import java.io.*;
 import java.util.*;
@@ -15,6 +17,29 @@ final class LingdaRuntime {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final File base,root,tmp;
     private final JSONObject config;
+    private final RuntimeUpgrade engine;
+    private static final RuntimeUpgrade.Storage STORAGE=new RuntimeUpgrade.Storage(){
+        public int kind(File file)throws IOException{
+            try {
+                int mode=Os.lstat(file.getPath()).st_mode;
+                return OsConstants.S_ISDIR(mode)?RuntimeUpgrade.DIR:
+                    OsConstants.S_ISREG(mode)?RuntimeUpgrade.FILE:RuntimeUpgrade.OTHER;
+            }catch(ErrnoException e){
+                if(e.errno==OsConstants.ENOENT)return RuntimeUpgrade.MISSING;
+                throw new IOException(e);
+            }
+        }
+        public void rename(File from,File to)throws IOException{
+            try{Os.rename(from.getPath(),to.getPath());}
+            catch(ErrnoException e){throw new IOException(e);}
+        }
+        public void syncDir(File dir)throws IOException{
+            try {
+                FileDescriptor fd=Os.open(dir.getPath(),OsConstants.O_RDONLY|OsConstants.O_NOFOLLOW,0);
+                try{Os.fsync(fd);}finally{Os.close(fd);}
+            }catch(ErrnoException e){throw new IOException(e);}
+        }
+    };
     private static boolean stagingChecked;
     private volatile String phase="";
     private volatile boolean closed;
@@ -37,13 +62,14 @@ final class LingdaRuntime {
         remoteBundled=included;
         voice=new WorkVoice(a);
         base=new File(a.getFilesDir(),"lingda");
-        root=new File(base,"linux-r15");
+        root=new File(base,"linux-r15"); // Stable installation path, including the user's /root.
         tmp=new File(a.getCacheDir(),"work-tmp");
         JSONObject info=null;
         try (InputStream in=a.getAssets().open("runtime/lingda.json")) {
             info=new JSONObject(read(in,65536));
         } catch(Exception ignored) {}
         config=info;
+        engine=new RuntimeUpgrade(root,config,STORAGE);
         worker.execute(this::cleanOldFiles);
     }
     // Remove only obsolete app-owned ASR data and interrupted staging files. Never touch DSH workspaces.
@@ -87,7 +113,7 @@ final class LingdaRuntime {
                 .put("voice",voice.available()).toString();
         } catch(Exception ignored) {return "{}";}
     }
-    boolean ready(){return config!=null && new File(root,".lingda-ready").isFile();}
+    boolean ready(){return engine.ready();}
     boolean isBundled(){return config!=null;}
     int installPercent(){return installPercent;}
     String installPhase(){return installPhase;}
@@ -176,7 +202,15 @@ final class LingdaRuntime {
         }
         Exception failure=null;
         try {
-            doInstall();
+            synchronized(LingdaRuntime.class){
+                if(!ready()){
+                    cleanOldFiles();
+                    if(closed)throw new WorkError("本机服务已关闭");
+                    File old=engine.recover();
+                    if(old!=null)removeStage(old);
+                    if(!ready())doInstall();
+                }
+            }
         } catch(Exception e){
             failure=e;
             throw e;
@@ -227,18 +261,19 @@ final class LingdaRuntime {
         }
     }
     private void doInstall() throws Exception {
-        cleanOldFiles();
+        boolean upgrade;
+        try{upgrade=engine.needsUpgrade();}
+        catch(Exception e){throw new WorkError("Linux 环境与本次升级不兼容，已保留原有数据");}
         if(app.getFilesDir().getUsableSpace()<1600L*1024*1024) throw new WorkError("请预留至少 1.6 GB 空间");
         base.mkdirs();
         File stage=new File(base,"unpacking-"+UUID.randomUUID());
         if(!stage.mkdir()) throw new IOException("无法创建解压目录");
-        installPhase="正在展开 Linux 运行环境";
+        installPhase=upgrade?"正在更新本机 DSH 引擎":"正在展开 Linux 运行环境";
         installPercent=0;
         phase=installPhase;
         Map<File,String> links=new LinkedHashMap<>();
         MessageDigest hash=MessageDigest.getInstance("SHA-256");
-        long packedBytes=config.optLong("bytes",0L);
-        if(packedBytes<=0)packedBytes=258038422L;
+        long packedBytes=config.getLong("bytes");
         try {
             try (CountingInputStream counted=new CountingInputStream(app.getAssets().open("runtime/linux.ldx.gz"),packedBytes);
                  DigestInputStream packed=new DigestInputStream(counted,hash);
@@ -275,7 +310,11 @@ final class LingdaRuntime {
             for(String name:new String[]{"root/.l2s","root/workspace","var/lib/dsh-app/empty","var/lib/dsh-app/shm","tmp"})
                 new File(stage,name).mkdirs();
             for(Map.Entry<File,String> e:links.entrySet()) Os.symlink(e.getValue(),e.getKey().getPath());
-            if(!new File(stage,".lingda-ready").createNewFile()||!stage.renameTo(root)) throw new IOException("无法完成 Linux 环境安装");
+            if(closed)throw new InterruptedIOException("本机服务已关闭");
+            if(upgrade)refreshBundledPlugin();
+            File old=engine.activate(stage);
+            if(old!=null)removeStage(old);
+            android.util.Log.i("Lingda","Linux "+(upgrade?"upgraded ":"installed ")+config.getString("version"));
             installPercent=100;
         } finally { if(stage.exists()) removeStage(stage); }
     }
@@ -329,6 +368,34 @@ final class LingdaRuntime {
         }
         pb.redirectErrorStream(true);
         return pb.start();
+    }
+    // Update the engine range only on our unmodified v1.0.0 manifest. A user's
+    // own plugins and edited copies must remain untouched, even behind links.
+    private void refreshBundledPlugin(){
+        try{
+            File dir=root;
+            for(String part:"root/.dsh/dsh-go/plugins/local-lingda-text".split("/")){
+                dir=new File(dir,part);
+                if(STORAGE.kind(dir)!=RuntimeUpgrade.DIR)return;
+            }
+            File pkg=new File(dir,"package.json");
+            if(STORAGE.kind(pkg)!=RuntimeUpgrade.FILE || pkg.length()>32768)return;
+            String text;
+            try(InputStream in=new FileInputStream(pkg)){text=read(in,32768).replace("\r\n","\n");}
+            StringBuilder digest=new StringBuilder();
+            for(byte b:MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8)))
+                digest.append(Integer.toHexString(256+(b&255)).substring(1));
+            if(!"fd83bd0df3ff17494aadca5d07f0606cf1cfef9e65cf981283e8e43718d219d0".equals(digest.toString()))return;
+            File temp=File.createTempFile("manifest-",".tmp",dir);
+            try{
+                try(InputStream in=app.getAssets().open("web/seed/local-lingda-text/package.json");
+                    FileOutputStream out=new FileOutputStream(temp)){
+                    out.write(read(in,32768).getBytes(UTF_8));
+                    out.getFD().sync();
+                }
+                Os.rename(temp.getPath(),pkg.getPath());
+            }finally{temp.delete();}
+        }catch(Exception ignored){android.util.Log.w("Lingda","Skipped optional text plugin update");}
     }
     /** Only the bundled, fixed-name plugin can be installed from an offline directory. */
     private Object installTextPlugin()throws Exception{

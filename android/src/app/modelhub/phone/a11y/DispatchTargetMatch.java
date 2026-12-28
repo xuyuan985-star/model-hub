@@ -19,6 +19,8 @@ public final class DispatchTargetMatch {
         public final String role;
         public final String viewId;
         public final String label;
+        // Keep grouping duplicates by the visible label, but verify the uncut, masked name before dispatch.
+        private final String fullLabel;
         public final Boolean checked;
         public final String listClassName;
         /** R3-N06：目标所在的包，跨 App 的同位置同标签控件不算「还是它」。 */
@@ -26,11 +28,17 @@ public final class DispatchTargetMatch {
 
         public Identity(int windowId, String kind, String role, String viewId, String label,
                         Boolean checked, String listClassName, String packageName) {
+            this(windowId, kind, role, viewId, label, checked, listClassName, packageName, label);
+        }
+
+        private Identity(int windowId, String kind, String role, String viewId, String label,
+                         Boolean checked, String listClassName, String packageName, String fullLabel) {
             this.windowId = windowId;
             this.kind = kind;
             this.role = role;
             this.viewId = viewId;
             this.label = label;
+            this.fullLabel = fullLabel;
             this.checked = checked;
             this.listClassName = listClassName;
             this.packageName = packageName;
@@ -95,7 +103,12 @@ public final class DispatchTargetMatch {
                 ? null : indexed.item.node.className;
         if (!ScreenFormat.KIND_LIST.equals(e.kind)) listClass = null;
         return new Identity(e.windowId, e.kind, e.role, e.viewId, e.label,
-                Boolean.valueOf(e.checked), listClass, e.packageName);
+                Boolean.valueOf(e.checked), listClass, e.packageName, fullLabel(indexed));
+    }
+
+    private static String fullLabel(ScreenFormat.Indexed target) {
+        // Item.label is the name only, never an input's value or its child text.
+        return target.item == null ? target.element.label : target.item.label;
     }
 
     /**
@@ -115,7 +128,8 @@ public final class DispatchTargetMatch {
             // R3-N06：指纹恰好一个也还要是同一个包，身份缺失时按对不上算（宁拒勿点）。
             ScreenFormat.Indexed hit = exact.get(0);
             String hitPkg = hit.element == null ? null : hit.element.packageName;
-            if (expected == null || !eq(expected.packageName, hitPkg) || !expected.equals(identityOf(hit))) {
+            if (expected == null || !eq(expected.packageName, hitPkg) || !expected.equals(identityOf(hit))
+                    || !eq(expected.fullLabel, fullLabel(hit))) {
                 return new Result(MISSING, null, 0, null, false, null);
             }
             // A new row may occupy a previous position while the original moves. Coordinates
@@ -155,7 +169,7 @@ public final class DispatchTargetMatch {
         }
         if (matches.isEmpty()) return new Result(MISSING, null, 0, null, false, null);
         if (matches.size() == 1) {
-            return previousMatchCount == 1
+            return previousMatchCount == 1 && eq(expected.fullLabel, fullLabel(matches.get(0)))
                     ? new Result(FOUND, matches.get(0), 1, null, false, null)
                     : new Result(MISSING, null, 0, null, false, null);
         }

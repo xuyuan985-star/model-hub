@@ -119,7 +119,7 @@
     function put(id, text, manual) {
       var old = entries.get(id);
       if (!text && !old) return;
-      var temporary = !manual || /dsh\.remote\.pairing|\/pair#v1\.|[?&]token=|data:image\/|\[附件: /i.test(text);
+      var temporary = !manual || /dshgo:\/\/pair|dsh\.remote\.pairing|\/pair#v1\.|[?&]token=|data:image\/|\[附件: /i.test(text);
       entries.delete(id);
       if (text) entries.set(id, {id:id, text:text, temporary:temporary});
       if ((old && !old.temporary) || (text && !temporary)) {

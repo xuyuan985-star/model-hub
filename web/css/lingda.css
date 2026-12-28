@@ -38,7 +38,6 @@ body.has-bg #page .foot { background:var(--ld-glass); color:var(--ld-muted); }
 #newsCats { padding-left:14px; padding-right:14px; }
 #newsCats button { min-height:39px; padding:8px 13px; }
 #page .ld-news .news-row { padding:15px 16px; align-items:flex-start; }
-#page .ld-news .news-row.is-pin { background:var(--zhu-soft); }
 .ld-news .news-meta { margin-bottom:7px; }
 .ld-news .news-title { font-size:15px; line-height:1.48; overflow-wrap:anywhere; }
 .ld-news .news-sum { color:var(--ld-muted); line-height:1.6; font-size:13px; margin-top:5px; overflow-wrap:anywhere; }
@@ -218,6 +217,9 @@ body.has-bg .mine-balance { background:var(--ld-glass); }
 .wk-task-history li::before { counter-increment:attempt; content:counter(attempt,decimal-leading-zero); font:500 12px var(--sans); color:var(--ink2); font-variant-numeric:tabular-nums; }
 .wk-task-history li b { margin-left:auto; font:500 12px var(--sans); color:var(--good); }
 .wk-task-history li.missed b { color:var(--zhu); }
+.wk-task-history li::before, .wk-task-history li.passed b { flex:none; white-space:nowrap; }
+.wk-task-history li span { min-width:0; overflow-wrap:anywhere; }
+.wk-task-history li.missed b { flex-shrink:0; max-width:45%; }
 .wk-task-history .wk-output { margin:4px 12px 12px; }
 .wk-work .wk-identity { min-height:68px; padding:12px; margin:0 0 9px; background:var(--surface); border:1px solid var(--line); border-radius:16px; }
 .wk-work .wk-identity>b { flex:1; min-width:0; overflow-wrap:anywhere; }

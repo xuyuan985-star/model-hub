@@ -2,8 +2,7 @@
  *
  * 三个能力：
  *   1) 社区清单：从可配置的社区仓库（设置项 communityRepo，形如 owner/repo）拉 community/index.json，
- *      直连 raw.githubusercontent.com 失败时依次换镜像前缀；全部失败退回本地缓存，再没有就用内置 fixture，
- *      页面永远有列表可看，不会报错。
+ *      先读取同一仓库和分支的缓存。仅默认来源提供随包收录，换源后不能沿用旧来源的列表。
  *   2) AI 总结：把 mod.json + README（源里带的话）交给 window.Chat，产出「它是什么 / 能改什么 / 有没有风险 /
  *      值不值得装」四段中文；Chat 不存在或没密钥时降级成本地启发式（同样四段）。结果按 id@version 缓存。
  *   3) 推送：刷新时发现「有更新」「新插件」「兼容范围不匹配」三类事件，Native.canNotify() 为真走系统通知，
@@ -31,20 +30,16 @@
 
   var CM = { list: null, error: null, loading: false, loadedAt: 0, origin: 'none', lastDeliver: null };
 
-  // ---------- 内置 fixture（全部镜像都不通时的兜底，保证离线也能看到社区列表） ----------
+  // 随包收录不含社区下载量、评分等在线统计。
   var BUILTIN = [
-    { id: 'cm-ink-night', name: '墨夜', version: '1.2.0', author: 'inkcat', category: 'ui', minApp: '1.0.0', updatedAt: '2026-12-01', downloads: 1280, stars: 42,
-      description: '深色纸底配靛蓝朱印，夜里看不刺眼。',
-      manifest: { id: 'cm-ink-night', name: '墨夜', version: '1.2.0', author: 'inkcat', type: 'theme', category: 'ui', minApp: '1.0.0',
-        light: { '--zhu': '#2B5B8A', '--zhu-soft': 'rgba(43,91,138,.08)' }, dark: { '--zhu': '#6FA3D8', '--zhu-soft': 'rgba(111,163,216,.16)' } },
-      readmeText: '墨夜：把朱印换成靛蓝，深色模式下纸底更暗。纯颜色变量，不含脚本。' },
-    { id: 'cm-brass-rank', name: '铜榜', version: '0.9.0', author: 'brass', category: 'rank', maxApp: '2.0.0', updatedAt: '2026-11-20',
-      description: '榜单名次印章换成黄铜质感。',
-      manifest: { id: 'cm-brass-rank', name: '铜榜', version: '0.9.0', author: 'brass', type: 'effect', category: 'rank', style: 'bronze', maxApp: '2.0.0' } },
-    { id: 'cm-token-ruler', name: '令牌尺', version: '1.0.0', author: 'ruler', category: 'tool', stars: 7,
-      description: '给 AI 工作的用量趋势图加上水平刻度线。',
-      manifest: { id: 'cm-token-ruler', name: '令牌尺', version: '1.0.0', author: 'ruler', type: 'theme', category: 'tool',
-        light: { '--ink3': '#7C8696' }, dark: { '--ink3': '#7A8496' } } }
+    { id: 'cm-ink-night', name: '墨夜', version: '1.2.0', type: 'theme', category: 'ui', minApp: '1.0.0',
+      description: '界面主色改为靛蓝，深色模式采用墨色背景。',
+      light: { '--zhu': '#2B5B8A', '--zhu-soft': 'rgba(43,91,138,.08)' }, dark: { '--zhu': '#6FA3D8', '--zhu-soft': 'rgba(111,163,216,.16)' } },
+    { id: 'cm-brass-rank', name: '铜榜', version: '0.9.0', type: 'effect', category: 'rank', style: 'bronze', maxApp: '2.0.0',
+      description: '榜单前三名统一显示铜色徽章，可与主题一起使用。' },
+    { id: 'cm-token-ruler', name: '令牌尺', version: '1.0.0', type: 'theme', category: 'tool',
+      description: '给 AI 工作的用量趋势图加上水平刻度线。启用时会替换当前配色主题。',
+      light: { '--ink3': '#7C8696' }, dark: { '--ink3': '#7A8496' } }
   ];
 
   // ---------- 小工具 ----------
@@ -53,38 +48,47 @@
 
   /** 把一条社区收录项规范化；字段没有就留空，界面上省略，不编造。 */
   function norm(p) {
-    if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !p.id) return null;
+    if (!w.Mods.validEntry(p) || Object.prototype.hasOwnProperty.call(w.Mods.bundled, p.id)) return null;
+    var mod = null;
+    if (p.manifest) {
+      var checked = w.Mods.validate(p.manifest);
+      if (!checked.ok || checked.mod.id !== p.id || checked.mod.version !== p.version) return null;
+      mod = checked.mod;
+    } else if (!w.Mods.validPath(p.path)) return null;
     return {
+      source: rawBase(),
       id: p.id,
-      name: clean(p.name, 30) || p.id,
+      name: clean(p.name, 30) || (mod && mod.name) || p.id,
       version: clean(p.version, 20),
       author: clean(p.author, 30),
       description: clean(p.description, 120),
-      category: p.category,
-      path: clean(p.path, 200),
-      readme: clean(p.readme, 200),
-      minApp: clean(p.minApp, 20),
-      maxApp: clean(p.maxApp, 20),
+      category: clean(p.category, 30),
+      path: mod ? '' : p.path,
+      readme: w.Mods.validPath(p.readme) ? p.readme : '',
+      minApp: p.minApp || (mod && mod.minApp) || '',
+      maxApp: p.maxApp || (mod && mod.maxApp) || '',
       downloads: num(p.downloads),
       stars: num(p.stars),
       updatedAt: clean(p.updatedAt, 20),
       demo: p.demo === true,
-      manifest: (p.manifest && typeof p.manifest === 'object' && !Array.isArray(p.manifest)) ? p.manifest : null,
+      manifest: mod,
       readmeText: typeof p.readmeText === 'string' ? p.readmeText.slice(0, 4000) : ''
     };
   }
 
-  /** 社区仓库：设置里可改；接受 owner/repo 或完整的 github 仓库网址，其它一律回落到默认。 */
-  function repoOf() {
-    var r = clean((C.settings && C.settings.communityRepo) || '', 120);
+  function repoName(v) {
+    var r = String(v || '').trim();
+    if (!r) return DEFAULT_REPO;
     r = r.replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
-    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(r)) r = DEFAULT_REPO;
-    return r;
+    return r.length <= 120 && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(r) && w.Mods.validPath(r) ? r : '';
   }
-  function branchOf() {
-    var b = clean((C.settings && C.settings.communityBranch) || '', 40);
-    return /^[A-Za-z0-9._-]+$/.test(b) ? b : DEFAULT_BRANCH;
+  function branchName(v) {
+    var b = String(v || '').trim() || DEFAULT_BRANCH;
+    return b.length <= 80 && /^[A-Za-z0-9._/-]+$/.test(b) && w.Mods.validPath(b) ? b : '';
   }
+  function repoOf() { return repoName(C.settings && C.settings.communityRepo) || DEFAULT_REPO; }
+  function branchOf() { return branchName(C.settings && C.settings.communityBranch) || DEFAULT_BRANCH; }
+  function isDefault() { return repoOf() === DEFAULT_REPO && branchOf() === DEFAULT_BRANCH; }
   function rawBase() { return 'https://raw.githubusercontent.com/' + repoOf() + '/' + branchOf() + '/'; }
 
   /** 依次尝试各镜像取内容。返回 {json} 或 {text}；全部失败抛错。 */
@@ -93,25 +97,31 @@
     function next(lastErr) {
       if (i >= MIRRORS.length) return Promise.reject(new Error(lastErr || '所有地址都没连上'));
       var u = MIRRORS[i++] + url;
-      return C.net(u, { headers: { 'User-Agent': 'ModelHub' }, timeoutMs: 15000 }).then(function (r) {
-        if (!r || !r.status || r.status >= 400) return next((r && r.error) || ('HTTP ' + (r && r.status)));
+      return C.net(u, { headers: { 'User-Agent': 'ModelHub' }, timeoutMs: 6000 }).then(function (r) {
+        if (!r || !(r.status >= 200 && r.status < 300)) return next((r && r.error) || ('HTTP ' + (r && r.status)));
         if (asText) return String(r.body == null ? '' : r.body);
         try { return JSON.parse(r.body); } catch (e) { return next('返回的不是 JSON'); }
-      });
+      }, function(e) { return next(e && e.message); });
     }
     return next();
   }
 
   // ---------- 本地状态 ----------
-  function store() { var s = C.store.get(STORE, null); return (s && typeof s === 'object') ? s : {}; }
+  function store() {
+    var s = C.store.get(STORE, null);
+    // Old records had no branch or origin and could contain fallback examples from another source.
+    return s && s.repo === repoOf() && s.branch === branchOf() ? s : {};
+  }
   function saveStore() {
     var s = store();
     s.list = CM.list || []; s.at = CM.loadedAt || Date.now(); s.repo = repoOf();
+    s.branch = branchOf();
     C.store.set(STORE, s);
   }
   function pushState() {
     var s = C.store.get(PUSH_STORE, null);
-    if (!s || typeof s !== 'object') s = {};
+    if (!s || typeof s !== 'object' || (s.source ? s.source !== rawBase() : !isDefault())) s = {};
+    s.source = rawBase();
     if (!s.pushed || typeof s.pushed !== 'object') s.pushed = {};
     if (!Array.isArray(s.events)) s.events = [];
     return s;
@@ -120,66 +130,99 @@
   function sumCache() { var s = C.store.get(SUM_STORE, null); return (s && typeof s === 'object') ? s : {}; }
 
   // ---------- 1) 社区清单 ----------
+  function entries(rows) {
+    var byId = Object.create(null);
+    (Array.isArray(rows) ? rows : []).forEach(function (raw) {
+      var p = norm(raw);
+      if (!p) return;
+      var prev = byId[p.id];
+      if (!prev || w.Mods.cmpVersion(p.version, prev.version) > 0) byId[p.id] = p;
+    });
+    return Object.keys(byId).map(function (id) { return byId[id]; });
+  }
+  function fallback() {
+    var saved = store(), list = entries(saved.list);
+    CM.loadedAt = list.length ? saved.at || 0 : 0;
+    CM.origin = list.length ? 'cache' : 'none';
+    if (isDefault()) {
+      if (!list.length) CM.origin = 'builtin';
+      // A cached path is only a reference. It must not hide an installable bundled copy.
+      BUILTIN.forEach(function (m) {
+        var i = list.findIndex(function (p) { return p.id === m.id; });
+        if (i >= 0 && list[i].manifest && w.Mods.cmpVersion(list[i].version, m.version) >= 0) return;
+        var item = norm(Object.assign({}, m, {manifest:m}));
+        if (item) list[i >= 0 ? i : list.length] = item;
+      });
+    }
+    return list;
+  }
   /** 读取本地缓存的社区清单（不联网）。 */
   CM.cached = function () {
-    if (!CM.list) {
-      var c = store();
-      if (Array.isArray(c.list) && c.list.length) { CM.list = c.list; if (CM.origin === 'none') CM.origin = 'cache'; }
-    }
-    return CM.list || [];
+    if (!CM.list) CM.list = fallback();
+    return CM.list;
   };
   CM.repo = repoOf;
   CM.setRepo = function (v, branch) {
-    C.saveSettings({ communityRepo: clean(v, 120), communityBranch: clean(branch, 40) });
-    CM.list = null; CM.origin = 'none';
+    var repo = repoName(v), ref = branchName(branch);
+    if (!repo || !ref) return Promise.reject(new Error('请填写有效的 GitHub 仓库和分支'));
+    if (C.saveSettings({ communityRepo: repo, communityBranch: ref }) === false)
+      return Promise.reject(new Error('社区来源未能保存，请检查本机存储空间'));
+    CM.list = null; CM.origin = 'none'; CM.loading = false; CM.loadedAt = 0;
+    CM.cached();
     return CM.refresh();
   };
 
-  /** 拉社区清单。失败不抛错：退回缓存，再退回内置 fixture。返回当前可用的列表。 */
+  /** 换源时旧请求可能仍在等待镜像。只有本次请求可以发布结果、写缓存或发送通知。 */
   CM.refresh = function () {
     if (CM.loading) return CM.promise;
     CM.loading = true; CM.error = null;
-    CM.promise = fetchMirrored(rawBase() + INDEX_PATH).then(function (idx) {
+    var source = rawBase();
+    var request = fetchMirrored(source + INDEX_PATH).then(function (idx) {
+      if (CM.promise !== request || rawBase() !== source) return;
       var arr = idx && Array.isArray(idx.plugins) ? idx.plugins : (Array.isArray(idx) ? idx : null);
       if (!arr) throw new Error('社区清单格式不对');
-      var list = arr.map(norm).filter(function (x) { return !!x; });
-      if (!list.length) throw new Error('社区清单是空的');
+      var list = entries(arr);
+      if (!list.length) throw new Error('社区清单里没有可用的插件');
       CM.list = list; CM.loadedAt = Date.now(); CM.origin = 'live';
-      return list;
-    }).catch(function (e) {
-      CM.error = (e && e.message) || String(e);
-      var c = store();
-      if (Array.isArray(c.list) && c.list.length) { CM.list = c.list; CM.origin = 'cache'; }
-      else { CM.list = BUILTIN.map(norm); CM.origin = 'builtin'; }
-      if (!CM.loadedAt) CM.loadedAt = Date.now();
-      return CM.list;
-    }).then(function (list) {
-      CM.loading = false;
       try { saveStore(); } catch (e) {}
       try { scan(); } catch (e2) { /* 推送失败不影响列表 */ }
+    }).catch(function (e) {
+      if (CM.promise !== request || rawBase() !== source) return;
+      CM.error = (e && e.message) || String(e);
+      CM.list = fallback();
+    }).then(function () {
+      if (CM.promise !== request) return CM.cached();
+      CM.loading = false;
       C.emit('community');
-      return list;
+      return CM.cached();
     });
-    return CM.promise;
+    CM.promise = request;
+    return request;
   };
 
-  /** 取一份社区插件的 mod.json 与 README（源里带的话）。内置 fixture 直接给。 */
-  function loadDocs(entry) {
+  /** 安装只取清单，用户主动要求 AI 解读时才额外请求 README。 */
+  function loadDocs(entry, withReadme) {
     if (entry.manifest) return Promise.resolve({ manifest: entry.manifest, readme: entry.readmeText || '' });
-    if (!entry.path) return Promise.resolve({ manifest: null, readme: '' });
-    return fetchMirrored(rawBase() + entry.path).then(function (m) {
+    var source = rawBase();
+    if (!w.Mods.validPath(entry.path)) return Promise.resolve({ manifest: null, readme: '' });
+    return fetchMirrored(source + entry.path).then(function (m) {
       return { manifest: (m && typeof m === 'object') ? m : null, readme: '' };
     }, function () { return { manifest: null, readme: '' }; }).then(function (d) {
-      if (!entry.readme) return d;
-      return fetchMirrored(rawBase() + entry.readme, true).then(function (t) { d.readme = String(t || '').slice(0, 4000); return d; },
+      if (!withReadme || source !== rawBase() || !w.Mods.validPath(entry.readme)) return d;
+      return fetchMirrored(source + entry.readme, true).then(function (t) { d.readme = String(t || '').slice(0, 4000); return d; },
         function () { return d; });
     });
   }
 
   /** 下载并安装一个社区插件：拉 mod.json -> Mods.install 校验 -> 返回结果。 */
   CM.install = function (entry) {
-    if (!entry) return Promise.resolve({ ok: false, error: '没有这个插件' });
+    if (entry && entry.source && entry.source !== rawBase()) return Promise.resolve({ok:false,error:'社区来源已变更，请重新选择插件'});
+    entry = norm(entry);
+    if (!entry) return Promise.resolve({ ok: false, error: '社区插件来源或清单无效' });
+    var blocked = w.Mods.compat(entry);
+    if (blocked) return Promise.resolve({ok:false,error:blocked});
     return loadDocs(entry).then(function (d) {
+      if (entry.source !== rawBase()) return {ok:false,error:'社区来源已变更，请重新选择插件'};
       if (!d.manifest) return { ok: false, error: '下载失败：没拿到清单' };
       return w.Mods.install(d.manifest,entry);
     }, function (e) { return { ok: false, error: '下载失败：' + ((e && e.message) || e) }; });
@@ -233,14 +276,15 @@
     if (d && d.vars && d.vars.length) can += '涉及的变量：' + d.vars.join('、') + '。';
     can += '改不到数据、排行结果和你的存档。';
 
-    var risk = '清单是纯 JSON，' + (d && d.note ? d.note : '只能改白名单里的颜色变量') + '，插件拿不到原生桥、网络或密钥，所以风险很低。';
+    var risk = d && d.ok ? '清单只含允许的界面配置。' + d.note + '。插件不能调用原生桥或获取密钥。' : '尚未核实插件清单，安装时会检查格式与适配版本。';
     var compat = w.Mods && w.Mods.compat ? w.Mods.compat(entry) : null;
     if (compat) risk += ' 但它声明的适配范围和当前 App 版本对不上：' + compat + '。';
     else if (!entry.minApp && !entry.maxApp) risk += ' 它没有声明适配范围，装之前最好先看一眼版本。';
     if (entry.demo) risk += ' 它标了 DEMO，只供体验。';
 
     var worth = '';
-    if (compat) worth = '先别装：当前 App 版本不在它的适配范围内，等它更新或等 App 升级。';
+    if (!d || !d.ok) worth = '仅凭列表信息无法判断，建议先核对来源和清单。';
+    else if (compat) worth = '当前 App 版本不在它的适配范围内，请等待兼容版本。';
     else if (entry.demo) worth = '想尝鲜可以装，它只是 DEMO，随时能在「已安装」里删掉。';
     else if (d && d.type === 'theme') worth = '只动颜色，装了不喜欢可以一键恢复默认配色，代价很小，值得试。';
     else worth = '改动只限界面外观，不影响数据，装了随时能关掉或删除。';
@@ -275,13 +319,18 @@
   CM.summary = function (entry, opt) {
     opt = opt || {};
     if (!entry) return Promise.resolve({ sections: [], source: 'local', cached: false, at: Date.now(), key: '' });
-    var key = entry.id + '@' + (entry.version || '0');
+    var source = rawBase(), key = source + entry.id + '@' + (entry.version || '0');
+    if (entry.source && source !== entry.source) return Promise.resolve({sections:[],source:'local',cached:false,at:Date.now(),key:key});
+    if (opt.localOnly) return Promise.resolve({
+      sections: localSections(entry), source:'local', cached:false, at:Date.now(), key:key
+    });
     var cache = sumCache();
     var hit = cache[key];
     if (!opt.force && hit && Array.isArray(hit.sections) && hit.sections.length === SECTIONS.length) {
       return Promise.resolve({ sections: hit.sections, source: hit.source || 'local', cached: true, at: hit.at || 0, key: key, aiError: hit.aiError || '' });
     }
-    return loadDocs(entry).then(function (docs) {
+    return loadDocs(entry, true).then(function (docs) {
+      if (rawBase() !== source) return {sections:[],source:'local',aiError:'社区来源已变更'};
       var Ch = w.Chat, useAi = !!(Ch && typeof Ch.hasKey === 'function' && typeof Ch.complete === 'function');
       var hasKey = false;
       if (useAi) { try { hasKey = !!Ch.hasKey(); } catch (e) { hasKey = false; } }
@@ -297,6 +346,7 @@
       });
     }).then(function (res) {
       res.key = key; res.cached = false; res.at = Date.now();
+      if (source !== rawBase() || !res.sections.length) return res;
       var c2 = sumCache();
       c2[key] = { sections: res.sections, source: res.source, at: res.at, aiError: res.aiError || '' };
       try { C.store.set(SUM_STORE, c2); } catch (e3) {}

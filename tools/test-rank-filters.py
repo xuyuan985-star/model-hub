@@ -41,6 +41,10 @@ def check(page):
 
     page.set_viewport_size({"width": 320, "height": 660})
     page.wait_for_selector(".ar-row")
+    assert not page.locator(".rk-tabs [data-rm=cn]").count()
+    # A stale route should select an existing tab before rendering the header.
+    page.locator(".rk-tabs [data-rm=aa]").evaluate("b => { b.dataset.rm='cn'; b.click(); }")
+    assert page.locator(".rk-tabs .on").get_attribute("data-rm") == "llm"
     assert page.evaluate("""() => {
         const ms=[{name:'Test',creatorName:'A',variant:'High',score:9},
           {name:'Test',creatorName:'A',variant:'Low',score:99},
@@ -81,7 +85,14 @@ def check(page):
     pick("tier", "all")
     done()
     assert page.locator("[data-i]").count() > 0
+    # Carry the old board preference through an upgrade, keeping the AA region.
+    assert page.evaluate("""() => {
+        const saved = Core.store.get('settings.json');
+        saved.rankFilters.cn = {creator:'深度求索', domestic:true};
+        return Core.store.set('settings.json', saved);
+    }""")
     page.reload(wait_until="networkidle")
+    assert page.evaluate("!('cn' in Core.settings.rankFilters)")
     open_filters()
     active("tier", "low")
     active("scp", "intl")
@@ -105,13 +116,7 @@ def check(page):
     done()
     print("PASS tier order, vendor visibility, independent filters, reload and reset")
 
-    board("cn")
-    open_filters()
-    click("#dlg [data-dom]")
-    assert modal.locator("[data-dom].on").count() == 1
-    pick("org", "深度求索")
-    done()
-    assert 0 < page.locator("[data-ci]").count() < 20
+    assert page.evaluate("!('cn' in Core.store.get('settings.json').rankFilters)")
     for name, scope in [("t2i", "cn"), ("t2v", "intl"), ("prov", "cn")]:
         board(name)
         open_filters()
@@ -127,11 +132,6 @@ def check(page):
         if name == "prov":
             active("ps", "ttft")
         done()
-    board("cn")
-    open_filters()
-    active("org", "深度求索")
-    assert modal.locator("[data-dom].on").count() == 1
-    done()
     assert page.evaluate("Core.saveSettings({aaDedupe:false, rankFilters:{}})")
     page.reload(wait_until="networkidle")
     open_filters()
@@ -141,7 +141,7 @@ def check(page):
     active("tier", "all")
     done()
     assert not errors, errors
-    print("PASS Chinese, media and provider filters, legacy preference and failed write")
+    print("PASS retired board migration, media and provider filters, legacy preference and failed write")
 
 
 if __name__ == "__main__":

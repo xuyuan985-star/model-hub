@@ -8,7 +8,7 @@
   var DEFAULT_MODEL_KEY = 'lingda.dsh.defaultModel';
   var conn = { wanted: false, connecting: null, lastError: '', progress: 0, phaseText: '', pollTimer: null };
   var rts = {};                    // dshSessionId -> runtime {eventsBySeq, cursor, drafts, draftOrder, running, following, modelSel, proj}
-  var localByLingda = {};          // lingdaSession.id -> {pending:[{reqId,text,at,chain}], errs:[{text,at}]}
+  var localByLingda = {};          // Per-chat in-flight requests and transient operation state
   var approvals = {};              // eventId -> card
   var answeredApprovals = new Set(); // 重连可能重放已应答的 waterfall UUID
   var questions = {};              // eventId -> card
@@ -89,7 +89,10 @@
     return null;
   }
   function preferred() { return lsGet(PREF_KEY) === '1'; }
-  function lastModel() { return parseRouteModel(lsGet(LAST_MODEL_KEY)); }
+  function lastModel() {
+    var api=sharedApi();
+    return api ? (api.available && api.model ? apiTarget(api) : null) : parseRouteModel(lsGet(LAST_MODEL_KEY));
+  }
   function setPreferred(on) { lsSet(PREF_KEY, on ? '1' : '0'); }
   function timeoutFor(op) {
     if (op === 'dsh_connect') return 600000;
@@ -122,19 +125,34 @@
     }
     return out.join('\n');
   }
-  function reasonText(parts) {
-    if (!Array.isArray(parts)) return '';
-    var out = [];
-    for (var i = 0; i < parts.length; i++) {
-      if (parts[i] && parts[i].type === 'reasoning' && parts[i].text) out.push(parts[i].text);
+  // Keep only offsets into the existing visible reason and references to tool
+  // cards. A draft may predate calls that were already replayed from the log.
+  function activity(msg, item, seq) {
+    var list = msg.activityOrder || (msg.activityOrder = []);
+    item.seq = seq;
+    if (item.tool) {
+      var prior = list.findIndex(function (x) { return x.tool === item.tool; });
+      if (prior >= 0) {
+        if (list[prior].seq <= seq) return;
+        list.splice(prior, 1);
+      }
     }
-    return out.join('\n');
+    var at = list.length;
+    while (at && list[at - 1].seq > seq) at--;
+    list.splice(at, 0, item);
+  }
+  function appendReason(msg, value, separator, seq) {
+    if (!value) return;
+    if (msg.reason) msg.reason += separator;
+    var from = msg.reason.length;
+    msg.reason += value;
+    activity(msg, {from:from, to:msg.reason.length}, seq);
   }
   function getRt(dshId) {
     if (!rts[dshId]) {
       rts[dshId] = {
         dshId: dshId, eventsBySeq: {}, cursor: -1, drafts: {}, draftOrder: [],
-        running: false, following: false, followTries: 0, modelSel: null, proj: null,
+        running: false, runningSeq: -1, following: false, followTries: 0, modelSel: null, proj: null,
         followTimer: null, paintTimer: null, lastSeqSeen: -1,
         // 真机排查用：最近处理事件环形缓冲（最多 30 条）、最近一次 turn/end error 文本、本轮开始时刻
         recent: [], recentKeys: {}, lastError: '', lastErrorRaw: '', maxSeq: -1, turnStartAt: 0
@@ -143,36 +161,68 @@
     return rts[dshId];
   }
   function localOf(lid) {
-    if (!localByLingda[lid]) localByLingda[lid] = { pending: [], errs: [] };
+    if (!localByLingda[lid]) localByLingda[lid] = { pending: [] };
     return localByLingda[lid];
   }
 
   // ---------- 引擎连接与 Linux 初始化进度 ----------
   function startProgPoll() {
     stopProgPoll();
+    var owner = conn.connecting, pending = false;
+    conn.started = Date.now();
     conn.pollTimer = w.setInterval(function () {
+      if (pending || owner !== conn.connecting) return;
+      pending = true;
       req('dsh_state', {}, 8000).then(function (st) {
-        if (!st || !conn.connecting) return;
-        if (st.progress != null && !isNaN(+st.progress)) {
+        pending = false;
+        if (!st || conn.connecting !== owner) return;
+        if (st.value && typeof st.value === 'object') st = st.value;
+        if (st.linuxReady) conn.progress = 0;
+        else if (st.progress != null && !isNaN(+st.progress)) {
           var p = +st.progress;
-          conn.progress = p <= 1 ? Math.round(p * 100) : Math.round(p);
+          // Android reports whole percentages. 1 means 1%, not complete.
+          conn.progress = Math.max(0, Math.min(100, Math.round(p > 0 && p < 1 ? p * 100 : p)));
         }
-        if (st.installPhase) conn.phaseText = String(st.installPhase);
+        conn.phaseText = st.installPhase && !st.linuxReady ? String(st.installPhase) : '正在启动本机 DSH 引擎';
         updateStatusLine();
-      }, function () {});
+      }, function () { pending = false; });
     }, 1500);
   }
-  function stopProgPoll() { if (conn.pollTimer) { w.clearInterval(conn.pollTimer); conn.pollTimer = null; } }
+  function stopProgPoll() {
+    if (conn.pollTimer) w.clearInterval(conn.pollTimer);
+    conn.pollTimer = null;
+    conn.started = conn.progress = 0;
+    updateStartupHints();
+  }
+  function updateStartupHints() {
+    var slots = d.querySelectorAll('[data-dsh-startup]');
+    var showing = !!(conn.started && conn.connecting);
+    for (var i = 0; i < slots.length; i++) {
+      var slot = slots[i];
+      slot.hidden = !showing;
+      if (showing) slot.textContent = startupLabel() + '，可先返回。';
+    }
+  }
+  function startupLabel() {
+    var label = conn.phaseText || '正在连接本机 DSH 引擎';
+    return label + (conn.progress ? ' ' + conn.progress + '%' : '');
+  }
+  function refreshToolbox() {
+    if (w.Workbench && w.Workbench.refreshDshState) w.Workbench.refreshDshState();
+  }
   function ensureConnected() {
     if (conn.connecting) return conn.connecting;
     conn.wanted = true;
     conn.lastError = '';
     conn.connecting = req('dsh_state', {}, 8000).then(function (st) {
       if (st && st.connected) return st;
+      apiReady=null;
       conn.phaseText = '正在启动本机 DSH 引擎';
-      updateStatusLine();
       startProgPoll();
-      return req('dsh_connect', {}, 600000);
+      updateStatusLine();
+      var starting = req('dsh_connect', {}, 600000);
+      refreshToolbox();
+      return starting;
     }).then(function (r) {
       conn.connecting = null;
       conn.phaseText = '';
@@ -181,13 +231,15 @@
       stopProgPoll();
       renderCards();
       maybeAutoImport();
-      warmCatalog(true);
+      warmCatalog(false);
+      refreshToolbox();
       return r;
     }, function (e) {
       conn.connecting = null;
       conn.phaseText = '';
       conn.lastError = (e && e.message) ? e.message : '本机 DSH 启动失败';
       stopProgPoll();
+      refreshToolbox();
       renderCards();
       throw e;
     });
@@ -203,111 +255,169 @@
 
   // ---------- 灵搭 API 服务自动导入（key 留在原生加密库） ----------
   function candidateServices() {
-    var out = [], seen = {};
-    var cfg = (w.Chat && w.Chat._internal && w.Chat._internal.cfg) || {};
-    var list = Array.isArray(cfg.apiServices) ? cfg.apiServices : [];
-    var hasSec = function (id) {
-      try { return !!(w.Native && w.Native.hasSecret && w.Native.hasSecret(id)); } catch (e) { return false; }
-    };
-    var i;
-    for (i = 0; i < list.length; i++) {
-      var s = list[i];
-      if (!s || !s.id || seen[s.id] || !s.base || !/^https?:\/\//.test(s.base)) continue;
-      if (!hasSec(s.id)) continue;
+    var h = H(), internal = w.Chat && w.Chat._internal;
+    if (!h || !internal || !h.dshServiceRoot) return [];
+    var cfg = internal.cfg || {}, list = Array.isArray(cfg.apiServices) ? cfg.apiServices : [];
+    var selected = internal.activeSecretId && internal.activeSecretId();
+    var out = [], seen = Object.create(null);
+    function collect(s, ordinal) {
+      if (!s || !s.id || seen[s.id] || !s.base || h.dshServiceRoot(s.base) !== s.base) return;
+      try { if (!w.Native || !w.Native.hasSecret || !w.Native.hasSecret(s.id)) return; } catch (_) { return; }
       seen[s.id] = true;
-      var label = String(s.label || s.provider || s.id);
-      if (s.id !== 'chat_api' && label === s.base.split('/')[2]) label += ' · 接口 ' + (i + 1);
-      out.push({ id: String(s.id), base: String(s.base), label: label });
+      var host = new URL(s.base).host;
+      var label = String(s.label || host);
+      if (s.id !== 'chat_api' && label === host) label += ' · 接口 ' + ordinal;
+      out.push({ id: String(s.id), base: String(s.base), label: label, active: selected === s.id });
     }
-    var cb = cfg.baseUrl || '';
-    if (hasSec('chat_api') && /^https?:\/\//.test(cb) && !seen.chat_api) {
-      out.unshift({ id: 'chat_api', base: cb, label: String(cfg.providerLabel || '当前对话 API') });
-      seen.chat_api = true;
+    list.forEach(function (svc, i) { collect(svc, i + 1); });
+    // Legacy chat_api may only use its own configured address. Never pair
+    // a stale legacy credential with the URL of another selected service.
+    if (selected === 'chat_api' && !seen.chat_api) {
+      collect({id:'chat_api', base:h.dshServiceRoot(cfg.baseUrl), label:cfg.providerLabel || '当前对话 API'});
     }
     return out;
   }
+  function importedServices() {
+    try {
+      var data = JSON.parse(lsGet('lingda.dsh.imported') || '{}');
+      if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+    } catch (_) {}
+    return {};
+  }
+  function refreshImportedCatalog() {
+    // An existing read may predate the native settings write.
+    return Promise.resolve(catalogReq).catch(function () {}).then(function () {
+      catalogAt = 0;
+      return warmCatalog(true);
+    }).then(function (ok) {
+      var box = d.getElementById('chDshCat');
+      if (ok && box && box.parentNode) fillModelsSub(box.parentNode);
+      return ok;
+    });
+  }
+  var importTasks = Object.create(null);
   function doImportService(svc) {
+    var key = JSON.stringify([svc.id,svc.base]);
+    if (importTasks[key]) return importTasks[key];
     var args = { serviceId: svc.id, base: svc.base };
-    // 原生桥默认按域名首段派生路由和密钥引用。同站点的独立接口必须各用自己的稳定 ID。
-    // 旧 chat_api 保留原路由，兼容已保存的会话。
+    // Preserve the legacy chat_api route and disambiguate same-host accounts.
     if (/^svc_[a-z0-9]+_[a-z0-9]+$/.test(svc.id)) {
       args.route = 'lingda-' + svc.id.replace(/_/g, '-');
       args.displayName = svc.label;
     }
-    return req('dsh_import_service', args, 120000).then(function (r) {
-      if (r && r.route) {
-        var linked = {};
-        try { linked = JSON.parse(lsGet('lingda.dsh.imported') || '{}') || {}; } catch (_) {}
-        linked[svc.id] = { route: r.route, defaultModel: r.defaultModel, modelCount: r.modelCount, ts: Date.now() };
+    var task = req('dsh_import_service', args, 120000).then(function (r) {
+      if (!r || r.ok === false || !Number.isInteger(r.modelCount) || r.modelCount <= 0) {
+        throw new Error('没有获取到可用模型，请检查接口设置');
+      }
+      if (r.route) {
+        var linked = importedServices();
+        linked[svc.id] = { route:r.route, defaultModel:r.defaultModel, modelCount:r.modelCount, ts:Date.now() };
         lsSet('lingda.dsh.imported', JSON.stringify(linked));
       }
-      // 打开弹层时可能已有一次目录拉取。等它结束后再取新目录，否则列表要关掉重开才更新。
-      return Promise.resolve(catalogReq).catch(function () {}).then(function () {
-        catalogCache = null;
-        return loadCatalog(true);
-      }).then(function () {
-        var box = d.getElementById('chDshCat');
-        if (box && box.parentNode) fillModelsSub(box.parentNode);
-        return r;
+      return refreshImportedCatalog().then(function (updated) {
+        return {modelCount:r.modelCount, updated:updated};
       });
     });
+    importTasks[key] = task;
+    function clear() { delete importTasks[key]; }
+    task.then(clear, clear);
+    return task;
   }
   function maybeAutoImport() {
-    if (autoImportTried) return;
+    if (autoImportTried || sharedApi()) return;
     autoImportTried = true;
     loadCatalog(true).then(function (cat) {
-      if (cat && cat.routableProviders && cat.routableProviders.length) return;
+      if (cat && ((cat.routableProviders && cat.routableProviders.length) ||
+          (cat.groups && cat.groups.some(function(g){return g && g.id && g.models && g.models.length;})))) return;
+      if (sharedApi()) return;
       var cands = candidateServices();
-      if (!cands.length) return;
-      doImportService(cands[0]).then(function (r) {
-        var n = r && r.modelCount ? r.modelCount : 0;
-        H() && H().toast('已自动接入灵搭模型接口' + (n ? '（' + n + ' 个模型）' : ''));
+      var svc = cands.find(function (it) { return it.active; });
+      if (!svc) return;
+      doImportService(svc).then(function (r) {
+        H() && H().toast(r.updated ? '已自动接入灵搭模型接口（' + r.modelCount + ' 个模型）' : '接口已导入，请刷新模型列表');
       }).catch(function () {});
     }).catch(function () {});
   }
   function openImportSheet() {
-    if (!w.LayerStack || !w.LayerStack.sheet) return;
-    var cands = candidateServices();
-    var bodyHtml = '<div class="ch-dimp"><p class="wk-hint">把灵搭里已配置好的模型接口导入本机 DSH，密钥由系统直接传递、不经过页面。</p>' +
-      (cands.length ? '<div class="ch-dimp-list">' + cands.map(function (c, i) {
-        return '<button type="button" class="ch-drow" data-dimp="' + i + '"><span class="ch-drow-t"><b>' + esc(c.label) + '</b><small>' + esc(c.base) + '</small></span><span class="ch-drow-go">导入 ›</span></button>';
-      }).join('') + '</div>' : '<p class="wk-hint">还没有已保存密钥的模型接口，可先到「API 设置」添加。</p>') +
-      '<p class="ch-dimp-msg" role="status"></p></div>';
+    if (!w.LayerStack || !w.LayerStack.sheet || !H()) return;
+    var cands = candidateServices(), linked = importedServices(), owner = H().cur();
+    var bodyHtml = '<div class="ch-dimp">' +
+      (cands.length ? '<p class="wk-hint">选一个已保存的接口，就能在 DSH 使用它的模型。无需再填密钥。</p>' +
+      '<div class="ch-dimp-list">' + cands.map(function (c, i) {
+        var route = linked[c.id] && linked[c.id].route;
+        var known = route && (!catalogCache || catalogCache.groups.some(function (g) { return g && g.id === route; }));
+        return '<button type="button" class="ch-drow" data-dimp="' + i + '"><span class="ch-drow-t"><b data-no-i18n>' +
+          esc(c.label) + '</b><small data-no-i18n>' + esc(c.base) + '</small></span><span class="ch-drow-go">' +
+          (known ? '更新模型' : '导入 ›') + '</span></button>';
+      }).join('') + '</div>' : '<p class="wk-hint">还没有可导入的接口。请先添加并保存一个模型接口。</p>') +
+      '<p class="ch-dimp-msg" role="status"></p>' +
+      '<button type="button" class="ch-db wide main" data-dimp-refresh hidden>刷新模型</button>' +
+      '<button type="button" class="ch-db wide main" data-dimp-done hidden>返回模型列表</button>' +
+      '<button type="button" class="ch-db wide" data-dimp-settings>' + (cands.length ? 'API 设置' : '去 API 设置添加接口') + '</button></div>';
     w.LayerStack.sheet({
       title: '导入灵搭模型接口',
       html: bodyHtml,
-      onMount: function (shell) {
+      onMount: function (shell, handle) {
+        var msg = shell.querySelector('.ch-dimp-msg');
+        var retry = shell.querySelector('[data-dimp-refresh]'), done = shell.querySelector('[data-dimp-done]');
+        var settings = shell.querySelector('[data-dimp-settings]');
+        var rows = shell.querySelectorAll('[data-dimp]');
+        function live() { return handle.isOpen() && H() && H().cur() === owner; }
+        function busy(flag) {
+          settings.disabled = retry.disabled = flag;
+          for (var j = 0; j < rows.length; j++) rows[j].disabled = flag || rows[j].dataset.saved === '1';
+        }
+        function result(updated, label) {
+          if (!live()) return;
+          busy(false);
+          retry.hidden = updated;
+          done.hidden = !updated;
+          msg.textContent = updated ? label : '接口已导入，请刷新模型列表';
+        }
+        settings.onclick = function () {
+          if (!live()) return;
+          handle.close();
+          H().showApiSettings();
+        };
+        done.onclick = function () { if (live()) handle.close(); };
+        retry.onclick = function () {
+          if (!live() || retry.disabled) return;
+          busy(true);
+          msg.textContent = '正在读取 DSH 模型…';
+          refreshImportedCatalog().then(function (ok) { result(ok, '模型列表已刷新'); });
+        };
         shell.addEventListener('click', function (e) {
-          var b = e.target && e.target.closest ? e.target.closest('[data-dimp]') : null;
-          if (!b) return;
+          var b = e.target.closest && e.target.closest('[data-dimp]');
+          if (!b || b.disabled || !live()) return;
           var c = cands[+b.getAttribute('data-dimp')];
-          if (!c || b.disabled) return;
-          var msg = shell.querySelector('.ch-dimp-msg');
-          var all = shell.querySelectorAll('[data-dimp]');
-          for (var i = 0; i < all.length; i++) all[i].disabled = true;
+          if (!c) return;
+          busy(true);
+          retry.hidden = done.hidden = true;
+          msg.textContent = '';
           b.querySelector('.ch-drow-go').textContent = '导入中…';
           doImportService(c).then(function (r) {
-            var n = r && r.modelCount ? r.modelCount : 0;
+            if (!live()) return;
+            b.dataset.saved = '1';
             b.querySelector('.ch-drow-go').textContent = '已导入';
-            if (msg) msg.textContent = '已导入「' + c.label + '」，共 ' + n + ' 个可用模型。';
-            H() && H().toast('已导入 ' + n + ' 个模型到本机 DSH');
+            result(r.updated, '已导入 ' + r.modelCount + ' 个模型到本机 DSH');
           }, function (err) {
+            if (!live()) return;
+            busy(false);
             b.querySelector('.ch-drow-go').textContent = '重试 ›';
-            if (msg) msg.textContent = '导入失败：' + ((err && err.message) || '请检查接口地址与密钥');
-          }).then(function () {
-            for (var j = 0; j < all.length; j++) all[j].disabled = false;
+            msg.textContent = '导入失败：' + ((err && err.message) || '请检查接口地址与密钥');
           });
         });
       }
     });
   }
-
   // ---------- 模型目录与选择 ----------
   function loadCatalog(force) {
     if (catalogReq) return catalogReq;
     if (!force && catalogCache && Date.now() - catalogAt < 60000) return Promise.resolve(catalogCache);
+    // WorkHost uses models/catalog first and supports older engines too.
     catalogReq = rpc('session/modelCatalog', {}).then(function (cat) {
       catalogReq = null;
+      if (!cat || !Array.isArray(cat.groups)) throw new Error('未能读取模型列表');
       if (cat && typeof cat === 'object') {
         catalogCache = cat; catalogAt = Date.now();
         captureBaseDefault(cat);
@@ -327,32 +437,125 @@
     });
     return catalogReq;
   }
-  function warmCatalog(force) { loadCatalog(force).catch(function () {}); }
+  function warmCatalog(force) { return loadCatalog(force).then(function () { return true; }, function () { return false; }); }
   function findModelName(provider, model) {
     if (!catalogCache || !catalogCache.groups) return '';
     for (var i = 0; i < catalogCache.groups.length; i++) {
       var g = catalogCache.groups[i];
-      if (!g.models) continue;
+      if (!g || !Array.isArray(g.models)) continue;
       for (var j = 0; j < g.models.length; j++) {
         var m = g.models[j];
-        if (g.id === provider && m.id === model) return m.name || m.id;
+        if (m && g.id === provider && m.id === model) return m.name || m.id;
       }
     }
     return '';
   }
   // Freeze the provider and model for a phone turn. Never use the human-readable picker label as a model ID.
+  // A session's recorded model describes past work. Only the host's current
+  // personal API may choose the next route when a shared API is configured.
+  var apiReady=null, apiWrite=Promise.resolve();
+  function sharedApi() { var h=H(); return h && h.sharedApi ? h.sharedApi() : null; }
+  function sameApi(api) {
+    var now=sharedApi();
+    return api ? !!now && api.stamp===now.stamp : !now;
+  }
+  function apiTarget(api) {return {provider:api.provider,model:api.model};}
+  function matchesApi(value,api) {return !!value && value.provider===api.provider && value.model===api.model;}
+  function checkApi(s,sid,api) {
+    if (s.engine!=='dsh' || s.dshSessionId!==sid || removedSids[sid] || localOf(s.id).removed ||
+        !api.available || !api.model || !sameApi(api)) throw new Error('接口已变化');
+  }
+  function installApi(s,sid,api) {
+    // One mutation at a time, including sends from other conversations.
+    // Re-read mutable usage-account credentials in native code each time.
+    var task=apiWrite.then(function(){
+      checkApi(s,sid,api);
+      if (apiReady===api.stamp && !api.account) return;
+      apiReady=null;
+      var args={shared:true,serviceId:api.id,base:api.base,model:api.model,
+        route:api.provider,displayName:api.label,models:H().apiModels()};
+      return req('dsh_import_service',args,120000).then(function(r){
+        if(!r || r.ok===false || r.route!==api.provider || r.defaultModel!==api.model || !(r.modelCount>0))
+          throw new Error('未能确认接口');
+        checkApi(s,sid,api);
+        apiReady=api.stamp;
+        catalogAt=0;
+      });
+    });
+    apiWrite=task.catch(function(){});
+    return task;
+  }
+  function readApiSelection(sid) {
+    return rpc('session/projections',{request:{sessionId:sid}}).then(function(res){
+      var value=res && (res.value || res);
+      var values=value && (value.values || value.projections && value.projections.values);
+      var sel=values && values.modelSelection;
+      return sel && sel.next;
+    });
+  }
+  function bindApi(s,sid,api) {
+    var rt=getRt(sid),loc=localOf(s.id);
+    return installApi(s,sid,api).then(function(){
+      checkApi(s,sid,api);
+      // Don't queue a steer as a fresh turn when the current selection already matches.
+      if (rt.apiStamp===api.stamp && matchesApi(rt.modelSel,api)) return readApiSelection(sid);
+    }).then(function(current){
+      checkApi(s,sid,api);
+      if(matchesApi(current,api))return current;
+      return applyModel(sid,apiTarget(api),true);
+    }).then(function(accepted){
+      checkApi(s,sid,api);
+      if(!matchesApi(accepted,api))throw new Error('模型选择未生效');
+      if (!matchesApi(s.dshModel,api)) loc.hostIntroduced=false;
+      s.dshModel=apiTarget(api);
+      rt.apiStamp=api.stamp;
+      return sid;
+    }).catch(function(err){
+      if(apiReady===api.stamp)apiReady=null;
+      throw err;
+    });
+  }
+  function syncApi(s) {
+    var h=H(),api=sharedApi();
+    if(!api || !s || s.engine!=='dsh')return;
+    var loc=localOf(s.id);
+    loc.hostIntroduced=false;
+    if (!api.available || !api.model || !s.dshSessionId) return;
+    var ticket={failed:false};
+    loc.selection=ticket;
+    h.syncHeader();
+    function finish(failed){
+      if(loc.selection!==ticket || loc.removed)return;
+      ticket.failed=failed;
+      loc.selection=null;
+      if(!sameApi(api))return;
+      if(!failed)h.save();
+      if(h.cur()===s){
+        h.render();
+        if(failed)h.toast((h.secretProblem && h.secretProblem()) || '本机 DSH 未确认新接口，发送前会重新检查');
+        else h.toast('已切换到 '+api.model);
+      }
+    }
+    return enqueue(s,function(){
+      if(!sameApi(api))return;
+      return ensureSessionDsh(s,true).then(function(sid){return bindApi(s,sid,api);});
+    }).then(function(){finish(false);},function(){finish(true);});
+  }
   function phoneSelection(s) {
+    var api=sharedApi();
+    if(api)return api.available && api.model ? apiTarget(api) : {provider:'', model:''};
     var rt = s.dshSessionId && rts[s.dshSessionId];
     var pick = s.dshModel || (rt && rt.modelSel) || (catalogCache && catalogCache.default) || readBaseDefaultModel();
     return pick && pick.model && pick.provider ? { provider: pick.provider, model: pick.model } : {provider:'', model:''};
   }
   function phoneRoute(s, serviceFor) {
-    var selected = phoneSelection(s), sid = s.dshSessionId || '', stopped = false, active = '', mode = '';
+    var api=sharedApi(),selected = phoneSelection(s), sid = s.dshSessionId || '', stopped = false, active = '', mode = '';
     var direct = selected.provider && serviceFor(selected.provider, selected.model);
     var id = JSON.stringify(['dsh', s.id, selected.provider, selected.model, direct && direct.id]);
     function current() {
       if (stopped || !H() || H().cur() !== s || s.engine !== 'dsh' || switching(s) || isBusy(s)) return false;
       if (sid && sid !== s.dshSessionId) return false;
+      if (!sameApi(api) || api && (!api.available || !api.model)) return false;
       var value = phoneSelection(s);
       return (!selected.provider || (selected.provider === value.provider && selected.model === value.model)) &&
         (mode !== 'direct' || !!(direct && direct.current()));
@@ -372,6 +575,10 @@
         try {
           sid = await ensureSessionDsh(s);
           if (!current()) return stale();
+          if (api) {
+            await enqueue(s,function(){return bindApi(s,sid,api);});
+            if (!current()) return stale();
+          }
           if (!selected.provider) selected = phoneSelection(s);
           active = uuid();
           var result = await req('dsh_phone_complete', {requestId:active,sessionId:sid,
@@ -399,14 +606,16 @@
   }
 
   function modelLabel(s) {
+    var api=sharedApi();
+    if(api)return api.available?(api.model||'请选择模型'):'请检查 API 设置';
     s = s || (H() && H().cur());
     if (s && s.dshModel && s.dshModel.model) return findModelName(s.dshModel.provider, s.dshModel.model) || s.dshModel.model;
     var rt = s && s.dshSessionId ? rts[s.dshSessionId] : null;
     if (rt && rt.modelSel && rt.modelSel.model) return findModelName(rt.modelSel.provider, rt.modelSel.model) || rt.modelSel.model;
-    var bd = readBaseDefaultModel();
-    if (bd && bd.model) return bd.model;
-    if (catalogCache && catalogCache.default && catalogCache.default.model) return catalogCache.default.model;
-    return '默认模型';
+    // The original reset target can differ from what the engine would
+    // actually use for a new chat without a selection.
+    var chosen = phoneSelection(s || {});
+    return chosen.model || '默认模型';
   }
   // ---------- 错误人性化格式化（ES5，稳健无异常） ----------
   // 把原始错误（可能是一整坨 JSON / 网关长串）归一为友好短句；rawFull 保留去首尾空白后的原文（最长 1500 字符）。
@@ -500,11 +709,16 @@
       var hay = (rawFull + ' ' + msg + ' ' + codeTxt + ' ' + jsonCode).toLowerCase();
       var err = '';
       if (httpCode === '402' || /insufficient_balance|billing_?reason|first_recharge_required|first api wallet recharge/.test(hay)) {
+        httpCode='402';
         err = H().billingError(hay);
       } else if (httpCode === '401' || hay.indexOf('invalid_api_key') >= 0 || hay.indexOf('invalid authentication') >= 0 || hay.indexOf('unauthorized') >= 0 || hay.indexOf('authentication_error') >= 0) {
-        err = '模型接口鉴权失败（401）：请检查 DSH 模型密钥是否正确或已过期。';
+        httpCode='401';
+        err = sharedApi() ? '密钥未通过验证（401），请核对 API Key。' : '模型接口鉴权失败（401）：请检查 DSH 模型密钥是否正确或已过期。';
       } else if (httpCode === '403' || hay.indexOf('forbidden') >= 0 || hay.indexOf('permission_denied') >= 0 || hay.indexOf('access denied') >= 0) {
+        httpCode='403';
         err = '模型接口拒绝访问（403）：当前账号或模型未开通权限。';
+      } else if (httpCode === '404') {
+        err = '未找到模型或对话接口（404），请核对模型 ID 和地址。';
       } else if (httpCode === '429' || hay.indexOf('rate_limit') >= 0 || hay.indexOf('too many requests') >= 0 || hay.indexOf('频繁') >= 0) {
         err = '请求过于频繁（429）：触发模型接口限流，请稍后重试。';
       } else if ((hay.indexOf('timeout') >= 0 || hay.indexOf('timed out') >= 0 || hay.indexOf('超时') >= 0) && hay.indexOf('最大输出长度') < 0 && !/max[_\s-]?tokens?/.test(hay)) {
@@ -529,7 +743,7 @@
           }
         }
       }
-      return { err: err, rawFull: rawFull };
+      return { err: err, rawFull: rawFull, httpCode:Number(httpCode)||0 };
     } catch (e) {
       var safeRaw = '';
       try { safeRaw = raw.length > 1500 ? raw.slice(0, 1500) + '…' : raw; } catch (e1) {}
@@ -544,27 +758,53 @@
     }
     return '__dsh__default__';
   }
-  function pickerItems() {
-    var items = [{ value: '__dsh__default__', label: '本机 DSH 默认模型', sub: '本机 Agent · 使用引擎默认模型', group: '本机 DSH 引擎', badge: 'Agent' }];
+  function providerName(id, label) {
+    if (label && !/^(lingda-svc-|svc_)/i.test(label)) return String(label);
+    var links = importedServices();
+    var cands=candidateServices();
+    for(var i=0;i<cands.length;i++){
+      var svc=cands[i], link=links && links[svc.id];
+      if (link && link.route===id || id==='lingda-'+svc.id.replace(/_/g,'-')) {
+        if (svc.label!==svc.id) return svc.label;
+        try {return new URL(svc.base).host;} catch (_) {}
+      }
+    }
+    return /^(lingda-svc-|svc_)/i.test(id) ? '已导入的接口' : id || '引擎默认线路';
+  }
+  function pickerItems(session) {
+    // DSH can write the last selection into catalog.default. The reset
+    // action uses the original default, so the badge must use it too.
+    var base = readBaseDefaultModel() || (catalogCache && catalogCache.default);
+    var items = [{ value: '__dsh__default__', label: '本机 DSH 默认模型', literalSub: !!(base && base.model), sub: base && base.model ? findModelName(base.provider, base.model) || base.model : '使用引擎默认线路', group: '本机 DSH' }];
+    var preferred = [], selected = session && session.engine === 'dsh' && session.dshModel;
+    var seen=Object.create(null);
     if (catalogCache && Array.isArray(catalogCache.groups)) {
       for (var i = 0; i < catalogCache.groups.length; i++) {
         var g = catalogCache.groups[i];
-        if (!g || !Array.isArray(g.models)) continue;
-        var gn = g.name || g.id || '模型';
+        if (!g || !g.id || !Array.isArray(g.models)) continue;
+        var gn = providerName(g.id,g.name);
         for (var j = 0; j < g.models.length; j++) {
           var m = g.models[j];
           if (!m || !m.id) continue;
-          items.push({
-            value: '__dsh__' + encodeURIComponent(String(g.id)) + '/' + encodeURIComponent(String(m.id)),
+          var value='__dsh__' + encodeURIComponent(String(g.id)) + '/' + encodeURIComponent(String(m.id));
+          if(seen[value])continue;
+          seen[value]=true;
+          var mine = selected && selected.provider === g.id;
+          var item = {
+            value:value, providerId:g.id, modelId:String(m.id), literalLabel:true,
+            keywords:String(m.id) + ' ' + (w.I18n ? w.I18n.t(gn) : gn),
             label: m.name || m.id,
             sub: gn,
-            group: '本机 DSH · ' + gn,
-            badge: m.id === (catalogCache.default && catalogCache.default.model) && g.id === (catalogCache.default && catalogCache.default.provider) ? '默认' : ''
-          });
+            group: 'DSH · ' + gn,
+            badge: base && m.id === base.model && g.id === base.provider ? '默认' : ''
+          };
+          if (mine && selected.model === m.id) preferred.unshift(item);
+          else if (mine) preferred.push(item);
+          else items.push(item);
         }
       }
     }
-    return items;
+    return [items[0]].concat(preferred, items.slice(1));
   }
   // 切换和发送按当前会话的点击顺序执行。Promise 只放内存，不写入 chat.json。
   function enqueue(s, job) {
@@ -576,12 +816,16 @@
     loc.tail = task.catch(function () {});
     return task;
   }
-  function applyModel(sid, target) {
+  function applyModel(sid, target, strict) {
     return rpc('session/selectModel', { request: { sessionId: sid, provider: target.provider, model: target.model } }).then(function (res) {
       var value = res && (res.value || res);
       var pick = value && value.selected;
-      var accepted = pick && pick.provider && pick.model ? pick : target;
-      var result = { provider: accepted.provider, model: accepted.model };
+      if (strict && (res && res.ok===false || value && value.error)) throw new Error('切换模型失败');
+      if (strict && !pick) return readApiSelection(sid);
+      return pick && pick.provider && pick.model ? pick : strict ? null : target;
+    }).then(function(accepted){
+      if (strict && !matchesApi(accepted,target))throw new Error('本机模型不一致');
+      var result = {provider:accepted.provider,model:accepted.model};
       if (removedSids[sid]) throw new Error('会话已删除');
       var rt = getRt(sid);
       if (rt.running) rt.queueNext = true;
@@ -596,7 +840,7 @@
   function selectDshModel(provider, model) {
     var h = H();
     if (!h) return;
-    var s = h.ensureCur(), loc = localOf(s.id);
+    var s = h.prepareDsh ? h.prepareDsh() : h.ensureCur(), loc = localOf(s.id);
     var target = provider && model ? { provider: provider, model: model } : null;
     var ticket = { failed: false };
     loc.selection = ticket;
@@ -622,6 +866,7 @@
         if (loc.removed || s.engine !== 'dsh') return;
         loc.entering = false;
         s.dshModel = target ? accepted : null;
+        loc.hostIntroduced = false;
         if (h.cur() === s) {
           setPreferred(true);
           lsSet(LAST_MODEL_KEY, target ? JSON.stringify(accepted) : '');
@@ -635,6 +880,7 @@
     });
   }
   function pickModelValue(pv) {
+    if(sharedApi()){H().showModels();return;}
     if (!pv) { selectDshModel('', ''); return; }
     var s = String(pv), idx = s.indexOf('/');
     if (idx < 0) { selectDshModel('', ''); return; }
@@ -652,8 +898,13 @@
   }
   function forgetDshSession(sid, lid) {
     removedSids[sid] = true;
+    // A local deletion is final even if the process stops before the Host
+    // receives it. Keep only its ID until the Host confirms deletion.
+    var deletionKey = 'lingda.dsh.deleting.' + sid;
+    lsSet(deletionKey, '1');
     var rt = rts[sid];
     if (rt) {
+      if (rt.errorNotice) w.clearTimeout(rt.errorNotice);
       try { if (rt.followTimer) { w.clearTimeout(rt.followTimer); rt.followTimer = null; } } catch (e0) {}
       if (rt.paintTimer) { w.clearTimeout(rt.paintTimer); rt.paintTimer = null; }
       rt.following = false;
@@ -672,7 +923,10 @@
       // 2) 远端安全删除；reject 或未 ok 时回退归档；全链路吞错，保证零未处理 rejection
       try {
         req('dsh_safe_delete', { sessionId: sid }, 35000).then(function (res) {
-          if (res && res.ok) return null;
+          if (res && res.ok) {
+            try { w.localStorage.removeItem(deletionKey); } catch (_) {}
+            return null;
+          }
           return archiveDshSession(sid);
         }, function () {
           return archiveDshSession(sid);
@@ -705,9 +959,9 @@
     return pv ? String(pv) : '未确认';
   }
   function permHint(pv) {
-    if (pv === 'danger-full-access') return 'Full · 本机终端直接执行，文件读写不再逐次询问。仅对本会话生效，点此可收回。';
-    if (pv === 'read-only') return '本会话只读。写入或扩大权限时需要另行批准。';
-    return '安卓无系统沙箱，终端可能每次都要申请提权。可为本会话选择完整权限（Full）。';
+    if (pv === 'danger-full-access') return '本会话可直接运行命令、读写和删除文件。手机操作仍需单独授权。';
+    if (pv === 'read-only') return '可查看和分析文件，修改前需要确认。';
+    return '可修改工作区文件，部分命令需要确认。';
   }
   function permOfList(value, sid) {
     var items = (value && Array.isArray(value.items)) ? value.items : value;
@@ -715,6 +969,7 @@
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       if (!it || String(it.sessionId) !== String(sid)) continue;
+      if (it.projections && it.projections.kind === 'cached') return null;
       var vals = it.projections && it.projections.values;
       var pv = vals && vals.permissions && vals.permissions.currentValue;
       return isPermPreset(pv) ? pv : null;
@@ -755,7 +1010,7 @@
     return p;
   }
   // 读取会话当前权限预设：永远 resolve（合法预设字符串或 null），绝不 reject
-  function fetchPermissionPreset(s) {
+  function fetchPermissionPreset(s, refresh) {
     if (!s) return Promise.resolve(null);
     var ensure;
     if (!s.dshSessionId) {
@@ -772,7 +1027,7 @@
       if (removedSids[sid] || s.dshSessionId !== sid) return null;
       var loc = localByLingda[s.id];
       if (loc && loc.permission) return loc.permission.done.then(function () { return permCache[sid] || null; });
-      return readPermission(sid, false);
+      return readPermission(sid, !!refresh);
     }).then(function (v) { return v || null; }, function () { return null; });
   }
   function fetchPermFromProjections(sid) {
@@ -833,14 +1088,32 @@
     }).catch(function () { ticket.failed = true; return false; }).then(function (ok) {
       if (loc.permission === ticket) delete loc.permission;
       refreshPermBox();
+      renderCards();
       return ok;
     });
     refreshPermBox();
+    renderCards();
     return ticket.done;
   }
   function refreshPermBox() {
     var nodes = d.querySelectorAll('#chDshPermBox, #wkDshPermBox');
     for (var i = 0; i < nodes.length; i++) { try { renderPermBox(nodes[i]); } catch (e) {} }
+    var quick = d.querySelector('.ch-body [data-dsh-permission-label]');
+    if (quick && H()) {
+      var session = H().cur(), label = livePermission(session);
+      if (label) quick.textContent = label;
+      var btn = quick.parentNode.querySelector('[data-chact="dshPermission"]');
+      if (btn) btn.disabled = !!(session && localByLingda[session.id] && localByLingda[session.id].permission);
+    }
+  }
+  function livePermission(s) {
+    if (!s || s.engine !== 'dsh') return '';
+    var loc = localByLingda[s.id], last = s.msgs && s.msgs[s.msgs.length - 1];
+    if (last ? !last.dshPermission : !loc || !loc.queriedPermission) return '';
+    if (loc && loc.permission) return '正在切换执行权限…';
+    var pv = permCache[s.dshSessionId], label = presetLabel(pv);
+    var changed = last ? last.dshNotice === '执行权限已切换为 ' + label : loc.queriedPermission === 'set';
+    return (changed && isPermPreset(pv) ? '执行权限已切换为 ' : '当前执行权限：') + label;
   }
   function renderPermBox(node) {
     if (!node || !node.isConnected) return;
@@ -856,13 +1129,16 @@
     if (permFailed[fk] && Date.now() - (permFailedAt[fk] || 0) >= 5000) delete permFailed[fk];
     var failed = !!permFailed[fk];
     var pending = localByLingda[s.id] && localByLingda[s.id].permission;
-    var reading = !pending && !pv && !failed;
+    // Merely opening the toolbox must not create a session or start Linux.
+    var asleep = !pv && !pending && (!sid || (node.id === 'wkDshPermBox' && !node._engineReady));
+    var reading = !pending && !pv && !failed && !asleep;
     var label = pending ? '正在切换…' : (reading ? '正在读取…' : presetLabel(pv));
     var hint = pending ? '正在与本机引擎核对权限' : pv ? permHint(pv) : (failed ? '暂时无法确认当前权限，点此可手动切换' : '正在读取当前会话的权限预设…');
+    if (asleep) { label = '设置权限'; hint = '仅对本会话生效。'; }
     node.innerHTML = node.id==='wkDshPermBox'?
-      '<button type="button" class="wk-option ch-dperm-btn" data-chf-perm="open"'+(pending?' disabled':'')+'><span>DSH 执行权限</span><b>当前：'+esc(label)+'</b>'+w.LingdaIcon('arrow')+'</button>':
+      '<button type="button" class="wk-option ch-dperm-btn" data-chf-perm="open"'+(pending?' disabled':'')+'><span>DSH 执行权限</span><b>'+(asleep?'':'当前：')+esc(label)+'</b>'+w.LingdaIcon('arrow')+'</button>':
       '<div class="ch-dperm-title">DSH 执行权限 · 本会话</div>' +
-      '<button type="button" class="wk-option ch-dperm-btn" data-chf-perm="open"' + (pending ? ' disabled' : '') + '><span>当前：<b>' + esc(label) + '</b><small>' + esc(hint) + '</small></span><b class="ch-dperm-go" aria-hidden="true">›</b></button>';
+      '<button type="button" class="wk-option ch-dperm-btn" data-chf-perm="open"' + (pending ? ' disabled' : '') + '><span>'+(asleep?'':'当前：')+'<b>' + esc(label) + '</b><small>' + esc(hint) + '</small></span><b class="ch-dperm-go" aria-hidden="true">›</b></button>';
     var btn = node.querySelector('[data-chf-perm="open"]');
     if (btn) btn.onclick = function (ev) {
       if (ev && ev.preventDefault) ev.preventDefault();
@@ -874,17 +1150,19 @@
     }
   }
   function openPermPicker(s) {
-    if (!s) return;
+    if (!s || s.engine !== 'dsh' || !H() || H().cur() !== s) return;
+    if (localByLingda[s.id] && localByLingda[s.id].permission) return;
     if (!w.LayerStack || typeof w.LayerStack.picker !== 'function') return;
     var sid = s.dshSessionId ? String(s.dshSessionId) : '';
     var curPv = (sid && isPermPreset(permCache[sid])) ? permCache[sid] : '';
     w.LayerStack.picker({
       title: '执行权限（本机 DSH）',
+      cls: 'ch-permission-picker',
       value: curPv,
       items: [
-        { value: 'workspace-write', label: '工作区写入', sub: '默认。超出工作区时询问，部分安卓设备的终端需逐次提权。' },
-        { value: 'danger-full-access', label: '完整权限', sub: 'Full · 本会话关闭 DSH 沙箱。可直接运行命令、读写或删除可访问的文件，不再逐次询问。不含手机助手授权。' },
-        { value: 'read-only', label: '只读', sub: '只读访问，写入需要另行批准。' }
+        { value: 'read-only', label: '只读', icon: w.LingdaIcon('list'), sub: '适合查看和分析文件。修改前需要批准。' },
+        { value: 'workspace-write', label: '工作区写入', icon: w.LingdaIcon('folder'), badge: '默认', sub: '可以修改工作区文件。访问其他位置或运行部分命令时会询问。' },
+        { value: 'danger-full-access', label: '完整权限', icon: w.LingdaIcon('key'), sub: '本会话可直接执行命令、读写和删除可访问的文件。手机操作仍单独授权。' }
       ],
       onPick: function (pv) {
         if (!pv) return;
@@ -896,60 +1174,103 @@
 
   function fillModelsSub(subEl) {
     if (!subEl) return;
-    var box = subEl.querySelector('#chDshCat');
-    if (!box) return;
-    var searchInput = subEl.querySelector('#chModelSearch');
-    // DSH 模型搜索过滤：与 chat.js 的 input.oninput（只重绘本机/云端）互不覆盖，按按钮可见文本大小写不敏感匹配
-    function applyDshFilter() {
-      var q = searchInput ? String(searchInput.value || '').trim().toLowerCase() : '';
-      var btns = box.querySelectorAll('[data-chpick="dshModel"]');
-      for (var i = 0; i < btns.length; i++) {
-        var btn = btns[i];
-        if (q && String(btn.textContent || '').toLowerCase().indexOf(q) < 0) btn.hidden = true;
-        else btn.hidden = false;
+    var box=subEl.querySelector('#chDshCat'), h=H();
+    if (!box || !h) return;
+    var owner=h.cur(), search=subEl.querySelector('#chModelSearch');
+    var reload=subEl.querySelector('[data-dsh-reload]'), source=subEl.querySelector('#chDshSource');
+    var initial=subEl.querySelector('.ch-ddefault');
+    var revision=box._revision=(box._revision||0)+1;
+    var expanded=!!box._expanded, loading=false, failed=false;
+    function current(){
+      return box.isConnected && box._revision===revision && owner===h.cur();
+    }
+    function filter() {
+      if (!current()) return;
+      var q=search?search.value.trim().toLowerCase():'';
+      var rows=box.querySelectorAll('[data-chpick="dshModel"]'), count=0, same=!!(source && box._provider);
+      for(var i=0;i<rows.length;i++){
+        var row=rows[i], matched=!q || row._match.indexOf(q)>=0;
+        if(matched)count++;
+        row.hidden=!matched || !q && !expanded && count>5;
+        if(!row.hidden && row._provider!==box._provider)same=false;
       }
+      // A single route is already named above. Restore every label on mixed results.
+      box.classList.toggle('ch-one-route',same);
+      var more=box.querySelector('[data-dsh-more]'), noMatches=box.querySelector('[data-dsh-empty]');
+      if(more)more.hidden=!!q;
+      if(noMatches)noMatches.hidden=!q || !!count;
+      if(initial)initial.hidden=!!q && initial.textContent.toLowerCase().indexOf(q)<0;
     }
     function paint() {
-      var items = pickerItems().slice(1);
-      var source = subEl.querySelector('#chDshSource');
-      var curS = H().cur();
-      if (source && curS && curS.dshModel) {
-        var active = dshPickerValue(curS);
-        var chosen = items.find(function (it) { return it.value === active; });
-        source.textContent = '当前接口 · ' + (chosen ? chosen.sub : curS.dshModel.provider);
+      if(!current())return;
+      var items=pickerItems(owner).slice(1), selected=dshPickerValue(owner);
+      var index=items.findIndex(function(it){return it.value===selected;});
+      if(source && owner) {
+        var route = phoneSelection(owner);
+        box._provider = route.provider;
+        var group = catalogCache && catalogCache.groups.find(function(g){return g && g.id === route.provider;});
+        source.textContent = route.provider ? '当前接口 · ' + providerName(route.provider,group && group.name) : '引擎默认线路';
       }
-      box.innerHTML = items.map(function (it) {
-        var raw = it.value.slice(7), idx = raw.indexOf('/');
-        var prov = '', mod = '';
-        try { prov = decodeURIComponent(raw.slice(0, idx)); mod = decodeURIComponent(raw.slice(idx + 1)); } catch (e) {}
-        var encVal = encodeURIComponent(prov) + '/' + encodeURIComponent(mod);
-        var on = curS && curS.engine === 'dsh' && curS.dshModel && curS.dshModel.provider === prov && curS.dshModel.model === mod;
-        return '<button class="wk-option' + (on ? ' selected' : '') + '" type="button" data-chpick="dshModel" data-chpv="' + esc(encVal) + '"><span>' + esc(it.label) + '<small>' + esc(it.sub) + '</small></span>' + (on ? '<b class="wk-checked">✓</b>' : '') + '</button>';
-      }).join('');
-      // 目录异步到达重绘后，沿用当前搜索词继续过滤
-      applyDshFilter();
+      var hint=failed?(items.length?'列表刷新失败，正在显示上次的结果':'模型列表暂时不可用，请点刷新'):
+        loading&&!items.length?'正在读取 DSH 模型…':
+        !items.length?'还没有可选模型。可导入已保存的接口。':
+        owner.dshModel && index<0 && owner.engine==='dsh'?'列表中没有当前模型，可刷新或重新导入接口。':'';
+      box.innerHTML=(hint?'<p class="ch-dcatalog-note" role="status">'+esc(hint)+'</p>':'')+
+        items.map(function(it,i){
+          var on=it.value===selected;
+          return '<button class="wk-option ch-dmodel'+(on?' selected':'')+'" type="button" data-chpick="dshModel" data-chpv="'+
+            esc(it.value.slice(7))+'" aria-pressed="'+on+'" aria-labelledby="chdm'+i+' chdp'+i+'"><span><span id="chdm'+i+'" data-no-i18n>'+esc(it.label)+'</span><small id="chdp'+i+'">'+esc(it.sub)+'</small></span>'+
+            (on?'<b class="wk-checked">✓</b>':'')+'</button>';
+        }).join('')+
+        (items.length?'<p class="ch-dcatalog-note" data-dsh-empty hidden>本机 DSH 中没有匹配的模型</p>':'')+
+        (items.length>5?'<button class="wk-link ch-dmore" type="button" data-dsh-more aria-expanded="'+expanded+'"></button>':'');
+      var rows=box.querySelectorAll('[data-chpick="dshModel"]');
+      items.forEach(function(it,i){
+        rows[i]._match=(it.label+' '+it.keywords+' '+it.sub).toLowerCase();
+        rows[i]._provider=it.providerId;
+      });
+      var more=box.querySelector('[data-dsh-more]');
+      if(more){
+        function label(){
+          more.setAttribute('aria-expanded',String(expanded));
+          more.textContent=expanded?'收起模型列表':'显示全部模型（'+items.length+'）';
+        }
+        label();
+        more.onclick=function(){
+          expanded=box._expanded=!expanded;
+          label();filter();
+          if(!expanded)box.scrollIntoView({block:'nearest'});
+        };
+      }
+      filter();
     }
-    paint();
-    // 首次目录拉取失败（常见于冷启动引擎刚启动）时延迟 1.5s 补拉一次；成功或已缓存时立即绘制
-    var catP = loadCatalog(false).catch(function () {
-      return new Promise(function (resolve) { w.setTimeout(resolve, 1500); }).then(function () { return loadCatalog(true); });
-    }).catch(function () { return null; });
-    catP.then(function () { if (box.isConnected) paint(); }, function () {});
-    // 只挂 addEventListener 并在节点上打标记，同一 input 重复调用 fillModelsSub 不会叠加监听
-    if (searchInput && !searchInput.__dshFilterBound) {
-      searchInput.__dshFilterBound = true;
-      searchInput.addEventListener('input', applyDshFilter);
+    function read(force){
+      if(!current() || loading)return;
+      loading=true;failed=false;
+      if(reload){reload.disabled=true;reload.textContent='读取中…';}
+      paint();
+      function finish(error){
+        if(!current())return;
+        loading=false;failed=!!error;
+        if(reload){reload.disabled=false;reload.textContent=failed?'重试':'刷新';}
+        paint();
+      }
+      loadCatalog(force).then(function(){finish(false);},function(){finish(true);});
     }
-    // 执行权限行：插在「使用本机 DSH 默认模型」按钮之后、DSH 模型目录 #chDshCat 之前（仅本机 DSH 会话显示；幂等复用同一节点，不会被 box.innerHTML 覆盖；已存在但位置不对时也挪到 box 前面）
-    var permNode = subEl.querySelector('#chDshPermBox');
-    if (!permNode) {
-      permNode = d.createElement('div');
-      permNode.id = 'chDshPermBox';
-      permNode.className = 'ch-dperm';
+    if(reload)reload.onclick=function(){read(true);};
+    if(search){
+      if(search._dshFilter)search.removeEventListener('input',search._dshFilter);
+      search.__dshFilterBound=true;search._dshFilter=filter;
+      search.addEventListener('input',filter);
     }
-    if (permNode.nextSibling !== box && box.parentNode) box.parentNode.insertBefore(permNode, box);
+    var permNode=subEl.querySelector('#chDshPermBox');
+    if(!permNode){
+      permNode=d.createElement('div');permNode.id='chDshPermBox';permNode.className='ch-dperm';
+    }
+    if(permNode.nextSibling!==box && box.parentNode)box.parentNode.insertBefore(permNode,box);
     renderPermBox(permNode);
-    applyDshFilter();
+    if (owner.engine === 'dsh' || catalogReq || catalogCache) read(false);
+    else if (reload) reload.textContent = '查看模型';
   }
 
   // ---------- 启用 / 会话绑定 / 事件流 ----------
@@ -957,7 +1278,7 @@
     if (!s) return Promise.reject(new Error('没有当前对话'));
     var loc = localOf(s.id);
     if (loc.binding) return loc.binding;
-    var last = selecting ? null : (hasOwn(s, 'dshModel') ? s.dshModel : lastModel());
+    var last = (selecting || sharedApi()) ? null : (hasOwn(s, 'dshModel') ? s.dshModel : lastModel());
     loc.binding = ensureConnected().then(function () {
       if (loc.removed) throw new Error('会话已删除');
       if (s.dshSessionId) return s.dshSessionId;
@@ -973,6 +1294,7 @@
           if (loc.removed) throw new Error('会话已删除');
           if (accepted) s.dshModel = accepted;
           s.dshSessionId = sid;
+          if (H() && H().cur() === s) refreshPermBox();
           return sid;
         }).catch(function (err) {
           delete rts[sid];
@@ -1022,7 +1344,12 @@
       h.toast('请在模型列表选择本机 DSH，本轮结束后会自动切换');
       return Promise.resolve();
     }
-    return enable(h.ensureCur(), silent).catch(function () { return null; });
+    var s = h.ensureCur();
+    if (s.engine !== 'dsh' && h.hasPicture && h.hasPicture(s)) {
+      h.toast('请先移除待发送的图片');
+      return Promise.resolve(null);
+    }
+    return enable(s, silent).catch(function () { return null; });
   }
   function enable(s, silent) {
     var h = H();
@@ -1031,9 +1358,13 @@
       if (!silent) h.toast('当前安装包未包含本机 DSH 引擎');
       return Promise.reject(new Error('未接入本机 DSH 引擎'));
     }
+    // A local-only conversation may contain a draft or history. Explicit
+    // entry into DSH must cross the same boundary as choosing a cloud model.
+    if (s.engine !== 'dsh' && h.cur() === s && h.prepareDsh) s = h.prepareDsh();
     var had = s.engine === 'dsh';
     s.engine = 'dsh';
     setPreferred(true);
+    if(!had && h.syncHeader && h.cur()===s)h.syncHeader();
     return ensureSessionDsh(s).then(function (id) {
       rebuild(s);
       h.save();
@@ -1090,26 +1421,26 @@
     msg.use.cw += write;
     msg.use.total += total;
   }
-  function rebuild(s) {
+  function rebuild(s, historyRt) {
     if (!s || s.engine !== 'dsh') return;
     delete s._dshReadyChain;
-    var rt = s.dshSessionId ? rts[s.dshSessionId] : null;
+    var rt = historyRt || (s.dshSessionId ? rts[s.dshSessionId] : null);
     var events = [];
     if (rt) {
       for (var k in rt.eventsBySeq) if (hasOwn(rt.eventsBySeq, k)) events.push(rt.eventsBySeq[k]);
       events.sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
     }
-    var loc = localOf(s.id);
+    var loc = historyRt ? { pending:[], recovered:true } : localOf(s.id);
     // 旧版本重启时可能只保存了乐观气泡。先保留原文，等引擎回放确认，绝不自动重发。
     if (!loc.recovered) {
       loc.recovered = true;
       (s.msgs || []).forEach(function (m) {
         if (m.role !== 'user' || (!m.dshOptimistic && !m.dshUnconfirmed)) return;
         loc.pending.push({ reqId: m.dshRequestId || '', text: m.content, at: m.at,
-          seqAt: typeof m.dshSeq === 'number' ? m.dshSeq : -1, stalled: true });
+          seqAt: typeof m.dshSeq === 'number' ? m.dshSeq : -1, stalled: true, withPhoto: !!m.withPhoto });
       });
     }
-    var toolCallSeen = {};
+    var toolCallSeen = Object.create(null),apiRequestId='';
     var i, ev, d;
     for (i = 0; i < events.length; i++) {
       if (events[i].type === 'tool/call') {
@@ -1118,7 +1449,7 @@
         if (cid) toolCallSeen[cid] = true;
       }
     }
-    var out = [], toolMap = {}, curTurn = null, running = false, titleFromDsh = '';
+    var out = [], toolMap = Object.create(null), curTurn = null, inTurn = false, titleFromDsh = '';
     // 只按事件顺序推断历史模型，不能用当前顶栏所选的下一轮模型给旧消息计价。
     var selectedModel = '', turnModel = '';
     var turnHasText = false, turnHasTools = false;
@@ -1144,6 +1475,26 @@
         tools.push(tct0);
       }
       return tools;
+    }
+    function appendDraft(msg, dr, separator) {
+      var seq = (dr.startedAfterSeq || dr.createdAtSeq || 0) + 0.5;
+      var entries = dr.activity || [];
+      for (var ai = 0; ai < entries.length; ai++) {
+        var part = entries[ai];
+        if (part.tool) activity(msg, {tool:part.tool}, seq);
+        else {
+          appendReason(msg, dr.reasoning.slice(part.from, part.to), separator, seq);
+          separator = '';
+        }
+      }
+      draftToolsOf(dr).forEach(function (t) {
+        if (!msg.dshTools.some(function (prior) { return prior.id === t.id; })) msg.dshTools.push(t);
+      });
+    }
+    function endProgress(msg) {
+      if (msg) msg.dshTools.forEach(function (tool) {
+        if (tool.status === 'running') tool.status = 'unknown';
+      });
     }
     function pushAsst(text, at, errText, seq) {
       var mm = { role: 'assistant', content: text || '', reason: '', at: at || Date.now(), model: turnModel, provider: '本机 DSH', providerId: 'dsh', dshMirror: true, streaming: false, dshTools: [] };
@@ -1177,12 +1528,11 @@
       }
       if (ty === 'turn/start') {
         turnModel = ev.lingdaModel || selectedModel;
-        running = true; curTurn = null; turnHasText = false; turnHasTools = false;
+        inTurn = true; curTurn = null; turnHasText = false; turnHasTools = false;
       } else if (ty === 'turn/end') {
         var rsn = (d.reason && typeof d.reason === 'object') ? d.reason : {};
         var rkind = rsn.kind || '';
-        running = false;
-        if (rt) rt.running = false;
+        inTurn = false;
         if (curTurn) curTurn.streaming = false;
         var endedTurn = curTurn;
         curTurn = null;
@@ -1216,17 +1566,20 @@
             }
             // 工具调用后的最后一段正文可能先于正式消息到达。沿用本轮气泡和用量，
             // 避免冷启动先显示独立草稿，等快照返回后才合成一条回复。
-            if (endedTurn && endedTurn.dshTools.length && !endedTurn.content && dr2.text && !drHasTools) {
-              endedTurn.content = dr2.text;
-              if (dr2.reasoning) endedTurn.reason += (endedTurn.reason ? '\n\n' : '') + dr2.reasoning;
-              turnHasText = true;
+            if (endedTurn && (endedTurn.dshTools.length || drHasTools) && (!endedTurn.content || !dr2.text)) {
+              if (dr2.text) endedTurn.content = dr2.text;
+              appendDraft(endedTurn, dr2, '\n\n');
+              if (drHasTxt) turnHasText = true;
+              if (drHasTools) turnHasTools = true;
               continue;
             }
             var dm2 = {
-              role: 'assistant', content: dr2.text || '', reason: dr2.reasoning || '', at: dr2.endedAt,
+              role: 'assistant', content: dr2.text || '', reason: '', at: dr2.endedAt,
               model: turnModel, provider: '本机 DSH', providerId: 'dsh', dshMirror: true,
-              streaming: false, dshTools: draftToolsOf(dr2), dshTurn: (dr2.turn != null ? dr2.turn : null)
+              streaming: false, dshTools: [], dshTurn: (dr2.turn != null ? dr2.turn : null)
             };
+            appendDraft(dm2, dr2, '\n\n');
+            endProgress(dm2);
             if (endSeq != null) dm2.dshSeq = endSeq;
             out.push(dm2);
             if (dr2.text || dr2.reasoning) turnHasText = true;
@@ -1237,6 +1590,7 @@
             var ix2 = rt.draftOrder.indexOf(dropKeys[dki]); if (ix2 >= 0) rt.draftOrder.splice(ix2, 1);
           }
         }
+        endProgress(endedTurn);
         // 2) 按 reason.kind 产出可见结果（错误单独一条 err 气泡，紧跟已保留的部分助手文本之后）
         if (rkind === 'error') {
           var eobj = (rsn.error && typeof rsn.error === 'object') ? rsn.error : {};
@@ -1256,6 +1610,17 @@
         } else if (rkind === 'max-tokens') {
           if (!turnHasText && !turnHasTools) pushAsst('回复已达到最大输出长度上限。', endAt, '', endSeq);
         }
+        // Only a locally dispatched request ID can update the last-call hint.
+        // Replaying the same historical events must not reapply an old failure.
+        if(apiRequestId && loc.apiCalls && loc.apiCalls.has(apiRequestId)){
+          var selectedApi=loc.apiCalls.get(apiRequestId),host=H();
+          loc.apiCalls.delete(apiRequestId);
+          if(host && host.recordApi){
+            if(rkind==='error' && errFmt && errFmt.httpCode)host.recordApi(selectedApi,errFmt.httpCode,errFmt.err);
+            else if(rkind==='completed' && (turnHasText || turnHasTools))host.recordApi(selectedApi,200);
+          }
+        }
+        apiRequestId='';
         // aborted / interrupted / completed / forked / 未识别 kind：仅收尾停流式，不产红色错误气泡
       } else if (ty === 'user/message') {
         var um = umR;
@@ -1275,6 +1640,9 @@
         if (!renderable) continue;
         var matchedIdx = -1, j;
         var rpcId = src.rpcId || (d && d.source && d.source.rpcId) || '';
+        apiRequestId=loc.apiCalls && loc.apiCalls.has(rpcId)?rpcId:'';
+        if (String(rpcId).indexOf(HOST_REQUEST) === 0 && utxt.endsWith(HOST_NOTE))
+          utxt = utxt.slice(0, -HOST_NOTE.length).trimEnd();
         if (rpcId) {
           for (j = 0; j < loc.pending.length; j++) if (loc.pending[j].reqId === rpcId) { matchedIdx = j; break; }
         }
@@ -1287,10 +1655,16 @@
             break;
           }
         }
-        if (matchedIdx >= 0) loc.pending.splice(matchedIdx, 1);
-        if (utxt) {
+        var sent = matchedIdx >= 0 ? loc.pending.splice(matchedIdx, 1)[0] : null;
+        var imagePart = Array.isArray(rawC) && rawC.find(function (part) { return part && part.type === 'image'; });
+        if (utxt || imagePart) {
           if (src.kind === 'goal') utxt = '【目标】' + utxt;
           var umsg = { role: 'user', content: utxt, at: ev.time || Date.now(), dshMirror: true };
+          if (imagePart) {
+            umsg.withPhoto = true;
+            umsg.dshRequestId = rpcId || (sent && sent.reqId) || '';
+            umsg.dshOffloaded = imagePart.offloaded === true;
+          }
           if (typeof ev.seq === 'number') umsg.dshSeq = ev.seq;
           out.push(umsg);
         }
@@ -1300,12 +1674,24 @@
         var am = (d.message && typeof d.message === 'object') ? d.message : d;
         var parts = am.content;
         if (!Array.isArray(parts)) parts = (typeof am.content === 'string' && am.content) ? [{ type: 'text', text: am.content }] : [];
-        var txt = partsText(parts), rea = reasonText(parts);
+        var txt = partsText(parts);
         var amTurn = (d.turn != null) ? d.turn : (am.turn != null ? am.turn : null);
         var amStep = (d.step != null) ? d.step : (am.step != null ? am.step : null);
-        var extraTools = [];
+        var extraTools = [], m1 = ensureTurn(ev), sawReason = false, partSeq = ev.seq;
+        // Tool execution can be announced before its containing assistant message.
+        // Preserve the explicit part order when replay replaces that placeholder.
+        if (m1.activityOrder) parts.forEach(function (part) {
+          if (!part || part.type !== 'tool-call' || !part.id) return;
+          var prior = m1.activityOrder.find(function (entry) { return entry.tool === String(part.id); });
+          if (prior && prior.seq < partSeq) partSeq = prior.seq - 0.25;
+        });
         for (var p = 0; p < parts.length; p++) {
           var pt = parts[p];
+          if (pt && pt.type === 'reasoning' && pt.text) {
+            appendReason(m1, pt.text, sawReason ? '\n' : '\n\n', partSeq);
+            sawReason = true;
+          }
+          if (pt && pt.type === 'tool-call' && pt.id) activity(m1, {tool:String(pt.id)}, partSeq);
           if (pt && pt.type === 'tool-call' && pt.id && !toolCallSeen[pt.id] && !toolMap[pt.id]) {
             var pa0 = pt.arguments != null ? pt.arguments : (pt.args != null ? pt.args : (pt.input != null ? pt.input : ''));
             if (typeof pa0 !== 'string') { try { pa0 = JSON.stringify(pa0); } catch (e0) { pa0 = String(pa0 || ''); } }
@@ -1323,14 +1709,14 @@
             }
           }
         }
-        var m1 = ensureTurn(ev);
         if (m1.dshTurn == null) m1.dshTurn = amTurn;
         if (txt) { m1.content += (m1.content ? '\n\n' : '') + txt; turnHasText = true; }
-        if (rea) m1.reason += (m1.reason ? '\n\n' : '') + rea;
         for (var et = 0; et < extraTools.length; et++) m1.dshTools.push(extraTools[et]);
         if (extraTools.length) turnHasTools = true;
         m1.streaming = false;
         var amModel = (am.source && am.source.model) || am.model || d.model || '';
+        var amProvider = am.source && am.source.provider;
+        if (typeof amProvider === 'string' && /^[\w.-]{1,96}$/.test(amProvider)) m1.dshProvider = amProvider;
         if (amModel && typeof amModel === 'object') amModel = amModel.id || amModel.name || '';
         if (amModel) turnModel = m1.model = String(amModel);
         addStepUsage(m1, d.usage || am.usage);
@@ -1346,6 +1732,7 @@
         tc1.status = tc1.status === 'ok' || tc1.status === 'err' ? tc1.status : 'running';
         toolMap[idc] = tc1;
         var mt1 = ensureTurn(ev);
+        activity(mt1, {tool:idc}, ev.seq);
         var already = false;
         for (var a1 = 0; a1 < mt1.dshTools.length; a1++) if (mt1.dshTools[a1].id === idc) { mt1.dshTools[a1] = tc1; already = true; }
         if (!already) mt1.dshTools.push(tc1);
@@ -1367,6 +1754,7 @@
         tc2.status = isErr2 ? 'err' : 'ok';
         if (!toolCallSeen[idr]) {
           var mt2 = ensureTurn(ev);
+          activity(mt2, {tool:idr}, ev.seq);
           var has2 = false;
           for (var a2 = 0; a2 < mt2.dshTools.length; a2++) if (mt2.dshTools[a2].id === idr) has2 = true;
           if (!has2) mt2.dshTools.push(tc2);
@@ -1376,11 +1764,12 @@
         if (d.title) titleFromDsh = String(d.title);
       } else if (ty === 'model/selection' && d.model) {
         selectedModel = d.model;
-        if (!running) turnModel = selectedModel;
+        if (!inTurn) turnModel = selectedModel;
       }
     }
     if (titleFromDsh) { s.dshTitle = titleFromDsh; if (!s.manual) s.title = titleFromDsh; }
-    if (rt) rt.running = running;
+    // 历史可能被截断或尚未收到 turn/end，重绘不能覆盖引擎状态和已确认的停止。
+    var running = !!(rt && rt.running);
     // 模型选择/目录变化后同步顶栏模型名（仅当前显示的会话；syncHeader 幂等）
     var hSync = H();
     if (hSync && typeof hSync.syncHeader === 'function') {
@@ -1393,6 +1782,7 @@
       var pd = loc.pending[p2];
       var pm = { role: 'user', content: pd.text, at: pd.at, dshMirror: true,
         dshRequestId: pd.reqId, dshOptimistic: !pd.stalled, dshUnconfirmed: !!pd.stalled };
+      if (pd.withPhoto) pm.withPhoto = true;
       var pSeq = (typeof pd.seqAt === 'number') ? pd.seqAt : -1;
       pm.dshSeq = pSeq;
       var insAt = out.length;
@@ -1401,6 +1791,8 @@
         if (typeof oseq === 'number' && oseq > pSeq) { insAt = oi; break; }
       }
       out.splice(insAt, 0, pm);
+      if (pd.failure) out.splice(insAt + 1, 0, { role: 'assistant', content: '', at: pd.at,
+        model: '本机 DSH', dshMirror: true, err: '发送未完成：' + pd.failure.err, dshErrRaw: pd.failure.rawFull });
     }
 
     // 实时打字机草稿合并进当前轮（仅剩仍在流式输出、尚未在 turn/end 物化定稿的草稿）
@@ -1412,14 +1804,8 @@
         if (!hasLiveContent && !running) continue;
         var mt3 = ensureTurn({ time: (dr.final && dr.endedAt) ? dr.endedAt : Date.now(), data: { turn: dr.turn } });
         if (dr.text) mt3.content += (mt3.content ? '\n' : '') + dr.text;
-        if (dr.reasoning) mt3.reason += (mt3.reason ? '\n' : '') + dr.reasoning;
-        var dtools = draftToolsOf(dr);
-        for (var ti = 0; ti < dtools.length; ti++) {
-          var dup = false;
-          for (var c3 = 0; c3 < mt3.dshTools.length; c3++) if (mt3.dshTools[c3].id === dtools[ti].id) dup = true;
-          if (!dup) mt3.dshTools.push(dtools[ti]);
-        }
-        if (!dr.final) mt3.streaming = true;
+        appendDraft(mt3, dr, '\n');
+        if (running && !dr.final) mt3.streaming = true;
       }
     }
     // 思考/工具进行中但尚无正文草稿时，给当前轮补打字气泡
@@ -1433,12 +1819,6 @@
       if (!anyStream || (last && last.role === 'user')) {
         out.push({ role: 'assistant', content: '', at: Date.now(), model: turnModel || modelLabel(s), dshMirror: true, streaming: true, dshTools: [] });
       }
-    }
-    for (var e2 = 0; e2 < loc.errs.length; e2++) {
-      var le2 = loc.errs[e2];
-      var em2 = { role: 'assistant', content: '', err: le2.text, at: le2.at, model: '本机 DSH', dshMirror: true };
-      if (typeof le2.raw === 'string' && le2.raw) em2.dshErrRaw = le2.raw;
-      out.push(em2);
     }
     // DSH 快照只包含该引擎的消息。普通对话按前一条 DSH 消息的序号留在原处。
     // 冷启动尚未收到快照时保留已保存的历史，不用空快照覆盖。
@@ -1457,7 +1837,90 @@
       }
       merged.push(msg);
     });
+    if (hSync && hSync.retainDshCosts) hSync.retainDshCosts(s.msgs || [], out);
     s.msgs = merged.concat(out.slice(next));
+  }
+
+  // Recovery is opt-in. A temporary render of the snapshot never joins the
+  // live event stream or replays old requests, approvals or tool actions.
+  function missingHistory(sid) {
+    if (typeof sid !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(sid) ||
+        hasOwn(Object.prototype, sid) || hasOwn(removedSids, sid) || findLingdaByDsh(sid)) return false;
+    if (lsGet('lingda.dsh.deleting.' + sid)) return false;
+    var archived;
+    try { archived = JSON.parse(lsGet('lingda.dsh.archivedIds') || '[]'); } catch (_) { return false; }
+    return !(Array.isArray(archived) ? archived.indexOf(sid) !== -1 : archived && archived[sid]);
+  }
+  function historyCandidates() {
+    return ensureConnected().then(function () { return req('dsh_history', {}, 35000); }).then(function (r) {
+      if (!r || !Array.isArray(r.items)) throw new Error('未能读取本机会话列表');
+      var seen = Object.create(null);
+      return r.items.filter(function (x) {
+        if (!x || seen[x.sessionId] || !missingHistory(x.sessionId)) return false;
+        seen[x.sessionId] = true;
+        return true;
+      }).map(function (x) {
+        var at = Number(x.updatedAt) || 0;
+        if (at && at < 1e12) at *= 1000;
+        return { id:x.sessionId, title:String(x.title || '').trim().slice(0, 96), at:at };
+      }).sort(function (a,b) { return b.at - a.at; });
+    });
+  }
+  function historyPage(frame, before) {
+    var page = { eventsBySeq:{}, drafts:{}, draftOrder:[], maxSeq:-1, running:false, first:before };
+    frame.records.forEach(function (row) {
+      var e = row && (row.event || row);
+      if (!e || !Number.isSafeInteger(e.seq) || e.seq < 0 || e.seq >= before) return;
+      page.eventsBySeq[e.seq] = e;
+      page.first = Math.min(page.first, e.seq);
+      if (e.type === 'model/selection' && e.data && e.data.model &&
+          (!page.lastModelEvent || e.seq > page.lastModelEvent.seq)) page.lastModelEvent = e;
+    });
+    if (page.first === before && frame.hasMore) throw new Error('未能读取会话内容，请重试');
+    return page;
+  }
+  function readHistory(s, item) {
+    var sid = item.id;
+    return req('dsh_history', { sessionId:sid }, 35000).then(function (r) {
+      var f = r && r.snapshot;
+      if (!r || r.sessionId !== sid || !missingHistory(sid) || !f || !Array.isArray(f.records))
+        throw new Error('会话已变更或不可用，请重新查找');
+      var rt = historyPage(f, Infinity);
+      var choice = f.projections && f.projections.values && f.projections.values.modelSelection;
+      var selected = (choice && choice.next) || (rt.lastModelEvent && rt.lastModelEvent.data) || (choice && choice.lastUsed);
+      s.engine = 'dsh';
+      s.dshSessionId = sid;
+      s.dshModel = parseRouteModel(JSON.stringify(selected));
+      s.title = item.title || '本机 DSH';
+      s.at = item.at || Date.now();
+      rebuild(s, rt);
+      if (f.hasMore && rt.first > 0 && Number.isSafeInteger(f.cursor) && f.cursor >= rt.first)
+        s.dshEarlier = { before:rt.first, through:f.cursor };
+      if (!s.msgs.some(function (m) { return m.role === 'user' || m.content; }))
+        throw new Error('这条会话没有可恢复的消息');
+      return s;
+    });
+  }
+  // Page against the snapshot's original cut. A newer follow cursor must not
+  // change that range, and a boundary record returned twice is ignored.
+  function earlierHistory(s, cut) {
+    var sid = s.dshSessionId;
+    function current() {
+      return H() && H().cur() === s && s.engine === 'dsh' && !removedSids[sid] &&
+        s.dshSessionId === sid && s.dshEarlier === cut;
+    }
+    return ensureConnected().then(function () {
+      if (!current()) return null;
+      return rpc('session/page', { request:{address:{kind:'session',sessionId:sid},
+        maxMessages:80, throughSeq:cut.through, beforeSeq:cut.before} });
+    }).then(function (f) {
+      if (!current()) return null;
+      if (!f || !Array.isArray(f.records)) throw new Error('未能读取会话内容，请重试');
+      var page = historyPage(f, cut.before);
+      var older = { engine:'dsh', dshSessionId:sid, msgs:[] };
+      rebuild(older, page);
+      return { msgs:older.msgs, next:f.hasMore && page.first > 0 ? { before:page.first, through:cut.through } : null };
+    });
   }
 
   function toolSummaryArgs(t) {
@@ -1482,45 +1945,124 @@
     var h = '<div class="ch-dtools">';
     for (var i = 0; i < list.length; i++) {
       var t = list[i];
-      var st = t.status === 'ok' ? 'ok' : (t.status === 'err' ? 'err' : 'run');
-      var stText = st === 'ok' ? '已完成' : (st === 'err' ? '失败' : '执行中');
-      h += '<details class="ch-dtool" data-st="' + st + '"><summary><i class="ch-dt-dot"></i><b>' + esc(t.name || 'tool') + '</b><span class="ch-dt-sum">' + esc(toolSummaryArgs(t)) + '</span><em class="ch-dt-st">' + stText + '</em></summary>';
+      var st = /^(ok|err|done|unknown)$/.test(t.status) ? t.status : 'run';
+      var stText = {ok:'已完成',err:'失败',done:'已调用',unknown:'未确认',run:'执行中'}[st];
+      h += '<details class="ch-dtool" data-tool-id="' + esc(String(t.id || '')) + '" data-st="' + st + '"><summary><i class="ch-dt-dot"></i><b data-no-i18n>' + esc(t.name || 'tool') + '</b><span class="ch-dt-sum" data-no-i18n>' + esc(toolSummaryArgs(t)) + '</span><em class="ch-dt-st">' + stText + '</em></summary>';
       h += '<div class="ch-dt-body"><div class="ch-dt-lab">调用参数</div><pre>' + esc(prettyArgs(t.args)) + '</pre>';
       if (t.output) h += '<div class="ch-dt-lab">执行结果</div><pre>' + esc(String(t.output).slice(0, 8000)) + '</pre>';
       else if (st === 'run') h += '<div class="ch-dt-lab">正在本机执行，结果会自动回填…</div>';
+      else if (st === 'unknown') h += '<div class="ch-dt-lab">本轮已结束，未收到执行结果。</div>';
       h += '</div></details>';
     }
     return h + '</div>';
   }
 
   // ---------- 发送 / 停止 ----------
-  function submit(s, text) {
+  // DSH v2.3.3 accepts text parts, not a system role, in session/prompt.
+  // Keep this stable for replay. Only remove our own tagged context from echoes.
+  var HOST_REQUEST = 'lingda-host-v1-';
+  var HOST_NOTE = '【本轮应用环境】你在安卓应用「灵搭」的 AI 工作页通过本机 DSH 回复。宿主应用与模型提供方可能不同。仅按本轮可用工具和授权说明能力，未获工具回执时不要声称已读屏或操作设备。';
+  function needsHostNote(text, source, loc) {
+    if (source === 'plugin' || /^\//.test(text)) return false;
+    // Establish the host for each conversation and model, in any language.
+    // This memory-only flag is set after delivery, never for a rejected draft.
+    if (!loc.hostIntroduced || loc.selection || loc.compacting || source === 'voice') return true;
+    if (text.length > 200) return false;
+    return /你(?:到底|现在|目前)?(?:是谁|是什么|在哪|处在|运行在|位于|有什么权限|(?:能|可以)做什么|(?:能不能|能|可以)(?:看到|读屏|控制|操作))|(?:介绍|说说)(?:一下|下)?你自己|(?:什么|哪个|所在)(?:安卓|手机)?(?:应用|软件|app|宿主|平台)/i.test(text) ||
+      /\b(?:who are you|where are you|what (?:app|can you do)|can you (?:see my screen|control my phone))\b/i.test(text);
+  }
+  // Do not send pixels to a model inferred from the global cloud settings.
+  // Check the Host's actual route immediately before dispatching the image.
+  function verifyImageTarget(s, sid, target) {
+    return rpc('session/projections', { request:{ sessionId:sid } }).then(function (res) {
+      var values = res && (res.values || (res.projections && res.projections.values));
+      if (!values) throw new Error('无法确认当前图片模型');
+      var selection = values.modelSelection, chosen = selection && (selection.next || selection.lastUsed);
+      if (chosen) return chosen;
+      return loadCatalog(true).then(function (cat) { return cat && cat.default; });
+    }).then(function (chosen) {
+      var here = H() && H().dshImageRoute(s);
+      if (s.dshSessionId !== sid || !here || here.key !== target.key || !chosen ||
+          chosen.provider !== target.provider || chosen.model !== target.model) throw new Error('图片模型已变更');
+    });
+  }
+  // Store a local, non-prompt line in place. Snapshot merging keeps it at
+  // its original position. It has no model text or retry/copy actions.
+  function commandNotice(s, loc, label, permission) {
+    var h = H();
+    if (!h || loc.removed) return;
+    if (permission && !s.msgs.length) {
+      // A local status query alone should not create chat history or hide the shortcuts.
+      loc.queriedPermission = permission;
+      if (h.cur() === s) h.renderList();
+      return;
+    }
+    s.msgs.push({ role:'assistant', content:'', dshNotice:label, dshPermission:!!permission, at:Date.now() });
+    h.save();
+    if (h.cur() === s) { h.renderList(); stickBottom(); }
+  }
+  function compact(s, text, h) {
+    var sid = s.dshSessionId, loc = localOf(s.id);
+    if (!sid || !s.msgs.some(function (m) { return m.dshMirror && !m.dshUnconfirmed && !m.dshOptimistic; })) {
+      h.toast('本会话还没有可压缩的历史'); return;
+    }
+    if (loc.compacting || isBusy(s) || switching(s)) { h.toast('请等当前任务完成后再压缩'); return; }
+    loc.compacting = true;
+    h.setComposer('');
+    renderCards();
+    enqueue(s, function () {
+      if (s.engine !== 'dsh' || sid !== s.dshSessionId) throw new Error('会话已变更');
+      return rpc('commands/execute', { agentId:sid, line:text, submittedAttachments:[] });
+    }).then(function (r) {
+      if (loc.removed || sid !== s.dshSessionId) return;
+      var result = r && (r.result || r);
+      if (!result || result.kind !== 'success') throw new Error(result && result.text || '引擎未确认完成');
+      loc.hostIntroduced = false;
+      commandNotice(s, loc, '会话历史已压缩' + (result.text ? ' · ' + result.text : ''));
+    }).catch(function (err) {
+      if (loc.removed || sid !== s.dshSessionId) return;
+      h.restoreUnsent(s, text);
+      if (h.cur() === s) h.toast('压缩未完成：' + (err.message || '请稍后重试'));
+    }).then(function () { delete loc.compacting; renderCards(); });
+  }
+  function submit(s, text, source, picture) {
     var h = H();
     if (!h || !s) return;
     text = String(text || '').trim();
     if (!text) return;
     if (typeof w.workRequest !== 'function') { h.toast('当前安装包未包含本机 DSH 引擎'); return; }
-    // 斜杠命令透传给 DSH 命令系统（仅白名单）
-    if (/^\/(compact)(\s|$)/i.test(text) && s.dshSessionId && s.dshSessionId.length) {
-      var cmdLine = text;
-      h.setComposer('');
-      rpc('commands/execute', { agentId: s.dshSessionId, line: cmdLine, submittedAttachments: [] }).then(function (r) {
-        var txt = r && r.result && r.result.text ? r.result.text : '命令已执行';
-        localOf(s.id).errs.push({ text: '命令反馈：' + txt, at: Date.now() });
-        rebuild(s); h.renderList();
-      }, function (e) { h.toast('命令执行失败：' + ((e && e.message) || '')); });
-      return;
+    if (picture && (source === 'plugin' || /^\//.test(text) || switching(s) || isBusy(s))) {
+      h.toast('请在当前任务完成后单独发送图片和问题'); return;
     }
+    if (picture && (typeof picture.src !== 'string' || picture.src.length > 1800000 ||
+        !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(picture.src))) {
+      h.toast('图片格式不支持，请重新选择'); return;
+    }
+    // The Android DSH bridge accepts at most 2 MiB of JSON characters.
+    if (JSON.stringify(text).length + (picture ? picture.src.length : 0) > 2090000) {
+      h.toast('内容过长，请缩短后再发送'); return;
+    }
+    // 斜杠命令透传给 DSH 命令系统（仅白名单）
+    if (/^\/compact(\s|$)/i.test(text)) { compact(s, text, h); return; }
     // 执行权限预设：/permission（查看当前）与 /permission <preset>（切换）；非法参数只提示，不发给模型
     var pm = /^\/permission(?:\s+([\s\S]*))?$/i.exec(text);
     if (pm) {
+      var commandLoc = localOf(s.id);
       var pArg = String(pm[1] == null ? '' : pm[1]).trim().toLowerCase();
       h.setComposer('');
       if (!pArg) {
-        fetchPermissionPreset(s).then(function (pv) {
-          localOf(s.id).errs.push({ text: '当前执行权限：' + presetLabel(pv || '') + '（可在 模型 → 执行权限 中切换）', at: Date.now() });
-          rebuild(s); h.renderList();
-        }).catch(function () {});
+        if (commandLoc.checkingPermission) return;
+        commandLoc.checkingPermission = true;
+        renderCards();
+        fetchPermissionPreset(s, true).then(function (pv) {
+          delete commandLoc.checkingPermission;
+          renderCards();
+          if (!pv) {
+            if (h.cur() === s && !commandLoc.removed) h.toast('暂时无法确认当前权限，请在工具箱中重试');
+            return;
+          }
+          commandNotice(s, commandLoc, '当前执行权限：' + presetLabel(pv), 'query');
+        });
         return;
       }
       if (!isPermPreset(pArg)) {
@@ -1529,55 +2071,109 @@
       }
       setPermissionPreset(s, pArg).then(function (ok) {
         if (!ok) return;
-        localOf(s.id).errs.push({ text: '执行权限已切换为 ' + presetLabel(pArg), at: Date.now() });
-        rebuild(s); h.renderList();
-      }).catch(function () {});
+        commandNotice(s, commandLoc, '执行权限已切换为 ' + presetLabel(pArg), 'set');
+      });
       return;
     }
-    var chipNow = null;
+    var api=sharedApi();
+    if(api && (!api.available || !api.model)){
+      h.toast(api.available?'请先选择模型，消息未发送':'请检查接口和密钥，消息未发送');
+      if(api.available)h.showModels();else h.showApiSettings();
+      return false;
+    }
+    if(api && h.checkWorkKey && !h.checkWorkKey())return false;
     var loc = localOf(s.id);
-    var reqId = uuid();
+    if(api && !matchesApi(s.dshModel,api))loc.hostIntroduced=false;
+    var withHost = needsHostNote(text, source, loc);
+    var reqId = (withHost ? HOST_REQUEST : '') + uuid();
+    var target = picture && h.takeDshPicture(s, reqId, picture);
+    if (picture && !target) { h.toast('图片未发送。请确认模型后重新选择图片。'); return; }
     var sendText = text;
     // 若挂着插件 chip，直接读取 chat 渲染出的文本后缀不可见，改由 chat.js submit 前处理；此处兼容透传。
     // 记录发送时的会话游标 seqAt：rebuild 时据此把乐观气泡插在“发送之后才产生”的消息之前，回复/错误气泡永远在用户气泡下方
     var curRt0 = s.dshSessionId ? rts[s.dshSessionId] : null;
-    loc.pending.push({ reqId: reqId, text: sendText, at: Date.now(), seqAt: curRt0 ? curRt0.cursor : -1 });
-    h.setComposer('');
+    var pending = { reqId: reqId, text: sendText, at: Date.now(), seqAt: curRt0 ? curRt0.cursor : -1 };
+    if (picture) pending.withPhoto = true;
+    var previousMessages = s.msgs;
+    loc.pending.push(pending);
     rebuild(s);
     h.touch(s);
-    h.save();
+    // Persist the request id before clearing the draft. A retry of local storage
+    // must never be confused with resending a prompt or executing a tool.
+    if (h.save() === false) {
+      loc.pending = loc.pending.filter(function (p) { return p !== pending; });
+      s.msgs = previousMessages;
+      if (picture) h.restoreDshPicture(s, reqId);
+      h.toast('会话保存失败，消息未发送');
+      h.syncAction();
+      return false;
+    }
+    h.setComposer('');
     h.renderList();
     h.syncAction();
     stickBottom();
 
     var selection = loc.selection, permission = loc.permission;
     enqueue(s, function () {
+      if (pending.cancelled || loc.removed) return;
       if (selection && selection.failed) throw new Error('模型切换失败，消息未发送');
       if (permission && permission.failed) throw new Error('权限切换失败，消息未发送');
       if (s.engine !== 'dsh') throw new Error('已离开本机 DSH');
       return ensureSessionDsh(s).then(function (dshId) {
-        if (!loc.pending.some(function (p) { return p.reqId === reqId; }) || loc.removed) return;
-        var rt = getRt(dshId);
-        // 换模型后的下一条不能注入仍使用旧模型的当前轮。
-        var mode = rt.running && !rt.queueNext ? 'steer' : 'queue';
-        return rpc('session/prompt', { request: { sessionId: dshId, mode: mode, requestId: reqId, content: [{ type: 'text', text: sendText }] } });
+        if (pending.cancelled || loc.pending.indexOf(pending) < 0 || loc.removed) return;
+        if (h.unsaved && h.unsaved()) throw new Error('会话保存失败，消息未发送');
+        function dispatch() {
+          if (loc.removed || pending.cancelled || loc.pending.indexOf(pending) < 0) return;
+          if(!sameApi(api))throw new Error('接口已变化');
+          if(api)checkApi(s,dshId,api);
+          var rt = getRt(dshId);
+          // A picture or a changed model must never steer an older turn.
+          var mode = !picture && rt.running && !rt.queueNext ? 'steer' : 'queue';
+          var content = [{ type: 'text', text: sendText }];
+          if (withHost) content.push({type:'text', text:'\n\n' + HOST_NOTE});
+          if (picture) content.push({type:'image', mediaType:'image/jpeg', data:picture.src.slice(23)});
+          if(api){
+            if(!loc.apiCalls)loc.apiCalls=new Map();
+            if(loc.apiCalls.size>=32)loc.apiCalls.delete(loc.apiCalls.keys().next().value);
+            loc.apiCalls.set(reqId,api);
+          }
+          pending.dispatched = true;
+          return rpc('session/prompt', { request: { sessionId: dshId, mode: mode, requestId: reqId, content: content } }).then(function (reply) {
+            if (withHost && !loc.removed && s.dshSessionId === dshId) loc.hostIntroduced = true;
+            return reply;
+          });
+        }
+        if(!sameApi(api))throw new Error('接口已变化');
+        function ready(){return picture ? verifyImageTarget(s,dshId,target).then(dispatch) : dispatch();}
+        return api ? bindApi(s,dshId,api).then(ready) : ready();
       });
     }).catch(function (e) {
-      if (loc.removed) return;
-      var l2 = localOf(s.id);
-      for (var i = 0; i < l2.pending.length; i++) if (l2.pending[i].reqId === reqId) l2.pending.splice(i, 1);
-      if ((selection && selection.failed) || (permission && permission.failed) || !s.dshSessionId) {
+      var index = loc.pending.indexOf(pending);
+      // A durable user/message may have arrived before a late HTTP error.
+      if (loc.removed || pending.cancelled || index < 0) return;
+      if (!pending.dispatched) {
+        loc.pending.splice(index, 1);
         if (s.engine !== 'dsh') s.msgs = s.msgs.filter(function (m) { return !m.dshOptimistic; });
         h.restoreUnsent(s, sendText);
-        if (!s.dshSessionId && h.cur() === s) h.toast('本机 DSH 未就绪，消息已保留在草稿中');
+        if (picture) {
+          h.restoreDshPicture(s, reqId);
+          if (h.cur() === s) h.toast('未能确认识图模型，图片未发送');
+        } else if (h.cur() === s) {
+          if(!sameApi(api))h.toast('接口已切换，消息未发送，已保留草稿');
+          else if(!s.dshSessionId)h.toast('本机 DSH 未就绪，消息已保留在草稿中');
+          else if(api)h.toast((h.secretProblem && h.secretProblem()) || '未能确认接口和模型，消息已保留。请检查 API 设置');
+        }
         rebuild(s); h.save(); h.renderList(); h.syncAction();
         return;
       }
       var sendRaw = (e && e.message) ? String(e.message) : '本机 DSH 暂时不可用';
-      var sendFmt = formatDshError(sendRaw, '');
-      l2.errs.push({ text: '发送未完成：' + sendFmt.err, raw: sendFmt.rawFull, at: Date.now() });
+      // Preserve the text and request id until replay confirms receipt.
+      // There is no automatic resend on ambiguous transport errors.
+      pending.stalled = true;
+      pending.failure = formatDshError(sendRaw, '');
       rebuild(s); h.save(); h.renderList(); h.syncAction();
     });
+    return true;
   }
   function stickBottom() {
     var layer = d.querySelector('.ch:not([hidden])');
@@ -1589,11 +2185,23 @@
     var h = H();
     if (!s || s.engine !== 'dsh') return;
     var loc = localOf(s.id);
-    loc.pending = [];
-    if (!s.dshSessionId) { rebuild(s); h.renderList(); h.syncAction(); return; }
-    rpc('session/cancel', { request: { sessionId: s.dshSessionId } }).then(function () {
-      var rt = rts[s.dshSessionId];
-      if (rt) { rt.running = false; rt.drafts = {}; rt.draftOrder = []; }
+    var unsent = [];
+    loc.pending = loc.pending.filter(function (p) {
+      if (p.stalled) return true;
+      p.cancelled = true;
+      if (p.dispatched) { p.stalled = true; return true; }
+      if (p.withPhoto) h.restoreDshPicture(s, p.reqId);
+      unsent.push(p.text); return false;
+    });
+    if (unsent.length) h.restoreUnsent(s, unsent.join('\n'));
+    rebuild(s); h.save(); h.renderList(); h.syncAction();
+    if (!s.dshSessionId) return;
+    var sid = s.dshSessionId, stopAfter = rts[sid] ? rts[sid].cursor : -1;
+    rpc('session/cancel', { request: { sessionId: sid } }).then(function () {
+      var rt = rts[sid];
+      // 旧轮已结束且新轮已开始时，迟到的取消回包不能清空新轮及其草稿。
+      if (s.dshSessionId !== sid || (rt && rt.running && rt.lastEndSeq > stopAfter)) return;
+      if (rt) { rt.running = false; rt.runningSeq = rt.cursor; rt.drafts = {}; rt.draftOrder = []; }
       rebuild(s);
       var last = s.msgs.length ? s.msgs[s.msgs.length - 1] : null;
       if (last && last.role === 'assistant' && !last.content && !last.err) last.stopped = true;
@@ -1605,28 +2213,50 @@
   }
 
   // ---------- assistant-stream 帧处理 ----------
+  function draftReason(dr, text) {
+    if (!text) return;
+    var list = dr.activity || (dr.activity = []), part = list[list.length - 1];
+    if (!part || part.tool || dr.reasonBreak) {
+      part = {from:dr.reasoning.length};
+      list.push(part);
+    }
+    dr.reasonBreak = false;
+    dr.reasoning += text;
+    part.to = dr.reasoning.length;
+  }
+  function draftTool(dr, id) {
+    dr.toolOrder.push(id);
+    (dr.activity || (dr.activity = [])).push({tool:id});
+  }
   function applyChunk(dr, chunk) {
     if (!dr || !chunk || typeof chunk !== 'object' || !chunk.type) return;
     var t = chunk.type;
     // 紧凑分片：{type:'text-chunks',texts:[...]} / reasoning-chunks / tool-call-chunks（无 start 帧也可到达）
     if (t === 'text-chunks' && Array.isArray(chunk.texts)) {
-      for (var tc0 = 0; tc0 < chunk.texts.length; tc0++) dr.text += String(chunk.texts[tc0] || '');
+      for (var tc0 = 0; tc0 < chunk.texts.length; tc0++) {
+        if (chunk.texts[tc0]) dr.reasonBreak = true;
+        dr.text += String(chunk.texts[tc0] || '');
+      }
       return;
     }
     if (t === 'reasoning-chunks' && Array.isArray(chunk.texts)) {
-      for (var rc0 = 0; rc0 < chunk.texts.length; rc0++) dr.reasoning += String(chunk.texts[rc0] || '');
+      for (var rc0 = 0; rc0 < chunk.texts.length; rc0++) draftReason(dr, String(chunk.texts[rc0] || ''));
       return;
     }
     if (t === 'tool-call-chunks' && Array.isArray(chunk.args)) {
       for (var ac0 = 0; ac0 < chunk.args.length; ac0++) applyChunk(dr, { type: 'tool-call-delta', id: chunk.id, name: chunk.name, argumentsDelta: chunk.args[ac0] });
       return;
     }
-    if (t === 'text-delta') dr.text += (chunk.text != null ? String(chunk.text) : (chunk.delta != null ? String(chunk.delta) : ''));
-    else if (t === 'reasoning-delta') dr.reasoning += (chunk.text != null ? String(chunk.text) : (chunk.delta != null ? String(chunk.delta) : ''));
+    if (t === 'text-delta') {
+      var text = chunk.text != null ? String(chunk.text) : (chunk.delta != null ? String(chunk.delta) : '');
+      if (text) dr.reasonBreak = true;
+      dr.text += text;
+    }
+    else if (t === 'reasoning-delta') draftReason(dr, chunk.text != null ? String(chunk.text) : (chunk.delta != null ? String(chunk.delta) : ''));
     else if (t === 'tool-call-delta' || t === 'tool_call_delta') {
       var id = String(chunk.id || chunk.toolCallId || ('t' + dr.toolOrder.length));
       var td = dr.tools[id];
-      if (!td) { td = dr.tools[id] = { id: id, name: chunk.name || '', args: '' }; dr.toolOrder.push(id); }
+      if (!td) { td = dr.tools[id] = { id: id, name: chunk.name || '', args: '' }; draftTool(dr, id); }
       if (chunk.name && !td.name) td.name = String(chunk.name);
       var delta = chunk.argumentsDelta != null ? chunk.argumentsDelta : (chunk.argsDelta != null ? chunk.argsDelta : '');
       td.args += String(delta || '');
@@ -1634,7 +2264,7 @@
       var id2 = String(chunk.id || chunk.toolCallId || ('t' + dr.toolOrder.length));
       var ar = chunk.arguments != null ? chunk.arguments : (chunk.args != null ? chunk.args : '');
       if (typeof ar !== 'string') { try { ar = JSON.stringify(ar); } catch (e) { ar = String(ar || ''); } }
-      if (!dr.tools[id2]) { dr.tools[id2] = { id: id2, name: String(chunk.name || 'tool'), args: ar }; dr.toolOrder.push(id2); }
+      if (!dr.tools[id2]) { dr.tools[id2] = { id: id2, name: String(chunk.name || 'tool'), args: ar }; draftTool(dr, id2); }
       else { dr.tools[id2].name = chunk.name || dr.tools[id2].name; dr.tools[id2].args = ar; }
     }
   }
@@ -1645,24 +2275,18 @@
       if (m == null) continue;
       if (Array.isArray(m)) { if (m.length >= 2) applyChunk(dr, m[1]); continue; }
       if (typeof m !== 'object') continue;
-      if (m.type === 'text-chunks' && Array.isArray(m.texts)) { for (var a = 0; a < m.texts.length; a++) dr.text += String(m.texts[a] || ''); }
-      else if (m.type === 'reasoning-chunks' && Array.isArray(m.texts)) { for (var b = 0; b < m.texts.length; b++) dr.reasoning += String(m.texts[b] || ''); }
-      else if (m.type === 'tool-call-chunks' && Array.isArray(m.args)) {
-        for (var c = 0; c < m.args.length; c++) applyChunk(dr, { type: 'tool-call-delta', id: m.id, name: m.name, argumentsDelta: m.args[c] });
-      } else if (m.type === 'chunk') { if (m.chunk) applyChunk(dr, m.chunk); }
-      else if (m.chunk) { applyChunk(dr, m.chunk); }
-      else applyChunk(dr, m);
+      applyChunk(dr, m.chunk || m);
     }
   }
   function handleStreamFrame(rt, f) {
     if (!f || !f.attemptId) return;
     if (f.type === 'start') {
       if (!rt.drafts[f.attemptId]) rt.draftOrder.push(f.attemptId);
-      rt.drafts[f.attemptId] = { attemptId: f.attemptId, turn: f.turn, step: f.step, startedAfterSeq: f.startedAfterSeq || 0, createdAtSeq: rt.cursor, text: '', reasoning: '', tools: {}, toolOrder: [], nextIndex: 0, settling: false };
+      rt.drafts[f.attemptId] = { attemptId: f.attemptId, turn: f.turn, step: f.step, startedAfterSeq: f.startedAfterSeq || 0, createdAtSeq: rt.cursor, text: '', reasoning: '', tools: Object.create(null), toolOrder: [], nextIndex: 0, settling: false };
     } else if (f.type === 'chunk') {
       var dr = rt.drafts[f.attemptId];
       if (!dr) {
-        dr = rt.drafts[f.attemptId] = { attemptId: f.attemptId, turn: null, step: null, startedAfterSeq: 0, createdAtSeq: rt.cursor, text: '', reasoning: '', tools: {}, toolOrder: [], nextIndex: 0, settling: false };
+        dr = rt.drafts[f.attemptId] = { attemptId: f.attemptId, turn: null, step: null, startedAfterSeq: 0, createdAtSeq: rt.cursor, text: '', reasoning: '', tools: Object.create(null), toolOrder: [], nextIndex: 0, settling: false };
         rt.draftOrder.push(f.attemptId);
       }
       if (typeof f.index === 'number' && f.index < dr.nextIndex) return;
@@ -1783,7 +2407,7 @@
   }
 
   function buildApprovalHtml(a) {
-    var h = '<div class="ch-dcard ch-dcard-ap"><div class="ch-dcard-hd"><b>DSH 需要你的批准</b><span class="ch-dtool-pill">' + esc(a.toolName) + '</span></div>';
+    var h = '<div class="ch-dcard ch-dcard-ap"><div class="ch-dcard-hd"><b>DSH 需要你的批准</b><span class="ch-dtool-pill" data-no-i18n>' + esc(a.toolName) + '</span></div>';
     if (a.reason) h += '<p class="ch-dcard-why">' + esc(a.reason) + '</p>';
     if (a.cmd) h += '<pre class="ch-dcard-cmd">' + esc(a.cmd) + '</pre>';
     var attrs = ' data-dsid="' + esc(a.eventId) + '"' + (a.submitting ? ' disabled' : '');
@@ -1863,12 +2487,12 @@
     return h;
   }
   function updateStatusLine() {
+    updateStartupHints();
     var el = d.getElementById('chDshStatusText');
     if (!el) { renderCards(); return; }
     var box = d.getElementById('chDshStatusBox');
     if (!box) return;
-    el.textContent = conn.phaseText || '正在连接本机 DSH 引擎';
-    if (conn.progress > 0) el.textContent += ' ' + conn.progress + '%';
+    el.textContent = startupLabel();
   }
   function renderCards(force) {
     var box = d.getElementById('chDshCards');
@@ -1887,10 +2511,14 @@
     }
     cardsDirty = false;
     var html = '';
+    var operation = localByLingda[s.id];
     if (conn.connecting) {
-      html += '<div class="ch-dsh-status" id="chDshStatusBox"><span class="ch-dsp-dot"></span><span id="chDshStatusText">' + esc(conn.phaseText || '正在连接本机 DSH 引擎') + (conn.progress ? ' ' + conn.progress + '%' : '') + '</span></div>';
+      html += '<div class="ch-dsh-status" id="chDshStatusBox" role="status"><span class="ch-dsp-dot"></span><span id="chDshStatusText">' + esc(startupLabel()) + '</span></div>';
     } else if (conn.lastError) {
       html += '<div class="ch-dsh-status err" id="chDshStatusBox"><span id="chDshStatusText">' + esc(conn.lastError) + '</span><button type="button" class="ch-ds-retry" data-dshf="reconnect">重试连接</button></div>';
+    } else if (operation && (operation.compacting || operation.checkingPermission || operation.permission)) {
+      html += '<div class="ch-dsh-status" role="status"><span class="ch-dsp-dot"></span><span>' +
+        (operation.compacting ? '正在压缩会话历史…' : operation.permission ? '正在切换执行权限…' : '正在确认会话权限…') + '</span></div>';
     }
     var sid = s.dshSessionId, k;
     var apKeys = Object.keys(approvals);
@@ -2005,9 +2633,38 @@
       var loc = localByLingda[s.id];
       if (!loc || !loc.pending.length) continue;
       for (var j = 0; j < loc.pending.length; j++) {
-        if (loc.pending[j].at <= cutoff) loc.pending[j].stalled = true;
+        if (loc.pending[j].dispatched && loc.pending[j].at <= cutoff) loc.pending[j].stalled = true;
       }
     }
+  }
+
+  // The host emits [sessionId, error]. A following turn/end normally
+  // renders the same failure inline. Only show a notice if that did not happen.
+  function sessionError(args) {
+    var h=H(),s=h && h.cur(),sid=s && s.dshSessionId;
+    if(!sid || s.engine!=='dsh' || !w.Chat.isOpen())return;
+    var data=args,owner='';
+    if(Array.isArray(args)){
+      if(args.length>1){owner=args[0];data=args[1];}
+      else data=args[0];
+    }
+    if(data && typeof data==='object'){
+      owner=owner || data.sessionId;
+      data=data.error || data.message;
+      if(data && typeof data==='object')data=data.message;
+    }
+    if((owner && owner!==sid) || typeof data!=='string' || !data || data===sid || /^session-[a-z0-9-]+$/i.test(data))return;
+    var rt=getRt(sid),formatted=formatDshError(data);
+    // Never toast a raw server body, a session identifier or credentials.
+    var message=[401,402,403,404,429].includes(formatted.httpCode) ? formatted.err :
+      '本机 DSH 请求未完成，请检查当前会话和接口。';
+    if(rt.errorNotice)w.clearTimeout(rt.errorNotice);
+    rt.errorNotice=w.setTimeout(function(){
+      rt.errorNotice=null;
+      if(rts[sid]!==rt || h.cur()!==s || s.engine!=='dsh' || s.dshSessionId!==sid || !w.Chat.isOpen())return;
+      if(rt.inlineErrorAt && Date.now()-rt.inlineErrorAt<3000)return;
+      h.toast(message);
+    },550);
   }
 
   // ---------- 原生事件分发 ----------
@@ -2047,24 +2704,25 @@
             if (H().cur() === owner) refreshPermBox();
           }
         }
-        if (valsS && valsS.running != null) rt.running = !!valsS.running;
-        else {
-          var lastT = null, seqList = [];
-          for (var k2 in rt.eventsBySeq) if (hasOwn(rt.eventsBySeq, k2)) seqList.push(Number(k2));
-          seqList.sort(function (a, b) { return a - b; });
-          for (var s2 = 0; s2 < seqList.length; s2++) {
-            var e2s = rt.eventsBySeq[seqList[s2]];
-            if (e2s.type === 'turn/start') lastT = true;
-            else if (e2s.type === 'turn/end') lastT = false;
+        if (valsS && valsS.running != null) {
+          rt.running = !!valsS.running;
+          rt.runningSeq = rt.cursor;
+        } else {
+          rt.running = false; rt.runningSeq = -1;
+          for (var k2 in rt.eventsBySeq) if (hasOwn(rt.eventsBySeq, k2)) {
+            var e2s = rt.eventsBySeq[k2];
+            if (e2s.seq > rt.runningSeq && (e2s.type === 'turn/start' || e2s.type === 'turn/end')) {
+              rt.runningSeq = e2s.seq;
+              rt.running = e2s.type === 'turn/start';
+            }
           }
-          rt.running = lastT === true;
         }
         rt.proj = f.projections || null;
         if (rt.running) rt.turnStartAt = Date.now();
         rt.drafts = {}; rt.draftOrder = [];
         if (f.assistantStream && f.assistantStream.activeAttempt) {
           var aa = f.assistantStream.activeAttempt;
-          var dr = { attemptId: aa.attemptId, turn: aa.turn, step: aa.step, startedAfterSeq: aa.startedAfterSeq || 0, createdAtSeq: rt.cursor, text: '', reasoning: '', tools: {}, toolOrder: [], nextIndex: aa.nextIndex || 0 };
+          var dr = { attemptId: aa.attemptId, turn: aa.turn, step: aa.step, startedAfterSeq: aa.startedAfterSeq || 0, createdAtSeq: rt.cursor, text: '', reasoning: '', tools: Object.create(null), toolOrder: [], nextIndex: aa.nextIndex || 0 };
           expandCompact(dr, aa.stream);
           rt.drafts[aa.attemptId] = dr;
           rt.draftOrder.push(aa.attemptId);
@@ -2083,16 +2741,23 @@
           rt.eventsBySeq[e1.seq] = e1;
           if (e1.seq > rt.cursor) rt.cursor = e1.seq;
           if (!rt.running && (e1.type === 'assistant/message' || e1.type === 'tool/result')) rt.saveAfterPaint = true;
-          if (freshEv) {
+          // 迟到的旧轮次事件只补历史，不修改当前轮或队列。
+          var boundary = e1.type === 'turn/start' || e1.type === 'turn/end';
+          if (freshEv && (!boundary || e1.seq > rt.runningSeq)) {
             if (e1.type === 'model/selection' && e1.data && e1.data.model) rt.modelSel = e1.data;
             // 轮次边界即时同步运行态：turn/end 一到就停流式、清 busy（不依赖后续状态投影/回包），turn/start 置 running
             if (e1.type === 'turn/start') {
               rt.running = true;
               rt.queueNext = false;
               if (rt.modelSel) e1.lingdaModel = rt.modelSel.model;
-            } else if (e1.type === 'turn/end') rt.running = false;
+            } else if (e1.type === 'turn/end') {
+              rt.running = false;
+              rt.lastEndSeq = e1.seq;
+              if(e1.data && e1.data.reason && e1.data.reason.kind==='error')rt.inlineErrorAt=Date.now();
+            }
             trackTurnPending(rt, e1);
-            if (e1.type === 'turn/start' || e1.type === 'turn/end') {
+            if (boundary) {
+              rt.runningSeq = e1.seq;
               if (e1.type === 'turn/end') rt.saveAfterPaint = true;
               paintNowFor(sid);
               return;
@@ -2116,12 +2781,9 @@
         if (Array.isArray(a)) { sid2 = a[0]; run = !!a[1]; }
         else if (a && typeof a === 'object') { sid2 = a.sessionId; run = !!a.running; }
         var rt3 = sid2 ? rts[sid2] : null;
-        if (rt3 && rt3.running !== run) { rt3.running = run; schedulePaintFor(sid2); }
+        if (rt3 && rt3.running !== run) { rt3.running = run; rt3.runningSeq = rt3.cursor; schedulePaintFor(sid2); }
       } else if (ev.event === 'api-session/error') {
-        var msg = ev.args;
-        if (Array.isArray(msg)) msg = msg[0] && (msg[0].message || msg[0].error || msg[0]);
-        if (msg && typeof msg === 'object') msg = msg.message;
-        if (msg && H()) H().toast('本机 DSH：' + String(msg).slice(0, 120));
+        sessionError(ev.args);
       }
       return;
     }
@@ -2262,113 +2924,205 @@
   // ---------- 工作区文件面板（灵搭 LayerStack.sheet） ----------
   function openFilesSheet(s) {
     var h = H();
-    if (!w.LayerStack || !w.LayerStack.sheet) return;
+    if (!h || !w.LayerStack || !w.LayerStack.sheet || (activeFiles && activeFiles.handle.isOpen())) return;
     s = s || h.ensureCur();
-    h.toast('正在准备工作区…');
-    ensureSessionDsh(s).then(function (dshId) {
-      var state = { path: '.', view: 'list', entries: [], filePath: '', fileText: '', offset: 1, eof: true, busy: false, err: '' };
-      function parentOf(p) {
-        if (!p || p === '.' || p === '') return '.';
-        var parts = p.split('/').filter(function (x) { return x; });
-        parts.pop();
-        return parts.length ? parts.join('/') : '.';
+    if (!s || s !== h.cur()) return;
+    var state = { path: '.', entries: [], truncated: false, hidden: false, file: null, busy: false, error: '', scroll: Object.create(null) };
+    var scope = '', revision = 0, body, landing = '.';
+    function live(token) {
+      return activeFiles === state && state.handle.isOpen() && s === h.cur() &&
+        (!scope || (s.dshSessionId === scope && !removedSids[scope])) && (token == null || token === revision);
+    }
+    function crumbs() {
+      var parts = state.path === '.' ? [] : state.path.split('/');
+      var html = '<button type="button" class="ch-dcrumb' + (!parts.length ? ' cur' : '') + '" data-df-crumb=".">起始目录</button>';
+      parts.forEach(function (name, i) {
+        html += '<span class="ch-dcrumb-sep">/</span><button type="button" data-no-i18n class="ch-dcrumb' +
+          (i === parts.length - 1 ? ' cur' : '') + '" data-df-crumb="' + esc(parts.slice(0, i + 1).join('/')) + '">' + esc(name) + '</button>';
+      });
+      return '<div class="ch-dcrumbs">' + html + '<button type="button" class="ch-db sm" data-df-refresh' +
+        (state.busy ? ' disabled' : '') + '>刷新</button></div>';
+    }
+    function row(en, idx) {
+      var dir = en.type === 'directory', size = '';
+      if (!dir && typeof en.size === 'number' && en.size >= 0) {
+        size = en.size < 1024 ? en.size + ' B' : en.size < 1048576 ? Math.ceil(en.size / 1024) + ' KB' : (en.size / 1048576).toFixed(1) + ' MB';
       }
-      function crumbHtml(p) {
-        var items = [{ label: '工作区', path: '.' }];
-        if (p && p !== '.') {
-          var segs = p.split('/').filter(function (x) { return x; });
-          var acc = '';
-          for (var i = 0; i < segs.length; i++) { acc = acc ? acc + '/' + segs[i] : segs[i]; items.push({ label: segs[i], path: acc }); }
+      var rel = state.path === '.' ? en.name : state.path + '/' + en.name;
+      return '<button type="button" class="ch-drow" data-df-open="' + idx + '" data-df-dir="' + (dir ? '1' : '0') +
+        '" data-df-rel="' + esc(rel) + '"><span class="ch-drow-ic" aria-hidden="true">' + w.LingdaIcon(dir ? 'folder' : 'list') +
+        '</span><span class="ch-drow-t"><b data-no-i18n dir="auto">' + esc(en.name) + '</b></span><span class="ch-drow-go">' +
+        (dir ? '›' : size) + '</span></button>';
+    }
+    function draw() {
+      if (!live()) return;
+      var file = state.file, error = state.error, busy = state.busy;
+      var notice = error ? '<p class="ch-dmsg err" role="alert">' + esc(error) + '</p>' +
+        '<button type="button" class="ch-db wide" data-df-retry>重试</button>' : '';
+      var html = '';
+      if (file) {
+        var pre = body.querySelector('.ch-dfile-pre'), top = pre ? pre.scrollTop : 0;
+        html = '<div class="ch-dfiles-bar"><button type="button" class="ch-db sm" data-df-back>‹ 返回目录</button>' +
+          '<b class="ch-dfile-name" data-no-i18n dir="auto">' + esc(file.path) + '</b></div>';
+        if (file.loaded) html += file.text ? '<pre class="ch-dfile-pre" data-no-i18n>' + esc(file.text) + '</pre>' : '<p class="ch-dmsg">空文件</p>';
+        html += notice + (busy ? '<p class="ch-dmsg" role="status">正在读取文件…</p>' :
+          (!error && !file.eof ? '<button type="button" class="ch-db wide" data-df-more>加载后续内容</button>' : ''));
+        html += '<div class="ch-dfiles-foot"><button type="button" class="ch-db main wide" data-df-ref="' +
+          esc(file.path) + '"' + (busy || error || !file.loaded ? ' disabled' : '') + '>' +
+          (s.engine === 'dsh' ? '引用到输入框' : '切换到 DSH 并引用') + '</button></div>';
+      } else {
+        html = crumbs() + notice;
+        if (busy) html += (scope ? '' : '<p class="ch-dmsg" data-dsh-startup role="status" hidden></p>') +
+          '<p class="ch-dmsg" role="status">' + (scope ? '正在读取目录…' : '正在准备工作区…') + '</p>';
+        else if (!error) {
+          var hidden = 0, visible = state.entries.filter(function (en) {
+            if (en.name.charAt(0) !== '.') return true;
+            hidden++;
+            return state.hidden;
+          });
+          html += '<div class="ch-dlist">' + (visible.length ? visible.map(row).join('') :
+            '<p class="ch-dmsg">' + (hidden ? '此目录只有隐藏项' : '这个目录是空的') + '</p>') + '</div>';
+          if (hidden) html += '<button type="button" class="ch-dhidden" data-df-hidden aria-expanded="' + state.hidden + '">' +
+            (state.hidden ? '收起隐藏项' : '显示隐藏项（' + hidden + '）') + '</button>';
+          if (state.truncated) html += '<p class="ch-dmsg">目录较大，只显示了部分内容。</p>';
+          if (visible.length) html += '<p class="wk-hint">打开文本文件，可把路径填入对话。发送前可以编辑。</p>';
         }
-        return items.map(function (it, idx) {
-          return '<button type="button" class="ch-dcrumb' + (idx === items.length - 1 ? ' cur' : '') + '" data-df-crumb="' + esc(it.path) + '">' + esc(it.label) + '</button>';
-        }).join('<span class="ch-dcrumb-sep">/</span>');
       }
-      function draw(shell) {
-        var body = shell.querySelector('.ld-body');
-        if (!body) return;
-        if (state.view === 'preview') {
-          body.innerHTML = '<div class="ch-dfiles">' +
-            '<div class="ch-dfiles-bar"><button type="button" class="ch-db sm" data-df-back="1">‹ 返回目录</button><b class="ch-dfile-name">' + esc(state.filePath) + '</b></div>' +
-            (state.err ? '<p class="ch-dmsg err">' + esc(state.err) + '</p>' : '') +
-            '<pre class="ch-dfile-pre">' + esc(state.fileText) + '</pre>' +
-            (!state.eof ? '<button type="button" class="ch-db wide" data-df-more="1">加载后续内容</button>' : '') +
-            '<div class="ch-dfiles-foot"><button type="button" class="ch-db main wide" data-df-ref="' + esc(state.filePath) + '">引用此文件到输入框 (@)</button></div></div>';
-          return;
-        }
-        var rows = state.entries.map(function (en, idx) {
-          var isDir = en.type === 'directory';
-          var sz = (!isDir && typeof en.size === 'number') ? (en.size > 1048576 ? (en.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(en.size / 1024)) + ' KB') : '';
-          var rel = (state.path === '.' || !state.path) ? en.name : (state.path + '/' + en.name);
-          return '<button type="button" class="ch-drow" data-df-open="' + idx + '" data-df-dir="' + (isDir ? '1' : '0') + '" data-df-rel="' + esc(rel) + '"><span class="ch-drow-ic">' + (isDir ? '▸' : '·') + '</span><span class="ch-drow-t"><b>' + esc(en.name) + '</b></span><span class="ch-drow-go">' + (isDir ? '›' : sz) + '</span></button>';
-        }).join('');
-        body.innerHTML = '<div class="ch-dfiles">' +
-          '<div class="ch-dcrumbs">' + crumbHtml(state.path) + '<button type="button" class="ch-db sm" data-df-refresh="1">刷新</button></div>' +
-          (state.err ? '<p class="ch-dmsg err">' + esc(state.err) + '</p>' : '') +
-          (state.busy ? '<p class="ch-dmsg">正在读取目录…</p>' : '') +
-          '<div class="ch-dlist">' + (rows || (!state.busy ? '<p class="ch-dmsg">这个目录是空的</p>' : '')) + '</div>' +
-          '<p class="wk-hint">提示：打开文件后点「引用到输入框」，灵搭会把 @路径 填进对话，DSH 能直接读到它。</p></div>';
-      }
-      function loadDir(shell) {
-        state.busy = true; state.err = ''; draw(shell);
-        rpc('workspaceFiles/list', { workspaceFileScopeId: dshId, path: state.path || '.' }).then(function (r) {
-          state.busy = false;
-          state.entries = (r && Array.isArray(r.entries)) ? r.entries : [];
-          if (r && r.path != null) state.path = (r.path === '' ? '.' : r.path);
-          draw(shell);
-        }, function (e) {
-          state.busy = false; state.err = (e && e.message) || '读取目录失败'; draw(shell);
-        });
-      }
-      function loadFile(shell, rel, append) {
-        state.busy = true; state.err = ''; state.view = 'preview'; state.filePath = rel;
-        if (!append) { state.offset = 1; state.fileText = ''; }
-        draw(shell);
-        rpc('workspaceFiles/read', { workspaceFileScopeId: dshId, path: rel, range: { offset: state.offset, limit: 400 } }).then(function (r) {
-          state.busy = false;
-          var t = r && r.text != null ? String(r.text) : '';
-          state.fileText = append ? (state.fileText + '\n' + t) : t;
-          state.eof = !!(r && r.eof);
-          state.offset = state.offset + ((r && r.lines) || 1);
-          draw(shell);
-        }, function (e) {
-          state.busy = false; state.err = (e && e.message) || '无法预览该文件'; draw(shell);
-        });
-      }
-      w.LayerStack.sheet({
-        title: '工作区文件 · 本机 DSH',
-        html: '<div class="ch-dfiles"><p class="ch-dmsg">正在读取目录…</p></div>',
-        onMount: function (shell, handle) {
-          activeFiles = { handle: handle };
-          shell.addEventListener('click', function (e) {
-            var b = e.target && e.target.closest ? e.target.closest('[data-df-crumb],[data-df-open],[data-df-back],[data-df-more],[data-df-ref],[data-df-refresh]') : null;
-            if (!b) return;
-            e.stopPropagation();
-            if (b.hasAttribute('data-df-crumb')) { state.path = b.getAttribute('data-df-crumb') || '.'; state.view = 'list'; loadDir(shell); return; }
-            if (b.hasAttribute('data-df-refresh')) { loadDir(shell); return; }
-            if (b.hasAttribute('data-df-back')) { state.view = 'list'; draw(shell); return; }
-            if (b.hasAttribute('data-df-more')) { loadFile(shell, state.filePath, true); return; }
-            if (b.hasAttribute('data-df-ref')) {
-              var ref = b.getAttribute('data-df-ref');
-              var h2 = H();
-              if (h2) h2.insertRef(ref);
-              handle.close({ reason: 'ref' });
-              if (h2 && typeof h2.closeToolbox === 'function') h2.closeToolbox();
-              if (h2 && h2.toast) h2.toast('已把 @' + ref + ' 填入输入框');
+      body.innerHTML = '<div class="ch-dfiles">' + html + '</div>';
+      if (busy && !scope) updateStartupHints();
+      var scroller = body.querySelector(file ? '.ch-dfile-pre' : '.ch-dlist');
+      if (scroller) scroller.scrollTop = file ? top : (state.scroll[state.path] || 0);
+    }
+    function rememberScroll() {
+      var list = body.querySelector('.ch-dlist');
+      if (list) state.scroll[state.path] = list.scrollTop;
+    }
+    function fail(token, err) {
+      if (!live(token)) return;
+      state.busy = false;
+      var msg = String(err && err.message || '');
+      if (!scope) state.error = '暂时无法连接本机 DSH';
+      else if (/(?:permission denied|EACCES|forbidden)/i.test(msg)) state.error = '没有权限读取此项';
+      else if (/(?:not found|ENOENT|no such file)/i.test(msg)) state.error = '找不到此项，请刷新目录';
+      else state.error = state.file ? '预览失败，请确认文件是可读的文本文件。' : '目录读取失败，请重试';
+      draw();
+    }
+    function loadDir(path, first) {
+      rememberScroll();
+      if (path === '.') landing = '.';
+      var token = ++revision;
+      state.path = path; state.busy = true; state.error = ''; state.entries = []; state.file = null;
+      draw();
+      var ready = scope ? Promise.resolve(scope) : ensureSessionDsh(s);
+      ready.then(function (id) {
+        if (!live(token) || s.dshSessionId !== id) return;
+        scope = id;
+        return rpc('workspaceFiles/list', { workspaceFileScopeId: id, path: path }).then(function (r) {
+          if (!live(token)) return;
+          if (!r || !Array.isArray(r.entries)) throw new Error('Invalid listing');
+          // Use the requested relative path. Treat each entry as a basename.
+          state.entries = r.entries.filter(function (en) {
+            return en && typeof en.name === 'string' && en.name && en.name !== '.' && en.name !== '..' &&
+              !/[\/\x00-\x1f\x7f]/.test(en.name) && (en.type === 'directory' || en.type === 'file');
+          }).sort(function (a, b) { return (b.type === 'directory') - (a.type === 'directory'); });
+          // LingdaRuntime creates ~/workspace. Skip the extra tap only when
+          // it is the sole visible entry. A deliberate visit to "." stays there.
+          if (first && path === '.' && !r.truncated) {
+            var shown = r.entries.filter(function (en) { return en && typeof en.name === 'string' && en.name.charAt(0) !== '.'; });
+            if (shown.length === 1 && shown[0].type === 'directory' && shown[0].name === 'workspace') {
+              landing = 'workspace';
+              loadDir(landing);
               return;
             }
-            if (b.hasAttribute('data-df-open')) {
-              var isDir = b.getAttribute('data-df-dir') === '1', rel = b.getAttribute('data-df-rel');
-              if (isDir) { state.path = rel; loadDir(shell); }
-              else loadFile(shell, rel, false);
-            }
-          });
-          loadDir(shell);
-        },
-        onClosed: function () { activeFiles = null; }
+          }
+          state.truncated = !!r.truncated; state.busy = false; draw();
+        });
+      }).catch(function (e) { fail(token, e); });
+    }
+    function loadFile(path, more) {
+      rememberScroll();
+      var token = ++revision;
+      if (!more) state.file = { path: path, text: '', offset: 1, version: '', loaded: false, eof: false };
+      var file = state.file;
+      state.busy = true; state.error = ''; draw();
+      rpc('workspaceFiles/read', { workspaceFileScopeId: scope, path: path, range: { offset: file.offset, limit: 400 } }).then(function (r) {
+        if (!live(token)) return;
+        if (!r || typeof r.text !== 'string' || (r.offset != null && r.offset !== file.offset)) throw new Error('Invalid text page');
+        if (more && file.version && r.version && file.version !== r.version) {
+          file.loaded = false; file.text = ''; state.busy = false;
+          state.error = '文件已修改，请重新读取。'; draw(); return;
+        }
+        var pre = more && body.querySelector('.ch-dfile-pre');
+        var nextTop = pre && pre.scrollHeight - pre.clientHeight - pre.scrollTop < 36 ? pre.scrollHeight - 48 : null;
+        var lines = Number.isInteger(r.lines) && r.lines >= 0 ? r.lines : (r.text ? r.text.split('\n').length : 0);
+        if (lines) file.text += (more ? '\n' : '') + r.text;
+        file.loaded = true; file.eof = !!r.eof || !lines; file.offset += lines;
+        file.version = r.version || file.version;
+        state.busy = false; draw();
+        var loaded = body.querySelector('.ch-dfile-pre');
+        if (nextTop != null && loaded) loaded.scrollTop = nextTop;
+      }).catch(function (e) { fail(token, e); });
+    }
+    function goBack() {
+      if (!live()) return true;
+      if (state.file) {
+        ++revision; state.file = null; state.busy = false; state.error = ''; draw(); return false;
+      }
+      if (state.path === '.' || state.path === landing && !state.error) return true;
+      loadDir(state.path.split('/').slice(0, -1).join('/') || '.');
+      return false;
+    }
+    function reference() {
+      var file = state.file;
+      if (!file || !file.loaded || state.busy || state.error || !h.canInsertRef(s)) return;
+      var token = ++revision;
+      function insert() {
+        if (!live(token) || s.engine !== 'dsh') return;
+        state.handle.close({ reason: 'ref' });
+        h.closeToolbox();
+        h.insertRef(file.path);
+        h.toast('路径已填入输入框，尚未发送');
+      }
+      if (s.engine === 'dsh') { insert(); return; }
+      state.busy = true; draw();
+      enable(s, true).then(insert, function () {
+        if (live(token)) { state.busy = false; draw(); }
       });
-    }).catch(function (e) {
-      h.toast('无法打开工作区：' + ((e && e.message) || ''));
+    }
+    w.LayerStack.sheet({
+      title: '工作区文件',
+      html: '<div class="ch-dfiles"><p class="ch-dmsg">正在准备工作区…</p></div>',
+      onMount: function (shell, handle) {
+        activeFiles = state; state.handle = handle; body = handle.body;
+        body.addEventListener('click', function (e) {
+          var b = e.target.closest('button');
+          if (!b || b.disabled || !live()) return;
+          e.stopPropagation();
+          if (b.hasAttribute('data-df-back')) { goBack(); return; }
+          if (b.hasAttribute('data-df-crumb')) {
+            var path = b.getAttribute('data-df-crumb');
+            if (path !== state.path) loadDir(path);
+            return;
+          }
+          if (state.busy) return;
+          if (b.hasAttribute('data-df-refresh')) loadDir(state.path);
+          else if (b.hasAttribute('data-df-retry')) {
+            if (state.file) loadFile(state.file.path, state.file.loaded);
+            else loadDir(state.path);
+          } else if (b.hasAttribute('data-df-hidden')) {
+            rememberScroll(); state.hidden = !state.hidden; draw();
+          } else if (b.hasAttribute('data-df-more')) loadFile(state.file.path, true);
+          else if (b.hasAttribute('data-df-ref')) reference();
+          else if (b.hasAttribute('data-df-open')) {
+            var rel = b.getAttribute('data-df-rel');
+            if (b.getAttribute('data-df-dir') === '1') loadDir(rel);
+            else loadFile(rel, false);
+          }
+        });
+        loadDir('.', true);
+      },
+      onBack: goBack,
+      onClosed: function () { ++revision; if (activeFiles === state) activeFiles = null; }
     });
   }
 
@@ -2376,79 +3130,229 @@
   function stripAnsi(s) {
     return String(s || '').replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\r/g, '');
   }
-  function handleTermEvent(ev) {
-    if (!activeTerm || !ev.id || ev.id !== activeTerm.id) return;
-    var out = activeTerm.outEl, stEl = activeTerm.statusEl, d0 = ev.data || {};
-    if (!out) return;
-    if (d0.type === 'snapshot') {
-      out.textContent = stripAnsi(d0.screen || '');
-    } else if (d0.type === 'output') {
-      out.appendChild(d.createTextNode(stripAnsi(d0.data || '')));
-      if (out.textContent.length > 160000) out.textContent = out.textContent.slice(-100000);
-    } else if (d0.type === 'end') {
-      out.appendChild(d.createTextNode('\n[终端会话已结束]\n'));
-      if (stEl) stEl.textContent = '已结束';
-      activeTerm.ended = true;
+  // Collapse only the startup diagnostics printed by GNU groups in Android's
+  // Linux environment. Keep them readable and never filter command output.
+  function appendTermOutput(term, text, snapshot) {
+    var out = term.outEl, follow = snapshot || out.scrollHeight - out.scrollTop - out.clientHeight < 36;
+    if (term.startup) {
+      var buffer = (snapshot ? '' : term.prefix) + text;
+      var first = buffer.match(/^(?:groups: cannot find name for group ID \d+\n)+/);
+      if (first) {
+        term.diagnostics.hidden = false;
+        var log = term.diagnostics.querySelector('pre');
+        log.textContent = (snapshot ? '' : log.textContent) + first[0];
+        buffer = buffer.slice(first[0].length);
+      }
+      term.prefix = buffer;
+      if (!buffer || 'groups: cannot find name for group ID '.indexOf(buffer) === 0 ||
+          /^groups: cannot find name for group ID \d{1,12}$/.test(buffer)) {
+        if (snapshot) out.textContent = '';
+        return;
+      }
+      term.startup = false; term.prefix = ''; text = buffer;
     }
-    out.scrollTop = out.scrollHeight;
+    if (snapshot) out.textContent = text;
+    else out.appendChild(d.createTextNode(text));
+    if (out.textContent.length > 160000) out.textContent = out.textContent.slice(-100000);
+    if (follow) out.scrollTop = out.scrollHeight;
   }
+  function handleTermEvent(ev) {
+    var cur = activeTerm;
+    if (!cur || cur.ended || !ev.id || ev.id !== cur.id || !cur.live()) return;
+    var data = ev.data || {}, seq = data.sequence;
+    if (data.type === 'ack') {
+      if (!Number.isInteger(seq) || seq <= cur.acked) return;
+      if (seq !== cur.acked + 1) { cur.finish('命令确认中断，请核对输出'); return; }
+      cur.acked = seq;
+      if (data.refusal) {
+        cur.writable = false;
+        cur.settle(false);
+        cur.status.textContent = '输入被拒绝，命令已保留';
+        cur.sync();
+      } else if (cur.pending && cur.pending.last === seq) cur.settle(true);
+      return;
+    }
+    if (data.type === 'snapshot' || data.type === 'state') {
+      if (data.type === 'snapshot') {
+        cur.snapshot = true;
+        cur.lastOutput = seq;
+        clearTimeout(cur.connectTimer);
+        appendTermOutput(cur, stripAnsi(data.screen), true);
+      }
+      var info = data.info || {};
+      if (info.state === 'exited' || info.state === 'failed') {
+        cur.finish(info.state === 'failed' ? '启动失败' : '已结束', info.exitCode);
+        return;
+      }
+      if (typeof data.writable === 'boolean') cur.writable = data.writable;
+      if (!cur.writable && cur.pending) cur.settle(false);
+      if (cur.snapshot && !cur.opening) cur.status.textContent = cur.writable ? '已连接' : '只读，无法输入';
+      cur.sync();
+    } else if (data.type === 'output') {
+      if (Number.isInteger(seq)) {
+        if (Number.isInteger(cur.lastOutput)) {
+          if (seq <= cur.lastOutput) return;
+          if (seq !== cur.lastOutput + 1) appendTermOutput(cur, '\n[' + termLabel('部分输出未收到') + ']\n', false);
+        }
+        cur.lastOutput = seq;
+      }
+      appendTermOutput(cur, stripAnsi(data.data), false);
+    } else if (data.type === 'end') cur.finish(data.error ? '连接中断' : '已结束');
+  }
+  function termLabel(s) { return w.I18n ? w.I18n.t(s) : s; }
   function openTerminalSheet(s) {
     var h = H();
-    if (!w.LayerStack || !w.LayerStack.sheet) return;
+    if (!h || !w.LayerStack || !w.LayerStack.sheet || (activeTerm && activeTerm.handle.isOpen())) return;
     s = s || h.ensureCur();
-    ensureSessionDsh(s).then(function (dshId) {
-      w.LayerStack.sheet({
-        title: '本机终端 · 受控会话',
-        cls: 'ch-dterm-sheet',
-        html: '<div class="ch-dterm"><div class="ch-dterm-bar"><span class="ch-dterm-st" data-dt-st>正在连接终端…</span><button type="button" class="ch-db sm" data-dt-key="\x03">Ctrl+C</button><button type="button" class="ch-db sm" data-dt-key="\t">Tab</button><button type="button" class="ch-db sm" data-dt-key="\x1b[A">↑</button></div>' +
-          '<pre class="ch-dterm-out" data-dt-out></pre>' +
-          '<div class="ch-dterm-inrow"><input type="text" data-dt-in placeholder="输入命令后回车，如 ls -la" autocomplete="off" autocapitalize="off"><button type="button" class="ch-db main" data-dt-send="1">发送</button></div>' +
-          '<p class="wk-hint">关闭此面板会结束该终端进程；输入与输出都在本机沙箱内。</p></div>',
-        onMount: function (shell, handle) {
-          var out = shell.querySelector('[data-dt-out]'), inp = shell.querySelector('[data-dt-in]'), stEl = shell.querySelector('[data-dt-st]');
-          var cur = { id: null, outEl: out, statusEl: stEl, ended: false };
-          activeTerm = cur;
-          function sendText(data) {
-            if (!cur.id || cur.ended) return;
-            req('dsh_term_input', { id: cur.id, data: data }).catch(function (e) {
-              if (stEl) stEl.textContent = '输入失败：' + ((e && e.message) || '');
-            });
-          }
-          function runCmd() {
-            if (!inp) return;
-            var v = inp.value;
-            inp.value = '';
-            if (!cur.id || cur.ended) { h.toast('终端尚未就绪'); return; }
-            sendText(v + '\n');
-          }
-          shell.addEventListener('click', function (e) {
-            var b = e.target && e.target.closest ? e.target.closest('[data-dt-key],[data-dt-send]') : null;
-            if (!b) return;
-            e.stopPropagation();
-            if (b.hasAttribute('data-dt-key')) { sendText(b.getAttribute('data-dt-key')); if (inp) inp.focus(); }
-            else if (b.hasAttribute('data-dt-send')) { runCmd(); if (inp) inp.focus(); }
-          });
-          if (inp) inp.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); runCmd(); }
-          });
-          req('dsh_term_open', { sessionId: dshId, cols: 80, rows: 24 }, 40000).then(function (r) {
-            var id = r && (r.id || r.termId);
-            if (!id) throw new Error('终端未返回会话 ID');
-            cur.id = String(id);
-            if (stEl) stEl.textContent = '运行中 · 已连接';
-            if (!shell.isConnected) { req('dsh_term_close', { id: cur.id }).catch(function () {}); }
-          }, function (e) {
-            if (stEl) stEl.textContent = '启动失败';
-            out.textContent = '终端启动失败：' + ((e && e.message) || '请确认本机引擎已就绪');
-          });
-        },
-        onClosed: function () {
-          if (activeTerm && activeTerm.id) req('dsh_term_close', { id: activeTerm.id }).catch(function () {});
-          activeTerm = null;
-        }
+    if (!s || s !== h.cur()) return;
+    var cur = { id: '', sid: '', opening: false, pending: null, ended: false };
+    function live() {
+      return cur === activeTerm && cur.handle.isOpen() && s === h.cur() &&
+        (!cur.sid || (cur.sid === s.dshSessionId && !removedSids[cur.sid]));
+    }
+    function release() {
+      clearTimeout(cur.connectTimer);
+      clearTimeout(cur.ackTimer);
+      if (!cur.id || cur.opening) return;
+      var id = cur.id;
+      cur.id = '';
+      req('dsh_term_close', { id: id, sessionId: cur.sid }).catch(function () {});
+    }
+    function finish(message, exitCode) {
+      if (cur.ended) return;
+      clearTimeout(cur.connectTimer);
+      // No future ACK belongs to a live terminal. Unblock reconnect now
+      // while retaining the command for the user to review, never replay it.
+      var uncertain = cur.pending && cur.pending.command != null;
+      clearTimeout(cur.ackTimer);
+      cur.pending = null;
+      cur.ended = true;
+      cur.status.textContent = message;
+      if (uncertain) appendTermOutput(cur, '\n[' + termLabel('未收到确认，请核对输出') + ']', false);
+      appendTermOutput(cur, '\n[' + termLabel(message) + (Number.isInteger(exitCode) ? ' · ' + exitCode : '') + ']\n', false);
+      cur.sync();
+    }
+    function connect() {
+      if (!live() || cur.opening || cur.pending) return;
+      release();
+      cur.opening = true; cur.ended = false; cur.startup = true; cur.prefix = '';
+      cur.snapshot = false; cur.acked = 0; cur.lastOutput = null; cur.writable = true;
+      cur.diagnostics.hidden = true; cur.diagnostics.querySelector('pre').textContent = '';
+      cur.status.textContent = '正在连接终端…';
+      cur.outEl.textContent = ''; cur.sync();
+      ensureSessionDsh(s).then(function (id) {
+        if (!live() || s.dshSessionId !== id) { cur.opening = false; return; }
+        cur.sid = id;
+        // Reserve our own id so a snapshot delivered before the open reply
+        // is accepted. The host may instead return its own id.
+        cur.id = uuid();
+        return req('dsh_term_open', { id: cur.id, sessionId: id, cols: 80, rows: 24 }, 40000).then(function (r) {
+          var termId = r && (r.id || r.termId);
+          if (!termId || r.attached === false) throw new Error('Terminal not attached');
+          cur.id = String(termId);
+          cur.opening = false;
+          if (!live()) { release(); return; }
+          if (!r.requireSnapshot) cur.snapshot = true; // older bridges
+          if (!cur.ended && !cur.snapshot) {
+            cur.connectTimer = setTimeout(function () {
+              if (live() && !cur.snapshot) finish('连接超时');
+            }, 12000);
+          } else if (!cur.ended) cur.status.textContent = cur.writable ? '已连接' : '只读，无法输入';
+          cur.sync();
+        });
+      }).catch(function () {
+        cur.opening = false; release();
+        if (!live()) return;
+        cur.ended = true; cur.status.textContent = '连接失败';
+        cur.outEl.textContent = termLabel('无法连接终端，请确认本机 DSH 已启动。');
+        cur.sync();
       });
-    }).catch(function (e) {
-      h.toast('无法打开本机终端：' + ((e && e.message) || ''));
+    }
+    function settle(ok) {
+      var pending = cur.pending;
+      if (!pending) return;
+      clearTimeout(cur.ackTimer);
+      cur.pending = null;
+      if (ok && pending.command != null && cur.input.value === pending.command) cur.input.value = '';
+      if (!cur.ended) cur.status.textContent = ok ? (cur.writable ? '已连接' : '只读，无法输入') : '发送失败，请检查连接';
+      cur.sync();
+    }
+    function sendText(data, command) {
+      if (!live() || cur.opening || !cur.snapshot || !cur.writable || cur.ended || !cur.id || cur.pending) return;
+      var pending = cur.pending = { command: command, last: 0 };
+      cur.sync();
+      if (cur.startup) {
+        cur.startup = false;
+        if (cur.prefix) appendTermOutput(cur, cur.prefix, false);
+        cur.prefix = '';
+      }
+      // Transport success alone does not mean the shell accepted the input.
+      // An ACK can arrive before or after the bridge reply, including for a
+      // multi-frame write. Never retry a command on our own.
+      cur.ackTimer = setTimeout(function () {
+        if (!live() || cur.pending !== pending) return;
+        settle(false);
+        finish('未收到确认，请核对输出');
+      }, 12000);
+      req('dsh_term_input', { id: cur.id, data: data }).then(function (r) {
+        if (!live() || cur.pending !== pending) return;
+        if (!r || r.sent === false || r.ok === false) { settle(false); return; }
+        pending.last = r.lastSequence || 0;
+        if (pending.last <= cur.acked) settle(true);
+      }, function () { if (live() && cur.pending === pending) settle(false); });
+    }
+    function runCmd() { sendText(cur.input.value + '\n', cur.input.value); }
+    w.LayerStack.sheet({
+      title: '本机终端',
+      cls: 'ch-dterm-sheet',
+      html: '<div class="ch-dterm"><div class="ch-dterm-bar"><span class="ch-dterm-st" role="status" data-dt-st>正在连接终端…</span>' +
+        '<button type="button" class="ch-db sm" data-dt-retry hidden>重新连接</button>' +
+        '<button type="button" class="ch-db sm" data-dt-key="\x03">Ctrl+C</button><button type="button" class="ch-db sm" data-dt-key="\t">Tab</button>' +
+        '<button type="button" class="ch-db sm" data-dt-key="\x1b[A" aria-label="上一条命令">↑</button></div>' +
+        '<details class="ch-dterm-log" hidden><summary>启动信息</summary><pre data-no-i18n></pre></details>' +
+        '<p class="ch-dmsg" role="status" data-dsh-startup hidden></p>' +
+        '<pre class="ch-dterm-out" data-dt-out data-no-i18n></pre>' +
+        '<div class="ch-dterm-inrow"><input type="text" data-dt-in aria-label="终端命令" placeholder="输入命令后回车，如 ls -la" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">' +
+        '<button type="button" class="ch-db main" data-dt-send="1">发送</button></div>' +
+        '<p class="wk-hint">命令在本机 Linux 中运行。关闭面板将结束这个终端。</p></div>',
+      onMount: function (shell, handle) {
+        activeTerm = cur; cur.handle = handle; cur.live = live; cur.settle = settle; cur.finish = finish;
+        cur.status = shell.querySelector('[data-dt-st]');
+        cur.outEl = shell.querySelector('[data-dt-out]');
+        cur.diagnostics = shell.querySelector('.ch-dterm-log');
+        cur.input = shell.querySelector('[data-dt-in]');
+        updateStartupHints();
+        var controls = shell.querySelectorAll('[data-dt-key],[data-dt-send]');
+        var retry = shell.querySelector('[data-dt-retry]');
+        cur.sync = function () {
+          var inactive = cur.opening || !cur.snapshot || !cur.writable || cur.ended || !cur.id;
+          cur.input.disabled = inactive;
+          retry.hidden = !cur.ended && (!cur.snapshot || cur.writable);
+          retry.disabled = cur.opening || !!cur.pending;
+          for (var i = 0; i < controls.length; i++) controls[i].disabled = inactive || !!cur.pending;
+        };
+        shell.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-dt-key],[data-dt-send],[data-dt-retry]');
+          if (!b || b.disabled || !live()) return;
+          e.stopPropagation();
+          if (b === retry) { connect(); return; }
+          if (b.hasAttribute('data-dt-key')) sendText(b.getAttribute('data-dt-key'));
+          else runCmd();
+          cur.input.focus();
+        });
+        cur.input.addEventListener('keydown', function (e) {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter' || e.keyCode === 13) {
+            e.preventDefault();
+            if (!e.repeat) runCmd();
+          }
+        });
+        connect();
+      },
+      onClosed: function () {
+        if (activeTerm === cur) activeTerm = null;
+        release();
+      }
     });
   }
 
@@ -2550,11 +3454,13 @@
     switching: switching,
     preferred: preferred,
     lastModel: lastModel,
+    syncApi: syncApi,
     setPreferred: setPreferred,
     isBusy: isBusy,
     isWaiting: isWaiting,
     modelLabel: modelLabel,
     phoneRoute: phoneRoute,
+    imageTarget: phoneSelection,
     formatDshError: formatDshError,
     submit: submit,
     stop: stop,
@@ -2568,6 +3474,11 @@
     cachedCatalog: function () { return catalogCache; },
     fillModelsSub: fillModelsSub,
     renderPermBox: renderPermBox,
+    livePermission: livePermission,
+    historyCandidates: historyCandidates,
+    readHistory: readHistory,
+    earlierHistory: earlierHistory,
+    openPermPicker: openPermPicker,
     onSessionsRemoved: onSessionsRemoved,
     fetchPermissionPreset: fetchPermissionPreset,
     setPermissionPreset: setPermissionPreset,

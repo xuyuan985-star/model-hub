@@ -16,7 +16,7 @@ Playwright route 仅放行本地测试源，其余请求一律 abort。
   C. phase=idle 且 linuxReady=true：显示「可启动」，非终态继续轮询。
   D. 离开页面（移除 #mineDshState）后不再发后续 dsh_state 请求。
   E. workRequest reject：显示「待检测」并按间隔重试，恢复 ready 后进入「运行中」并停止。
-  F. 无 workRequest 时保留降级文案「本机运行 / 点击查看本机 DSH 控制台」。
+  F. 无 workRequest 时不宣称已运行，不再引导用户到旧控制台。
   G. 响应为 null：显示「未启动」。
   H. 兼容 {value: state} 包装：显示「运行中」。
   I. 重复进入「我的」页：清掉上一轮未触发的 timer，不并发叠加请求。
@@ -294,11 +294,11 @@ def scenario_f(browser, origin):
     page.evaluate("() => { window.workRequest = undefined; }")
     page.evaluate("window.__renderMine()")
     f1 = snapshot(page)
-    assert f1["state"] == "本机运行" and f1["sub"] == "点击查看本机 DSH 控制台" and f1["dot"] == "mt-dot", f1
+    assert f1["state"] == "暂不可用" and f1["sub"] == "当前版本未包含本机 DSH" and f1["dot"] == "mt-dot", f1
     assert f1["calls"] == 0, f1
     assert not errors, errors
     page.close()
-    print("F OK 无 workRequest 降级：本机运行 / 点击查看本机 DSH 控制台")
+    print("F OK 无 workRequest 时准确提示不可用")
 
 
 def scenario_g(browser, origin):
@@ -328,6 +328,21 @@ def scenario_h(browser, origin):
     assert not errors, errors
     page.close()
     print("H OK {value:state} 兼容解析：运行中")
+
+
+def scenario_engine(browser, origin):
+    page, errors = new_page(browser, origin)
+    page.evaluate("""() => {
+      window.__dshHandler = n => ({ ready:false, connected:false, phase:'idle',
+        linuxReady:true, enginePhase:window.__dshCalls.length < 2 ? 'starting' : 'ready' });
+      window.__renderMine();
+    }""")
+    page.wait_for_function("document.getElementById('mineDshState').textContent === '启动中'")
+    page.wait_for_function("document.getElementById('mineDshState').textContent === '运行中'")
+    assert snapshot(page)['calls'] == 2
+    assert not errors, errors
+    page.close()
+    print("PASS direct RPC engine state without event subscription")
 
 
 def scenario_i(browser, origin):
@@ -398,6 +413,7 @@ def main():
                 scenario_f(browser, origin)
                 scenario_g(browser, origin)
                 scenario_h(browser, origin)
+                scenario_engine(browser, origin)
                 scenario_i(browser, origin)
                 scenario_j(browser, origin)
             finally:

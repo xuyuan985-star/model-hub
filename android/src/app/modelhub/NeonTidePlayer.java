@@ -141,19 +141,25 @@ final class NeonTidePlayer {
                             + "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
                     return new WebResourceResponse("text/html","UTF-8",200,"OK",headers,
                             host.getAssets().open(ASSET, AssetManager.ACCESS_STREAMING));
-                } catch (IOException e) { host.runOnUiThread(() -> fail("未找到潮汐航线资源，请检查安装包")); }
+                } catch (IOException e) { host.runOnUiThread(() -> fail(AppLanguage.text("未找到潮汐航线资源，请检查安装包", "Neon Tide assets missing. Check the installation."))); }
             }
             return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",null,
                     new ByteArrayInputStream(new byte[0]));
         }
 
+        @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+            PhoneContentSurface.detach(host);
+        }
+        @Override public void onPageCommitVisible(WebView v, String url) {
+            if (v == web && URL.equals(url)) PhoneContentSurface.attach(host, v);
+        }
         @Override public void onPageFinished(WebView v, String url) {
             if (v == web && URL.equals(url)) signal(active ? "wake" : "pause");
         }
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
             if (v == web) {
                 release();
-                fail("游戏渲染已中断，请重新进入");
+                fail(AppLanguage.text("游戏渲染已中断，请重新进入", "Rendering stopped. Reopen the game."));
             }
             return true;
         }
@@ -196,6 +202,7 @@ final class NeonTidePlayer {
         return photos.onResult(request,result,data);
     }
     void release() {
+        PhoneContentSurface.detach(host);
         active=false;
         photos.close();
         if (web==null) return;

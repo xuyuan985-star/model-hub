@@ -109,6 +109,16 @@ public final class PhoneApprovalTest implements PhoneSafetyGate.Source {
         expect(check(WriteKind.KEY, "").needsConfirm());
         long allowEpoch=tasks.approvalEpoch();
         expect("full".equals(tasks.stateMap().get("approval")));
+        TargetInfo lang = new TargetInfo();
+        lang.packageName = "com.android.settings";
+        lang.viewId = app.modelhub.PhoneContracts.LOCALE_FIRST;
+        lang.label = app.modelhub.PhoneContracts.LOCALE_PREFIX + "English (United States)";
+        expect(PhoneSafetyGate.checkWrite(this, WriteKind.TAP, lang, lang.packageName, "", "", false, "").isRefuse());
+        policies.unlocks.systemPages = true;
+        Verdict change = PhoneSafetyGate.checkWrite(this, WriteKind.TAP, lang, lang.packageName, "", "", false, "");
+        expect(change.needsConfirm() && !change.canAllowRound() && change.onlyOnce && change.body.equals(lang.label));
+        expect(PhoneSafetyGate.checkWrite(this, WriteKind.LONG_TAP, lang, lang.packageName, "", "", false, "").isRefuse());
+        policies.unlocks.systemPages = false;
         tasks.approve("test.app");
         expect(tasks.changeApproval("cA", owner, "ask"));
         expect(allowEpoch!=tasks.approvalEpoch());

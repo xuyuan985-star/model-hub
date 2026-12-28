@@ -133,7 +133,7 @@ public final class CompanionPet extends ContextWrapper {
                 n.setChannelId(ch);
             }
             int opts=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
-            n.setSmallIcon(android.R.drawable.ic_menu_myplaces).setContentTitle("灵搭桌宠").setContentText("长按拎起，双击返回陪伴")
+            n.setSmallIcon(android.R.drawable.ic_menu_myplaces).setContentTitle(AppLanguage.text("灵搭桌宠", "Lingda companion")).setContentText(AppLanguage.text("长按拎起，双击返回陪伴", "Hold to drag. Double tap to return."))
                 .setContentIntent(PendingIntent.getActivity(this,ID,home(),opts)).setOngoing(true)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,"关闭桌宠",PendingIntent.getBroadcast(this,ID,new Intent(stopAction).setPackage(getPackageName()),opts));
             nm.notify(ID,n.build());
@@ -343,7 +343,7 @@ public final class CompanionPet extends ContextWrapper {
             case "working":label="正在处理";break;
             case "thinking":label="思考中";break;
             case "waiting":label="等你确认";break;
-            case "pause":label="已暂停";break;
+            case "pause":label=AppLanguage.text("已暂停", "Paused");break;
             case "done":label="完成啦";break;
             case "error":label="未完成";break;
             default:label="";

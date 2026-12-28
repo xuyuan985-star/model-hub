@@ -1,7 +1,7 @@
 /* game-unrated.js — 在榜但官方榜还没给智能指数的模型，补充一个推算指数。
  *
  * 依据（按优先级）：
- *   1. app 内已有榜单的折算值：aa_providers.json 的 ii（与官方榜同量纲）、cn_bench.json 的 total、arena.json 的 idx。
+ *   1. 历史榜单快照的折算值，包括 aa_providers.json 的 ii（与官方榜同量纲）、当时的中文总分和 arena.json 的 idx。
  *      折算出来的条目在 GAME_UNRATED_SRC 里标 'x'（卡面词条显示「榜单折算」）。
  *   2. 同门类/同参数量的相对位置估算（标 'e'，卡面词条显示「能力估算」）。
  *

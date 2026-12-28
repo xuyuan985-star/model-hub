@@ -176,7 +176,9 @@ public final class PhoneSafetyGate {
         if (pkg == null || pkg.trim().isEmpty()) return Verdict.refuse(UNKNOWN_APP_MESSAGE, "unknown-app");
 
         String own = src.ownPackage();
-        if (own != null && (own.equals(pkg) || (target != null && own.equals(target.packageName)))) {
+        boolean content = kind == WriteKind.TAP_XY && target != null && target.contentToken > 0
+                && pkg.equals(own) && pkg.equals(target.packageName) && !PhonePolicies.deniedNow(pkg);
+        if (!content && own != null && (own.equals(pkg) || (target != null && own.equals(target.packageName)))) {
             return Verdict.refuse(OWN_WRITE, "own-app");
         }
         if (PhonePolicies.denied(p.denyPackages, pkg)) return Verdict.refuse(deniedMessage(app), "deny-list");
@@ -193,6 +195,13 @@ public final class PhoneSafetyGate {
         }
         if (isSecretTarget(target) && !p.unlocks.secretFields) {
             return Verdict.refuse(SECRET_MESSAGE, "secret-field");
+        }
+        if (target != null && PhoneContracts.LOCALE_FIRST.equals(target.viewId)) {
+            if (kind != WriteKind.TAP || !"com.android.settings".equals(pkg) || !pkg.equals(target.packageName)
+                    || target.label == null || !target.label.startsWith(PhoneContracts.LOCALE_PREFIX))
+                return Verdict.refuse("无法核对系统语言选项。", "system-page");
+            return Verdict.confirm(pkg, "sensitive:locale", true, "更改系统首选语言？",
+                    target.label, "系统和跟随系统的应用会切换语言。仅允许这一次。");
         }
 
         // —— 下面只问不拦 ——
@@ -280,7 +289,8 @@ public final class PhoneSafetyGate {
         PhonePolicies p = src.policies();
         String own = src.ownPackage();
         String pkg = s.packageName;
-        if (pkg != null && ((own != null && own.equals(pkg) && !p.unlocks.ownApp) || PhonePolicies.denied(p.denyPackages, pkg))) {
+        if (pkg != null && ((own != null && own.equals(pkg) && !p.unlocks.ownApp && s.contentToken <= 0)
+                || PhonePolicies.denied(p.denyPackages, pkg))) {
             Verdict v = checkRead(src, pkg, s.appLabel);
             s.text = "屏幕 " + s.id + (s.appLabel == null ? "" : " · " + s.appLabel) + "\n" + v.message;
             s.image = null;

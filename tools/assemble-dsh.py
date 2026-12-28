@@ -11,7 +11,7 @@ import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-DIGEST = '62042f12feafbc76cb59826fa0fa6926236a08861f68e6e463211c61bb3e28f9'
+DIGEST = '247c73755d1a64f140fee799ac086170dee08ac05acbdc6b3dfd4bf190bf97fd'
 SIGNER = '1437149213cd8114b3f848dd2a0e66a8685877641ec327d7dd6cb700243452b3'
 
 LIBS = {'libproot.so','libproot-loader.so','libtalloc.so','libandroid-shmem.so'}
@@ -23,7 +23,7 @@ def convert(z, root):
     # Linux symlinks are records only: the build host never materializes them.
     temp=root.with_suffix('.part')
     with z.open(RUNTIME+'rootfs-arm64-v8a.tar.xz') as src, tarfile.open(fileobj=src,mode='r|xz') as tar, \
-            gzip.open(temp,'wb',compresslevel=2) as out:
+            temp.open('wb') as raw, gzip.GzipFile(filename='',fileobj=raw,mode='wb',compresslevel=6,mtime=0) as out:
         out.write(b'LDX1')
         for item in tar:
             path=PurePosixPath(item.name)
@@ -44,8 +44,9 @@ def convert(z, root):
 
 
 def assemble(a):
-    if hashlib.sha256(a.upstream.read_bytes()).hexdigest()!=DIGEST:
-        raise ValueError('DSH Go arm64 1.8.2 artifact digest mismatch')
+    with a.upstream.open('rb') as stream:
+        if hashlib.file_digest(stream,'sha256').hexdigest()!=DIGEST:
+            raise ValueError('DSH Go arm64 2.3.3 artifact digest mismatch')
     report=subprocess.check_output(['java','-jar',str(a.tools/'lib/apksigner.jar'),'verify','--print-certs',str(a.upstream)])
     if SIGNER.encode() not in report:
         raise ValueError('DSH Go signer mismatch')
@@ -57,9 +58,10 @@ def assemble(a):
         if not root.is_file():
             convert(z,root)
         with gzip.open(root) as stream:
-            if hashlib.file_digest(stream,'sha256').hexdigest()!='ab3ebd56af4f4ebd55bd136166e27272b614039104be0e979f0bc1928fb0c082':
+            if hashlib.file_digest(stream,'sha256').hexdigest()!='3fc53254e91271ad7de88555884882704a687157bbb03a41d7a521998878b27c':
                 raise ValueError('Invalid converted Linux runtime')
-        digest=hashlib.sha256(root.read_bytes()).hexdigest()
+        with root.open('rb') as stream:
+            digest=hashlib.file_digest(stream,'sha256').hexdigest()
         print('Linux payload', digest)
         if not a.base: return
         shutil.copyfile(a.base,a.out)
@@ -67,6 +69,7 @@ def assemble(a):
             assert not any(n.startswith('assets/flutter_assets/') for n in apk.namelist())
             manifest=json.loads(z.read(RUNTIME+'manifest.json'))
             data={'version':manifest['runtimeVersion'],'argv':manifest['launch']['argv'],
+                  'abi':manifest['abi'],'upgrade':manifest['upgrade'],
                   'env':manifest['launch']['env'],'sha256':digest,'bytes':root.stat().st_size}
             apk.writestr(RUNTIME+'lingda.json',json.dumps(data))
             apk.write(root,RUNTIME+'linux.ldx.gz')

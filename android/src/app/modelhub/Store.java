@@ -29,19 +29,25 @@ public class Store implements CardRestore.Files {
     private static final String KEY_ALIAS_V2 = "modelhub_secret_key_v2";
     /** 存储值前缀：v2:<iv>:<ct>。没有前缀的是旧格式 <iv>:<ct>。 */
     private static final String V2_TAG = "v2";
-    /** 普通文件上限 1 MiB。只有两份大型行情快照允许到 4 MiB，仍计入目录总量。 */
+    /** 普通文件上限 1 MiB，两份大型行情快照各 4 MiB。 */
     public static final long MAX_FILE_BYTES = 1024L * 1024L;
     static final int MAX_SNAPSHOT_BYTES = 4 << 20;
-    /** 目录总量上限 8 MiB（与 phone/core/PhoneStore.java:19 对齐）。 */
+    /** 所有普通缓存合计 8 MiB。会话、模型和接口配置共用的 chat.json 单独计量。 */
     public static final long MAX_TOTAL_BYTES = 8L * 1024L * 1024L;
+    private static final String CHAT = "chat.json";
+    static final int MAX_CHAT_BYTES = 16 << 20;
 
     private final File dir;
     private final SharedPreferences prefs;
 
     public Store(Context c) {
-        dir = new File(c.getFilesDir(), "data");
+        this(new File(c.getFilesDir(), "data"), c.getSharedPreferences("secrets", Context.MODE_PRIVATE));
+    }
+
+    Store(File dataDir, SharedPreferences secrets) {
+        dir = dataDir;
         dir.mkdirs();
-        prefs = c.getSharedPreferences("secrets", Context.MODE_PRIVATE);
+        prefs = secrets;
     }
 
     File studioDirectory() { return new File(dir.getParentFile(), "studio"); }
@@ -69,6 +75,7 @@ public class Store implements CardRestore.Files {
 
 
     private static int fileLimit(String name) {
+        if (CHAT.equals(name)) return MAX_CHAT_BYTES;
         return "prices.json".equals(name) || "aa.json".equals(name)
                 ? MAX_SNAPSHOT_BYTES : (int) MAX_FILE_BYTES;
     }
@@ -89,6 +96,11 @@ public class Store implements CardRestore.Files {
     public synchronized String read(String name) {
         try {
             File f = file(name);
+            // A process killed between the two renames still has a complete previous chat.
+            if (CHAT.equals(name) && !f.exists()) {
+                File backup = new File(dir, CHAT + ".bak");
+                if (backup.isFile() && !backup.renameTo(f)) f = backup;
+            }
             if (!f.exists()) return null;
             // P3-1：读也有上限，超限直接当没有（网页层拿不到半个文件）
             int limit = fileLimit(name);
@@ -107,7 +119,7 @@ public class Store implements CardRestore.Files {
      *
      * 旧实现是「先 delete 再 renameTo」，rename 一失败旧数据就没了（P2-7）。
      * 现在任何一步失败旧文件都还在；顶替失败会从 .bak 回滚。
-     * 单文件按 fileLimit 限制，目录总量 8 MiB。
+     * 单文件按 fileLimit 限制。聊天记录不挤占普通缓存和草稿的空间。
      */
     public synchronized boolean write(String name, String text) {
         File tmp = null;
@@ -116,10 +128,11 @@ public class Store implements CardRestore.Files {
         try {
             if (text == null) return false;
             File f = file(name);
+            if (text.length() > fileLimit(name)) return false;
             byte[] data = text.getBytes(StandardCharsets.UTF_8);
             if (data.length > fileLimit(name)) return false;
             long old = f.exists() ? f.length() : 0L;
-            if (totalSize() - old + (long) data.length > MAX_TOTAL_BYTES) return false;
+            if (!CHAT.equals(name) && totalSize() - file(CHAT).length() - old + data.length > MAX_TOTAL_BYTES) return false;
             // P2-7：tmp 名必须唯一。两个线程 / 两次写共用一个 tmp 名时，后一个会覆盖前一个正在 fsync 的文件，
             // 顶替失败的回滚链就可能把半截内容 rename 成正式文件。
             tmp = new File(dir, name + ".tmp-" + System.nanoTime());
@@ -138,7 +151,10 @@ public class Store implements CardRestore.Files {
                 if (!f.renameTo(bak)) return false;
             }
             if (tmp.renameTo(f)) {
-                if (hadOld) bak.delete();
+                if (hadOld || CHAT.equals(name)) bak.delete();
+                if (CHAT.equals(name) && old <= MAX_FILE_BYTES && data.length > MAX_FILE_BYTES) {
+                    try { android.util.Log.i("ModelHub", "Chat saved beyond legacy 1 MiB limit"); } catch (Throwable ignored) {}
+                }
                 return true;
             }
             if (hadOld) bak.renameTo(f);
@@ -154,6 +170,10 @@ public class Store implements CardRestore.Files {
 
     public synchronized boolean delete(String name) {
         try {
+            if (CHAT.equals(name)) {
+                File backup = new File(dir, CHAT + ".bak");
+                if (backup.exists() && !backup.delete()) return false;
+            }
             return file(name).delete();
         } catch (Exception e) {
             warn("Store delete: " + e);
@@ -283,31 +303,55 @@ public class Store implements CardRestore.Files {
     }
 
     private String decryptPreference(String name) {
-        try {
-            String s = prefs.getString(name, null);
-            if (s == null) return null;
-            String[] p = s.split(":");
-            // 旧格式 <iv>:<ct> 用旧别名；新格式 v2:<iv>:<ct> 用 v2 别名。两种都能读。
-            String alias = KEY_ALIAS;
-            String iv;
-            String ct;
-            if (p.length >= 3 && V2_TAG.equals(p[0])) {
-                alias = KEY_ALIAS_V2;
-                iv = p[1];
-                ct = p[2];
-            } else if (p.length >= 2) {
-                iv = p[0];
-                ct = p[1];
-            } else {
-                return null;
-            }
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key(alias, false), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
-            return new String(c.doFinal(Base64.decode(ct, Base64.NO_WRAP)), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            warn("Store getSecret: " + e);
+        try { return readEncrypted(name); }
+        catch (Exception e) {
+            warn("Store getSecret: " + e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    // A preference entry is not proof the system can currently open it. Never
+    // create a replacement key or erase a record on a transient unlock failure.
+    String workSecret(String id) {
+        try {
+            String value = readEncrypted("s_" + id);
+            if (value != null && !value.isEmpty()) return value;
+        } catch (Exception cause) {
+            Throwable e = cause;
+            for (int i = 0; e != null && i < 6; i++, e = e.getCause()) {
+                if (e instanceof android.security.keystore.UserNotAuthenticatedException)
+                    throw new IllegalStateException("密钥库需要解锁，请用锁屏密码解锁手机后重试。");
+                if (e instanceof android.security.keystore.KeyPermanentlyInvalidatedException
+                        || e instanceof javax.crypto.AEADBadTagException
+                        || "Existing key unavailable".equals(e.getMessage()))
+                    throw new IllegalStateException("原密钥已失效，请在 API 设置中重新填写。");
+            }
+            throw new IllegalStateException("密钥库暂时无法读取，请用锁屏密码解锁后重试。");
+        }
+        throw new IllegalStateException("未找到已保存的密钥，请在 API 设置中重新填写。");
+    }
+
+    private String readEncrypted(String name) throws Exception {
+        String s = prefs.getString(name, null);
+        if (s == null) return null;
+        String[] p = s.split(":");
+        // 旧格式 <iv>:<ct> 用旧别名；新格式 v2:<iv>:<ct> 用 v2 别名。两种都能读。
+        String alias = KEY_ALIAS;
+        String iv;
+        String ct;
+        if (p.length >= 3 && V2_TAG.equals(p[0])) {
+            alias = KEY_ALIAS_V2;
+            iv = p[1];
+            ct = p[2];
+        } else if (p.length >= 2) {
+            iv = p[0];
+            ct = p[1];
+        } else {
+            return null;
+        }
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, key(alias, false), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+        return new String(c.doFinal(Base64.decode(ct, Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
 
     public boolean hasSecret(String id) {

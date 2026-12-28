@@ -121,6 +121,15 @@ public final class Actuator {
         return gesture(stroke(path, duration), duration);
     }
 
+    /** Android sends a single pointer down / up pair for this entire checked path. */
+    boolean swipe(ContentTouch.Stroke stroke, long durationMs) {
+        if (stroke==null || durationMs<100 || durationMs>2000) return false;
+        Path path=new Path();
+        path.moveTo(stroke.x(0),stroke.y(0));
+        for (int i=1;i<=stroke.segments;i++) path.lineTo(stroke.x(i),stroke.y(i));
+        return gesture(stroke(path,durationMs),durationMs);
+    }
+
     private static GestureDescription stroke(Path path, long duration) {
         return new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(path, 0L, duration))

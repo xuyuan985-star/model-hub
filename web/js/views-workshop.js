@@ -14,7 +14,7 @@
   function status(entry) {
     if (w.Mods.compat(entry)) return { k: 'incompat', label: '不兼容', cls: '' };
     var m = w.Mods.get(entry.id);
-    if (!m) return { k:'none',label:w.Workshop.local(entry) ? '安装' : '下载',cls:'main' };
+    if (!m) return { k:'none',label:entry.manifest||w.Workshop.local(entry) ? '安装' : '下载',cls:'main' };
     if (w.Mods.cmpVersion(entry.version, m.version) > 0) return { k: 'update', label: '更新', cls: 'main' };
     return { k: 'ok', label: '已安装', cls: '' };
   }
@@ -38,11 +38,10 @@
   }
   /** 按类型开启（传 null 关闭）。主题与效果各自独立。 */
   function setActive(m, on) {
-    if (!m) return;
-    if (m.type === 'effect') w.Mods.enableEffect(on ? m.id : null);
-    else if (m.type === 'pet') w.Mods.enablePet(on ? m.id : null);
-    else if (m.type === 'background') w.Mods.enableBackground(on ? m.id : null);
-    else w.Mods.enable(on ? m.id : null);
+    if (!m) return false;
+    var op=m.type==='effect'?'enableEffect':m.type==='pet'?'enablePet':m.type==='background'?'enableBackground':'enable';
+    if(w.Mods[op](on?m.id:null)===false)return false;
+    return true;
   }
 
   /** 工坊概况，供更多页入口卡片使用：已装数量、可更新数量、社区收录数量。 */
@@ -68,7 +67,7 @@
     };
     var confirmSheet = A.confirmSheet, render = A.render, go = A.go;
     var st = {
-      scope:'work',workQuery:'',workFilter:'all',workCat:'all',appQuery:'',seg: 'list', detail: null, dsrc: 'official', cat: 'all', ccat: 'all', cq: '', evOpen: false, sumTok: 0
+      scope:'work',limit:24,workQuery:'',workFilter:'all',workCat:'all',appQuery:'',seg: 'list', detail: null, dsrc: 'official', cat: 'all', ccat: 'all', cq: '', evOpen: false, sumTok: 0
     }; // detail: 插件 id；dsrc: 详情来自收录还是社区；cat / ccat: 分类筛选；cq: 社区搜索词
 
     // ---------- 层级衔接（t43）：列表→详情从右侧推入，详情→列表向右推出，换分段淡入 ----------
@@ -110,7 +109,7 @@
       var content=st.seg==='installed'?installedView():listView();
       return '<input type="search" class="ws-query" id="appQuery" maxlength="90" placeholder="搜索插件、作者或功能" aria-label="搜索 App 插件" value="'+esc(st.appQuery)+'"><div id="appResults">'+content+'</div>';
     }
-    function originLabel(o) { return o === 'live' ? '已联网' : o === 'cache' ? '本地缓存' : o === 'builtin' ? '内置示例' : '未加载'; }
+    function originLabel(o) { return o === 'live' ? '已联网' : o === 'cache' ? '本地缓存' : o === 'builtin' ? '离线可用' : '未加载'; }
 
     function catChips() {
       var keys = ['all'].concat(Object.keys(w.Mods.CATEGORIES),['other']);
@@ -130,8 +129,8 @@
         if (!r.ok) { toast(r.error); render(); return; }
         var isUpdate = before === 'update';
         // 更新保留开关，Mods.install 已重新应用当前配色。
-        if (!isUpdate) setActive(r.mod, true);
-        toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
+        if (!isUpdate&&!setActive(r.mod,true))toast('已安装，未能保存启用状态');
+        else toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
         render();
       }).catch(function () {
         toast('安装未完成，请检查插件来源和本机存储后重试');
@@ -143,12 +142,12 @@
       var cm = CM();
       if (!cm) { toast('社区模块还没接上'); return; }
       var before = status(entry).k;
-      if (btn) { btn.disabled = true; btn.textContent = '下载中…'; }
+      if (btn) { btn.disabled = true; btn.textContent = entry.manifest?'安装中…':'下载中…'; }
       Promise.resolve().then(function(){return cm.install(entry);}).then(function (r) {
         if (!r.ok) { toast(r.error); render(); return; }
         var isUpdate = before === 'update';
-        if (!isUpdate) setActive(r.mod, true);
-        toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
+        if (!isUpdate&&!setActive(r.mod,true))toast('已安装，未能保存启用状态');
+        else toast((isUpdate ? '已更新到 ' : '已安装 ') + r.mod.version);
         render();
       }).catch(function () {
         toast('安装未完成，请检查插件来源和本机存储后重试');
@@ -158,7 +157,7 @@
 
     function removeMod(id) {
       var m = w.Mods.get(id); if (!m) return;
-      confirmSheet('删除「' + m.name + '」？', '删除', function () { w.Mods.remove(id); toast('已删除'); render(); });
+      confirmSheet('删除「' + m.name + '」？', '删除', function () { toast(w.Mods.remove(id)===false?'未能保存，请重试':'已删除'); render(); });
     }
 
     // ---------- 官方收录列表 ----------
@@ -197,20 +196,18 @@
 
     // ---------- 社区列表 ----------
     function cmRow(e) {
-      var s = status(e);
-      var btn = s.k === 'ok' ? '<span class="sp-state">已安装</span>'
-        : s.k === 'incompat' ? '<span class="sp-state">不兼容</span>'
-        : '<button class="btn sm ' + s.cls + '" data-cdl="' + esc(e.id) + '">' + s.label + '</button>';
-      // 没有的字段就不渲染：下载量、星标、更新时间都只在源里真的给了才显示
-      var meta = ['<span>适配 ' + esc(compatRange(e)) + '</span>'];
-      if (e.downloads != null) meta.push('<span>下载 ' + esc(e.downloads) + '</span>');
-      if (e.stars != null) meta.push('<span>星标 ' + esc(e.stars) + '</span>');
-      if (e.updatedAt) meta.push('<span>更新于 ' + esc(e.updatedAt) + '</span>');
-      return '<div class="row sp-row" data-cdetail="' + esc(e.id) + '">' +
-        '<div class="mid"><div class="nm"><span class="nt">' + esc(e.name) + '</span>' + demoTag(e) +
-        ' <span class="sp-meta">' + (e.version ? 'v' + esc(e.version) + ' · ' : '') + esc(cmCatLabel(cmCatOf(e))) + (e.author ? ' · ' + esc(e.author) : '') + '</span></div>' +
-        '<div class="sub">' + esc(e.description || '') + '</div>' +
-        '<div class="cm-meta">' + meta.join('') + '</div></div>' + btn + '</div>';
+      var s=status(e),m=w.Mods.get(e.id),active=isActive(m),action;
+      if(s.k==='ok'&&m&&!w.Mods.compat(m)){
+        action='<button class="ws-get" data-switch="'+esc(e.id)+'" aria-pressed="'+active+'" aria-label="'+(active?'停用':'启用')+esc(e.name)+'">'+(active?'使用中':'启用')+'</button>';
+      }else if(s.k==='incompat'||s.k==='ok'){
+        action='<span class="sp-state">不兼容</span>';
+      }else{
+        action='<button class="ws-get" data-cdl="'+esc(e.id)+'" aria-label="'+s.label+esc(e.name)+'">'+s.label+'</button>';
+      }
+      return '<div class="ws-entry"><button class="ws-about" data-cdetail="'+esc(e.id)+'">'+icon(e)+
+        '<span class="ws-copy"><b>'+esc(e.name)+demoTag(e)+'</b><small>'+esc(cmCatLabel(cmCatOf(e)))+
+        (e.version?' · v'+esc(e.version):'')+(e.author?' · '+esc(e.author):'')+'</small>'+
+        (e.description?'<small>'+esc(e.description)+'</small>':'')+'</span></button>'+action+'</div>';
     }
     function cmBody() {
       var cm = CM();
@@ -233,7 +230,7 @@
         return '<button class="chip' + (st.ccat === k ? ' on' : '') + '" data-ccat="' + esc(k) + '">' + esc(cmCatLabel(k)) + '</button>';
       }).join('') + '</div>';
       if (!shown.length) return chips + '<div class="empty"><i class="sp-ico">?</i><b>没有匹配的社区插件</b><p>换个分类，或清空搜索词。</p></div>';
-      return chips + '<div class="list boxed">' + shown.map(cmRow).join('') + '</div>' +
+      return chips + '<div class="ws-entries">' + shown.map(cmRow).join('') + '</div>' +
         '<div class="btns sp-btns-c"><button class="btn sm" id="cmRef">刷新社区</button></div>';
     }
     function communityView() {
@@ -241,7 +238,7 @@
       if (!cm) return '<div class="empty"><i class="sp-ico">!</i><b>社区工坊还没接上</b><p>community.js 没有加载。</p></div>';
       return '<div class="cm-tools"><div class="sbox"><input class="search" id="cmQ" placeholder="搜社区插件：名称 / 作者 / 简介" value="' + esc(st.cq) + '">' +
         (st.cq ? '<button class="sclr" id="cmClr" aria-label="清空">×</button>' : '') + '</div></div>' +
-        '<div class="cm-src">来源 ' + esc(cm.repo()) + ' · ' + originLabel(cm.origin) + '<button class="btn sm ghost" id="cmSrc">换源</button></div>' +
+        '<div class="cm-src">来源 ' + esc(cm.repo()) + ' · ' + '<span>'+originLabel(cm.origin)+'</span><button class="btn sm ghost" id="cmSrc">换源</button></div>' +
         '<div id="cmBody">' + cmBody() + '</div>';
     }
 
@@ -278,21 +275,18 @@
     // ---------- AI 四段总结 ----------
     function sumLoadingHtml() { return '<div class="cm-sum-hd"><span>AI 正在读它的说明</span><small>请稍等</small></div><div class="cm-sum-load"><i></i>正在把 mod.json 和说明交给 AI…</div>'; }
     function sumHtml(res) {
-      var head = '<div class="cm-sum-hd"><span>AI 看了它的说明</span><small>' + (res.source === 'ai' ? 'AI 生成' : '本地解读') + (res.cached ? ' · 已缓存' : '') + '</small></div>';
-      var body = res.sections.map(function (s) {
-        return '<div class="cm-sec"><b>' + esc(s.label) + '</b><p>' + esc(s.text) + '</p></div>';
-      }).join('');
-      var fb = '<div class="cm-sum-fb">' + (res.source === 'ai' ? '由 AI 依据 mod.json 与说明生成，仅供参考。'
-        : 'AI 不可用（' + esc(res.aiError || '没配置密钥') + '），这四段是按清单字段在本地拼出来的。') +
-        '<button class="btn sm ghost" id="cmRe">重新生成</button></div>';
-      return head + body + fb;
+      var generated=res.source==='ai';
+      return '<div class="cm-sum-hd"><span>插件说明</span><small>'+(generated?'AI 生成':'本地解读')+'</small></div>'+
+        res.sections.map(function(s){return '<div class="cm-sec"><b>'+esc(s.label)+'</b><p>'+esc(s.text)+'</p></div>';}).join('')+
+        '<div class="cm-sum-fb">'+(generated?'由 AI 根据插件说明生成，仅供参考。':res.aiError?'AI 暂不可用，以下为本地说明。':'AI 解读会将公开插件说明发送给当前模型。')+
+        '<button class="btn sm ghost" id="cmRe">'+(generated?'重新生成':'AI 解读')+'</button></div>';
     }
     /** 拉总结并只替换 #cmSum 这一块，不整页重绘（保住滚动位置）。tok 用来丢弃过期的结果。 */
     function loadSummary(entry, force) {
       var cm = CM();
       if (!cm || !entry || !cm.summary) return;
       var tok = ++st.sumTok;
-      cm.summary(entry, { force: !!force }).then(function (res) {
+      cm.summary(entry, { force: !!force, localOnly: !force }).then(function (res) {
         if (tok !== st.sumTok) return;
         var box = $('#cmSum'); if (!box) return;
         box.innerHTML = sumHtml(res);
@@ -327,7 +321,7 @@
         rows += '<p>人格桌宠正在陪伴你。关闭「应用内桌宠」后，鲸鱼娘会自动回来。</p>';
       }
       if (!m && s.k === 'incompat') btns += '<button class="btn" disabled>不兼容</button>';
-      else if (!m) btns += '<button class="btn main" id="dDl">'+(!isCm && w.Workshop.local(entry)?'安装并启用':'下载安装')+'</button>';
+      else if (!m) btns += '<button class="btn main" id="dDl">'+(entry.manifest||(!isCm && w.Workshop.local(entry))?'安装并启用':'下载安装')+'</button>';
       if (m && s.k === 'update') btns += '<button class="btn main" id="dDl">更新到 ' + esc(entry.version) + '</button>';
       var kind = m ? m.type : '';
       var onLabel = kind === 'effect' ? '开启效果' : kind === 'pet' ? '开启宠物' : kind === 'background' ? '使用此背景' : '启用';
@@ -336,7 +330,7 @@
       if (m && !on && !blocked) btns += '<button class="btn" id="dOn">' + onLabel + '</button>';
       if (m && on) btns += '<button class="btn" id="dOff">' + offLabel + '</button>';
       if (m) btns += '<button class="btn ghost" id="dRm">删除</button>';
-      var sum = isCm && entry ? '<div class="cm-sum" id="cmSum">' + sumLoadingHtml() + '</div>' : '';
+      var sum = isCm && entry ? '<div class="cm-sum" id="cmSum"></div>' : '';
       return '<div class="card"><div class="ws-identity">'+icon(info)+'<h3>' + esc(info.name) + demoTag(info) + '</h3></div><p>' + esc(info.description || '暂无简介') + '</p></div>' +
         '<div class="card"><div class="sec">基本信息</div>' + rows +
         '<div class="btns">' + btns + '</div></div>' + sum;
@@ -372,110 +366,219 @@
       var hit=hints.find(function(h){return h[1].test(title);})||hints.find(function(h){return h[1].test(detail);});
       return hit?hit[0]:'other';
     }
+    function english(){return w.I18n && w.I18n.lang()==='en';}
+    function riskText(item){
+      var flags={network:'网络访问',filesystem:'文件读写',shell:'执行命令',obfuscated:'压缩或混淆代码'};
+      return (item.flags||[]).map(function(k){return flags[k];}).filter(Boolean).join('、');
+    }
+    function capability(p){
+      if(p.actions.length)return '可直接运行';
+      if(p.local)return p.bundle?'内置':'离线安装';
+      if(p.bundle&&p.bundle.enabled)return '未提供可直接运行的动作';
+      if(p.shortcut)return '声明了快捷动作';
+      if(p.panel)return '需 DSH Go 原生面板';
+      return 'DSH 引擎扩展';
+    }
+    function usage(p){
+      var b=p.bundle;
+      if(b && b.restartRequired)return '需要重启本机服务才能生效。请先结束正在进行的对话。';
+      if(b && b.overridden)return '当前配置覆盖了这个插件的开关。';
+      if(b && b.errorCode)return '加载异常，请检查版本和配置后刷新。';
+      if(p.local)return b && b.enabled && !p.actions.length?'暂未读到动作，请稍后刷新。':'';
+      if(p.actions.length)return '';
+      if(p.panel)return '灵搭不显示 DSH Go 专属面板。'+(p.shortcut?'启用后仅列出兼容动作。':'需要该面板的功能无法使用。');
+      if(p.shortcut)return '启用后会列出可运行的动作，部分功能需要额外配置。';
+      return '在 DSH 中使用。部分功能需要单独配置，工坊没有直接运行入口。';
+    }
+    function quickList(q){
+      if(st.workFilter==='installed'||!['all','productivity'].includes(st.workCat))return '';
+      var quick=(w.WorkQuick||[]).filter(function(a){return !q||[a.key,a.label,a.hint].join(' ').toLowerCase().includes(q);});
+      if(!quick.length)return '';
+      return '<div class="ws-instant"><b>即开即用</b><small>本机处理 · 无需安装</small></div><div class="ws-quick">'+quick.map(function(a){
+        return '<button type="button" data-quick="'+a.key+'"><i aria-hidden="true">'+a.mark+'</i><span>'+esc(a.label)+'</span></button>';
+      }).join('')+'</div>';
+    }
     function workRows(inventory,bundled){
-      var q=st.workQuery.trim().toLowerCase();
+      var q=st.workQuery.trim().toLowerCase(),quick=quickList(q);
       var list=inventory.items.filter(function(p){
         if(st.workFilter==='installed'&&!p.bundle)return false;
         if(st.workFilter==='actions'&&!p.actions.length)return false;
         var cat=workCategory(p);
         if(st.workCat!=='all'&&st.workCat!==cat)return false;
-        return !q||[workCats[cat],p.title,p.desc,p.name,p.actions.map(function(a){return a.label+' '+a.key;}).join(' ')].join(' ').toLowerCase().includes(q);
+        return !q||[workCats[cat],p.title,p.en,p.desc,p.enDesc,p.keywords,p.name,capability(p),p.actions.map(function(a){return a.label+' '+a.key;}).join(' ')].join(' ').toLowerCase().includes(q);
       });
-      if(!list.length)return '<p class="ws-blank">'+(!inventory.running&&st.workFilter!=='all'?'启动服务即可读取本机已安装插件。':'没有匹配的插件。')+' <button data-clearfilters>清除筛选</button></p>';
-      return list.map(function(p){
-        var b=p.bundle;
+      function rank(p){return p.actions.length?0:p.local?1:p.bundle?2:3;}
+      list.sort(function(a,b){return rank(a)-rank(b);});
+      if(!list.length)return quick||'<p class="ws-blank">'+(st.workFilter==='installed'&&!inventory.count?'暂未安装插件。':'没有匹配的插件。')+' <button data-clearfilters>清除筛选</button></p>';
+      return quick+list.slice(0,st.limit).map(function(p){
+        var b=p.bundle, note=usage(p), risk=riskText(p);
         function btn(action,label){
           return '<button data-plugin-op="'+action+'" data-plugin-name="'+esc(p.name)+'" '+(inventory.busy?'disabled':'')+'>'+label+'</button>';
         }
-        var detail=b?(b.enabled?'已启用':'已停用')+(b.version?' · '+b.version:''):p.local?'内置':p.spec;
-        var options=!bundled?'<small>当前安装包仅可浏览</small>':b?(b.readOnly?'<small>系统管理</small>':btn(b.enabled?'disable':'enable',b.enabled?'停用':'启用')+
+        var state=b?(b.enabled?'已启用':'已停用'):workCats[workCategory(p)];
+        var options=!bundled?'<small>当前安装包仅可浏览</small>':inventory.reading?'<small>读取中…</small>':b?(b.readOnly?'<small>系统管理</small>':btn(b.enabled?'disable':'enable',b.enabled?'停用':'启用')+
           (b.removable?btn('remove','卸载'):'')):btn(p.local?'local':'install',p.local?'安装并启用':'安装');
-        return '<section class="ws-package"><div><b>'+esc(p.title)+'</b><small>'+workCats[workCategory(p)]+' · '+esc(detail)+'</small></div>'+
-          '<p>'+esc(p.desc||'暂无说明')+'</p><div class="ws-ops">'+options+'</div>'+
-          p.actions.map(function(a){return '<div class="ws-act-wrap"><button class="ws-act" data-use="'+esc(a.key)+'">在对话里使用 · '+esc(a.label)+'　›</button>'+(bundled?'<div class="ws-subacts"><button type="button" class="ws-subact" data-ws-run="'+esc(a.key)+'">直接运行</button><button type="button" class="ws-subact" data-ws-chip="'+esc(a.key)+'">带入对话</button></div>':'')+'</div>';}).join('')+
-          '</section>';
-      }).join('');
+        var actions=bundled?p.actions.map(function(a){
+          return '<button type="button" class="ws-act" data-ws-run="'+esc(a.key)+'"><b>'+esc(a.label)+'</b><span>运行 ›</span></button>';
+        }).join(''):'';
+        return '<section class="ws-package"><div class="ws-headline"><div><b>'+esc(english()&&p.en||p.title)+'</b><small>'+esc(state)+' · '+esc(capability(p))+'</small></div>'+
+          '<div class="ws-ops">'+options+'</div></div>'+
+          '<p>'+esc(english()&&p.enDesc||p.desc||'暂无说明')+'</p>'+actions+
+          (note?'<small class="ws-notice">'+esc(note)+'</small>':'')+
+          (p.local?'':'<details class="ws-source"><summary>来源与权限</summary><code>'+esc(p.spec||p.name)+'</code>'+
+            (b&&b.version?'<small>本机版本 '+esc(b.version)+'</small>':'')+
+            (p.unverified?'<small>作者未声明适用的 DSH 版本</small>':'')+
+            '<small>'+esc(risk?'静态检查发现可能涉及'+risk:'第三方插件会在本机运行代码，请核对来源。')+'</small></details>')+'</section>';
+      }).join('')+(list.length>st.limit?'<button type="button" class="ws-more" data-wmore>显示更多</button>':'');
     }
     function workView(){
       var api=w.Workbench,loading=api.restoreInventory(),inv=api.inventory(),s=api.state();
+      function starting(state){return !state.plugins && state.bundled && /本机 DSH 引擎|Linux 运行环境/.test(state.phase||'');}
+      var waiting=starting(s),readFailed=false;
       if(!inv.running)st.workFilter='all';
       function statusText(){
-        return inv.running?'运行中 · '+inv.count+' 个已安装 · '+inv.actions+' 个可调用动作':s.bundled?'未启动 · 浏览目录无需安装':'当前版本仅可浏览';
+        return inv.running?'已安装 '+inv.count+' · 可用动作 '+inv.actions:s.bundled?'安装插件时自动启动':'当前版本仅可浏览';
       }
-      var status=loading?'正在读取本机插件…':statusText();
+      function serviceContent(){
+        return '<div><b>本机插件服务</b><p>'+esc(statusText())+'</p></div>'+
+          (s.bundled?(inv.running?'<button data-plugin-op="refresh">刷新</button>':'')+'<button data-plugin-op="'+(inv.running?'stop':'start')+'">'+(inv.running?'停止':'启动')+'</button>':'');
+      }
       page.innerHTML='<div class="sp sp-page ws-main">'+scopes()+
-        '<div class="ws-content"><section class="ws-service"><div><b>本机插件服务</b><p>'+esc(status)+'</p></div>'+
-        (s.bundled?'<button data-plugin-op="'+(inv.running?'stop':'start')+'">'+(inv.running?'停止':'启动')+'</button>':'')+'</section>'+
-        '<input class="ws-query" type="search" maxlength="90" value="'+esc(st.workQuery)+'" placeholder="搜索名称、功能或动作" aria-label="搜索工作插件">'+
-        '<div class="ws-filters">'+[['all','全部 '+inv.items.length],['installed','已安装'],['actions','可调用']].map(function(x){
-          return '<button data-wfilter="'+x[0]+'" '+(!inv.running&&x[0]!=='all'?'disabled title="请先启动服务" ':'')+'aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
-        }).join('')+(inv.running?'<button data-plugin-op="refresh">刷新</button>':'')+'</div>'+
+        '<div class="ws-content"><input class="ws-query" type="search" maxlength="90" value="'+esc(st.workQuery)+'" placeholder="搜索名称、功能或动作" aria-label="搜索工作插件">'+
+        '<div class="ws-filters">'+[['all','全部'],['installed','已安装'],['actions','可直接运行']].map(function(x){
+          return '<button data-wfilter="'+x[0]+'" '+(!inv.running&&x[0]==='installed'&&!s.bundled?'disabled ':'')+'aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
+        }).join('')+(s.bundled?'<button data-wservice aria-expanded="false">管理</button>':'')+'</div>'+
+        '<section class="ws-service" hidden></section>'+
         '<div class="ws-categories" aria-label="功能分类">'+Object.keys(workCats).map(function(k){
           return '<button data-wcat="'+k+'" aria-pressed="'+(k===st.workCat)+'">'+workCats[k]+'</button>';
         }).join('')+'</div>'+
-        '<p class="ws-state" role="status">'+(inv.busy?'正在处理插件…':'')+'</p><div class="ws-list">'+workRows(inv,s.bundled)+'</div></div></div>';
-      var input=page.querySelector('.ws-query');
-      if(loading){
+        '<p class="ws-state" role="status"></p><div class="ws-list"></div></div></div>';
+      var input=page.querySelector('.ws-query'),signal=page.querySelector('.ws-state');
+      function rows(){
+        inv=api.inventory();
+        inv.reading=!!(waiting||loading||readFailed);
+        var service=page.querySelector('.ws-service');
+        service.innerHTML=serviceContent();
+        service.querySelectorAll('button').forEach(function(b){b.disabled=!!(waiting||loading||inv.busy);});
+        page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);
+      }
+      rows();
+      // DSH may have been launched independently by chat. Do not offer a
+      // duplicate install before it reports its bundles. Keep the search box.
+      if(!inv.running&&s.bundled&&!inv.busy){
+        if(waiting)signal.textContent=s.phase;
+        var until=Date.now()+120000;
+        setTimeout(function watch(){
+          if(!input.isConnected||st.scope!=='work'||page.querySelector('.ws-query')!==input)return;
+          var now=api.state();
+          if(api.inventory().busy)return;
+          if(starting(now)&&Date.now()<until){
+            if(!waiting){waiting=true;rows();}
+            signal.textContent=now.phase;
+            setTimeout(watch,950);return;
+          }
+          if(!now.plugins&&!waiting)return;
+          waiting=false;s=now;
+          loading=api.restoreInventory();
+          signal.textContent=loading?'正在读取本机插件…':'';
+          rows();
+          if(loading)observeLoad(loading);
+        },850);
+      }
+      if(loading||inv.busy)signal.textContent=loading?'正在读取本机插件…':'正在处理插件…';
+      if(!loading&&inv.busy){
+        // Re-entering the workshop during an install should not leave disabled rows.
+        var check=function(){
+          if(!input.isConnected)return;
+          if(api.inventory().busy){setTimeout(check,700);return;}
+          workView();
+        };
+        setTimeout(check,700);
+      }
+      function observeLoad(promise){
         var done=function(error){
           if(!input.isConnected||page.querySelector('.ws-query')!==input)return;
-          inv=api.inventory();
-          page.querySelector('.ws-service p').textContent=statusText();
-          page.querySelector('.ws-state').textContent=error?'插件列表未读到，请点刷新重试':'';
-          page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);
+          loading=null;readFailed=error;
+          signal.textContent=error?'插件列表未读到，请在管理中刷新':'';
+          rows();
         };
-        loading.then(function(){done(false);},function(){done(true);});
+        promise.then(function(){done(false);},function(){done(true);});
       }
-      input.oninput=function(){st.workQuery=input.value;page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);};
+      if(loading)observeLoad(loading);
+      input.oninput=function(){st.workQuery=input.value;st.limit=24;rows();};
       page.onclick=async function(e){
         if(switchScope(e))return;
-        if(e.target.closest('[data-clearfilters]')){st.workFilter=st.workCat='all';st.workQuery='';workView();return;}
+        var service=e.target.closest('[data-wservice]');
+        if(service){
+          var group=page.querySelector('.ws-service');
+          group.hidden=!group.hidden;
+          service.setAttribute('aria-expanded',String(!group.hidden));return;
+        }
+        var quick=e.target.closest('[data-quick]');
+        if(quick){openDirectRunSheet('',quick.dataset.quick);return;}
+        var run=e.target.closest('[data-ws-run]');
+        if(run){openDirectRunSheet(run.dataset.wsRun);return;}
+        if(e.target.closest('[data-wmore]')){st.limit+=24;rows();return;}
+        if(e.target.closest('[data-clearfilters]')){st.workFilter=st.workCat='all';st.workQuery='';st.limit=24;workView();return;}
         var cat=e.target.closest('[data-wcat]');
         if(cat){
           if(st.workCat===cat.dataset.wcat)return;
-          st.workCat=cat.dataset.wcat;
+          st.workCat=cat.dataset.wcat;st.limit=24;
           page.querySelectorAll('[data-wcat]').forEach(function(b){b.setAttribute('aria-pressed',String(cat===b));});
           page.querySelector('.ws-list').innerHTML=workRows(inv,s.bundled);return;
         }
         var f=e.target.closest('[data-wfilter]');
         if(f){
           if(st.workFilter===f.dataset.wfilter)return;
-          st.workFilter=f.dataset.wfilter;
+          if(f.dataset.wfilter==='installed'&&!waiting&&!api.state().plugins){
+            if(!s.ready){
+              var toggle=page.querySelector('[data-wservice]');
+              if(toggle&&toggle.getAttribute('aria-expanded')!=='true')toggle.click();
+              return toast('请先启动本机插件服务');
+            }
+            f.disabled=true;signal.textContent='正在读取本机插件…';
+            try{await api.manage('start');if(input.isConnected){st.workFilter='installed';workView();}}
+            catch(err){if(input.isConnected){f.disabled=false;signal.textContent=err.message;}}return;
+          }
+          st.workFilter=f.dataset.wfilter;st.limit=24;
           page.querySelectorAll('[data-wfilter]').forEach(function(b){b.setAttribute('aria-pressed',String(f===b));});
           var list=page.querySelector('.ws-list');list.innerHTML=workRows(inv,s.bundled);
           w.PageMotion.enter(list,0,true);return;
-        }
-        var use=e.target.closest('[data-use]');
-        if(use){
-          var action=use.dataset.use;
-          var text='请使用插件动作 '+action+' 处理下面的内容：\n';
-          if(A.insert)A.insert(text);else w.Chat.open({pluginPrompt:text});
-          return;
         }
         var b=e.target.closest('[data-plugin-op]');if(!b)return;
         if(!s.bundled)return toast('请使用含本机运行环境的版本');
         var key=b.dataset.pluginOp,name=b.dataset.pluginName||'',item=inv.items.find(function(p){return p.name===name;});
         var titles={local:'安装并启用',install:'安装',remove:'卸载',enable:'启用',disable:'停用',start:'启动服务',stop:'停止服务'};
         var warn=!s.ready?'首次展开运行环境请预留 1.6 GB。':'';
-        if(key==='install')warn+='安装后默认停用。第三方插件可执行代码，请核对来源。';
+        if(key==='install'){
+          warn+='将从 npm 安装 '+item.spec+'，默认停用。第三方插件可执行代码，请核对来源。';
+          var risk=riskText(item);
+          if(risk)warn+='可能涉及'+risk+'。';
+          if(item.unverified)warn+='作者未声明适用的 DSH 版本。';
+          warn+=usage(item);
+        }
         if(key==='enable')warn+='启用后可在本机运行插件代码，请确认来源可信。';
-        if(key==='local')warn+='将重启本机插件服务。';
+        if(key==='local'||key==='stop')warn+='将'+(key==='local'?'重启':'停止')+'本机 DSH 服务，请先结束进行中的任务。';
         if(key==='remove')warn+='将从本机移除此插件。';
         if(warn||key==='stop'){
           confirmSheet(titles[key]+(item?'「'+item.title+'」':'')+'？ '+warn,titles[key],runAction);
         }else await runAction();
         async function runAction(){
           if(!b.isConnected || b.disabled || st.scope!=='work')return;
-          var signal=page.querySelector('.ws-state');
           signal.textContent='正在处理，请稍候…';b.disabled=true;
+          if(name)b.textContent=key==='local'||key==='install'?'安装中…':'处理中…';
           var interval=setInterval(function(){if(signal.isConnected)signal.textContent=api.state().phase||'正在处理插件…';},800);
           try{
             await api.manage(key,name);
-            if(key==='install'||key==='local')st.workFilter='installed';
-            toast(key==='install'?'已安装，启用后才会运行':'插件状态已更新');
+            if(!input.isConnected)return;
+            if(key==='install'||key==='local'){st.workFilter='installed';st.limit=24;}
+            var changed=api.inventory().items.find(function(x){return x.name===name;});
+            if(changed&&changed.bundle&&(changed.bundle.restartRequired||changed.bundle.overridden||changed.bundle.errorCode))toast(usage(changed));
+            else toast(key==='install'?'已安装，启用后才会运行':key==='local'&&changed&&changed.actions.length?'已安装，可点动作直接运行':key==='refresh'?'已刷新':'插件状态已更新');
           }catch(err){toast(err && err.message || '操作失败，请检查本机服务后重试');}
           finally{
             clearInterval(interval);
-            if(page.querySelector('.ws-main')&&st.scope==='work')render();
+            if(input.isConnected&&st.scope==='work')render();
           }
         }
       };
@@ -512,7 +615,7 @@
           var mod = w.Mods.get(toggle.dataset.switch);
           if (mod && !w.Mods.compat(mod)) {
             var off = isActive(mod);
-            setActive(mod,!off);
+            if(!setActive(mod,!off))return toast('未能保存，请重试');
             toast((off?'已停用':'已启用')+'「'+mod.name+'」');
             render();
           }
@@ -530,7 +633,7 @@
         if (e.target.closest('#cmRef')) {
           var cm = CM(); if (!cm) return;
           toast('正在刷新社区…');
-          cm.refresh().then(function () { toast('社区清单已更新'); render(); }, function () { render(); });
+          cm.refresh().then(function () { toast(cm.error||'社区清单已更新'); render(); }, function (err) { toast(err.message||'刷新失败');render(); });
           return;
         }
         if (e.target.closest('#cmSrc')) { sourceSheet(); return; }
@@ -564,9 +667,15 @@
       }
       if (st.seg === 'community') {
         var cm2 = CM();
-        if (cm2 && !cm2.list && !cm2.loading && !cm2.tried) {
+        if (cm2 && cm2.origin!=='live' && !cm2.loading && !cm2.tried) {
           cm2.tried = true;
-          cm2.refresh().then(function () { render(); }, function () { render(); });
+          var refreshCommunity=function(){
+            var target=$('#cmBody');
+            if(!target||!target.isConnected||st.seg!=='community')return;
+            target.innerHTML=cmBody();
+            var label=$('.cm-src span');if(label)label.textContent=originLabel(cm2.origin);
+          };
+          cm2.refresh().then(refreshCommunity,refreshCommunity);
         }
       }
     }
@@ -580,8 +689,8 @@
         var mm = w.Mods.get(id) || {};
         var on1 = mm.type === 'effect' ? '已开启效果' : mm.type === 'pet' ? '已开启宠物' : mm.type === 'background' ? '已应用背景' : '已启用';
         var off1 = mm.type === 'effect' ? '已关闭效果' : mm.type === 'pet' ? '已关闭宠物' : mm.type === 'background' ? '已取消背景' : '已恢复默认配色';
-        if (e.target.closest('#dOn') && !w.Mods.compat(mm)) { setActive(mm, true); toast(on1); render(); return; }
-        if (e.target.closest('#dOff')) { setActive(mm, false); toast(off1); render(); return; }
+        if (e.target.closest('#dOn') && !w.Mods.compat(mm)) { toast(setActive(mm,true)?on1:'未能保存，请重试'); render(); return; }
+        if (e.target.closest('#dOff')) { toast(setActive(mm,false)?off1:'未能保存，请重试'); render(); return; }
         if (e.target.closest('#dRm')) { removeMod(id); return; }
         if (e.target.closest('#cmRe') && entry) {
           var box = $('#cmSum'); if (box) { box.classList.remove('cm-in'); box.innerHTML = sumLoadingHtml(); }
@@ -599,8 +708,12 @@
         '<div class="btns"><button class="btn main" id="cmSrcOk">保存并刷新</button><button class="btn" id="cl">取消</button></div></div>', function () {
         $('#cmSrcOk').onclick = function () {
           var r = $('#cmRepo').value, b = $('#cmBranch').value;
-          closeSheet(); toast('正在换源…');
-          cm.setRepo(r, b).then(function () { toast('社区来源已更新'); render(); }, function () { render(); });
+          toast('正在换源…');
+          var submit=$('#cmSrcOk');submit.disabled=true;
+          cm.setRepo(r,b).then(function(){
+            if(submit.isConnected)closeSheet();
+            toast(cm.error||'社区来源已更新');render();
+          },function(err){submit.disabled=false;toast(err.message||'切换来源失败');});
         };
         $('#cl').onclick = closeSheet;
       });
@@ -613,15 +726,17 @@
         $('#wsOk').onclick = function () {
           var r = w.Mods.install($('#wsTxt').value);
           if (!r.ok) { toast('导入失败：' + r.error); return; }
-          setActive(r.mod, true); closeSheet(); toast('已导入并启用「' + r.mod.name + '」'); render();
+          var enabled=setActive(r.mod,true); closeSheet(); toast(enabled?'已导入并启用「' + r.mod.name + '」':'已安装，未能保存启用状态'); render();
         };
         $('#cl').onclick = closeSheet;
       });
     }
 
     // 社区数据回来 / 有新推送时，只有当前真的停在工坊页才重绘
-    C.on('community', function () { if (page.querySelector('[data-seg]')) render(); });
-    C.on('community-push', function () { if (page.querySelector('[data-seg]')) render(); });
+    // Only the permanent page subscribes. In-chat workshops are recreated every time.
+    if(!A.insert)C.on('community-push',function(){
+      if(page.querySelector('.ws-app [data-seg]')&&!page.querySelector('.wk-shop')&&st.seg!=='community')render();
+    });
 
     function findWorkAction(key){
       try{
@@ -645,118 +760,98 @@
       if(w.Workbench.inventory().running)return Promise.resolve();
       return w.Workbench.manage('start','');
     }
-    function invokeAction(a,text){
-      return ensurePluginService().then(function(){
-        return bridgeReq('plugin_invoke',{key:a.key,rev:a.rev||'',text:text||''},150000);
-      }).catch(function(err){
-        var msg=String(err&&err.message||err||'');
-        if(msg.indexOf('请先启动本机插件服务')>=0){
-          return w.Workbench.manage('start','').then(function(){
-            return bridgeReq('plugin_invoke',{key:a.key,rev:a.rev||'',text:text||''},150000);
-          });
-        }
-        if(msg.indexOf('版本已变化')>=0||msg.indexOf('不再可用')>=0){
-          return bridgeReq('pluginActions',{},30000).then(function(list){
-            var fresh=null;
-            (list||[]).forEach(function(x){if(x&&x.key===a.key)fresh=x;});
-            if(!fresh)throw new Error('动作已下线，请刷新工坊后重试');
-            a.rev=fresh.rev||'';
-            return bridgeReq('plugin_invoke',{key:a.key,rev:a.rev,text:text||''},150000);
-          });
-        }
-        throw err;
-      }).then(function(res){
+    async function invokeAction(a,text){
+      await ensurePluginService();
+      try{
+        var res=await bridgeReq('plugin_invoke',{key:a.key,rev:a.rev||'',text:text||''},150000);
         if(typeof res==='string')return res;
+        if(res&&Array.isArray(res.effects)){
+          if(a.pkg==='local-lingda-text'&&res.effects.some(function(e){return e&&(e.type==='toast'||e.toast);}))
+            throw new Error(res.text||'请检查输入内容');
+          if(res.effects.length&&res.effects.every(function(e){return e&&(e.type==='open'||e.open);}))
+            throw new Error('这个动作需要 DSH Go 专属面板，灵搭暂不支持。');
+        }
         if(res&&typeof res.text==='string')return res.text;
         return res?JSON.stringify(res,null,2):'';
-      },function(err){
-        var msg=String(err&&err.message||err||'');
-        if(msg.indexOf('不支持')>=0||msg.indexOf('未知')>=0||/unknown op/i.test(msg)){
-          return bridgeReq('plugin_run',{key:a.key,rev:a.rev||'',text:text||''},150000).then(function(r2){
-            return typeof r2==='string'?r2:(r2&&r2.text!=null?String(r2.text):'');
-          });
+      }catch(err){
+        // A plugin may have already run before returning an unsupported effect.
+        // Do not replay it or silently move user input to a different revision.
+        if(/版本已变化|不再可用/.test(String(err&&err.message))){
+          try{await w.Workbench.manage('refresh');}catch(_){}
+          if(page.isConnected&&page.querySelector('.ws-main'))render();
+          throw new Error('动作已变化，请关闭后重新选择');
         }
         throw err;
-      });
+      }
     }
-    function openDirectRunSheet(key){
-      var a=findWorkAction(key);
+    function openDirectRunSheet(key,quick){
+      var a=quick?(w.WorkQuick||[]).find(function(item){return item.key===quick;}):findWorkAction(key);
       if(!a){toast('动作信息未加载，请先启动服务或刷新工坊');return;}
-      if(!w.LayerStack||!w.LayerStack.sheet){toast('弹层组件不可用');return;}
-      var lastText='';
+      var bundled=a.pkg==='local-lingda-text';
+      var sample=a.sample||(bundled?(a.id==='json'?'{"name":"Lingda","items":[1,2]}':'# 项目进度\n\n## 本周任务\n\n## 下周计划'):'');
+      var hint=a.hint||(bundled?'在本机运行，输入不会发送给模型。':'仅向该插件提供下方文字，请勿粘贴密码或配对信息。');
       w.LayerStack.sheet({
-        title:'直接运行 · '+(a.label||a.key),
-        cls:'ws-run-sheet',
+        title:a.label||a.key,cls:'ws-run-sheet',
         footer:'<button type="button" class="btn" data-ws-run-cancel>关闭</button><button type="button" class="btn main" data-ws-run-go>运行</button>',
-        html:'<p style="margin:0 0 10px;font-size:12px;color:var(--c-ink-3);word-break:break-all">'+esc(a.key)+'</p>'+
-          '<label class="fld"><span>输入内容</span><textarea id="wsRunInput" rows="4" maxlength="4096" placeholder="输入要交给插件处理的文本（部分动作可留空）"></textarea></label>'+
-          '<div class="ws-run-status" role="status" style="margin:10px 0;font-size:13px;color:var(--c-ink-2)">将直接在本机运行环境执行，无需经过对话模型。</div>'+
-          '<div class="ws-run-result" hidden style="margin-top:10px">'+
-          '<div class="sec" style="margin:0 0 6px">运行结果</div>'+
-          '<pre class="ws-run-pre" style="white-space:pre-wrap;word-break:break-word;background:var(--c-surface-2,var(--surface-2));padding:12px;border-radius:10px;max-height:260px;overflow:auto;margin:0 0 10px;font-size:13px"></pre>'+
-          '<div class="btns"><button type="button" class="btn sm" data-ws-run-copy>复制</button><button type="button" class="btn sm main" data-ws-run-insert>插入到对话</button></div></div>',
+        html:'<p class="ws-run-hint">'+esc(hint)+'</p>'+
+          '<label class="fld"><span>输入内容</span><textarea id="wsRunInput" rows="4" maxlength="4096" placeholder="输入或粘贴文字"></textarea></label>'+
+          (sample?'<button class="btn sm ghost" type="button" data-ws-example>填入示例</button>':'')+
+          '<div class="ws-run-status" role="status"></div><div class="ws-run-result" hidden>'+
+          '<div class="sec">运行结果</div><pre class="ws-run-pre" data-no-i18n></pre>'+
+          '<div class="btns"><button type="button" class="btn sm" data-ws-run-copy>复制</button><button type="button" class="btn sm main" data-ws-run-insert>带回对话</button></div></div>',
         onMount:function(shell,handle){
-          var input=shell.querySelector('#wsRunInput'),
-              status=shell.querySelector('.ws-run-status'),
-              box=shell.querySelector('.ws-run-result'),
-              pre=shell.querySelector('.ws-run-pre'),
-              goBtn=shell.querySelector('[data-ws-run-go]'),
-              busy=false;
+          var input=shell.querySelector('#wsRunInput'),status=shell.querySelector('.ws-run-status'),
+              box=shell.querySelector('.ws-run-result'),pre=shell.querySelector('.ws-run-pre'),
+              example=shell.querySelector('[data-ws-example]'),goBtn=shell.querySelector('[data-ws-run-go]');
+          function clearResult(){
+            box.hidden=true;pre.textContent='';status.textContent='';status.classList.remove('is-error');
+            goBtn.textContent='运行';if(example)example.hidden=!!input.value;
+          }
+          input.oninput=clearResult;
+          if(example)example.onclick=function(){input.value=sample;clearResult();};
           shell.querySelector('[data-ws-run-cancel]').onclick=function(){handle.close({reason:'cancel'});};
-          goBtn.onclick=function(){
-            if(busy)return;
-            busy=true;goBtn.disabled=true;goBtn.textContent='运行中…';
-            status.style.color='var(--c-ink-2)';
-            status.textContent='正在准备本机插件服务并执行…';
-            invokeAction(a,input?input.value:'').then(function(out){
-              if(!shell.isConnected)return;
-              lastText=String(out==null?'':out);
-              pre.textContent=lastText||'（插件执行成功，无文本输出）';
-              box.hidden=false;box.style.display='block';
-              status.textContent='运行完成';
-              busy=false;goBtn.disabled=false;goBtn.textContent='再次运行';
-            },function(err){
-              if(!shell.isConnected)return;
-              status.style.color='var(--c-danger,#B42318)';
-              status.textContent='运行失败：'+String(err&&err.message||err||'未知错误');
-              busy=false;goBtn.disabled=false;goBtn.textContent='重试';
-            });
-          };
-          shell.querySelector('[data-ws-run-copy]').onclick=function(){
-            var t=lastText||pre.textContent||'';
+          goBtn.onclick=async function(){
+            if(goBtn.disabled)return;
+            clearResult();
+            if(!input.value.trim()&&(quick||bundled)){status.textContent='请先输入文字或填入示例';return;}
+            goBtn.disabled=input.disabled=true;if(example)example.disabled=true;
+            goBtn.textContent='运行中…';
             try{
-              if(w.Native&&w.Native.copy){w.Native.copy(t);toast('已复制');}
-              else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){toast('已复制');},function(){toast('复制失败');});}
-              else toast('当前环境不支持自动复制');
+              var out=quick?a.run(input.value):await invokeAction(a,input.value);
+              if(!shell.isConnected)return;
+              pre.textContent=String(out==null?'':out);
+              status.textContent=pre.textContent?'运行完成':'已执行，没有文本输出';
+              box.hidden=!pre.textContent;
+              if(!box.hidden)box.scrollIntoView({block:'nearest'});
+              goBtn.textContent='再次运行';
+            }catch(err){
+              status.classList.add('is-error');
+              status.textContent=String(err&&err.message||err||'运行失败');goBtn.textContent='重试';
+            }finally{
+              goBtn.disabled=input.disabled=false;if(example)example.disabled=false;
+            }
+          };
+          shell.querySelector('[data-ws-run-copy]').onclick=async function(){
+            try{
+              if(w.Native&&w.Native.copy)w.Native.copy(pre.textContent);
+              else await navigator.clipboard.writeText(pre.textContent);
+              toast('已复制');
             }catch(e){toast('复制失败');}
           };
           shell.querySelector('[data-ws-run-insert]').onclick=function(){
-            var t=lastText||'';
+            var text=pre.textContent;
+            if(!text.trim())return;
             handle.close({reason:'insert'});
-            if(A.insert)A.insert(t);
-            else if(w.Chat)w.Chat.open({prompt:t});
+            if(A.insert)A.insert(text,'pluginResult');
+            else if(w.Chat)w.Chat.open({prompt:text});
           };
         }
       });
     }
-    function attachActionToChat(key){
-      var a=findWorkAction(key);
-      if(!a){toast('动作信息未加载，请刷新工坊');return;}
-      var chip={key:a.key,rev:a.rev||'',label:a.label||a.key};
-      if(w.Chat&&w.Chat.attachPluginChip){w.Chat.attachPluginChip(chip);return;}
-      if(A.insert)A.insert('请使用插件动作 '+chip.key+' 处理下面的内容：\n');
-      else if(w.Chat)w.Chat.open({pluginPrompt:'请使用插件动作 '+chip.key+' 处理下面的内容：\n'});
-    }
-    page.addEventListener('click',function(e){
-      var rb=e.target.closest('[data-ws-run]');
-      if(rb){openDirectRunSheet(rb.getAttribute('data-ws-run'));return;}
-      var cb=e.target.closest('[data-ws-chip]');
-      if(cb){attachActionToChat(cb.getAttribute('data-ws-chip'));}
-    });
 
     return {
       view: viewWorkshop,
-      reset: function () { st.scope='work';st.workFilter=st.workCat=st.cat=st.ccat='all';st.appQuery=st.workQuery=st.cq='';st.detail = null; st.dsrc = 'official'; st.seg = 'list'; st.evOpen = false; st.sumTok++; lastWs = ''; lastWsAt = 0; lastWsCls = ''; }
+      reset: function () { st.scope='work';st.limit=24;st.workFilter=st.workCat=st.cat=st.ccat='all';st.appQuery=st.workQuery=st.cq='';st.detail = null; st.dsrc = 'official'; st.seg = 'list'; st.evOpen = false; st.sumTok++; lastWs = ''; lastWsAt = 0; lastWsCls = ''; }
     };
   };
 })(window);

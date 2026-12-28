@@ -93,19 +93,23 @@ def check(browser):
         assert content and '这个页面出错了' not in content, (selector, content[:160])
         print(selector, page.locator('#page .row').count())
 
-    for mode in ('price', 'cn', 'aa', 't2i', 't2v', 'prov'):
+    for mode in ('price', 'aa', 't2i', 't2v', 'prov'):
         visit(f'.rk-tabs [data-rm="{mode}"]')
         if mode == 'price':
             for sub in ('cmp', 'plans', 'calc', 'prov'):
                 visit(f'[data-pm="{sub}"]')
-        if mode in ('price', 'cn', 'aa', 't2i', 't2v'):
+        if mode in ('price', 'aa', 't2i', 't2v'):
             assert page.locator('#page .row').count() > 0, mode
-    assert not page.locator('[data-oth], [data-rm=scen], [data-rm=other]').count()
+    assert not page.locator('[data-oth], [data-rm=scen], [data-rm=other], [data-rm=cn]').count()
     assert page.locator('[data-pi]').count() > 0
+    # Signal a real browser disconnect as well as blocking external requests.
+    page.context.set_offline(True)
+    assert not page.evaluate('navigator.onLine')
     for tab in ('news', 'mine', 'game', 'rank'):
         visit(f'#tabs [data-tab="{tab}"]')
     assert page.evaluate("Object.values(Core.sources).every(s => s.origin === 'seed')")
     assert page.evaluate("Core.refreshAll(true).then(r => !r.some(Boolean) && Core.refreshMessage(r).includes('失败'))")
+    assert page.evaluate("!Core.sources.cn_bench && !seedReads.concat(requests).some(n=>n.includes('cn_bench'))")
     # 并发刷新复用请求，304 不触发重绘，异常响应不得覆盖原有数据。
     assert page.evaluate("""async () => {
         const s = Core.sources.prices, original = s.data, version = s.version;
@@ -636,11 +640,17 @@ def check_work(browser, read_asset=None):
         const n=Core.sources.news, now=Date.now();
         const x={title:'hello',kind:'x',url:'https://x.com/example/status/1',at:now};
         const old={...x, url:x.url+'0', at:now-16*86400000};
-        const rss={title:'news',url:'https://app.test/news',at:now};
-        Core.fetchMirrorSeed=async()=>({data:{items:[rss]}});
-        const result=await n.def.fetch({data:{items:[x,x,old]}});
-        return result.data.items.filter(a=>a.kind==='x').length===1 &&
-            result.data.items.some(a=>a.url===x.url);
+        const rss={title:'news',titleEn:'news',titleZh:'快讯',url:'https://app.test/news',at:now};
+        // A legacy feed is deliberately supplemented by the packaged seed.
+        // Verify both the isolated current feed and the mixed legacy feed.
+        for (const legacy of [false,true]) {
+            Core.fetchMirrorSeed=async()=>({data:{items:[rss],meta:{schema:legacy?1:2}}});
+            const result=await n.def.fetch({data:{items:[x,x,old]}});
+            const posts=result.data.items.filter(a=>a.kind==='x');
+            if (!legacy && posts.length!==1) return false;
+            if (posts.filter(a=>a.url===x.url).length!==1 || posts.some(a=>a.url===old.url)) return false;
+        }
+        return true;
     }""")
     assert not errors, errors
     print('work, usage, news, pack, pixel art OK', len(paths), 'registered,', len(live)-len(matched), 'pending')
@@ -1343,6 +1353,12 @@ def check_remote(browser):
     assert not page.evaluate("asked.length")
     page.click('[data-tab=chat]')
     link = 'https://remote.invalid/pair#v1.'+'A'*43
+    page.fill('.ch-input textarea','dshgo://pair?gateway=local-test')
+    page.click('.ch-action')
+    page.wait_for_selector('.pc-error:has-text("局域网")')
+    assert not page.evaluate("inspected.length||JSON.stringify(localStorage).includes('local-test')")
+    assert not page.evaluate("(Native.readFile('chat-drafts.json')||'').includes('local-test')")
+    page.evaluate('window.__onBack()')
     page.fill('.ch-input textarea',link)
     page.click('.ch-action')
     page.wait_for_selector('[data-remote=resolve]')
@@ -1626,7 +1642,7 @@ def check_model_guide(browser):
         pg.click('.ch-action')
         pg.wait_for_function("sent.length && document.querySelectorAll('.ch-a .ch-md').length===sent.length")
         return pg.evaluate('sent.at(-1)')
-    for mode,selector in [('aa','[data-i]'),('cn','[data-ci]'),('t2i','[data-mi]'),('t2v','[data-mi]'),('price','[data-i]')]:
+    for mode,selector in [('aa','[data-i]'),('t2i','[data-mi]'),('t2v','[data-mi]'),('price','[data-i]')]:
         pg.click('[data-rm='+mode+']')
         pg.locator('#page .row'+selector).first.click()
         pg.wait_for_selector('#sheet [data-ask-model]')
@@ -1644,7 +1660,8 @@ def check_model_guide(browser):
     request=send('MiniMax M4 和 GLM-5.4 哪个更适合写代码？价格差多少？')
     question=request['messages'][-1]['content']
     assert 'MiniMax-M4 (Max)' in question and 'GLM-5.4' in question
-    assert all(x in question for x in ['AA 大语言','Arena 智能体','ReLE 中文','编程','models.dev','每百万 tokens','工具调用'])
+    assert all(x in question for x in ['AA 大语言','Arena 智能体','编程','models.dev','每百万 tokens','工具调用'])
+    assert 'ReLE 中文' not in question
     assert '灵搭榜单' not in request['messages'][-2]['content']
     assert 'AA 大语言' not in request['messages'][-3]['content']
     assert [t['function']['name'] for t in request['tools']]==['apps']
@@ -1658,7 +1675,7 @@ def check_model_guide(browser):
     question=send('和千问4 Max比呢？')['messages'][-1]['content']
     assert 'Qwen4 Max' in question and 'MiniMax-M4' in question
     q=send('DS V4.1 Flash 1214 怎么样？')['messages'][-1]['content']
-    assert 'deepseek-v4.1-flash-1214' in q and '每百万 tokens' in q
+    assert 'deepseek-v4.1-flash-1214' in q.lower().replace(' ', '-') and '每百万 tokens' in q
     # 1214 is in the bundled December snapshot. Use an absent build to keep
     # checking that a near match never inherits its scores or pricing.
     q=send('DS V4.1 Flash 9999 怎么样？')['messages'][-1]['content']
@@ -1673,8 +1690,9 @@ def check_model_guide(browser):
     assert pg.evaluate("""() => [ModelGuide.lookup('苹果的 M4 芯片怎么样？'),
       ModelGuide.lookup('帮我写一篇关于 GPT-5 的小说'),ModelGuide.lookup('那它价格呢？',[])].every(x=>!x)""")
     assert pg.evaluate("""() => ModelGuide.lookup('当前模型怎么样',[],'MiniMax M4').keys[0]==='minimaxm4' &&
-        ModelGuide.lookup('灵搭的中文榜单前五名').lines.every(l=>l.startsWith('ReLE 中文'))""")
-    missed=pg.evaluate(r"""() => ['aa','arena','cn_bench','aa_t2i','aa_t2v'].flatMap(id=>{
+        !ModelGuide.lookup('灵搭的中文榜单前五名') &&
+        ModelGuide.lookup('灵搭的智能体榜单前五名').lines[0].startsWith('Arena 智能体')""")
+    missed=pg.evaluate(r"""() => ['aa','arena','aa_t2i','aa_t2v'].flatMap(id=>{
         let d=Core.sources[id].data;
         return (d.models||d.rows).filter(m=>{
             let r=ModelGuide.lookup(m.name+' 怎么样？结合灵搭榜单和价格，讲讲适合的场景和局限。');
@@ -1718,7 +1736,7 @@ def check_model_guide(browser):
     if pg.is_visible('.ch-sub.on'):
         pg.click('[data-chpick=model][data-chpv=test-model]')
     request=send('深度求索 V4 Pro 适合写代码吗？')
-    assert 'tools' not in request and 'deepseek-v4-pro' in request['messages'][-1]['content']
+    assert 'tools' not in request and 'deepseek-v4-pro' in request['messages'][-1]['content'].lower().replace(' ', '-')
     pg.evaluate("""() => {
         Llm.installed=()=>[{id:'demo',name:'demo'}];
         Llm.complete=async(id,messages)=>{window.localMessages=messages;return {ok:true,text:'本机回复'};};
@@ -2557,7 +2575,7 @@ def check_shop(browser):
        if(name==='install')entries.push({name:a.spec.slice(0,a.spec.lastIndexOf('@')),enabled:false,removable:true});
        if(name==='enable')entries.find(p=>p.name===a.name).enabled=a.enabled;
        if(name==='remove')entries=entries.filter(p=>p.name!==a.name)
-       const v=name==='pluginActions'?entries.filter(p=>p.enabled).map(p=>({pkg:p.name,label:'整理文字',key:'demo:clean',rev:'1'})):
+       const v=name==='plugin_invoke'?{text:'整理结果 '+a.text}:name==='pluginActions'?entries.filter(p=>p.enabled).map(p=>({pkg:p.name,label:'整理文字',key:'demo:clean',rev:'1'})):
             name==='pc_send'?{job:'dev1'}:name==='pc_status'?{state:'已完成',done:true,text:'任务回复'}:entries
        setTimeout(()=>__workResult(id,{value:v}),10)
      }
@@ -2566,7 +2584,39 @@ def check_shop(browser):
     pg.click('[data-tab=chat]')
     pg.click('.ch-launch [data-worktab=plugins]')
     pg.wait_for_selector('[data-scope=app]')
+    pg.click('[data-quick=table]')
+    pg.click('[data-ws-example]')
+    pg.click('[data-ws-run-go]')
+    assert '| --- |' in pg.inner_text('.ws-run-pre')
+    pg.fill('#wsRunInput','A,B\n"Hello, world","A|B"')
+    assert not pg.is_visible('.ws-run-result')
+    pg.click('[data-ws-run-go]')
+    assert 'Hello, world | A\\|B' in pg.inner_text('.ws-run-pre')
+    pg.fill('#wsRunInput','a,b\nc')
+    pg.click('[data-ws-run-go]')
+    assert pg.is_visible('.ws-run-status.is-error') and not pg.is_visible('.ws-run-result')
+    pg.click('[data-ws-run-cancel]')
+    pg.click('[data-quick=clean]')
+    pg.fill('#wsRunInput',' beta\nalpha\n\nbeta ')
+    pg.click('[data-ws-run-go]')
+    assert pg.inner_text('.ws-run-pre')=='beta\nalpha'
+    pg.click('[data-ws-run-cancel]')
+    pg.click('[data-quick=time]')
+    pg.fill('#wsRunInput','1704067200')
+    pg.click('[data-ws-run-go]')
+    assert '2024-01-01T00:00:00.000Z' in pg.inner_text('.ws-run-pre')
+    pg.click('[data-ws-run-cancel]')
+    assert not pg.evaluate("ops.some(o=>['setup','pluginsStart','plugin_invoke'].includes(o[0]))")
     pg.click('[data-scope=app]')
+    pg.click('[data-seg=community]')
+    pg.wait_for_selector('[data-cdetail]')
+    assert pg.locator('#cmBody .ws-entry').count()>=3
+    pg.click('[data-cdl=cm-brass-rank]')
+    pg.wait_for_selector('[data-switch=cm-brass-rank][aria-pressed=true]')
+    pg.click('[data-switch=cm-brass-rank]')
+    pg.wait_for_selector('[data-switch=cm-brass-rank][aria-pressed=false]')
+    assert pg.evaluate("Mods.effectId!=='cm-brass-rank'")
+    pg.click('[data-seg=list]')
     pg.evaluate("Workshop.cached=()=>[{id:'unknown',category:'custom',name:'test',version:'1.0.0'}]")
     pg.fill('#appQuery','empty-filter-42')
     pg.click('[data-cat=other]')
@@ -2577,7 +2627,7 @@ def check_shop(browser):
     pg.click('[data-scope=work]')
     pg.click('[data-plugin-op=local]')
     pg.click('#okDo')
-    pg.wait_for_selector('[data-use]')
+    pg.wait_for_selector('[data-ws-run]')
     pg.click('[data-scope=work]')
     pg.click('[data-wfilter=all]')
     pg.click('[data-wcat=creative]')
@@ -2598,14 +2648,19 @@ def check_shop(browser):
     pg.wait_for_function('entries.length===1')
     pg.click('[data-clearfilters]')
     pg.evaluate("entries.push({name:'unclassified',enabled:false,removable:true})")
+    pg.click('[data-wservice]')
     pg.click('[data-plugin-op=refresh]')
     pg.click('[data-wfilter=installed]')
     pg.click('[data-wcat=other]')
     pg.wait_for_selector('.ws-package:has-text("unclassified")')
+    pg.click('[data-wservice]')
     pg.click('[data-plugin-op=stop]')
     pg.click('#okDo')
     pg.wait_for_selector('[data-wfilter=all][aria-pressed=true]')
+    pg.click('[data-wservice]')
     pg.click('[data-plugin-op=start]')
+    pg.wait_for_selector('[data-wservice][aria-expanded=false]')
+    pg.click('[data-wservice]')
     pg.wait_for_selector('[data-plugin-op=stop]')
     pg.click('.ch-page-back')
     pg.click('.ch-top [data-chact=workspace]')
@@ -2617,14 +2672,33 @@ def check_shop(browser):
     pg.click('.ch-action')
     pg.wait_for_selector('.wk-shop .ws-query')
     pg.click('.wk-shop [data-wfilter=installed]')
-    pg.click('.wk-shop [data-use]')
-    assert 'demo:clean' in pg.input_value('.ch-input textarea')
+    pg.click('.wk-shop [data-ws-run]')
+    pg.fill('#wsRunInput','ABC')
+    pg.click('[data-ws-run-go]')
+    pg.click('[data-ws-run-insert]')
+    assert pg.input_value('.ch-input textarea')=='整理结果 ABC'
+    assert pg.evaluate("ops.filter(o=>o[0]==='plugin_invoke').length===1")
     pg.fill('.ch-input textarea','/电脑 计算一个结果')
     pg.click('.ch-action')
     pg.locator('.ld-ok').click()
     pg.wait_for_selector('.wk-computer pre')
     assert pg.locator('.wk-computer pre').inner_text()=='任务回复'
     assert pg.evaluate("ops.filter(o=>o[0]==='pc_send').length===1")
+    pg.evaluate("""() => {
+      live=false;
+      Native.workState=()=>JSON.stringify({ready:true,bundled:true,plugins:live,
+        phase:live?'':'正在启动本机 DSH 引擎'});
+      Workbench.restoreInventory();
+    }""")
+    pg.click('.ch-top [data-chact=workspace]')
+    pg.click('[data-work=workshop]')
+    pg.wait_for_selector('.ws-state:has-text("启动")')
+    assert not pg.locator('[data-plugin-op=local]').count()
+    pg.fill('.wk-shop .ws-query','灵搭')
+    pg.evaluate("live=true")
+    pg.wait_for_selector('.wk-shop [data-ws-run]')
+    assert pg.input_value('.wk-shop .ws-query')=='灵搭'
+    assert pg.evaluate("ops.filter(o=>o[0]==='textPlugin').length===1")
     pg.close()
     print('Workshop, plugin install/enable/disable/remove, computer direct command OK')
 
@@ -2833,10 +2907,10 @@ def check_library_swipes(browser):
               page.scrollWidth<=page.clientWidth;
         }"""),(width,height)
     pg.click('[data-move="1"]')
-    aligned('tycoon')
-    assert pg.evaluate('historyOfCovers.join()')=='进入商业街'
+    aligned('pack')
+    assert pg.evaluate('historyOfCovers.join()')=='进入抽卡'
     touch=pg.context.new_cdp_session(pg)
-    for direction,game,title in [(1,'brawl','进入电子斗蛐蛐'),(-1,'tycoon','进入商业街')]:
+    for direction,game,title in [(1,'tycoon','进入商业街'),(-1,'pack','进入抽卡')]:
         pg.evaluate('historyOfCovers.length=0')
         for i in range(17):
             touch.send('Input.dispatchTouchEvent',{'type':'touchMove' if i else 'touchStart',
@@ -2847,7 +2921,7 @@ def check_library_swipes(browser):
         assert pg.evaluate('historyOfCovers.join()')==title
         assert not pg.locator('#pullBar').count()
     pg.set_viewport_size({'width':360,'height':704})
-    aligned('tycoon')
+    aligned('pack')
     pg.click('[data-tab=mine]')
     assert not pg.locator('#page.game-library').count()
     pg.close()
@@ -2855,7 +2929,7 @@ def check_library_swipes(browser):
 
 
 def check_web_games(browser):
-    entries = json.loads((WEB / 'seed/web-games.json').read_text(encoding='utf-8'))
+    entries = json.loads((WEB / 'seed/web-games.json').read_text(encoding='utf-8'))[::-1]
     ids = [g['id'] for g in entries]
     assert ids[0] == 'fiftieth-floor' and len(set(ids)) == len(ids) == 10
     assert not set(ids).intersection({'ojigi-hanko', 'grandpa-gp', 'typo-swipe'})
@@ -2881,7 +2955,7 @@ def check_web_games(browser):
     }""")
     pg.tap('[data-tab=game]')
     pg.tap('[data-move="1"]')
-    pg.wait_for_selector('[data-launch=tycoon][aria-current=true]')
+    pg.wait_for_selector('[data-launch=pack][aria-current=true]')
     assert not remote
     pg.tap('[data-shelf=web]')
     assert not pg.is_visible('.lib-track') and not pg.is_visible('.lib-actions')
@@ -2922,7 +2996,7 @@ def check_web_games(browser):
     pg.tap('[data-web-game=tissue-rush]')
     assert '无法打开网页游戏' in pg.inner_text('#toast')
     assert pg.evaluate('window.__onBack()')
-    assert pg.is_visible('[data-launch=tycoon][aria-current=true]')
+    assert pg.is_visible('[data-launch=pack][aria-current=true]')
     assert not pg.is_visible('.lib-web')
     assert not errors and sorted(remote) == sorted(posters+[posters[-1]]), (errors, remote)
     pg.close()
@@ -2934,10 +3008,10 @@ def check_neon_tide(browser):
     errors = []
     pg.on('pageerror', lambda exc: errors.append(str(exc)))
     pg.tap('[data-tab=game]')
-    pg.tap('[data-move="-1"]')
     card = pg.locator('[data-launch=neon-tide][aria-current=true]')
     card.wait_for()
-    assert pg.inner_text('.lib-hall header em').replace(' ', '') == '05/05'
+    assert pg.inner_text('.lib-hall header em').replace(' ', '') == '01/05'
+    assert pg.locator('.lib-dots i').first.evaluate("el=>el.classList.contains('active')")
     assert pg.is_hidden('.lib-friend') and pg.inner_text('[data-start]') == '进入潮汐航线'
     assert card.locator('b').all_text_contents() == ['潮汐航线']
     assert card.locator('img').evaluate("img=>img.naturalWidth>0 && img.naturalWidth*5===img.naturalHeight*4")
@@ -2976,9 +3050,10 @@ def check_library(browser):
     assert pg.inner_text('[data-tab=game]')=='游戏'
     pg.wait_for_function("Array.from(document.querySelectorAll('.lib-cover img')).every(img=>img.naturalWidth)")
     assert pg.locator('.lib-cover').count()==5
-    assert pg.evaluate("GameLibrary.ids.join(',')==='pack,tycoon,brawl,duel,neon-tide' && !window.Fish && !window.GamePacks.fish")
+    assert pg.evaluate("GameLibrary.ids.join(',')==='neon-tide,pack,tycoon,brawl,duel' && !window.Fish && !window.GamePacks.fish")
+    assert pg.locator('.lib-cover b').all_text_contents()==['潮汐航线','星海典藏','星樱商业街','电子斗蛐蛐','模型对决']
     assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth && getComputedStyle(document.querySelector('.lib-cover')).animationName==='none'")
-    for name in ['商业街','电子斗蛐蛐','对决','潮汐航线','抽卡']:
+    for name in ['抽卡','商业街','电子斗蛐蛐','对决','潮汐航线']:
         pg.click('[data-move="1"]')
         pg.wait_for_timeout(100)
         assert pg.inner_text('[data-start]')=='进入'+name
@@ -3069,8 +3144,9 @@ def check_friend_entry(browser):
         pg.set_viewport_size({'width':320, 'height':568})
         pg.tap('[data-tab=game]')
         assert pg.is_hidden('.lib-friend') and not pg.locator('.lib-room-pilot').count()
-        for _ in range(2 if game == 'brawl' else 3):
+        for _ in range(pg.evaluate('GameLibrary.ids').index(game)):
             pg.tap('[data-move="1"]')
+        pg.wait_for_selector('[data-launch='+game+'][aria-current=true]')
         pg.tap('.lib-friend')
         assert title in pg.inner_text('.friend-room h2')
         assert pg.evaluate('window.__onBack()')

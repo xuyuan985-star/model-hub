@@ -265,6 +265,17 @@ public class Http {
         } catch (Exception ignored) { return false; }
     }
 
+    /** Change only an existing key at its original endpoint. Never rebind a service. */
+    synchronized boolean replaceServiceKey(String id, String base, String key) {
+        if (id == null || !id.matches("svc_[A-Za-z0-9_-]{5,56}") || serviceProblem(base) != null
+                || !usableKey(key) || base.contains(key)) return false;
+        try {
+            String previous = serviceKey(store.getSecret(id), base);
+            if (key.equals(previous)) return true;
+            return store.setSecret(id, new JSONObject().put("base", base).put("key", key).toString());
+        } catch (Exception ignored) { return false; }
+    }
+
     static String serviceKey(String record, String base) {
         try {
             JSONObject obj = new JSONObject(record);
@@ -306,11 +317,20 @@ public class Http {
             JSONArray rows=direct?new JSONObject(store.read("chat.json")).getJSONObject("cfg").getJSONArray("apiServices"):
                     new JSONArray(store.read("accounts.json"));
             if(serviceProblem(base)==null&&legacyMatch(rows,id,base,direct)){
-                String key=store.getSecret(id);
+                String key=store.workSecret(id);
                 if(usableKey(key))return key;
             }
-        } catch(Exception ignored) {}
+        } catch(IllegalStateException unreadable) {throw unreadable;}
+        catch(Exception ignored) {}
         throw new IllegalStateException("旧接口地址或密钥已更改，请重新选择服务");
+    }
+
+    // Also used by DSH. Never pass an encrypted record, its contents, or a
+    // mismatched credential through the WebView.
+    static String boundWorkSecret(Store store, String id, String base) {
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}") || serviceProblem(base) != null)
+            throw new IllegalArgumentException("请核对接口地址和密钥。");
+        return id.startsWith("svc_") ? serviceKey(store.workSecret(id), base) : legacyKey(store, id, base);
     }
 
     private static String headerBase(String id, String url, String method, String header, String raw) {
@@ -331,7 +351,7 @@ public class Http {
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
             String id = m.group(1);
-            if (id.startsWith("svc_")) return serviceHeader(id,store.getSecret(id),url,method,header,s);
+            if (id.startsWith("svc_")) return serviceHeader(id,store.workSecret(id),url,method,header,s);
             // Legacy work keys and linked balance accounts remain usable at the original address only.
             if (id.equals("chat_api") || url.endsWith("/chat/completions") ||
                     (url.endsWith("/models") && "Authorization".equalsIgnoreCase(header))) {
@@ -425,9 +445,17 @@ public class Http {
                         ? new GZIPInputStream(raw) : raw) {
                     byte[] buf = new byte[65536];
                     int n;
+                    boolean visual = "1".equals(req.optString("visionStream", "")) && status==200
+                            && url.endsWith("/chat/completions") && response.header("Content-Type","")
+                                    .toLowerCase(java.util.Locale.ROOT).contains("text/event-stream");
+                    ByteArrayOutputStream row = visual ? new ByteArrayOutputStream() : null;
                     while ((n = in.read(buf)) > 0) {
                         if (bo.size() + n > MAX_BYTES) throw new java.io.IOException("返回内容过大");
-                        bo.write(buf, 0, n);
+                        // Only a provider's terminal SSE event can cut the wait for socket EOF.
+                        // The web client must still reassemble and validate the entire tool call.
+                        int end = visual ? visionEnd(row,buf,n) : -1;
+                        bo.write(buf, 0, end < 0 ? n : end);
+                        if (end >= 0) break;
                     }
                 }
             }
@@ -443,6 +471,27 @@ public class Http {
             out.put("ms", System.currentTimeMillis() - t0);
             return out.toString();
         }
+    }
+
+    private static int visionEnd(ByteArrayOutputStream row, byte[] data, int size) throws java.io.IOException {
+        for (int i=0; i<size; i++) {
+            if (data[i]!='\n') {
+                if (row.size()>65536) throw new java.io.IOException("视觉响应行过长");
+                row.write(data[i]);
+                continue;
+            }
+            String line = row.toString("UTF-8").trim();
+            row.reset();
+            if (!line.startsWith("data:")) continue;
+            String value = line.substring(5).trim();
+            if (value.equals("[DONE]")) return i+1;
+            try {
+                JSONArray choices = new JSONObject(value).getJSONArray("choices");
+                if (choices.length() == 1 && choices.getJSONObject(0).optString("finish_reason","").equals("tool_calls"))
+                    return i+1;
+            } catch (Exception invalid) { throw new java.io.IOException("视觉响应格式有误"); }
+        }
+        return -1;
     }
 
     public static String describe(Throwable t) {

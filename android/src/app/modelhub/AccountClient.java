@@ -41,6 +41,7 @@ final class AccountClient {
     private boolean friendRooms;
     private boolean publicPool;
     private boolean poolXp;
+    private String phoneBinding = "";
     // Opaque UI generation. Never expose the account token, even to identify a login.
     private String roomScope = java.util.UUID.randomUUID().toString();
     synchronized String roomSession() {
@@ -195,6 +196,8 @@ final class AccountClient {
             int status = response.code();
             if (status == 429) throw new Failure("slow_down");
             if (status == 401) throw new Failure(token == null ? "invalid_login" : "session_expired");
+            if (status == 503 && data != null && "send".equals(data.opt("phoneAction")))
+                throw new Failure("sms_unavailable");
             if (status >= 500) throw new Failure("offline");
             if (response.isRedirect() || response.body() == null ||
                     !response.header("Content-Type", "").split(";")[0].trim().equalsIgnoreCase("application/json"))
@@ -207,6 +210,9 @@ final class AccountClient {
             if (status != 200) {
                 String code = obj.optString("error");
                 if (rooms && code.matches("friends_only|no_peer|not_member|not_recipient|already_requested|room_unavailable|wrong_game|not_waiting|revision_conflict|room_limit|friend_limit|illegal_move|not_your_turn"))
+                    throw new Failure(code);
+                if (data != null && data.has("phoneAction") &&
+                        code.matches("invalid_phone|wrong_password|phone_unavailable|phone_changed|phone_unsupported|account_changed|invalid_sms_code|expired_sms_code"))
                     throw new Failure(code);
                 if (!code.matches("invalid_(account|nickname|password|invite|registration)|account_exists|already_bound|terms_required|stats_inactive|stats_changed"))
                     code = "unavailable";
@@ -224,6 +230,8 @@ final class AccountClient {
         openRegistration = Boolean.TRUE.equals(meta.opt("openRegistration"));
         publicPool = meta.optInt("publicPool") == 1;
         poolXp = meta.optInt("poolXp") == 1;
+        String method = meta.optString("phoneBinding", "");
+        phoneBinding = method.matches("sms|password") ? method : "";
         friendRooms = meta.optInt("friendRooms") == 1 && meta.optInt("friendMatches") == 1
                 && meta.optInt("roomArena")==2;
         checked = true;
@@ -478,14 +486,72 @@ final class AccountClient {
         return new JSONObject().put("ok",true).put("room",result);
     }
 
+    private JSONObject phoneInfo(JSONObject safe, JSONObject reply) throws Exception {
+        if (!phoneBinding.isEmpty()) safe.put("phoneBinding",phoneBinding);
+        if (reply != null && !reply.isNull("phone")) {
+            JSONObject phone=reply.optJSONObject("phone");
+            if (phone==null || !(phone.opt("tail") instanceof String) ||
+                    !phone.getString("tail").matches("[0-9]{4}") || !(phone.opt("verified") instanceof Boolean))
+                throw new Failure("incompatible");
+            safe.put("phone",new JSONObject().put("tail",phone.getString("tail"))
+                    .put("verified",phone.getBoolean("verified")));
+        }
+        return safe;
+    }
+
+    private String mobile(String input) throws Failure {
+        if (input.length()>32) throw new Failure("invalid_phone");
+        String value=input.replaceAll("[\\s()-]","");
+        if (value.startsWith("0086")) value="+"+value.substring(2);
+        if (value.matches("1[3-9][0-9]{9}")) value="+86"+value;
+        if (!value.matches("\\+[1-9][0-9]{7,14}") ||
+                (value.startsWith("+86")&&!value.matches("\\+861[3-9][0-9]{9}")))
+            throw new Failure("invalid_phone");
+        return value;
+    }
+
+    private JSONObject linkPhone(String saved, JSONObject input) throws Exception {
+        if (saved==null) throw new Failure("session_expired");
+        String action=input.optString("phoneAction","");
+        boolean unbind="unbind".equals(action), sendCode="send".equals(action);
+        if (!action.matches("send|bind|unbind") || !input.optString("forAccount","").matches(NAME))
+            throw new Failure("invalid_phone");
+        if (!unbind && (phoneBinding.isEmpty() || (sendCode && !"sms".equals(phoneBinding))))
+            throw new Failure("phone_unsupported");
+        boolean code="bind".equals(action) && "sms".equals(phoneBinding);
+        String field=code?"code":"password";
+        if (input.length()!=(unbind?3:4) || !(input.opt(field) instanceof String))
+            throw new Failure("invalid_phone");
+        String proof=input.getString(field);
+        if (code && !proof.matches(SIX)) throw new Failure("invalid_sms_code");
+        if (!code && (proof.isEmpty() || proof.codePointCount(0,proof.length())>128))
+            throw new Failure("wrong_password");
+        JSONObject data=new JSONObject().put("phoneAction",action).put("forAccount",input.getString("forAccount"))
+                .put(field,proof);
+        if (!unbind) data.put("number",mobile(input.getString("number")));
+        JSONObject reply=send("POST","/v1/session",saved,data);
+        JSONObject safe=new JSONObject().put("ok",true);
+        if (sendCode) {
+            if (!Boolean.TRUE.equals(reply.opt("sent"))) throw new Failure("incompatible");
+            return safe.put("sent",true);
+        }
+        if (!Boolean.TRUE.equals(reply.opt("changed")) || !reply.has("phone") || unbind!=reply.isNull("phone"))
+            throw new Failure("incompatible");
+        phoneInfo(safe,reply);
+        if (!unbind && (!data.getString("number").endsWith(safe.getJSONObject("phone").getString("tail"))
+                || safe.getJSONObject("phone").getBoolean("verified")!=code))
+            throw new Failure("incompatible");
+        return safe;
+    }
+
     private JSONObject identity(JSONObject reply, String requested) throws Exception {
         String name = reply.getString("account"), nick = reply.getString("nickname");
         long until = reply.getLong("expiresAt");
         if (!name.matches(NAME) || (requested != null && !name.equals(requested)) ||
                 nick.isEmpty() || nick.codePointCount(0,nick.length()) > 24 || until <= 0)
             throw new Failure("incompatible");
-        return new JSONObject().put("ok",true).put("account",name).put("nickname",nick).put("expiresAt",until)
-                .put("openRegistration",openRegistration);
+        return phoneInfo(new JSONObject().put("ok",true).put("account",name).put("nickname",nick)
+                .put("expiresAt",until).put("openRegistration",openRegistration),reply);
     }
 
     // Only the native layer sees the direct credential. Recheck the binding on every
@@ -681,7 +747,15 @@ final class AccountClient {
                     !m.getString("role").matches(i==list.length()-1?"user":"user|assistant"))
                 throw new Failure("incompatible");
         }
-        JSONObject body=new JSONObject().put("model",route.model).put("messages",list).put("stream",false);
+        // Ordinary assigned chat accepts only user/assistant input. Add trusted host
+        // context after validation, without changing news or phone transcripts.
+        JSONArray messages=list;
+        if (!phone && !news) {
+            messages=new JSONArray().put(new JSONObject().put("role","system").put("content",
+                "你是安卓应用「灵搭」AI 工作里的助手。宿主应用与模型提供方可能不同。本轮仅文字对话，不能直接读屏或操作设备。"));
+            for (int i=0;i<list.length();i++) messages.put(list.get(i));
+        }
+        JSONObject body=new JSONObject().put("model",route.model).put("messages",messages).put("stream",false);
         AssignedPhone tools=phone?new AssignedPhone(input.getJSONArray("tools")):null;
         if (phone) tools.prepare(body,list);
         if (news) body.put("max_tokens",4096);
@@ -774,7 +848,7 @@ final class AccountClient {
         if ("logout".equals(op)) {
             // Local sign-out must work even when the server cannot be reached.
             if (!persist(null)) throw new Failure("storage");
-            ok.put("openRegistration", openRegistration);
+            phoneInfo(ok.put("openRegistration", openRegistration),null);
             if (saved == null) return ok;
             try {
                 check();
@@ -788,12 +862,13 @@ final class AccountClient {
         // Opening or retrying the page must actually check the live endpoint.
         if ("status".equals(op) || ("rooms".equals(op) && !friendRooms)) checked = false;
         check();
+        if ("phoneLink".equals(op)) return linkPhone(saved,new JSONObject(raw));
         if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
         if ("poolApply".equals(op)) return applyPool(saved,new JSONObject(raw));
         if ("poolUrl".equals(op) || "poolCopy".equals(op))
             return poolValue(saved,new JSONObject(raw),"poolCopy".equals(op));
         if ("status".equals(op)) {
-            ok.put("openRegistration", openRegistration);
+            phoneInfo(ok.put("openRegistration", openRegistration),null);
             if (saved == null) return ok;
             try {
                 return current(saved,null);
@@ -820,14 +895,20 @@ final class AccountClient {
         JSONObject data = new JSONObject(raw);
         if (reg && openRegistration && !data.has("invite")) data.put("invite", "");
         String name = data.getString("account");
-        if (data.length() != (reg ? 5 : 2) || !name.matches(NAME) || !(data.opt("password") instanceof String))
-            throw new Failure("invalid_account");
+        boolean byPhone = !reg && !name.matches(NAME) && !phoneBinding.isEmpty() &&
+                (name.startsWith("+") || name.matches("[0-9].*"));
+        if (data.length() != (reg ? 5 : 2) || (!name.matches(NAME) && !byPhone) ||
+                !(data.opt("password") instanceof String)) throw new Failure("invalid_account");
+        if (byPhone) data.put("account",mobile(name));
         if (reg && (!TERMS.equals(data.opt("termsVersion")) || !(data.opt("nickname") instanceof String)
                 || !(data.opt("invite") instanceof String))) throw new Failure("invalid_registration");
         if (reg && !openRegistration && data.getString("invite").isEmpty()) throw new Failure("invalid_invite");
         if (!session.canWrite()) throw new Failure("unlock_required");
         JSONObject reply = send("POST",reg ? "/v1/register" : "/v1/session",null,data);
-        identity(reply,name);
+        JSONObject verified = identity(reply,byPhone?null:name);
+        if (byPhone && (!verified.has("phone") ||
+                !data.getString("account").endsWith(verified.getJSONObject("phone").getString("tail"))))
+            throw new Failure("incompatible");
         String token = reply.getString("token");
         if (!token.matches(TOKEN)) throw new Failure("incompatible");
         if (!persist(token)) {

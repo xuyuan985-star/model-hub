@@ -54,3 +54,22 @@
 #wkRemote .pc-busy { padding: 24px 0; text-align: center; }
 #wkRemote .pc-state { color: var(--dian); }
 #wkRemote .pc-error:empty, #pcPhoto[hidden] { display: none !important; }
+
+/* Remote pairing stays scoped to the computer panel. */
+#wkRemote .pc-path { margin: 6px 0 2px; font-size: 14px; line-height: 1.5; color: var(--ink2); }
+#wkRemote .pc-guide { margin: 4px 0 12px; }
+#wkRemote .pc-guide summary { padding: 11px 0; line-height: 1.4; cursor: pointer; color: var(--dian); font-size: 13px; font-weight: 600; }
+#wkRemote .pc-guide[open] { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+#wkRemote .pc-guide ol { margin: 0; padding-left: 1.35em; font-size: 13px; line-height: 1.55; }
+#wkRemote .pc-guide li::marker { font-weight: 600; color: var(--dian); }
+#wkRemote .pc-copy, #wkRemote .pc-wait { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#wkRemote .pc-copy { margin: 7px 0 12px; padding: 2px 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+#wkRemote .pc-copy code { min-width: 0; font-size: 12px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+#wkRemote .pc-copy button { flex: none; max-width: 42%; margin: 0; }
+#wkRemote .pc-wait span { font: 600 16px var(--num); font-variant-numeric: tabular-nums; color: var(--dian); }
+#wkRemote .pc-error { margin: 0 0 12px; font-size: 13px; line-height: 1.55; }
+#wkRemote .wk-actions button { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+#wkRemote .pc-paste { gap: 8px; margin: 10px 0; }
+#wkRemote .pc-paste input { width: 0; }
+#wkRemote .pc-paste button { flex: none; min-width: 48px; }
+#wkRemote .pc-code { font-size: clamp(20px, 7vw, 28px); letter-spacing: .1em; }

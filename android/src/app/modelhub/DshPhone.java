@@ -8,6 +8,7 @@ import java.net.URLEncoder;
 import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -20,7 +21,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Local app -> r15 return-only model channel. The model cannot execute phone tools here. */
+/** Local app -> DSH return-only model channel. The model cannot execute phone tools here. */
 final class DshPhone {
     interface Reply { void send(String id, JSONObject value); }
     private static final String PRESET = "dsh-go-companion-full";
@@ -126,6 +127,11 @@ final class DshPhone {
 
     private static final class Unsupported extends Exception {}
     private static final class TooLarge extends Exception {}
+    private static final class InvalidFeedback extends Exception {}
+    private static final class RepeatedCall extends Exception {}
+    private static final class InvalidReply extends Exception {
+        InvalidReply(String reason) { super("DSH "+reason+"，本步未执行。"); }
+    }
 
     // Only adapter metadata is kept, never a transcript. A changed block, session or model invalidates it.
     private static final class Replay {
@@ -200,6 +206,12 @@ final class DshPhone {
                 value = result(false,"当前 DSH 模型不支持手机工具通道",true);
             } catch (TooLarge limit) {
                 value = result(false,"手机任务上下文超过 DSH 的 64 KiB 限制，请拆成更短的步骤",false);
+            } catch (InvalidFeedback mismatch) {
+                value = result(false,"手机操作和执行反馈未能对应，已停止。请核对当前界面。",false);
+            } catch (RepeatedCall duplicate) {
+                value = result(false,"模型重复使用已处理的手机操作编号，未再次执行。请核对当前界面。",false);
+            } catch (InvalidReply failure) {
+                value = result(false,failure.getMessage(),false);
             } catch (Exception failure) {
                 if (failure instanceof WorkHost.RpcException) {
                     String code = ((WorkHost.RpcException)failure).code;
@@ -222,7 +234,7 @@ final class DshPhone {
             JSONObject body = payload(in,model,tools);
             restoreReplay(this,original,body);
             require(!cancelled);
-            // Omitting the sessionId hint tells r15 to mint a new session, even if the user has blank ones.
+            // Omitting the sessionId hint tells DSH to mint a new session, even if the user has blank ones.
             JSONObject created;
             stage = "创建临时会话";
             try {
@@ -325,11 +337,17 @@ final class DshPhone {
                 int end = text.lastIndexOf("\n</untrusted_data>");
                 int cap = screen ? limit*2 : limit;
                 if (!text.startsWith(prefix) || end-prefix.length() <= cap) continue;
-                int cut = prefix.length()+cap;
+                // PhoneAgent appends its observation or re-read instruction *after* tool output.
+                // Preserve that end inside the same data envelope, even on the final reduction pass.
+                int tail = screen ? 0 : Math.min(cap/2,384);
+                int cut = prefix.length()+cap-tail;
                 int line = text.lastIndexOf('\n',cut);
-                if (line > prefix.length()+cap/2) cut = line;
+                if (line > prefix.length()+(cap-tail)/2) cut = line;
                 if (Character.isHighSurrogate(text.charAt(cut-1))) cut--;
-                String shortened = text.substring(0,cut)+"\n（内容已截短，缺失部分不可推断。）"+text.substring(end);
+                int resume = end-tail;
+                if (Character.isLowSurrogate(text.charAt(resume))) resume++;
+                String shortened = text.substring(0,cut)+"\n（内容已截短，缺失部分不可推断。）"+
+                        (tail == 0 ? "" : "\n")+text.substring(resume);
                 target.put("content",shortened);
                 int saved = JSONObject.quote(text).getBytes(UTF_8).length - JSONObject.quote(shortened).getBytes(UTF_8).length;
                 if (saved > 0) {
@@ -353,6 +371,15 @@ final class DshPhone {
         return name;
     }
 
+    // pi-ai uses call_id|item_id for Responses. The full ID is required for the
+    // receipt, but a different item_id does not make the same call_id a new action.
+    private static String callKey(String id) throws Exception {
+        if (id.length() > 128 || !id.matches("[A-Za-z0-9_-]+(?:[|][A-Za-z0-9_-]+)?"))
+            throw new InvalidReply("工具调用编号格式无效");
+        int item = id.indexOf('|');
+        return item < 0 ? id : id.substring(0,item);
+    }
+
     static JSONObject payload(JSONObject in, JSONObject model, Set<String> names) throws Exception {
         JSONArray tools = new JSONArray(), messages = new JSONArray();
         JSONArray provided = in.getJSONArray("tools");
@@ -368,16 +395,23 @@ final class DshPhone {
         JSONArray chat = in.getJSONArray("messages");
         JSONObject first = chat.getJSONObject(0);
         require(chat.length()>1 && "system".equals(first.get("role")) && first.get("content") instanceof String);
+        HashMap<String,String> pending = new HashMap<>();
+        Set<String> handled = new HashSet<>();
         for (int i=1;i<chat.length();i++) {
             JSONObject m = chat.getJSONObject(i);
             String role = m.getString("role");
             Object content = m.isNull("content") ? "" : m.get("content");
             require(content instanceof String);
             JSONObject message = new JSONObject();
+            if (!pending.isEmpty() && !"tool".equals(role)) throw new InvalidFeedback();
             if ("tool".equals(role)) {
+                String id = field(m,"tool_call_id");
+                String name = pending.remove(id);
+                if (name == null || (m.has("name") && !name.equals(m.opt("name"))) ||
+                        ((String)content).trim().isEmpty()) throw new InvalidFeedback();
                 role = "user";
                 content = new JSONArray().put(new JSONObject().put("type","tool_result")
-                        .put("tool_use_id",field(m,"tool_call_id")).put("content",content));
+                        .put("tool_use_id",id).put("content",content));
             } else if ("assistant".equals(role)) {
                 JSONArray parts = new JSONArray();
                 String reason = m.optString("reasoning_content","");
@@ -386,8 +420,11 @@ final class DshPhone {
                 JSONArray calls = m.optJSONArray("tool_calls");
                 for (int j=0;calls!=null && j<calls.length();j++) {
                     JSONObject call = calls.getJSONObject(j), fn = call.getJSONObject("function");
-                    parts.put(new JSONObject().put("type","tool_use").put("id",field(call,"id"))
-                            .put("name",phoneTool(fn)).put("input",new JSONObject(fn.getString("arguments"))));
+                    String id = field(call,"id"), name = phoneTool(fn);
+                    if (!handled.add(callKey(id))) throw new RepeatedCall();
+                    pending.put(id,name);
+                    parts.put(new JSONObject().put("type","tool_use").put("id",id)
+                            .put("name",name).put("input",new JSONObject(fn.getString("arguments"))));
                 }
                 content = parts;
                 message.put("source",new JSONObject().put("kind","model").put("provider",model.get("provider"))
@@ -395,6 +432,7 @@ final class DshPhone {
             } else require("user".equals(role));
             messages.put(message.put("role",role).put("content",content));
         }
+        if (!pending.isEmpty()) throw new InvalidFeedback();
         int max = in.optInt("maxTokens",2048);
         require(max>0 && max<=4000);
         return new JSONObject().put("v",1).put("kind","agent").put("requestId",in.get("requestId"))
@@ -402,8 +440,38 @@ final class DshPhone {
                 .put("system",first.get("content")).put("messages",messages).put("tools",tools);
     }
 
+    // DSH sends HTTP 200 before the provider runs. A failed turn often has only a
+    // finish frame. Never show free-form codes, messages or model output to the UI.
+    private static InvalidReply finishFailure(JSONObject frame) {
+        Object status = frame.opt("httpStatus");
+        if (status instanceof Number) {
+            int code = ((Number)status).intValue();
+            if (code >= 400 && code <= 599 && code == ((Number)status).doubleValue())
+                return new InvalidReply("模型服务返回 HTTP "+code);
+        }
+        JSONObject error = frame.optJSONObject("error");
+        switch (error == null ? "" : error.optString("code","")) {
+            case "EMPTY_RESPONSE": return new InvalidReply("模型未返回内容");
+            case "TIMEOUT": return new InvalidReply("模型服务响应超时");
+            case "STREAM_CLOSED": return new InvalidReply("模型回复流中断");
+            case "companion/auxiliary-invalid-message": return new InvalidReply("模型消息或工具参数格式无效");
+            case "companion/auxiliary-output-limit": return new InvalidReply("模型回复超过 64 KiB 限制");
+            case "companion/auxiliary-selection-changed": return new InvalidReply("模型选择已变化");
+        }
+        switch (frame.optString("terminal","")) {
+            case "max_tokens": return new InvalidReply("模型回复达到输出上限");
+            case "refusal": return new InvalidReply("模型拒绝了本次请求");
+            case "cancelled": return new InvalidReply("模型请求已取消或超时");
+            case "network_error": return new InvalidReply("模型网络连接失败");
+            case "preflight_error": return new InvalidReply("模型请求未通过发送前检查");
+            case "provider_error": case "http_error": return new InvalidReply("模型服务返回错误");
+            case "incomplete": return new InvalidReply("模型回复流不完整");
+            default: return new InvalidReply("模型结束帧未通过完整性校验");
+        }
+    }
+
     static JSONObject parse(String stream, JSONObject body, Set<String> allowed, JSONObject response) throws Exception {
-        require(stream.endsWith("\n"));
+        if (!stream.endsWith("\n")) throw new InvalidReply("模型回复流不完整");
         JSONObject msg = null, finish = null;
         boolean accepted = false;
         for (String line : stream.split("\n")) {
@@ -418,17 +486,28 @@ final class DshPhone {
                 require(msg == null);
                 msg = frame.getJSONObject("message");
             } else if ("finish".equals(type)) {
-                require(msg != null && Boolean.TRUE.equals(frame.get("complete")) && !frame.has("error")
-                        && (Boolean.TRUE.equals(frame.get("dispatched")) || frame.isNull("dispatched")));
+                if (!Boolean.TRUE.equals(frame.opt("complete")) || frame.has("error") || !frame.has("dispatched") ||
+                        !(Boolean.TRUE.equals(frame.opt("dispatched")) || frame.isNull("dispatched")))
+                    throw finishFailure(frame);
+                if (msg == null) throw new InvalidReply("模型回复缺少消息帧");
                 finish = frame;
             } else require(type.matches("dispatch|text|usage|runtime-usage"));
         }
-        require(finish != null && msg != null);
+        if (finish == null || msg == null) throw new InvalidReply("模型回复缺少结束帧");
         JSONObject source = msg.getJSONObject("source");
         require("model".equals(source.get("kind")) && matches(source,body));
         StringBuilder text = new StringBuilder(), reason = new StringBuilder();
         JSONArray calls = new JSONArray(), blocks = msg.getJSONArray("content");
         Set<String> ids = new HashSet<>();
+        // Check only this request's retained history. IDs from other tasks are unrelated.
+        JSONArray history = body.getJSONArray("messages");
+        for (int i=0;i<history.length();i++) {
+            JSONArray parts = history.getJSONObject(i).optJSONArray("content");
+            if (parts == null) continue;
+            JSONObject receipt = parts.optJSONObject(0);
+            if (receipt != null && "tool_result".equals(receipt.opt("type")))
+                ids.add(callKey(field(receipt,"tool_use_id")));
+        }
         for (int i=0;i<blocks.length();i++) {
             JSONObject part = blocks.getJSONObject(i);
             String type = part.getString("type");
@@ -436,17 +515,20 @@ final class DshPhone {
             else if ("thinking".equals(type)) reason.append(part.getString("thinking"));
             else {
                 require("tool_use".equals(type));
-                String id = field(part,"id"), name = field(part,"name");
-                // pi-ai preserves both IDs for OpenAI Responses as call_id|item_id.
-                require(allowed.contains(name) && id.length() <= 128 &&
-                        id.matches("[A-Za-z0-9_-]+(?:[|][A-Za-z0-9_-]+)?") && ids.add(id));
+                if (!(part.opt("id") instanceof String)) throw new InvalidReply("缺少有效的工具调用编号");
+                String id = part.getString("id"), name = field(part,"name");
+                if (!allowed.contains(name)) throw new InvalidReply(PhoneToolCatalog.KEY.equals(name)
+                        ? "本轮未提供系统按键工具" : "模型请求了本轮未提供的工具");
+                if (!ids.add(callKey(id))) throw new RepeatedCall();
+                if (part.optJSONObject("input") == null) throw new InvalidReply("工具参数格式无效");
                 JSONObject fn = new JSONObject().put("name",name).put("arguments",part.getJSONObject("input").toString());
                 calls.put(new JSONObject().put("id",id).put("type","function").put("function",fn));
             }
         }
         boolean hasTools = calls.length()>0;
-        require((hasTools ? "tool-calls" : "complete").equals(finish.get("terminal"))
-                && (hasTools ? "tool_use" : "end_turn").equals(msg.get("stopReason")));
+        if (!(hasTools ? "tool-calls" : "complete").equals(finish.opt("terminal")) ||
+                !(hasTools ? "tool_use" : "end_turn").equals(msg.opt("stopReason")))
+            throw new InvalidReply("模型结束状态与操作内容不符");
         response.put("message",msg);
         JSONObject message = new JSONObject().put("role","assistant").put("content",text.toString());
         if (reason.length()>0) message.put("reasoning_content",reason.toString());

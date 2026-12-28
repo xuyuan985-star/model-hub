@@ -10,6 +10,9 @@ import java.util.List;
  * 纯 Java 8，不依赖 androidx，可脱离 Android 单元测试。
  */
 public final class PhoneContracts {
+    // A system-provided accessibility action on an existing language row, never a gesture.
+    public static final String LOCALE_FIRST = "lingda:action/preferred_system_language";
+    public static final String LOCALE_PREFIX = "设为系统首选语言 · ";
     private PhoneContracts() {}
 
     // ================= 几何 =================
@@ -121,12 +124,26 @@ public final class PhoneContracts {
     }
 
     public static final class ScreenSnapshot {
+        // Native-only identity of an opted-in foreground view. Never read from a tool request.
+        public long contentToken;
         public String id;              // m1 / m2 …（每屏递增）
         public String text;            // 模型读的文本
         public String appLabel, packageName;
         public boolean secure, poorTree, hidden, unreadable, detail;
         public boolean keyboardShown, captureComplete;
         public int screenWidth, screenHeight;
+        public int imageWidth, imageHeight;
+        /** Local-only motion counters, never unapproved images. */
+        public int visualSamples, visualChanges;
+        public int remainingFrames=-1;
+        // Opaque binding verified only in native code. Not part of the model protocol.
+        public int visionWindowId=-1;
+        public long visionWindowEpoch;
+        public boolean appVision;
+        public String visualEffect;
+        public transient int[] visualCells; // Native comparison only. Do not serialize.
+        public long frameMs;
+        public GestureStats gestureStats;
         public byte[] image;           // image:true 且允许时才有
         public String imageMime;
         /** Ephemeral. Only affects native change detection, never serialized as a separate field. */
@@ -136,6 +153,7 @@ public final class PhoneContracts {
     }
 
     public static final class TargetInfo {
+        public long contentToken;
         public String screenId;
         public int elementId;
         public String role, label, packageName, appLabel, viewId, inputLabel;
@@ -145,9 +163,16 @@ public final class PhoneContracts {
 
     // ================= 动作 =================
     /** 工具层 → 驱动的动作描述。kind ∈ tap|type|scroll|key|tapXY|open|read */
+    /** Ephemeral diagnostics. No coordinates, screen contents, or other app information. */
+    public static final class GestureStats {
+        public long checkMs, inputMs;
+    }
     public static final class Action {
+        public long contentToken;
+        public boolean appVision;
         // Assigned only by PhoneCore after approval. Not accepted from tool arguments.
         public long owner;
+        public String confirmedLocaleLabel;
         public interface Live { boolean allowed(); }
         public Live live;
         public String kind;
@@ -162,13 +187,18 @@ public final class PhoneContracts {
         public String direction;       // up|down|left|right
         public String key;             // back|home|recents|notifications
         public int x, y, x2, y2;
+        public static final int MAX_WAYPOINTS = 8;
+        public int[] path;             // Optional intermediate screenshot coordinates x,y,… for one continuous swipe.
         public String gesture = "tap"; // tap|long|swipe
+        public final GestureStats stats = new GestureStats();
         public long durationMs = 400;
         public String openTarget;      // open：包名/应用名/网址
         public boolean background;
     }
 
     public static final class ActionResult {
+        // Raised only before DOWN, on a changed page within the exact same content window.
+        public boolean contentChanged;
         public boolean ok;
         public String message;
         public ScreenSnapshot screen;   // 动作后的新快照（可选）
@@ -203,8 +233,16 @@ public final class PhoneContracts {
     // ================= 驱动接口（无障碍层实现，工具层调用） =================
     public interface PhoneDriver {
         boolean available();
+        /** Check only the front application. Do not capture content or a screenshot. */
+        default String foregroundPackage() { return null; }
         /** 读屏。detail 附坐标；image 请求截图（可能被安全策略省略）。 */
         ScreenSnapshot snapshot(boolean detail, boolean image);
+        /** Only after the native content-window grant, never for external windows. */
+        default ScreenSnapshot snapshotContent(long token, boolean image) { return null; }
+        /** Fail closed if a scoped foreground window changed before capture. */
+        default ScreenSnapshot snapshotApp(ScreenSnapshot window, boolean image) { return null; }
+        default void watchContent(ScreenSnapshot observation, Action.Live allowed) {}
+        default int[] awaitContentFeedback(ScreenSnapshot observation, long budgetMs) { return null; }
         /** A task-scoped local readout, available only after native opt-in. */
         default boolean enableNumericDisplay(String pkg, Action.Live valid) { return false; }
         /** 按编号/文字执行一个动作。 */
@@ -241,6 +279,15 @@ public final class PhoneContracts {
     }
 
     // ================= 系统动作（工具层调用） =================
+    /** A single settings launch request. Only the native resolver supplies the package. */
+    public static final class SettingsLaunch {
+        public final String packageName, page;
+        public SettingsLaunch(String packageName, String page) {
+            this.packageName = packageName;
+            this.page = page;
+        }
+    }
+
     public interface SystemApi {
         /** [label, packageName] 列表 */
         List<String[]> apps();
@@ -248,6 +295,9 @@ public final class PhoneContracts {
         boolean openUrl(String url, boolean background);
         /** kind ∈ alarm|timer|calendar|dial|sms_draft|share|navigate|settings；args 为该 kind 的 JSON。返回说明文本。 */
         String intent(String kind, String argsJson);
+        /** Null means there is no verifiable system handler or launch failed. */
+        default SettingsLaunch settings(String page, String app) { return null; }
+        default String systemLocales() { return ""; }
         String calendarList(String startDate, String endDate);
         boolean notify(String title, String text);
         /** op ∈ set|get */

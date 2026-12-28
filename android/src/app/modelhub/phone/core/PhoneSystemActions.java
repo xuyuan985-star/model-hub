@@ -8,8 +8,11 @@ import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -19,6 +22,7 @@ import android.provider.AlarmClock;
 import android.provider.CalendarContract;
 import android.provider.Settings;
 
+import app.modelhub.PhoneContracts.SettingsLaunch;
 import app.modelhub.PhoneContracts.SystemApi;
 
 import java.util.ArrayList;
@@ -151,11 +155,14 @@ public final class PhoneSystemActions implements SystemApi {
             if (kind.equals("sms_draft")) return intentSms(a);
             if (kind.equals("share")) return intentShare(a);
             if (kind.equals("navigate")) return intentNavigate(a);
-            if (kind.equals("settings")) return intentSettings(a);
+            if (kind.equals("settings")) {
+                SettingsLaunch launch = settings(str(a.get("page")), str(a.get("app")));
+                return launch == null ? null : "已请求打开设置页（" + launch.page + "），未改动设置。";
+            }
         } catch (Throwable t) {
             // R4-P3-12：静默收口也要留痕。
             warn("intent:" + kind, t);
-            return "这个意图没有启动成功：" + t.getClass().getSimpleName();
+            return null;
         }
         return null;
     }
@@ -326,38 +333,65 @@ public final class PhoneSystemActions implements SystemApi {
         return sb.toString();
     }
 
-    private String intentSettings(Map<String, Object> a) {
-        String page = str(a.get("page"));
-        if (page == null) return "settings 需要 page。";
-        String app = str(a.get("app"));
-        if (page.equals("app_notifications")) {
-            if (app == null) return "settings 的 app_notifications 还需要 app。";
-            String pkg = resolvePackage(app);
-            if (pkg == null) return "没找到应用「" + app + "」。";
-            // R4-N14：通知设置页会落到目标应用包里，同样要过「不碰」名单。
-            if (PhonePolicies.deniedNow(pkg)) return null;
-            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-            intent.putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
-            String msg = start(intent, "已打开「" + app + "」的通知设置。");
-            if (msg != null) return msg;
-            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", pkg, null));
-            String msg2 = start(details, "已打开「" + app + "」的应用详情页，通知设置在里面。");
-            if (msg2 != null) return msg2;
+    /** Resolve only exported system handlers and pin the exact component before dispatch.
+     * A fallback is allowed only if nothing was launched, never after a dispatch error. */
+    private SettingsLaunch launchSettings(Intent intent, String page) {
+        ResolveInfo resolved = ctx().getPackageManager().resolveActivity(intent,
+                PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
+        ActivityInfo target = resolved == null ? null : resolved.activityInfo;
+        if (target == null || target.applicationInfo == null || !target.exported || !target.enabled
+                || !target.applicationInfo.enabled || target.name == null || target.packageName == null
+                || !target.packageName.equals(target.applicationInfo.packageName)
+                || (target.applicationInfo.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0
+                || "android".equals(target.packageName) || ctx().getPackageName().equals(target.packageName)
+                || PhonePolicies.deniedNow(target.packageName)) return null;
+        intent.setClassName(target.packageName, target.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx().startActivity(intent);
+        return new SettingsLaunch(target.packageName, page);
+    }
+
+    @Override
+    public SettingsLaunch settings(String page, String app) {
+        if (ctx() == null || page == null) return null;
+        try {
+            if ("app_notifications".equals(page)) {
+                String pkg = app == null ? null : resolvePackage(app);
+                if (pkg == null || PhonePolicies.deniedNow(pkg)) return null;
+                SettingsLaunch target = launchSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, pkg), page);
+                if (target != null) return target;
+                return launchSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", pkg, null)), "app_details");
+            }
+            if ("usage_time".equals(page)) {
+                SettingsLaunch target = launchSettings(new Intent("com.iqoo.secure.time_manager")
+                        .setPackage("com.iqoo.secure"), page);
+                if (target != null) return target;
+                return launchSettings(new Intent("android.settings.WELLBEING_SETTINGS"), page);
+            }
+            String action = settingsAction(page);
+            if (action == null) return null;
+            SettingsLaunch target = launchSettings(new Intent(action), page);
+            if (target != null || "home".equals(page)) return target;
+            if ("battery".equals(page)) {
+                target = launchSettings(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS), "battery_saver");
+                if (target != null) return target;
+            }
+            return launchSettings(new Intent(Settings.ACTION_SETTINGS), "home");
+        } catch (RuntimeException failure) {
+            warn("settings", failure);
             return null;
         }
-        String action = settingsAction(page);
-        if (action == null) return null;
-        Intent intent = new Intent(action);
-        String msg = start(intent, "已打开系统设置（" + page + "）。");
-        if (msg != null) return msg;
-        if (page.equals("battery")) {
-            Intent saver = new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS);
-            String msg2 = start(saver, "已打开系统省电设置。");
-            if (msg2 != null) return msg2;
+    }
+
+    @Override
+    public String systemLocales() {
+        try {
+            // System resources do not inherit Lingda's per-app display language.
+            return Resources.getSystem().getConfiguration().getLocales().toLanguageTags();
+        } catch (RuntimeException unavailable) {
+            return "";
         }
-        Intent home = new Intent(Settings.ACTION_SETTINGS);
-        return start(home, "已打开系统设置首页。");
     }
 
     private static String settingsAction(String page) {

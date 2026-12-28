@@ -1,0 +1,23 @@
+#hud #skillButton {
+  display:flex; align-items:center; justify-content:center;
+  box-sizing:border-box; pointer-events:none; user-select:none;
+}
+#skillButton svg {
+  flex:none; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8;
+}
+#skillStatus { white-space:nowrap }
+#dock #hangarSkill .skillKey { display:inline-flex }
+
+/* Cruise adds the movie camera to the right of the skill. Reserve all
+   five keys and the gaps between them before sizing the status display. */
+@media (orientation:portrait) and (max-width:850px) {
+  #hud.cruising { --key:clamp(37px,11.5vw,46px); --gap:clamp(5px,1.7vw,9px) }
+  #hud.cruising #skillButton {
+    right:calc(var(--edge) + 2 * (var(--key) + var(--gap)));
+    width:min(112px,100vw - 2 * var(--edge) - 5 * (var(--key) + var(--gap)));
+    gap:3px;
+  }
+}
+@media (orientation:portrait) and (max-width:319px) {
+  #hud.cruising #skillButton svg { display:none }
+}

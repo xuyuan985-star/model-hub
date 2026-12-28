@@ -24,7 +24,8 @@
       var t = setTimeout(function () { if (pending[id]) { delete pending[id]; resolve({ status: 0, error: '连接超时' }); } }, tm + 8000);
       pending[id] = function (r) { clearTimeout(t); resolve(r); };
       var body = opt.body == null ? null : (typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body));
-      N.http(id, JSON.stringify({ reader: opt.reader || undefined, url: url, method: opt.method || 'GET', headers: opt.headers || {}, body: body, timeoutMs: tm }));
+      N.http(id, JSON.stringify({ reader: opt.reader || undefined, visionStream:opt.visionStream===true?'1':undefined,
+        url: url, method: opt.method || 'GET', headers: opt.headers || {}, body: body, timeoutMs: tm }));
     });
   };
 
@@ -40,13 +41,15 @@
 
   // ---------- 设置 ----------
   var defaults = {
-    theme: 'auto', currency: 'USD', blend: 3,
+    theme: 'auto', language: 'zh', currency: 'USD', blend: 3,
     pinned: ['opencode', 'opencode-go', 'commandcode'],
     favorites: [], catalogUrl: '', aaDedupe: true,
     est: { inM: 20, outM: 5 }, aaMode: 'scrape',
     updateMirror: 'auto', customMirror: '', dataRoute: 'auto', showNewsBar: true
   };
   core.settings = Object.assign({}, defaults, core.store.get('settings.json', {}));
+  // 与其他榜单的地区筛选 scope='cn' 无关。下次保存设置时一起清掉旧榜单偏好。
+  if (core.settings.rankFilters) delete core.settings.rankFilters.cn;
   core.saveSettings = function (patch) {
     // Publish a preference patch only after the Android store accepts it.
     var next = patch ? Object.assign({}, core.settings, patch) : core.settings;

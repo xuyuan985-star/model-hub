@@ -9,9 +9,11 @@ $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path (Join-Path $PSScriptRoot '../remote')).Path
 $upstream = (Resolve-Path $DshRoot).Path
 $dartExe = (Get-Command $Dart -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$rev = git -C $upstream rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or $rev -ne '5f8d072ea3cc605270a377f5a484d5458d995bd1') {
-  throw 'Please check out DSH Go revision 5f8d072ea3cc605270a377f5a484d5458d995bd1'
+# Use the v2.3.3 release tree regardless of the checkout or local changes.
+$pinned = 'da15c4d81b3c56b58c070838898fcb7a3df33d73'
+$rev = git -C $upstream rev-parse --verify --quiet "${pinned}^{commit}"
+if ($LASTEXITCODE -ne 0 -or $rev -ne $pinned) {
+  throw "DSH Go v2.3.3 commit $pinned is missing. Fetch tag v2.3.3 in the DSH Go clone first."
 }
 if (Test-Path -LiteralPath $BuildDir) { throw 'Use a new build directory outside the source tree' }
 $work = (New-Item -ItemType Directory -Path $BuildDir).FullName
@@ -21,7 +23,7 @@ foreach ($package in 'dsh_remote','dsh_client') {
   $path = "packages/$package"
   $dest = Join-Path $work "dsh-go/$path"
   New-Item -ItemType Directory -Path $dest -Force | Out-Null
-  git -C $upstream archive --format=tar --output="$work/$package.tar" "HEAD:$path" lib pubspec.yaml
+  git -C $upstream archive --format=tar --output="$work/$package.tar" "${pinned}:$path" lib pubspec.yaml
   if ($LASTEXITCODE) { throw "git archive failed for $package" }
   tar -xf "$work/$package.tar" -C $dest
   if ($LASTEXITCODE) { throw "tar failed for $package" }

@@ -38,6 +38,16 @@ public final class PhoneA11ySystem implements PhoneContracts.SystemApi {
     }
 
     @Override
+    public PhoneContracts.SettingsLaunch settings(String page, String app) {
+        return delegate.settings(page, app);
+    }
+
+    @Override
+    public String systemLocales() {
+        return delegate.systemLocales();
+    }
+
+    @Override
     public String calendarList(String startDate, String endDate) {
         return delegate.calendarList(startDate, endDate);
     }

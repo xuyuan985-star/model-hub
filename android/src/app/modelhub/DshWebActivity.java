@@ -175,7 +175,7 @@ public class DshWebActivity extends Activity {
         topBar.setBackgroundColor(barColor);
 
         TextView back = new TextView(this);
-        back.setText("‹ 返回");
+        back.setText(AppLanguage.text("‹ 返回", "‹ Back"));
         back.setTextSize(15);
         back.setTextColor(textColor);
         back.setGravity(Gravity.CENTER);
@@ -186,7 +186,7 @@ public class DshWebActivity extends Activity {
         topBar.addView(back, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView title = new TextView(this);
-        title.setText("DSH 控制台");
+        title.setText(AppLanguage.text("DSH 控制台", "DSH console"));
         title.setTextSize(16);
         title.setTextColor(textColor);
         title.setGravity(Gravity.CENTER_VERTICAL);
@@ -194,7 +194,7 @@ public class DshWebActivity extends Activity {
         topBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         TextView reload = new TextView(this);
-        reload.setText("刷新");
+        reload.setText(AppLanguage.text("刷新", "Refresh"));
         reload.setTextSize(14);
         reload.setTextColor(textColor);
         reload.setGravity(Gravity.CENTER);
@@ -364,7 +364,7 @@ public class DshWebActivity extends Activity {
         errBox.addView(errorText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button retry = new Button(this);
-        retry.setText("重试");
+        retry.setText(AppLanguage.text("重试", "Retry"));
         retry.setTextSize(15);
         retry.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { reloadInitial(); }

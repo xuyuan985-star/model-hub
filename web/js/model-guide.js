@@ -2,10 +2,10 @@
 (function (w) {
   'use strict';
   var C = w.Core;
-  var boards = {aa:'AA 大语言', arena:'Arena 智能体', cn_bench:'ReLE 中文',
+  var boards = {aa:'AA 大语言', arena:'Arena 智能体',
     aa_t2i:'AA 生图', aa_t2v:'AA 视频', prices:'models.dev 报价'};
   var order = Object.keys(boards);
-  var metrics = {aa:'intelligenceIndex',arena:'idx',cn_bench:'total',aa_t2i:'elo',aa_t2v:'elo'};
+  var metrics = {aa:'intelligenceIndex',arena:'idx',aa_t2i:'elo',aa_t2v:'elo'};
   var aliases = [
     [/深度求索|深求/g,'deepseek'], [/通义千问|千问|通义/g,'qwen'], [/智谱(?:清言)?/g,'glm'],
     [/豆包/g,'doubao'], [/月之暗面/g,'kimi'], [/海螺|稀宇(?:科技)?/g,'minimax'],
@@ -109,10 +109,6 @@
     } else if (id==='arena') {
       field('第 ',m.rank,' 名');field('综合 ',m.idx);field('对话 ',m.chat);
       field('编程 ',m.code);field('工作 ',m.work);field('任务完成 ',m.task);field('会话数 ',m.sess);
-    } else if (id==='cn_bench') {
-      field('第 ',m.rank,' 名');field('综合 ',m.total);field('推理 ',m.reason);field('指令 ',m.instruct);
-      field('编程 ',m.coding);field('智能体 ',m.agent);field('教育 ',m.edu);field('医疗 ',m.medical);
-      field('金融 ',m.finance);field('法律 ',m.legal);
     } else if (id==='prices') {
       fields.push(text(item.provider));
       if (item.basePrice) fields.push('基础型号报价，未区分档位');
@@ -130,10 +126,10 @@
     return boards[id]+' · '+(s.origin==='seed'?'内置 ':s.origin==='cache'?'缓存 ':'')+date(id)+'\n'+fields.filter(Boolean).join(' · ');
   }
   function top(data,q) {
-    var id=/生图|绘画|文生图|图片/.test(q)?'aa_t2i':/视频/.test(q)?'aa_t2v':/中文/.test(q)?'cn_bench':
+    var id=/生图|绘画|文生图|图片/.test(q)?'aa_t2i':/视频/.test(q)?'aa_t2v':
       /大语言|智能指数/.test(q)?'aa':'arena';
     var metric=metrics[id];
-    if (/代码|编程/.test(q) && (id==='arena'||id==='cn_bench')) metric=id==='arena'?'code':'coding';
+    if (/代码|编程/.test(q) && id==='arena') metric='code';
     var seen=new Set();
     return data.ranked.filter(function (r) { return r.id===id && number(r.m[metric]); })
       .sort(function (a,b) { return b.m[metric]-a.m[metric]; })
@@ -218,7 +214,9 @@
     if (!using && !missed && continuation && (!wanted.length || (/比|更强|和它|相对/.test(q) && keys.length===1))) {
       (q.includes('前者')?prev.slice(0,1):q.includes('后者')?prev.slice(-1):prev).forEach(add);
     }
-    if (!keys.length && !missed && ranking && !using && (!wanted.length || wanted.every(function(k){return /^(?:ai|llm|aa|arena|rele|top\d*)$/.test(k);}))) {
+    if (!keys.length && !missed && ranking && !using && (!wanted.length || wanted.every(function(k){return /^(?:ai|llm|aa|arena|top\d*)$/.test(k);}))) {
+      // 缺少对应评测时，不能把智能体总榜当成中文能力排名。
+      if (/中文(?:大?模型)?(?:能力|评测|测评)?(?:榜|排行)/.test(q)) return null;
       var winners=top(data,q);
       winners.forEach(function (e) {lines.push(line(e));add(e.k);});
       notice='按所问榜单或分项降序，每个型号只列得分最高的档位。名次字段是原榜综合名次。';

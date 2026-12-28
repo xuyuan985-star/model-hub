@@ -1,5 +1,5 @@
 /* arena.js — 榜单·智能体榜（Arena 的 Agent Arena Index）：综合指数、分项、使用信号、每任务成本。
- * 数据：web/seed/arena.json，由 tools/build-arena.py 从 Arena 官方数据集生成；详情页另挂一条中文综合。ES2019，面向 Chrome 91 WebView。
+ * 数据：web/seed/arena.json，由 tools/build-arena.py 从 Arena 官方数据集生成。ES2019，面向 Chrome 91 WebView。
  */
 (function (w) {
   'use strict';
@@ -182,21 +182,6 @@
     }).join('');
   }
 
-  /** 中文评测（ReLE）：总分一行 + 八个分项压成两列迷你条，不再堆八行文字 */
-  function cnBlock(cn) {
-    var src = C.sources.cn_bench, dims = (src && src.data && src.data.dims) || [];
-    var rows = dims.map(function (d) { return { n: d.name, v: cn[d.key] }; }).filter(function (x) { return x.v != null; });
-    rows.sort(function (a, b) { return b.v - a.v; });
-    var html = '<div class="kv"><span class="ar-k">' + ico('idx', 15) + '中文综合（非线 ReLE）</span><span>' + fmtNum(cn.total) + '</span></div>';
-    if (rows.length) {
-      html += '<div class="ar-dims">' + rows.map(function (x) {
-        return '<div class="ar-dim"><span>' + esc(x.n) + '</span><b>' + fmtNum(x.v) + '</b>' +
-          '<span class="radar-track"><i class="t-' + (x.v >= 85 ? 'zhu' : x.v >= 70 ? 'dian' : 'mute') + '" style="width:' + Math.max(0, Math.min(100, x.v)).toFixed(0) + '%"></i></span></div>';
-      }).join('') + '</div>';
-    }
-    return html;
-  }
-
   // ---------- 榜单页 ----------
   A.view = function (topSeg) {
     var page = D.page, st = D.st, src = C.sources.arena, d = src && src.data;
@@ -263,7 +248,7 @@
   // ---------- 模型详情（智能体榜的一条） ----------
   A.sheet = function (m, inPlace) {
     if (!m) return;
-    var aa = aaMatch(m), cn = w.CnBench && w.CnBench.lookup ? w.CnBench.lookup(m.name) : null;
+    var aa = aaMatch(m);
     var half = (m.idxHi != null && m.idxLo != null) ? Math.round((m.idxHi - m.idxLo) / 2) : null;
     var org = orgName(m.org);
     function kv(k, v) { return '<div class="kv"><span class="ar-k">' + ico(SIGN_ICON[k] || 'spec', 15) + esc(k) + '</span><span>' + v + '</span></div>'; }
@@ -288,7 +273,6 @@
       sec('使用信号', 'steer') + '<div class="ar-sigs">' + sigRows(m, P) + '</div>' +
       sec('每任务（中位数）', 'cost') +
       kv('成本', m.cost != null ? C.money(m.cost) : '—') + kv('输出 token', fmtTok(m.tok)) + kv('会话数', fmtInt(m.sess));
-    if (cn) html += sec('中文评测', 'praise') + cnBlock(cn);
     if (aa) {
       html += sec('规格', 'spec') +
         kv('输出速度', aa.outputTokensPerSecond != null ? fmtNum(aa.outputTokensPerSecond, 0) + ' 字/秒' : '—') +

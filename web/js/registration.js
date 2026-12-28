@@ -27,6 +27,8 @@
     offline:['submit','未收到确认，请检查连接或返回登录']
   };
   var strokes={
+    mobile:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 16h2',
+    smsCode:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 7h.2m4.7 0h.2m4.7 0h.2',
     account:'M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm0-3.7v5.2a2.6 2.6 0 0 0 5.2.5A9 9 0 1 0 16 20.1',
     nickname:'M15.6 7.4a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 0 1 7.2 0ZM4.7 20c.4-3.7 3.3-5.6 7.3-5.6s6.9 1.9 7.3 5.6',
     password:'M7.4 10V7a4.6 4.6 0 1 1 9.2 0v3M7.7 10h8.6a3.1 3.1 0 0 1 3.1 3.1v4.6a3.1 3.1 0 0 1-3.1 3.1H7.7a3.1 3.1 0 0 1-3.1-3.1v-4.6A3.1 3.1 0 0 1 7.7 10ZM12 14.3v2.2',
@@ -35,7 +37,7 @@
   function fieldIcon(key){
     return '<svg class="rg-icon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" '+
       'stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">'+
-      '<path d="'+strokes[key]+'"/>'+(key==='invite'?
+      '<path d="'+strokes[key==='currentPassword'?'password':key]+'"/>'+(key==='invite'?
         '<path stroke="none" fill="currentColor" d="M9.8 8.4Q10.3 11.4 13.3 12Q10.3 12.6 9.8 15.6Q9.3 12.6 6.3 12Q9.3 11.4 9.8 8.4Z"/>':'')+'</svg>';
   }
   function top(title,register) {
@@ -238,6 +240,7 @@
   function paintIdentity(el,result){
     if (!el || !el.isConnected) return;
     var active=result && result.ok && result.account;
+    el.querySelector('b').toggleAttribute('data-no-i18n', !!active);
     el.querySelector('b').textContent=active ? (result.nickname || result.account) : saved() ? '个人资料' : '游客';
     el.querySelector('small').textContent=active && result.nickname ? '@'+result.account : '';
     el.closest('.mine-head').querySelector('.mine-account-label').textContent=saved() && !active ? '' : label();
@@ -254,6 +257,7 @@
     return '<h2>灵搭账号使用说明</h2><p>'+(allowOpen?'无需邀请码即可注册。邀请码可绑定一个由管理员配置的专属接口，模型和地址不可修改。选用后，输入的对话会直接发给所示服务商。':'当前服务需要有效的一次性邀请码。')+
       '请使用自己的账号和独立密码，妥善保管凭据，昵称不要包含私人信息。</p>'+
       '<h2>账号数据</h2><p>账号服务在中国香港处理注册和登录请求，保存账号名、昵称、注册时间、条款版本、加盐的密码验证值和会话验证信息。密码和邀请码通过 HTTPS 传输，不保存明文。</p>'+
+      '<h2>手机号</h2><p>可在个人资料中自愿绑定或解绑。账号服务保存号码的带密钥摘要、尾号、验证状态及变更时间。发送验证码时，短信服务商会收到手机号和验证码。手机号不能用于重置密码。</p>'+
       '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
       '<h2>好友房</h2><p>发送好友申请会向对方显示你的账号名。服务保存双方的好友关系。建房和加入时记录参与账号、游戏和房间状态，房间 15 分钟后失效。</p>'+
       '<h2>公益 API</h2><p>打开公益 API 申请页时，本机已领取的成就达到 15 XP 即自动领取。只提交达标结果，不上传游戏存档。流量卡申请由管理员审核。密钥可复制到其他客户端，请妥善保管。使用时，对话会发给所示服务商。</p>'+
@@ -261,6 +265,12 @@
       '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
   }
   var reasons={
+    invalid_phone:'请输入 11 位手机号，其他地区请加国际区号，如 +852',
+    wrong_password:'当前账号密码不正确',
+    phone_unavailable:'此号码暂不可绑定，请检查号码或刷新资料',
+    invalid_sms_code:'验证码错误，请重新输入',
+    expired_sms_code:'验证码已失效，请重新发送',
+    sms_unavailable:'短信暂时无法发送，请稍后再试',
     certificate:'无法验证服务器证书，请检查系统时间或稍后重试',
     incompatible:'账号服务版本不匹配，请检查应用更新',
     offline:'无法连接账号服务，请检查网络后重试',
@@ -347,11 +357,117 @@
     q.cancel=function(){if(pending&&action==='assignedText')w.Native.cancelAccountText();};
     return q;
   }
+  function mobile(value) {
+    if(value.length>32)return '';
+    var n=value.replace(/[\s()-]/g,'').replace(/^0086/,'+86');
+    if(/^1[3-9][0-9]{9}$/.test(n))n='+86'+n;
+    if(!/^\+[1-9][0-9]{7,14}$/.test(n) || (n.indexOf('+86')===0 && !/^\+861[3-9][0-9]{9}$/.test(n)))return '';
+    return n;
+  }
+  // Account names are permanent. A mobile number is an optional login with the same password.
+  function phoneEditor(row,profile,result,lock,refresh,isBusy) {
+    var linked=result.phone, sms=result.phoneBinding==='sms', entry=row.querySelector('button');
+    var editor=null, check=false;
+    function close(restore) {
+      if(!editor)return;
+      editor.reset();
+      editor.remove();
+      editor=null;check=false;
+      entry.setAttribute('aria-expanded','false');
+      if(restore)focus(entry);
+    }
+    function open(){
+      if(isBusy())return;
+      if(editor)return close(true);
+      var hint=linked?'解绑后，请用原账号和密码登录。':
+        sms?'输入账号密码后，验证码将发到这个手机号。绑定后可用手机号和原密码登录。':
+        '手机号仅用作登录名，未验证归属，不能用于找回密码。登录仍需原密码。';
+      editor=document.createElement('form');
+      editor.className='rg-phone-form';
+      editor.autocomplete='off';
+      editor.noValidate=true;
+      editor.innerHTML='<p></p><div class="rg-fields">'+
+        (linked?'':field(['mobile','手机号','tel','next']))+
+        field(['currentPassword','当前账号密码','password','done'])+
+        (!linked&&sms?field(['smsCode','6 位短信验证码','text','done']):'')+
+        '</div><p role="status"></p><div class="rg-phone-actions">'+
+        '<button type="button" class="rg-invite" data-phone-cancel>取消</button>'+
+        '<button type="submit" class="rg-submit"></button></div>';
+      var fields=editor.elements, number=fields.mobile, pass=fields.currentPassword, otp=fields.smsCode;
+      var note=editor.querySelector('p'), error=editor.querySelector('[role=status]');
+      var submit=editor.querySelector('[type=submit]'), cancel=editor.querySelector('[data-phone-cancel]');
+      if(number)number.maxLength=32;
+      if(otp){otp.inputMode='numeric';otp.maxLength=6;otp.autocomplete='one-time-code';}
+      pass.maxLength=256;
+      function step(verify){
+        check=verify;
+        if(otp)otp.closest('.rg-field').hidden=!check;
+        pass.closest('.rg-field').hidden=check;
+        if(number)number.readOnly=check;
+        note.textContent=check?'验证码已发送，5 分钟内有效。60 秒后可返回重新发送。':hint;
+        cancel.textContent=check?'返回':'取消';
+        submit.textContent=linked?'确认解绑':check||!sms?'绑定手机号':'发送验证码';
+        error.textContent='';
+        var active=check?otp:number||pass;
+        focus(active);
+        active.scrollIntoView({block:'nearest'});
+      }
+      function warn(text,el){
+        error.textContent=text;
+        if(el)focus(el);
+        error.scrollIntoView({block:'nearest'});
+      }
+      if(number)number.onkeydown=function(e){
+        if(e.key==='Enter'&&!check){e.preventDefault();pass.focus();}
+      };
+      cancel.onclick=function(){
+        if(isBusy())return;
+        if(check){otp.value='';step(false);}else close(true);
+      };
+      editor.onsubmit=function(e){
+        e.preventDefault();
+        if(isBusy()||!editor)return;
+        var data={phoneAction:linked?'unbind':sms&&!check?'send':'bind',forAccount:result.account};
+        if(!linked){
+          data.number=mobile(number.value);
+          if(!data.number)return warn(reasons.invalid_phone,number);
+        }
+        if(check){
+          if(!/^[0-9]{6}$/.test(otp.value))return warn('请输入 6 位短信验证码',otp);
+          data.code=otp.value;otp.value='';
+        }else{
+          if(!pass.value||Array.from(pass.value).length>128)return warn('请检查账号密码',pass);
+          data.password=pass.value;pass.value='';
+        }
+        lock(true);
+        error.textContent='';
+        request('phoneLink',data,function(r){
+          if(!editor)return;
+          lock(false);
+          if(r.ok && r.sent)return step(true);
+          if(r.ok || /^(session_expired|account_changed|phone_changed|phone_unsupported)$/.test(r.error)){
+            close(false);return refresh();
+          }
+          if(r.error==='expired_sms_code')step(false);
+          warn(reasons[r.error]||'操作未确认，请重新打开个人资料查看',check?otp:pass);
+        });
+      };
+      profile.after(editor);
+      entry.setAttribute('aria-expanded','true');
+      step(false);
+    }
+    entry.onclick=open;
+    return {opened:function(){return !!editor;},close:close,
+      lock:function(busy){
+        entry.disabled=busy;
+        if(editor)Array.prototype.forEach.call(editor.elements,function(e){e.disabled=busy;});
+      }};
+  }
   function showAccount(afterFirst) {
     if (leaveAccount) return;
     var first=typeof afterFirst==='function';
     var root=document.getElementById('app'), signup=null, enabled=configured(), busy=false, checking=false, closed=false;
-    var allowOpen=false;
+    var allowOpen=false, allowPhone=false, phone=null, phoneRow=null;
     var hidden=root.getAttribute('aria-hidden'), wasInert=root.hasAttribute('inert');
     var view=page('login','登录灵搭',
       '<div class="rg-login">'+
@@ -406,10 +522,27 @@
     }
     function lock(value) {
       busy=value;
+      if(phone)phone.lock(value);
       if(first)topButton.disabled=value&&!checking;
       login.disabled=refs.account.disabled=refs.password.disabled=value||!enabled;
       register.disabled=logout.disabled=retry.disabled=code.disabled=redeem.querySelector('button').disabled=value;
       view.setAttribute('aria-busy',String(value));
+    }
+    function phoneRowFor(result,active){
+      if(phone){phone.close(false);phoneRow.remove();phone=null;}
+      if(!result.ok)return;
+      allowPhone=result.phoneBinding==='sms'||result.phoneBinding==='password';
+      form.querySelector('[for=rg-account]').textContent=allowPhone?'账号或手机号':'账号';
+      if(!active||(!allowPhone&&!result.phone))return;
+      phoneRow=document.createElement('div');
+      phoneRow.innerHTML='<dt>手机号</dt><dd><button type="button" data-phone-open aria-expanded="false">绑定手机号</button></dd>';
+      var openPhone=phoneRow.querySelector('button');
+      if(result.phone){
+        openPhone.textContent='•••• '+result.phone.tail+' · '+(result.phone.verified?'已验证':'未验证');
+        openPhone.setAttribute('aria-label','解绑手机号');
+      }
+      profile.appendChild(phoneRow);
+      phone=phoneEditor(phoneRow,profile,result,lock,refresh,function(){return busy||closed;});
     }
     function render(result) {
       if (closed) return;
@@ -419,6 +552,7 @@
       register.textContent=enabled && !allowOpen?'邀请码注册':'注册账号';
       form.hidden=register.hidden=!!active || failed;
       profile.hidden=!active;
+      phoneRowFor(result,active);
       code.value='';
       var route=result.access||{};
       access.hidden=!active || !allowOpen || !!route.active || !!(route.state && route.state!=='pending');
@@ -456,6 +590,7 @@
       closed=true;
       if (view._offAccBack) { view._offAccBack(); view._offAccBack = null; }
       if (signup && signup.active()) signup.finish();
+      if(phone)phone.close(false);
       refs.account.value=refs.password.value=code.value='';
       leaveAccount=null;
       view.remove();
@@ -468,7 +603,7 @@
       if (trigger) focus(trigger);
     }
     function resume(){
-      if (!document.hidden && !profile.hidden) refresh();
+      if (!document.hidden && !profile.hidden && !(phone&&phone.opened())) refresh();
     }
     function advance(){
       if(closed)return;
@@ -477,6 +612,7 @@
     }
     function back() {
       if (signup && signup.active()) return signup.back();
+      if(phone&&phone.opened()){if(!busy)phone.close(true);return true;}
       if (!busy || checking) { if(first)advance();else close(); }
       return true;
     }
@@ -490,7 +626,10 @@
       e.preventDefault();
       if (!enabled || busy || closed || form.hidden || (signup && signup.active())) return;
       var name=refs.account.value.trim(), password=refs.password.value;
-      if (!accountName.test(name)) { message(nameTip,true); focus(refs.account); return; }
+      if(!accountName.test(name))name=allowPhone?mobile(name):'';
+      if(!name){
+        message(allowPhone?'请输入有效的账号或手机号':nameTip,true);focus(refs.account);return;
+      }
       if (!password || Array.from(password).length>128) { message('请检查账号密码',true); focus(refs.password); return; }
       lock(true); message('正在登录…');
       request('login',{account:name,password:password},function(r){

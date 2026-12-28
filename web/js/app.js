@@ -8,7 +8,7 @@
   var sheetOpen = false;
   /** sheet 开着时收到了新数据：先记账，等 sheet 关掉再补一次 render()（见 C.on('data') / flushData） */
   var dataDirty = false;
-  var RANK_SOURCES = { llm: 'arena', price: 'prices', cn: 'cn_bench', aa: 'aa', prov: 'aa_providers', t2i: 'aa_t2i', t2v: 'aa_t2v' };
+  var RANK_SOURCES = { llm: 'arena', price: 'prices', aa: 'aa', prov: 'aa_providers', t2i: 'aa_t2i', t2v: 'aa_t2v' };
 
   // ---------- 主题 ----------
   /** 系统是否夜间。
@@ -499,13 +499,6 @@
   }, { passive: true });
   if (toTopEl) toTopEl.onclick = function () { page.scrollTo({top:0,behavior:motion.quiet() ? 'auto' : 'smooth'}); };
 
-  // ---------- 底部「快讯」标签：有没看过的置顶速报时亮红点 ----------
-  function updateNewsBadge() {
-    var b = document.querySelector('#tabs button[data-tab=news]');
-    if (b && w.News) b.classList.toggle('hasupd', st.tab !== 'news' && w.News.hasUnseenPin());
-  }
-  C.on('data', function (id) { if (id === 'news') updateNewsBadge(); });
-
   /** 把页面里的原生下拉换成按钮 + 居中选择器（原生下拉在手机上会弹出很大的系统抽屉） */
   function upgradeSelects(root) {
     if (w.SelectUpgrade) w.SelectUpgrade.upgrade(root || document);
@@ -533,7 +526,7 @@
   function viewSig() {
     var filters = st.tab === 'rank' ? w.Filters.read(st.rankMode) : {};
     return [st.tab, st.rankMode, st.priceMode, filters.scope, filters.creator, filters.favOnly, filters.tier,
-      filters.domestic, filters.sort, st.showFree, st.cnSort, st.scene, st.chart, st.provider, st.sort, st.newsCat].join('|');
+      filters.sort, st.showFree, st.scene, st.chart, st.provider, st.sort, st.newsCat].join('|');
   }
   function playPageAnim(changed) {
     var dir = navDirection;
@@ -613,19 +606,20 @@
     if(st.tab==='rank'&&w.AccessGuide)w.AccessGuide.offer(page);
     syncScrollLock();
     upgradeSelects(page);
-    renderCmpBar(); updateUsageBadge(); updateNewsBadge();
+    renderCmpBar(); updateUsageBadge();
     playPageAnim(changed);
   }
   function measureNav() { document.documentElement.style.setProperty('--app-nav-height', tabs.offsetHeight + 'px'); }
   measureNav();
   if (w.ResizeObserver) new ResizeObserver(measureNav).observe(tabs);
   var beforeWork = '';
-  C.on('workVisible', function (visible) {
+  C.on('workVisible', function (visible, options) {
     if (visible) {
       if (w.Brawl) w.Brawl.close();
       if (selectedTab !== 'chat') beforeWork = selectedTab;
       motion.stop(page);
-      motion.enter($('.ch'), selectTab('chat'));
+      var direction = selectTab('chat');
+      if (!options || !options.resumed) motion.enter($('.ch'), direction);
     } else if (beforeWork) {
       motion.stop($('.ch'));
       motion.enter(page, selectTab(beforeWork));
@@ -898,7 +892,6 @@
       '<p class="mut" style="margin:-4px 0 8px;font-size:12.5px">' + esc(m.creatorName || '') + (m.releaseDate ? ' · ' + esc(m.releaseDate) + ' 发布' : '') + (rawVariant(m) ? ' · ' + esc(effortName(m)) + '档' : '') + (m.isOpenWeights ? ' · 开源' : '') + '</p>' +
       (w.Insights ? w.Insights.radarHtml(m, aa) : '') +
       '<div class="kv"><span>综合智能指数</span><span>' + fmtNum(m.intelligenceIndex) + (m.intelligenceRank ? '（第 ' + m.intelligenceRank + ' 名）' : '') + '</span></div>' +
-      (function () { var cn = w.CnBench && w.CnBench.lookup ? w.CnBench.lookup(m.releaseName || m.name) : null; return cn ? '<div class="kv"><span>中文综合（非线 ReLE）</span><span>' + fmtNum(cn.total) + '</span></div>' : ''; })() +
       '<div class="kv"><span>输入 / 输出（每百万字）</span><span>' + C.money(m.priceInputPer1M) + ' / ' + C.money(m.priceOutputPer1M) + '</span></div>' +
       '<div class="kv"><span>混合价（' + C.settings.blend + ':1）</span><span>' + C.money(blendPrice(m)) + '</span></div>' +
       '<div class="kv"><span>输出速度</span><span>' + (m.outputTokensPerSecond != null ? fmtNum(m.outputTokensPerSecond, 0) + ' 字/秒' : '—') + '</span></div>' +
@@ -969,7 +962,7 @@
     openSheet(html, mount);
   }
 
-  var RANK_TABS = [['llm', '智能体'], ['price', '价格'], ['cn', '中文'], ['aa', '大语言'], ['t2i', '生图'], ['t2v', '视频'], ['prov', '供应商速度']];
+  var RANK_TABS = [['llm', '智能体'], ['price', '价格'], ['aa', '大语言'], ['t2i', '生图'], ['t2v', '视频'], ['prov', '供应商速度']];
   /** 分段在 360px 下放不下所有分段：整条横滚（样式在 subpage-rank.css），渲染完把当前段滚到中间 */
   function centerRankSeg() {
     var seg = page.querySelector('.rk-tabs .seg'), on = seg && seg.querySelector('button.on');
@@ -979,7 +972,7 @@
   }
 
   VIEWS.rank = function () {
-    if (st.rankMode === 'scen' || st.rankMode === 'other') st.rankMode = 'llm';
+    if (st.rankMode === 'cn' || st.rankMode === 'scen' || st.rankMode === 'other') st.rankMode = 'llm';
     var topSeg = subMod.segHtml(RANK_TABS, st.rankMode, 'data-rm');
     var id = RANK_SOURCES[st.rankMode], src = id && C.sources[id];
     if (src && !src.data && src.error && !src.def.lazy && !(st.rankMode === 'price' && st.priceMode !== 'prov')) {
@@ -1001,7 +994,6 @@
     }
     // 默认：Agent Arena 智能体榜（综合指数 + 分项 + 使用信号 + 每任务成本）
     if (st.rankMode === 'llm' && w.Arena) { w.Arena.view(topSeg); centerRankSeg(); return; }
-    if (st.rankMode === 'cn' && VIEWS.cn) { VIEWS.cn(topSeg); subMod.bindSeg('.seg', 'data-rm', 'rankMode'); centerRankSeg(); return; }
     if (st.rankMode === 'value') { st.rankMode = 'aa'; }   // 性价比已并入其它榜单，旧的保存状态回到大语言榜
     if (st.rankMode === 'prov') { subMod.viewProviders(topSeg); centerRankSeg(); return; }
     if (st.rankMode === 't2i' || st.rankMode === 't2v') { subMod.viewMedia(topSeg, st.rankMode); centerRankSeg(); return; }
@@ -1240,7 +1232,6 @@
   }
   if (w.Game) VIEWS.game = w.Game.registerView({ page: page, toast: toast, render: render, go: go }).view;
   if (w.News) VIEWS.news = w.News.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, confirmSheet: confirmSheet, render: render, debounce: debounce, go: go });
-  if (w.CnBench && w.CnBench.registerView) VIEWS.cn = w.CnBench.registerView({ page: page, st: st, toast: toast, render: render, debounce: debounce, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg, bindSeg: subMod.bindSeg });
   if (w.Arena) w.Arena.registerView({ page: page, st: st, render: render, debounce: debounce, bindSeg: subMod.bindSeg, isFav: isFav, toggleFav: toggleFav, findPrice: findPrice, toast: toast, openSheet: openSheet, closeSheet: closeSheet, openDlg: openDlg, closeDlg: closeDlg });
   if (w.TokenCalc) {
     VIEWS.token = w.TokenCalc.registerView({ page: page, st: st, toast: toast, openSheet: openSheet, closeSheet: closeSheet, render: render, debounce: debounce, pickDlg: pickDlg, setCalcMode: subMod.setCalcMode });

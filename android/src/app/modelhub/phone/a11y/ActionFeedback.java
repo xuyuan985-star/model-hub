@@ -1,14 +1,15 @@
 package app.modelhub.phone.a11y;
 
 import app.modelhub.PhoneContracts;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 /** Only in memory. Compare content, never the consecutive snapshot IDs or a rendered timestamp.
  * A dispatched action with an uncertain effect cannot be sent again on the same surface. */
 final class ActionFeedback {
     private long owner, scene;
-    private int operation;
-    private boolean held;
+    private final Set<Integer> held = new HashSet<Integer>();
 
     static boolean readable(PhoneContracts.ScreenSnapshot s) {
         return s != null && !s.hidden && !s.secure && !s.unreadable && s.packageName != null
@@ -28,14 +29,30 @@ final class ActionFeedback {
         return hash;
     }
     static int target(PhoneContracts.Action a, PhoneContracts.Element element) {
-        return Objects.hash(a.kind, a.longPress, a.direction, element == null ? null : element.viewId,
+        boolean scroll = "scroll".equals(a.kind);
+        String direction = scroll ? (a.direction == null ? "down" : a.direction) : null;
+        return Objects.hash(a.kind, !scroll && a.longPress, direction, element == null ? null : element.viewId,
                 element == null ? null : element.label, element == null ? null : element.role);
     }
+    static boolean needsRecheck(PhoneContracts.ScreenSnapshot s, long previous, boolean missingDigits) {
+        if (s != null && (s.hidden || s.secure || s.unreadable)) return false;
+        return missingDigits || !readable(s) || (previous != 0 && previous == surface(s));
+    }
+
+    private void selectScene(long task, long screen) {
+        // An intervening uncertain action must not unlock the earlier one on this page.
+        if (task != owner || screen != scene) {
+            held.clear();
+            owner = task;
+            scene = screen;
+        }
+    }
     synchronized boolean blocked(long task, long screen, int action) {
-        if (task != owner || screen != scene) held = false;
-        return held && operation == action;
+        selectScene(task, screen);
+        return held.contains(action);
     }
     synchronized void hold(long task, long screen, int action) {
-        owner = task; scene = screen; operation = action; held = true;
+        selectScene(task, screen);
+        held.add(action);
     }
 }

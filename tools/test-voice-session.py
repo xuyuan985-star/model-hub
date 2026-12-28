@@ -157,9 +157,120 @@ def check(browser):
     page.close()
 
 
+def check_host(browser):
+    page = new_scene(browser, True)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.evaluate("""() => {
+        window.sent = [];
+        Native.hasPermission = () => true;
+        Native.workState = () => JSON.stringify({voice:true,bundled:true});
+        Native.workOp = (id, name, args) => {
+            if (JSON.parse(args).action === 'listen') window.listeningId = id;
+            else __workResult(id, {value:true});
+        };
+        Core.net = async (url, opt) => {
+            if (opt.body && opt.body.messages) sent.push(opt.body.messages);
+            return {status:200,body:JSON.stringify({choices:[{message:{role:'assistant',content:'收到'}}]})};
+        };
+    }""")
+    page.click('[data-tab=chat]')
+    field = page.locator('.ch-input textarea')
+
+    def dictate(text):
+        page.click('[data-chact=voice]')
+        page.wait_for_function('!!window.listeningId')
+        page.evaluate("t=>{__workResult(listeningId,{value:t});listeningId=null}", text)
+        assert field.input_value() == text
+
+    def assert_host(messages, goal):
+        assert [m['role'] for m in messages].count('system') == 1
+        assert messages[0]['content'].count('灵搭') == 1 and '安卓' in messages[0]['content']
+        assert '授权' in messages[0]['content'] and '回执' in messages[0]['content']
+        assert messages[-1] == {'role':'user', 'content':goal}
+
+    dictate('你是在什么应用里回答我的')
+    page.click('.ch-action')
+    page.wait_for_function('sent.length===1 && !Chat._internal.isBusy()')
+    assert_host(page.evaluate('sent[0]'), '你是在什么应用里回答我的')
+    assert not page.evaluate("Native.readFile('chat.json').includes('宿主应用与模型提供方')")
+    page.evaluate("Chat.complete({purpose:'news',system:'只翻译',user:'hello'})")
+    assert page.evaluate('sent.at(-1)') == [dict(role='system',content='只翻译'),dict(role='user',content='hello')]
+    page.click('[data-chact=new]')
+    page.click('[data-worktab=voice]')
+    page.click('[data-work=call]')
+    page.locator('.ld-ok').click()
+    page.wait_for_function('!!window.listeningId')
+    page.evaluate("__workResult(listeningId,{value:'跟我介绍下自己'})")
+    page.wait_for_function('sent.length===3 && !Chat._internal.isBusy()')
+    assert_host(page.evaluate('sent.at(-1)'), '跟我介绍下自己')
+    if page.is_visible('#wkCall [data-call=end]'):
+        page.click('#wkCall [data-call=end]')
+    page.evaluate("""() => {
+        Llm.installed=()=>[{id:'demo',name:'demo'}];
+        Llm.complete=async(id,messages)=>{window.localMessages=messages;return {ok:true,text:'本机回复'};};
+        Chat.useLocal('demo');
+    }""")
+    field.fill('这是哪里')
+    page.click('.ch-action')
+    page.wait_for_function('!!window.localMessages && !Chat._internal.isBusy()')
+    assert_host(page.evaluate('localMessages'), '这是哪里')
+    assert not errors, errors
+    page.close()
+
+    page = new_scene(browser)
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.evaluate(run_path(str(Path(__file__).with_name('test-chat-dsh-fusion.py')))['MOCK_JS'])
+    page.evaluate("""() => {
+        Native.hasPermission=()=>true;
+        Native.workState=()=>'{}';
+        window.SpeechRecognition=class { start(){window.rec=this;} abort(){} };
+    }""")
+    page.click('[data-tab=chat]')
+    page.evaluate('ChatDshFusion.enableForCurrent(true)')
+    page.wait_for_function("Chat._internal.dshHost.cur().msgs.some(m=>m.dshMirror)")
+    # Voice context alone must never qualify as a trusted device instruction.
+    page.click('[data-chact=voice]')
+    page.evaluate("rec.onresult({results:[[{transcript:'/手机 打开计算器'}]]})")
+    page.click('.ch-action')
+    assert page.input_value('.ch-input textarea') == '/手机 打开计算器'
+    assert page.evaluate("!__dshPrompts.length && !__dshCalls.some(a=>a.op==='dsh_phone_complete')")
+    page.fill('.ch-input textarea','')
+    page.click('[data-chact=voice]')
+    page.evaluate("rec.onresult({results:[[{transcript:'介绍下自己'}]]})")
+    page.click('.ch-action')
+    page.wait_for_function('__dshPrompts.length===1')
+    emitted = page.evaluate('__dshPrompts[0].content')
+    assert emitted[0] == dict(type='text', text='介绍下自己')
+    assert len(emitted)==2 and all(word in emitted[1]['text'] for word in ('灵搭','本机 DSH','授权','回执'))
+    page.evaluate("""() => {
+        const r=__dshPrompts[0], s=Chat._internal.dshHost.cur();
+        const echo=__usrMsg(4,r.requestId,'');
+        echo.event.data.message.content=r.content;
+        __dshNativeEvent(__evWrap(s.dshSessionId,echo));
+    }""")
+    page.wait_for_function("Chat._internal.dshHost.cur().msgs.some(m=>m.content==='介绍下自己' && !m.dshOptimistic)")
+    assert page.evaluate("""() => {
+        const s=Chat._internal.dshHost.cur();
+        return s.msgs.filter(m=>m.content==='介绍下自己').length===1 && !JSON.stringify(s.msgs).includes('本轮应用环境');
+    }""")
+    page.evaluate("""() => {
+        const s=Chat._internal.dshHost.cur();
+        ChatDshFusion.submit(s,'你是谁？');
+        ChatDshFusion.submit(s,'你能不能帮我生成 hello.py');
+        ChatDshFusion.submit(s,'你是谁？','plugin');
+    }""")
+    page.wait_for_function('__dshPrompts.length===4')
+    assert page.evaluate('__dshPrompts.map(r=>r.content.length)') == [2,2,1,1]
+    assert not errors, errors
+    page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         check(browser)
+        check_host(browser)
         browser.close()
     print('Voice input permission, thread, draft, cancellation and recognition fallback OK')
+    print('Host context for dictation, voice call, local and DSH chat, isolated translation and clean echoes OK')

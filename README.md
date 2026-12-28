@@ -2,6 +2,14 @@
 
 通过「AI 工作」在同一段对话中使用人格卡、手机助手和本机文本工具。也可查看 AI 模型智能榜单、多模态榜、API 供应商实测速度、跨平台比价、订阅套餐、预算选型与 API 额度的安卓小工具。本地模型可离线运行。使用云端模型时，应用会将请求内容发到你配置的接口。
 
+## 界面语言与快讯
+
+「我的 → 语言」可切换简体中文和 English。首次使用默认简体中文，选择保存在设备上。应用界面使用本地词表，切换语言不需要网络、模型密钥或重启，也不改写聊天记录和输入内容。
+
+「快讯」按时间展示图文，取消旧版置顶公告。公开源的标题和摘要随界面语言切换，可展开查看原文。优先加载来源配图，离线或图片不可用时显示本地插画。外站全文及没有译文的自订 RSS 会保留原文，使用个人模型翻译需主动触发。
+
+运行 `node tools/build-news.mjs` 抓取公开源并复用相同原文的译文。自动刷新任务会调用 `tools/news-bilingual.py` 补缺，模型只在构建机缓存。旧镜像不能覆盖已匹配的双语稿。新增界面词条请同步更新 `web/seed/ui-en.json`，用户内容容器请标注 `data-no-i18n`。验证用例见 `tools/test-language.py`、`tools/test-news-ui.py` 和 `tools/test-news-data.mjs`。
+
 ## 安装与更新
 
 到 [Releases](https://github.com/xuyuan985-star/model-hub/releases/latest) 下载 `modelhub.apk` 安装到手机。
@@ -32,6 +40,8 @@
 
 ## 页面与离线数据
 
+游戏大厅默认展示最新加入的游戏。本地游戏在 `web/js/library.js` 的游戏列表末尾追加，网页游戏在 `web/seed/web-games.json` 末尾追加。两个分区都按登记顺序倒排。存档、成就和好友排位沿用各游戏的固定 ID。
+
 底栏包括榜单、AI 工作、游戏、快讯和我的。
 
 「我的」现行分组（`web/js/views-more.js` 的 `viewMine`）：
@@ -60,7 +70,9 @@
 
 用 `python tools/test-model-switch.py` 验证连续选择、切换中发送、失败恢复、旧会话重开和多轮对话。用 `python tools/test-chat-dsh-fusion.py` 验证 DSH 融合链路。
 
-同一服务商的多个独立接口可分别导入本机 DSH。选择模型时，面板顶部显示当前 DSH 接口，同名模型下方也会标明所属接口。新会话沿用上次确认的模型和线路。普通云端的思考档位仅影响普通对话。真机测试范围和安装包体积见[融合版测试记录](docs/dsh-fusion-slim-test.md)。
+普通对话和本机 DSH 共用接口与模型。点会话顶部的模型名，再选「切换接口」，确认后从下一条消息生效。同一服务商的多把密钥可以分别命名。模型列表获取失败时可以手填模型 ID。接口测试会发起一次简短的模型请求，可能产生费用。
+
+用 `python tools/test-shared-api.py` 验证切换失败回退、不同密钥的错误提示、锁屏凭据验证和历史会话恢复。
 
 ## 本地构建
 
@@ -84,7 +96,11 @@ DSH 深度融合离线测试运行 `python tools/test-chat-dsh-fusion.py`（覆�
 
 Windows 融合版在签名前运行 `tools/slim-apk.py`。脚本检查编译后的清单已开启 `extractNativeLibs`，再无损压缩原生库。Linux 运行包、GGUF 和 Gecko 资源沿用原存储方式。随后照常执行 zipalign 和签名。需要对比原体积时，可在本次构建设置 `LINGDA_SKIP_SLIM=1`。
 
-Windows 下将环境变量 DSH_GO_APK 指向 DSH Go v1.8.2 arm64 官方发行 APK，设置 SKIP_BUNDLED=1 并运行 tools/build-apk-win.ps1。需 Python 3.11 或更新版本。构建脚本验证上游包摘要、签名和转换后文件系统内容，仅打包 arm64 原生运行库、Linux 文件系统与许可。DSH_CACHE 可指定可复用的构建缓存目录。省略 DSH_GO_APK 时生成不带本机 Linux 的版本。
+Windows 构建需要 Python 3.11 或更新版本。下载 [DSH Go v2.3.3 官方 arm64 APK](https://github.com/ccch1mneyyy/dsh-Go/releases/download/v2.3.3/dsh-go-2.3.3-arm64.apk)，将 `DSH_GO_APK` 指向这个文件。该 APK 的 SHA-256 为 `247c73755d1a64f140fee799ac086170dee08ac05acbdc6b3dfd4bf190bf97fd`。[重打包脚本](tools/assemble-dsh.py) 校验发行文件、上游签名和转换后的文件系统，只从上游 APK 提取 Linux arm64 运行环境、原生库与许可。可设置 `DSH_CACHE` 复用转换缓存。
+
+先按下文构建 Remote，再在同一 PowerShell 中设置 `$env:SKIP_BUNDLED='1'` 并运行 `./tools/build-apk-win.ps1`。该选项只跳过预装端侧模型。普通开发包可省略 `DSH_GO_APK`，此时不含本机 Linux 和 Remote。公开发行构建需要同时配置 `DSH_GO_APK`、`LINGDA_REMOTE` 和账号服务地址 `LINGDA_ACCOUNT_ORIGIN`。
+
+完整版使用 r17 运行环境，内含 DSH 0.3.0-rc.2 和 Node.js 24.22.3。已有 r15 环境与 r17 共用 Ubuntu 24.04.5 底座。通过底座和路径校验后，升级只替换清单指定的 15 个引擎路径，保留用户目录和工作文件。覆盖安装前无需删除旧环境。实现来源见[运行环境与授权说明](web/assets/licenses/dsh-go.md)。
 
 打开「AI 工作 → 工具」准备本机环境，首次展开预留 1.6 GB。模型需在 API 设置中声明工具能力，手动文本工具可离线使用。插件目录快照来自 https://go.chimneys.ai/market/index.json 。电脑任务需要本人运行的 DSH 电脑端，授权与执行状态由电脑端管理。首次打开可以选择功能并逐项申请权限，也可全部跳过。以后在「我的 → 权限引导」中补开。上游版本及许可见 web/assets/licenses/dsh-go.md。
 
@@ -108,9 +124,12 @@ Windows 下将环境变量 DSH_GO_APK 指向 DSH Go v1.8.2 arm64 官方发行 AP
 
 支持工具调用的模型可根据用户请求提出操作。确认卡列出执行对象、输入内容与数据去向，确认后才调用。切换模型或账号需要重新发起请求。
 
-- 在 AI 工作里输入 `/电脑`，打开电脑端 Remote 插件并添加设备。可扫码、从相册识别二维码或粘贴配对链接。核对 HTTPS 服务地址、电脑名称和指纹后，在电脑端输入手机显示的验证码。Remote 仍在实验阶段，仅使用中继连接。配对资料由 Android Keystore 加密保存在本机。手动断开会停止自动重连，换电脑前请先移除配对，并在旧电脑端撤销设备授权。
+- 电脑上安装 [DeepSeek Harness 桌面端](https://deepseek.com/harness/)，在「扩展 → 插件管理」选择从 npm 安装 [`ds-harness-remote`](https://github.com/liguobao/ds-harness-remote/blob/main/docs/installation.zh.md)。重启桌面端，打开侧栏 Remote，在登录页选「DSH Go → 生成配对二维码」。
+- 在灵搭「AI 工作」输入 `/电脑 配对` 或 `/pc`，扫码、从相册识别或粘贴 Remote 配对链接。灵搭仅支持 Remote 中继配对，无法使用 DSH Go 桌面端的局域网二维码。核对 HTTPS 服务地址、电脑名称和指纹后，将手机显示的 8 位验证码输入电脑端，点「确认绑定」。验证码只能提交一次，输错需重新生成二维码。
+- 配对资料由 Android Keystore 保护并保存在本机。手动断开会停止自动重连。换电脑前请先移除本机配对，并在旧电脑端撤销设备授权。
 - 也可展开「使用 DSH Web 地址」，粘贴本人主机的 HTTPS 链接。该方式仅在当前 Activity 内有效。两种方式都可在当前对话说「发给电脑，整理项目摘要」，查看进度、读取回复及停止任务。每段对话使用独立的电脑会话。
-- 如需启用 Remote，准备 [DSH Go 源码](https://github.com/ccch1mneyyy/dsh-Go/tree/5f8d072ea3cc605270a377f5a484d5458d995bd1)、Dart SDK 3.14.3、Git 和 tar。在同一 PowerShell 中运行 `./tools/build-remote.ps1 -DshRoot <源码目录> -BuildDir <新建的仓库外目录>` 后按上文构建完整版。脚本固定上游版本及依赖，并设置 `LINGDA_REMOTE`。离线测试参见 `tools/test-remote.py`。
+- 构建 Remote 需要包含 [DSH Go v2.3.3 提交](https://github.com/ccch1mneyyy/dsh-Go/tree/da15c4d81b3c56b58c070838898fcb7a3df33d73) 的 Git 仓库、[Dart SDK 3.14.3](https://dart.dev/get-dart/archive)、Git 和 tar。在 PowerShell 运行 `./tools/build-remote.ps1 -DshRoot <DSH-Go仓库> -BuildDir <尚不存在的仓库外目录>`。脚本从固定提交提取 `dsh_remote` 和 `dsh_client`，可让上游工作区继续停留在 main。它使用灵搭的 `remote/pubspec.lock` 和配对适配层，生成 Linux arm64 程序并设置当前进程的 `LINGDA_REMOTE`。
+- 离线测试请在构建目录的 `model-hub/remote` 中另运行 `dart build cli` 生成宿主机程序，再回到本仓库运行 `python tools/test-remote.py <宿主机程序路径>`。
 - 模拟电脑端协议的测试见 `tools/ComputerReplyTest.java`，需 org.json 20240303。对话工具和离线播放回归使用 `python tools/test-offline.py`。
 
 ### 语音与安装包
@@ -137,6 +156,10 @@ Android 版本内置 Linux / DSH 和网页兼容引擎，使用一个 APK 安装
 
 快讯内置阅读器针对常用新闻源选取正文，其余站点使用 Mozilla Readability 提取，显示前经过白名单过滤。加载原文失败时保留摘要或本次运行中已读取的内容。公开文章和自订 RSS 使用独立的 HTTPS 客户端，首次构建时会从 Maven Central 获取依赖并校验 SHA-256，详情见 tools/reader-deps.py。组件许可见 web/vendor/NOTICE.txt。
 
-「我的 → 插件工坊」和「AI 工作 → 工具 → 插件工坊」共用一个界面。在对话输入 /插件 也能打开。AI 工作插件使用本机 DSH 服务，安装第三方插件前请核实来源。「App 插件」保留原收录、社区、导入和已安装项目。点击已开放动作可将请求填入当前对话，发送前可补充要处理的文本。
+在「AI 工作 → 工具箱 → 插件工坊」或对话中输入 `/插件` 打开工坊。表格转换、文本去重和时间戳换算可直接在手机上使用。安装「灵搭文本」后可在本机 DSH 中整理 JSON、提取 Markdown 大纲。选中动作后可填入示例、运行、复制结果或带回对话。带回的文字只会进入草稿。
+
+第三方 DSH 插件默认停用，启用前请核实来源与权限。只有本机服务实际返回且支持的动作才会显示运行按钮。灵搭不显示 DSH Go 的原生面板。「App 插件」可管理手机主题、效果和桌宠。社区说明默认在本地生成，主动选择「AI 解读」才调用模型。
+
+维护插件目录时使用 `node tools/sync-work-market.mjs`。脚本核对官方市场索引、版本信息、静态扫描结果和 npm 元数据，按随包 DSH 与 Node.js 版本生成 `web/seed/work-market.json`。该清单随 APK 签名，手机端仅允许安装清单中锁定的包名与版本。
 
 连接电脑后可以在输入框输入 /电脑 加空格和任务文本。确认后只把指定文字交给已连接的电脑。该快捷命令不会把任务或电脑回复发给聊天模型。普通对话里的电脑工具仍需确认。语音陪伴可查看听写字幕、暂停和打断朗读，切到后台时释放麦克风，回到前台需手动继续。

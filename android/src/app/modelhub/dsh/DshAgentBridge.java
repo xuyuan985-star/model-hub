@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -17,6 +18,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 import org.json.JSONArray;
@@ -155,6 +157,7 @@ public class DshAgentBridge {
 
     private volatile boolean closed;
     private final AtomicBoolean closeOnce = new AtomicBoolean(false);
+    private final AtomicBoolean readingHistory = new AtomicBoolean(false);
     private long epochSeq;
     private long nextGeneration;
     private volatile int generation;
@@ -222,6 +225,7 @@ public class DshAgentBridge {
             case "dsh_disconnect": return doDisconnect();
             case "dsh_open_web": return doOpenWeb();
             case "dsh_rpc": return doRpc(args);
+            case "dsh_history": return doHistory(args);
             case "dsh_waterfall_result": return doWaterfallResult(args);
             case "dsh_follow": return doFollow(args);
             case "dsh_unfollow": return doUnfollow(args);
@@ -601,6 +605,82 @@ public class DshAgentBridge {
         return value == JSONObject.NULL ? null : value;
     }
 
+    // Read one baseline without activating the Agent or registering a long-lived
+    // follow. Retire the short stream even if the caller closes the history sheet.
+    private JSONObject historyFrame(SocketCtx sc, String endpoint, JSONObject args, String type) throws Exception {
+        String streamId = UUID.randomUUID().toString();
+        CountDownLatch ready = new CountDownLatch(1);
+        AtomicReference<JSONObject> first = new AtomicReference<>();
+        StreamHandler handler = new StreamHandler() {
+            @Override public void onItem(Object value) {
+                if (value instanceof JSONObject && type.equals(((JSONObject) value).optString("type"))) {
+                    first.compareAndSet(null, (JSONObject) value);
+                    ready.countDown();
+                }
+            }
+            @Override public void onEnd() { ready.countDown(); }
+            @Override public void onError(JSONObject error) { ready.countDown(); }
+        };
+        synchronized (stateLock) {
+            if (sc != current || sc.retired) throw new BridgeException("DSH 事件流已断开");
+            muxOpen(sc, streamId, endpoint, args, handler);
+        }
+        try {
+            if (!ready.await(8, TimeUnit.SECONDS) || first.get() == null || sc != current || sc.retired)
+                throw new BridgeException("baseline".equals(type) ? "未能确认归档状态，请重试" : "未能读取会话内容，请重试");
+            return first.get();
+        } finally {
+            if (streams.remove(streamId, handler)) sendRaw(sc, DshMuxProtocol.cancelFrame(streamId));
+        }
+    }
+
+    // Session/list includes archived and child sessions. Recheck eligibility
+    // when opening a selection, including after a possible engine reconnect.
+    private JSONObject doHistory(JSONObject args) throws Exception {
+        if (!readingHistory.compareAndSet(false, true)) throw new BridgeException("正在读取本机会话，请稍后重试");
+        try {
+            SocketCtx sc = requireLiveSocket();
+            String selected = optString(args, "sessionId", "");
+            Object data = host.rpc("session/list", new JSONObject().put("_request", new JSONObject()));
+            JSONArray items = data instanceof JSONObject ? ((JSONObject) data).optJSONArray("items") : null;
+            if (items == null) throw new BridgeException("未能读取本机会话列表");
+            JSONObject workspace = historyFrame(sc, "workspace/follow", new JSONObject(), "baseline").optJSONObject("value");
+            JSONArray archived = workspace == null ? null : workspace.optJSONArray("archivedSessionIds");
+            if (archived == null) throw new BridgeException("未能确认归档状态，请重试");
+            Set<String> exclude = new HashSet<>();
+            for (int i = 0; i < archived.length(); i++) exclude.add(archived.optString(i));
+            JSONArray rows = new JSONArray();
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject row = items.optJSONObject(i);
+                if (row == null || row.optBoolean("blank") || row.optBoolean("archived") || row.optBoolean("running")
+                        || !row.isNull("parentSessionId") || "subagent".equals(row.optString("origin"))) continue;
+                String sid = optString(row, "sessionId", "");
+                if (!sid.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,255}") || !exclude.add(sid)) continue;
+                if (!selected.isEmpty()) {
+                    if (!selected.equals(sid)) continue;
+                    JSONObject address = new JSONObject().put("kind", "session").put("sessionId", sid);
+                    // As in dsh_client's read-only follow, opt-in flags are omitted.
+                    JSONObject request = new JSONObject().put("address", address).put("maxMessages", 80);
+                    JSONObject snapshot = historyFrame(sc, "session/follow", new JSONObject().put("request", request), "snapshot");
+                    JSONObject projections = snapshot.optJSONObject("projections");
+                    JSONObject values = projections == null ? null : projections.optJSONObject("values");
+                    if (values != null && values.optBoolean("running")) throw new BridgeException("这条会话仍在运行");
+                    return new JSONObject().put("sessionId", sid).put("snapshot", snapshot);
+                }
+                JSONObject projections = row.optJSONObject("projections");
+                JSONObject values = projections == null ? null : projections.optJSONObject("values");
+                String title = values == null ? "" : optString(values, "title", "");
+                if (title.isEmpty()) title = optString(row, "title", "");
+                rows.put(new JSONObject().put("sessionId", sid).put("updatedAt", row.optLong("updatedAt"))
+                        .put("title", title.substring(0, Math.min(title.length(), 140))));
+            }
+            if (!selected.isEmpty()) throw new BridgeException("会话已变更或不可用，请重新查找");
+            return new JSONObject().put("items", rows);
+        } finally {
+            readingHistory.set(false);
+        }
+    }
+
     private Object doWaterfallResult(JSONObject args) throws Exception {
         String eventId = args != null ? optString(args, "eventId", "") : "";
         JSONObject outcome = args != null ? args.optJSONObject("outcome") : null;
@@ -964,7 +1044,29 @@ public class DshAgentBridge {
     }
 
     private Object doImportWithKey(JSONObject args, String base, String api, String key, String primaryRefOverride) throws Exception {
+        // The shared text API is an already bound credential. Use the exact saved
+        // model even when GET /models is unsupported or omits a private deployment.
+        JSONArray saved = null;
         String route = deriveRoute(base, optString(args, "route", ""));
+        if (args.optBoolean("shared", false)) {
+            String id = optString(args, "serviceId", "");
+            if (primaryRefOverride != null || !"openai-completions".equals(api)
+                    || !id.matches("[a-z0-9]+(?:_[a-z0-9]+)*") || id.length() > 41)
+                throw new BridgeException("不支持的共享接口");
+            route = "lingda-" + id.replace('_', '-');
+            if (!route.equals(optString(args, "route", ""))) throw new BridgeException("接口标识不一致");
+            String selected = optString(args, "model", "");
+            if (!validSharedModel(selected) || selected.contains(key)) throw new BridgeException("请选择有效的模型 ID");
+            saved = new JSONArray();
+            add(saved, new JSONObject().put("id", selected));
+            JSONArray ids = args.optJSONArray("models");
+            if (ids != null) {
+                for (int i = 0; i < Math.min(360, ids.length()); i++) {
+                    String model = ids.optString(i, "");
+                    if (validSharedModel(model) && !model.contains(key)) add(saved, new JSONObject().put("id", model));
+                }
+            }
+        }
         String primaryRef = primaryRefOverride != null ? primaryRefOverride : deriveKeyRef(route);
         String fallbackRef = "LINGDA_SVC_" + shortHash(route + "|" + base);
         List<String> refs = Arrays.asList(primaryRef, fallbackRef);
@@ -987,18 +1089,19 @@ public class DshAgentBridge {
             throw new BridgeException("凭据写入失败");
         }
 
-        JSONObject req = new JSONObject();
-        put(req, "baseURL", base);
-        put(req, "api", api);
-        put(req, "apiKey", key);
-        JSONObject discArgs = new JSONObject();
-        put(discArgs, "settingsNs", "llm-pi-ai");
-        put(discArgs, "request", req);
-        Object discValue = host.rpc("llm/discoverModels", discArgs);
-
-        JSONArray discovered = null;
-        if (discValue instanceof JSONArray) discovered = (JSONArray) discValue;
-        else if (discValue instanceof JSONObject) discovered = ((JSONObject) discValue).optJSONArray("models");
+        JSONArray discovered = saved;
+        if (saved == null) {
+            JSONObject req = new JSONObject();
+            put(req, "baseURL", base);
+            put(req, "api", api);
+            put(req, "apiKey", key);
+            JSONObject discArgs = new JSONObject();
+            put(discArgs, "settingsNs", "llm-pi-ai");
+            put(discArgs, "request", req);
+            Object discValue = host.rpc("llm/discoverModels", discArgs);
+            if (discValue instanceof JSONArray) discovered = (JSONArray) discValue;
+            else if (discValue instanceof JSONObject) discovered = ((JSONObject) discValue).optJSONArray("models");
+        }
 
         JSONArray models = new JSONArray();
         Set<String> seen = new HashSet<>();
@@ -1116,6 +1219,12 @@ public class DshAgentBridge {
         return op;
     }
 
+    private static boolean validSharedModel(String model) {
+        return model != null && model.length() <= 160 && !model.contains("..") && !model.contains("://")
+                && !model.matches("(?i)^(sk-|ak-|bearer).*")
+                && model.matches("[a-zA-Z0-9_\\u3400-\\u9fff][a-zA-Z0-9_\\u3400-\\u9fff./:+@-]*");
+    }
+
     private static boolean validServiceBase(String base) {
         return base != null && base.length() <= 512
                 && base.matches("https://[a-z0-9.-]+(?:/[a-zA-Z0-9._~-]+)*")
@@ -1227,6 +1336,8 @@ public class DshAgentBridge {
         put(out, "sessionId", sessionId);
         put(out, "info", info);
         put(out, "attached", true);
+        // A stream being opened does not imply the PTY is writable.
+        put(out, "requireSnapshot", true);
         return out;
     }
 
@@ -1257,6 +1368,7 @@ public class DshAgentBridge {
         String data = (String) rawData;
         int i = 0;
         int n = data.length();
+        int lastSequence = 0;
         while (i < n) {
             int end = i;
             int bytes = 0;
@@ -1270,7 +1382,8 @@ public class DshAgentBridge {
             }
             JSONObject v = new JSONObject();
             put(v, "type", "write");
-            put(v, "sequence", te.seq.incrementAndGet());
+            lastSequence = te.seq.incrementAndGet();
+            put(v, "sequence", lastSequence);
             put(v, "data", data.substring(i, end));
             if (!sendRaw(te.socket, DshMuxProtocol.itemFrame(te.streamId, v)))
                 throw new BridgeException("终端输入发送失败");
@@ -1278,6 +1391,9 @@ public class DshAgentBridge {
         }
         JSONObject o = new JSONObject();
         put(o, "sent", true);
+        // Return the last write sequence so the UI can distinguish transport
+        // success from a host ACK (which can refuse the write).
+        put(o, "lastSequence", lastSequence);
         return o;
     }
 

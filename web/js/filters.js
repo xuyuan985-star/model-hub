@@ -58,7 +58,7 @@
   // 只保存显式选择。搜索词留在各自页面，数据刷新不会修改用户的选择。
   var modelDefaults = { scope: 'all', creator: '', favOnly: false, tier: 'top' };
   var defaults = {
-    llm: modelDefaults, aa: modelDefaults, cn: { creator: '', domestic: false },
+    llm: modelDefaults, aa: modelDefaults,
     t2i: { scope: 'all' }, t2v: { scope: 'all' }, prov: { scope: 'all', sort: 'speed' }
   };
   F.read = function (kind) {
@@ -81,7 +81,7 @@
       api.toast('筛选未能保存，请检查存储空间');
       return false;
     }
-    if (!choice) api.st[{ llm: 'arenaQ', aa: 'q', cn: 'cnQ', prov: 'provQ', t2i: 't2iQ', t2v: 't2vQ' }[kind]] = '';
+    if (!choice) api.st[{ llm: 'arenaQ', aa: 'q', prov: 'provQ', t2i: 't2iQ', t2v: 't2vQ' }[kind]] = '';
     api.st.rankLimit = 60;
     api.render();
     return true;

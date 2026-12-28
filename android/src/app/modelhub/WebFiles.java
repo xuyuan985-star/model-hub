@@ -33,7 +33,7 @@ public final class WebFiles {
             "fish.json", "llm-state.json", "phone-agent.json", "community.json", "community-push.json", "community-sum.json",
             "custom-rss.json", "custom-plans.json", "custom-providers.json", "accounts.json",
             "usage-results.json", "news-usage.json", "workshop.json", "feed.json", "arena.json", "pilot-catalog.json",
-            "aa.json", "prices.json", "fx.json", "news.json", "cn_bench.json",
+            "aa.json", "prices.json", "fx.json", "news.json",
             "aa_providers.json", "aa_t2i.json", "aa_t2v.json")));
 
     /** 原生层自己落盘、网页层一律读不到也写不进去的文件（策略 / 技能 / 操作记录 / 操作模型）。 */
@@ -47,7 +47,7 @@ public final class WebFiles {
      * 网页实际写过的名字（web/js 实测）全部落在 READABLE 里：settings / game / game-sound /
      * mods / tycoon / duel / llm-state / phone-agent / community* / custom-rss / custom-plans /
      * custom-providers / accounts / usage-results / workshop / feed / arena / aa / prices / fx /
-     * news / cn_bench / aa_* 以及 chat.json。
+     * news / aa_* 以及 chat.json。
      */
     public static boolean writable(String name) {
         return readable(name);

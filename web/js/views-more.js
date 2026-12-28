@@ -444,6 +444,8 @@
 
     // 在账号页恢复偏好也会改变币种和主题。只更新当前值，保留滚动位置和弹层。
     function syncPrefs() {
+      var language = $('#mineLanguageVal', page);
+      if (language) language.textContent = C.settings.language === 'en' ? 'English' : '简体中文';
       var theme = $('#mineThemeVal', page);
       if (theme) theme.textContent = themeSummary();
       var price = $('#minePriceVal', page);
@@ -707,6 +709,18 @@
       }
       return nm ? (mt + ' · ' + nm) : mt;
     }
+    function openLanguagePicker() {
+      var current = w.I18n.lang();
+      var items = [{ value: 'zh', label: '简体中文' }, { value: 'en', label: 'English' }];
+      function choose(value) {
+        if (value !== current && !w.I18n.set(value)) toast('未能保存语言设置，请检查存储空间后重试');
+      }
+      if (w.LayerStack && w.LayerStack.picker) {
+        w.LayerStack.picker({ title: '语言', items: items, value: current, search: false, onPick: choose });
+      } else {
+        pickDlg('语言', items.map(function (it) { return [it.value, it.label]; }), current, choose, 'sp');
+      }
+    }
     function openThemePicker() {
       var m = themeMode();
       var skin = (w.Mods && w.Mods.enabledId) || '';
@@ -759,9 +773,9 @@
       var stateEl = mineEl('mineDshState');
       if (!stateEl) return;
       if (typeof w.workRequest !== 'function') {
-        stateEl.textContent = '本机运行';
+        stateEl.textContent = '暂不可用';
         var sub0 = mineEl('mineDshSub');
-        if (sub0) sub0.textContent = '点击查看本机 DSH 控制台';
+        if (sub0) sub0.textContent = '当前版本未包含本机 DSH';
         return;
       }
       opts = opts || {};
@@ -771,7 +785,7 @@
         var el = mineEl('mineDshState');
         if (!el) return false;
         var subEl = mineEl('mineDshSub'), dot = mineEl('mineDshDot');
-        if (v && (v.ready || v.connected)) {
+        if (v && (v.ready || (v.connected && v.ready !== false) || v.enginePhase === 'ready')) {
           el.textContent = '运行中';
           if (dot) dot.className = 'mt-dot ok';
           if (subEl) subEl.textContent = '本机引擎已就绪，点击继续对话';
@@ -779,7 +793,7 @@
           return true;
         }
         if (dot) dot.className = 'mt-dot';
-        if (v && v.phase === 'starting') {
+        if (v && (v.enginePhase === 'starting' || v.connected || /^(starting|connecting|installing)$/.test(v.phase))) {
           el.textContent = '启动中';
           if (subEl) subEl.textContent = '正在启动本机引擎…';
         } else if (v && v.phase === 'error') {
@@ -811,6 +825,10 @@
           if (gen !== probeMineDsh._gen) return;
           var v = (res && res.value !== undefined && !res.error) ? res.value : (res && !res.error ? res : null);
           if (paint(v)) return;
+          // Launching the local Linux process can exceed the shorter idle
+          // polling interval. Keep a bounded wait only while it is starting.
+          if (v && (v.enginePhase === 'starting' || v.phase === 'starting') && opts.maxAttempts == null)
+            maxAttempts = 60;
           scheduleNext(attempt);
         }, function () {
           if (gen !== probeMineDsh._gen) return;
@@ -955,6 +973,7 @@
         '</div>' +
         '<div class="sec">偏好与系统</div><div class="list boxed">' +
         action('mineTheme', 'theme', '外观与主题', '<em class="mine-pref-val" id="mineThemeVal">' + esc(themeSummary()) + '</em>') +
+        action('mineLanguage', 'translate', '语言', '<em class="mine-pref-val" id="mineLanguageVal" data-no-i18n>' + (C.settings.language === 'en' ? 'English' : '简体中文') + '</em>') +
         action('minePrice', 'currency', '价格显示', '<em class="mine-pref-val" id="minePriceVal">' + esc(priceSummary()) + '</em>') +
         action('mAa', 'retry', '数据源与线路') +
         action('mPermissions', 'approve', '权限引导') +
@@ -981,12 +1000,13 @@
       $('#mAa').onclick = function () { go('aasrc'); };
       $('#mPermissions').onclick = function () { w.AccessGuide.open(); };
       $('#mineTheme').onclick = openThemePicker;
+      $('#mineLanguage').onclick = openLanguagePicker;
       $('#mineUpd').onclick = function () { go('update'); };
       $('#mineStorage').onclick = function () { go('storage'); };
       $('#mineThanks').onclick = function () { go('thanks'); };
       $('#mineDsh').setAttribute('aria-describedby', 'mineDshSub');
       $('#mineDsh').onclick = function () {
-        if (w.Chat && w.Chat.open) { w.Chat.open({ engine: 'dsh' }); return; }
+        if (w.Chat && w.Chat.open && typeof w.workRequest === 'function') { w.Chat.open({ engine: 'dsh' }); return; }
         toast('当前版本未包含本机 DSH');
       };
       probeMineDsh();

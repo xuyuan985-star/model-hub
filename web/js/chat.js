@@ -21,6 +21,7 @@
 
   // ---------- 存储 ----------
   var FILE = 'chat.json';
+  var historyDirty = false;
   var SECRET_ID = 'chat_api';
 
   /** 密钥占位符：两个左花括号 + secret: + 账户id + 两个右花括号。用拼接拼出来，别写完整字面量。 */
@@ -97,8 +98,8 @@
     var address = accountBase(a);
     if (!a || !validAddress(address) || !N.hasSecret(id)) { toast('请先检查账号地址和密钥'); return false; }
     var provider = a.providerId === 'newapi' ? 'custom' : a.providerId;
-    usePersonal();
-    services.remember();
+    var previous=selectionSnapshot();
+    cfg.directId='';
     cfg.activeAccountId = a.id;
     cfg.provider = provider;
     setBaseUrl(address, 'account');
@@ -106,9 +107,11 @@
     cfg.rememberedModels = (a.rememberedModels || []).slice();
     cfg.model = a.defaultModel || cfg.rememberedModels[0] || cfg.models[0] || '';
     cfg.verified = false; cfg.pendingFlags = null; cfg.stream = !!features().stream;
-    switchDevice('');
-    save();
-    if (!silent) { render(); toast('已切换到 ' + (a.label || provider)); }
+    if (!commitSelection(previous)) { toast('未能保存，原接口仍在使用。'); return false; }
+    if (!silent) {
+      render();
+      if(cur().engine!=='dsh' || !w.ChatDshFusion || !ChatDshFusion.switching(cur()))toast('已切换到 ' + (a.label || provider));
+    }
     return true;
   }
 
@@ -117,8 +120,11 @@
       return !cfg.personas.some(function (x) { return x.id === p.id; });
     }));
   }
-  function capabilityKey(model) { return JSON.stringify([activeSecretId(),baseUrl(),model || cfg.model]); }
-  function features(model) { return (cfg.capabilities || {})[capabilityKey(model)] || {}; }
+  function capabilityKey(model) { return JSON.stringify([activeSecretId(),services && services.root(baseUrl()) || baseUrl(),model || cfg.model]); }
+  function features(model) {
+    var flags=cfg.capabilities||{};
+    return flags[capabilityKey(model)] || flags[JSON.stringify([activeSecretId(),baseUrl(),model||cfg.model])] || {};
+  }
   function personaPicture(p, sending) {
     if (!p) return '';
     var src = w.localStorage.getItem('persona.img.' + p.id);
@@ -150,7 +156,9 @@
     return defaultPersona();
   }
   function sessionSystemPrompt(s) {
-    var parts = [];
+    // Only interactive AI Work turns. Background translations and other Chat.complete
+    // callers own their prompts, and the user's transcript stays unchanged.
+    var parts = ['你是安卓应用「灵搭」AI 工作里的助手。宿主应用与模型提供方可能不同。只按本轮可用工具和授权说明能力，未获工具回执时不要声称已读屏或操作设备。'];
     var p = sessionPersona(s);
     if (p && p.prompt && String(p.prompt).trim()) parts.push(String(p.prompt).trim());
     var remembered = w.Companion.memory(p);
@@ -176,7 +184,11 @@
     if (!cfg.baseUrlSrc && !baseUrlIsUser() && normBaseUrl(cfg.baseUrl) === normBaseUrl(DEF.baseUrl)) {
       outCfg = Object.assign({}, cfg, { baseUrl: null });
     }
-    return C.store.set(FILE, { v: 1, cfg: outCfg, sessions: outSessions, curId: curId });
+    var saved = C.store.set(FILE, { v: 1, cfg: outCfg, sessions: outSessions, curId: curId });
+    historyDirty = !saved;
+    var warning = layer && $('#chSaveWarning', layer);
+    if (warning) warning.hidden = !historyDirty;
+    return saved;
   }
   function hasKey() {
     if(trial)return true;
@@ -256,6 +268,70 @@
   initBaseUrlSrc();
   services=w.WorkServices.bind({cfg:cfg,save:save,active:activeSecretId,base:baseUrl,accountBase:accountBase,
     secretRef:secretRef,reopen:showSettings});
+  // The selected personal API owns both normal chat and the DSH transport.
+  // A missing/changed credential is a blocked selection, never an engine fallback.
+  var apiRevision=0;
+  function sharedApi() {
+    if (trial || !services || accountMode()) return null;
+    var id=activeSecretId(),base=services.root(baseUrl()),account=activeUsageAccount();
+    var item=account ? {id:id,base:services.root(accountBase(account)),account:true,label:account.label||account.providerId}
+      : !cfg.activeAccountId && services.direct(id);
+    if (!cfg.directId && !cfg.activeAccountId && !(item && item.base===base && base)) return null;
+    var route=/^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(id) && id.length<=41 ? 'lingda-'+id.replace(/_/g,'-') : '';
+    var available=!!(route && item && base && base===item.base && hasKey());
+    var model=services.safeModel(cfg.model)?cfg.model:'';
+    return {id:id,base:base,provider:route,model:model,available:available,account:!!account,
+      label:item && base===item.base && base ? services.name(item) : '接口不可用',
+      stamp:JSON.stringify([apiRevision,id,base,model,available])};
+  }
+  // Persist only a short classification. Never retain a response body or
+  // let an old reply label a different key, model, or newly edited API.
+  var callHints={
+    auth:'上次调用未通过密钥验证（401）',
+    first:'上次调用需要首充（402）',
+    funds:'上次调用余额不足（402）',
+    access:'上次调用无权限（403）',
+    missing:'上次未找到模型或接口（404）'
+  };
+  function apiIssue(item,model){
+    var issue=item && item.lastIssue;
+    if(!issue || !(Date.now()-issue.at<86400000) || issue.model && model!==issue.model)return '';
+    return Object.prototype.hasOwnProperty.call(callHints,issue.kind)?callHints[issue.kind]:'';
+  }
+  function recordApi(api,status,detail,model){
+    if(!api || !api.available || ![200,401,402,403,404].includes(status))return;
+    var active=sharedApi(),item=services.direct(api.id);
+    if(!item || !active || active.stamp!==api.stamp || item.base!==api.base)return;
+    if(status===200){
+      if(!item.lastIssue || item.lastIssue.model && item.lastIssue.model!==(model || api.model))return;
+      delete item.lastIssue;
+    }else{
+      var kind=status===401?'auth':status===403?'access':status===404?'missing':
+        /first_recharge_required|first API wallet recharge|首次充值/i.test(detail||'')?'first':'funds';
+      item.lastIssue={kind:kind,at:Date.now(),model:status>=403?model||api.model:''};
+    }
+    save();
+    var hint=apiIssue(item,api.model);
+    $$('[data-api-issue]',layer||doc).forEach(function(el){
+      if(el.dataset.apiIssue===api.id){el.textContent=hint;el.hidden=!hint;}
+    });
+  }
+  function secretProblem() {
+    if(trial || !baseUrl() || !hasKey() || typeof N.workSecretProblem!=='function')return '';
+    try{return String(N.workSecretProblem(activeSecretId(),services.root(baseUrl()))||'');}
+    catch(_){return '无法检查密钥库，请稍后重试。';}
+  }
+  function checkWorkKey(){
+    var problem=secretProblem();
+    if(!problem)return true;
+    if(!busy && !callThread)showSettings();
+    toast(problem);return false;
+  }
+  function apiChanged(){
+    apiRevision++;
+    var s=cur();
+    if (s && s.engine==='dsh' && w.ChatDshFusion && ChatDshFusion.syncApi) ChatDshFusion.syncApi(s);
+  }
   function mediaBudgetProblem(){
     if(+cfg.budgetUsd>0 && usageStats(monthStart()).usd>=+cfg.budgetUsd)
       return '本月已达到预估费用上限，未发起生成。可在用量统计核对预算。';
@@ -299,7 +375,7 @@
   var guidedErrors=Object.values(requestAdvice).concat(streamInterrupted);
   // 两条链路收到的可能是结构化错误、嵌套 JSON，或旧版本已经截断的英文错误。
   function billingError(detail) {
-    if (/first_recharge_required|first API wallet recharge/i.test(detail || ''))
+    if (/first_recharge_required|first API wallet recharge|首次充值/i.test(detail || ''))
       return '当前接口的 API 钱包需要首次充值（402）。请先在服务商平台完成首充，或换用其他接口。';
     return '当前接口的可用余额不足（402）。请核对服务商账户余额，或换用其他接口。';
   }
@@ -308,8 +384,9 @@
     var sm = serverMsg(j), tail = sm ? '（服务器说：' + sm + '）' : '';
     var advice=j && typeof j.detail==='string' && requestAdvice[r.status+'/'+j.detail];
     if (advice) return advice;
+    if (!r.status && localFailure(r)) return localFailure(r);
     if (!r.status) return '网络不通：' + (r.error || '没连上服务器') + '。请检查网络，或确认网址拼写没有错。';
-    if (r.status === 401 || r.status === 403) return '密钥无效（' + r.status + '）：请重新填写 API Key' + tail;
+    if (r.status === 401 || r.status === 403) return apiFailure(r,false);
     if (r.status === 402) return billingError(r.body);
     if (r.status === 429) return '请求太频繁被限流（429）：稍等一会儿再发' + tail;
     if (r.status === 404) {
@@ -323,10 +400,10 @@
   }
 
   // ---------- 网络 ----------
-  function post(path, payload, timeoutMs) {
+  function post(path, payload, timeoutMs, visual) {
     var url = apiUrl(path);
     if (!url) return Promise.resolve({ status: 0, error: '还没填网址' });
-    var headers = authHeaders();
+    var headers = authHeaders(),api=path==='/chat/completions'?sharedApi():null;
     if(path==='/chat/completions'){
       if(JSON.stringify(payload).includes('{'+'{secret:'))return Promise.resolve({status:0,error:'请移除密钥引用后再发送。'});
       var limits=features(payload.model);
@@ -340,12 +417,14 @@
         if(room<1)return Promise.resolve({status:400,body:JSON.stringify({error:{message:'预计已超过模型上下文，请缩短对话'}})});
         payload.max_tokens=Math.min(payload.max_tokens||room,room);
       }
-      effort.apply(payload);
+      if (!visual) effort.apply(payload);
+      if (visual && payload.stream) headers.Accept='text/event-stream';
     }
-    return C.net(url, { method: 'POST', headers: headers, body: payload, timeoutMs: timeoutMs || 60000 }).then(function (r) {
+    return C.net(url, { method: 'POST', headers: headers, body: payload, visionStream:!!(visual && payload.stream), timeoutMs: timeoutMs || 60000 }).then(function (r) {
       if (r && r.status === 0 && r.error && /重定向/.test(r.error)) {
         return { status: 0, error: r.error, body: '', redirect: true };
       }
+      if(api && r && r.status>=400)recordApi(api,r.status,r.body,payload.model);
       // Resolve the address before the request. Never replay a billable POST on a guessed path.
       return r;
     });
@@ -358,14 +437,17 @@
   }
 
   /** 拆分模型正文里内嵌的 <think>...</think> 思考标签，兼容各类 R1 / QwQ 中转接口 */
-  function splitThinkTag(text, reason) {
+  function splitThinkTag(text, reason, sections) {
     var t = String(text == null ? '' : text), rs = String(reason == null ? '' : reason);
+    sections = sections || (rs ? [{from:0,to:rs.length}] : []);
     var m = t.match(/^\s*<think>([\s\S]*?)<\/think>\s*/i);
     if (m) {
-      rs = rs ? (rs + '\n' + m[1].trim()) : m[1].trim();
+      var tag = m[1].trim(), offset = rs ? rs.length + 1 : 0;
+      rs = rs ? (rs + '\n' + tag) : tag;
+      if (tag) sections.push({from:offset,to:rs.length});
       t = t.slice(m[0].length);
     }
-    return { text: t, reason: rs };
+    return { text: t, reason: rs, activityOrder: sections.length > 1 ? sections : undefined };
   }
 
   /** 从各种形状的返回里挖出文本 */
@@ -390,6 +472,7 @@
   /** 整段 SSE 文本 → {text, reason}。原生层一次读完，这里自己拆 data: 行。 */
   function parseSse(body) {
     var text = '', reason = '', usage = null, lines = String(body || '').split(/\r?\n/);
+    var sections = [], separated = false;
     for (var i = 0; i < lines.length; i++) {
       var ln = lines[i];
       if (ln.indexOf('data:') !== 0) continue;
@@ -402,17 +485,25 @@
       var ch = j.choices && j.choices[0];
       if (ch && ch.delta) {
         if (typeof ch.delta.content === 'string') text += ch.delta.content;
-        if (typeof ch.delta.reasoning_content === 'string') reason += ch.delta.reasoning_content;
+        if (typeof ch.delta.reasoning_content === 'string' && ch.delta.reasoning_content) {
+          // Consecutive tokens form one visible section. Only a separate answer
+          // segment between them starts another one.
+          if (separated || !sections.length) sections.push({from:reason.length});
+          reason += ch.delta.reasoning_content;
+          sections[sections.length - 1].to = reason.length;
+          separated = false;
+        } else if (ch.delta.content) separated = true;
       } else {
-        var t = digText(j); if (t) text += t;
+        var t = digText(j); if (t) { text += t; separated = true; }
       }
     }
-    var sp = splitThinkTag(text, reason);
-    return { text: sp.text, reason: sp.reason, usage: usage };
+    var sp = splitThinkTag(text, reason, sections);
+    return { text: sp.text, reason: sp.reason, activityOrder: sp.activityOrder, usage: usage };
   }
 
   /** 发一轮对话。messages = [{role, content}]。返回 {ok, text, reason, error, ms, usage} */
   function send(messages, opt) {
+    var requestApi=apiRevision,api=sharedApi();
     opt = opt || {};
     if (!baseUrl()) return Promise.resolve({ ok: false, text: '', error: '还没填接口网址' });
     if (!hasKey()) return Promise.resolve({ ok: false, text: '', error: '还没填 API Key' });
@@ -428,13 +519,15 @@
       var text = sp.text, reason = sp.reason;
       if (!text && !reason) return { ok: false, text: '', error: '接口没有返回内容：' + (serverMsg(j) || '返回体里没有 choices[0].message.content'), ms: ms };
       if (!text && reason) text = '（思考已完成，模型未输出额外正文）';
-      if (!cfg.verified) { cfg.verified = true; save(); }
-      return { ok: true, text: text, reason: reason, error: '', ms: ms, ttftMs: ms, usage: ensureUsage(j.usage, messages, text + (reason ? '\n' + reason : '')) };
+      recordApi(api,200,'',payload.model);
+      if (!cfg.verified && requestApi===apiRevision && cfg.model===payload.model) { cfg.verified = true; save(); }
+      return { ok: true, text: text, reason: reason, activityOrder:sp.activityOrder, error: '', ms: ms, ttftMs: ms, usage: ensureUsage(j.usage, messages, text + (reason ? '\n' + reason : '')) };
     });
   }
 
   /** 流式（可选）：不带非标 stream_options 以免部分中转站/方舟报 400，兼容非流式 JSON 响应 */
   function sendStream(messages, opt, onDelta) {
+    var api=sharedApi();
     opt = opt || {};
     var payload = { model: opt.model || cfg.model, messages: messages, stream: true };
     if (opt.maxTokens) payload.max_tokens = opt.maxTokens;
@@ -447,14 +540,18 @@
         if (out.text || out.reason) {
           var finalTxt = out.text || '（思考已完成，模型未输出额外正文）';
           if (onDelta) onDelta(finalTxt);
-          if (!cfg.verified) { cfg.verified = true; save(); }
-          return { ok: true, text: finalTxt, reason: out.reason, error: '', ms: ms, ttftMs: ms, streamed: true, usage: ensureUsage(out.usage, messages, finalTxt + (out.reason ? '\n' + out.reason : '')) };
+          recordApi(api,200,'',payload.model);
+          if (!cfg.verified && (!api || (sharedApi()||{}).stamp===api.stamp)) { cfg.verified = true; save(); }
+          return { ok: true, text: finalTxt, reason: out.reason, activityOrder:out.activityOrder, error: '', ms: ms, ttftMs: ms, streamed: true, usage: ensureUsage(out.usage, messages, finalTxt + (out.reason ? '\n' + out.reason : '')) };
         }
       }
       // 不对已提交的请求自动重发，避免重复计费或跨账号重试。
       if (r && r.status === 200) {
         var j; try { j = JSON.parse(r.body); } catch (e) {}
-        if (j && digText(j)) return {ok:true, text:digText(j), reason:digReason(j), ms:ms, usage:ensureUsage(j.usage, messages, digText(j))};
+        if (j && digText(j)) {
+          recordApi(api,200,'',payload.model);
+          return {ok:true, text:digText(j), reason:digReason(j), ms:ms, usage:ensureUsage(j.usage, messages, digText(j))};
+        }
       }
       return { ok:false, error:r && r.status === 200 ? '无法解析流式响应，请关闭流式输出后重试' : translate(r || {}, payload.model), ms:ms };
     });
@@ -476,17 +573,68 @@
     Chat.trialPreference = function () { return trial.available(cfg.model) ? cfg.model : null; };
     Chat.canRestorePreference = function () { return !busy; };
   }
-  Chat.listModels = function () {
+  // Model discovery is optional. Only an explicit test sends a (possibly
+  // billable) completion; neither path ever replays a request on another API.
+  function localFailure(r) {
+    var err=String(r && r.error||'');
+    if (/密钥库需要解锁/.test(err))return '密钥库需要解锁，请用锁屏密码解锁手机后重试。';
+    if (/密钥库暂时无法读取/.test(err))return '密钥库暂时无法读取，请用锁屏密码解锁后重试。';
+    if (/原密钥已失效/.test(err))return '原密钥已失效，请在 API 设置中重新填写。';
+    if (/密钥|工作接口/.test(err))return '接口地址与密钥不匹配，请在 API 设置重新选择或新增接口。';
+    if (/找不到服务器|域名/.test(err))return '无法解析域名，请核对接口地址和网络。';
+    if (/证书|安全连接|加密连接/.test(err))return '无法建立安全连接，请检查接口证书、设备日期和网络。';
+    if (/超时/.test(err))return '接口超时，未自动重发。';
+    return '';
+  }
+  function apiFailure(r,listing) {
+    var code=Number(r && r.status)||0;
+    if (!code && localFailure(r))return localFailure(r);
+    if (!code) return /重定向/.test(r && r.error||'')?'接口发生重定向，请填写最终地址。':
+      '未连上接口，请检查网络、HTTPS 地址和证书。';
+    if(code===401)return '密钥未通过验证（401），请核对 API Key。';
+    if(code===403)return listing?'无权读取模型列表（403），可手填模型 ID 后测试。':'没有调用权限（403），请核对密钥和模型授权。';
+    if(code===402)return billingError(r.body);
+    if(code===429)return '请求受限（429），请核对额度或稍后再试。';
+    if(code>=500)return '服务暂时不可用（'+code+'），请稍后再试。';
+    if(listing)return '无法读取模型列表（'+code+'），可手填模型 ID 后测试。';
+    if(code===404)return '未找到模型或对话接口（404），请核对模型 ID 和地址。';
+    if(code===400 || code===422)return '请求未被接受（'+code+'），请检查模型 ID 和兼容格式。';
+    return '调用失败（'+code+'），请检查接口地址与模型。';
+  }
+  function readModels() {
     if(trial)return Promise.resolve(cfg.models.slice());
-    if (!baseUrl() || !hasKey()) return Promise.resolve([]);
-    return get('/models').then(function (r) {
-      if (!r.status || r.status >= 400) return [];
-      var j; try { j = JSON.parse(r.body); } catch (e) { return []; }
-      var arr = (j && (j.data || j.models)) || (Array.isArray(j) ? j : []);
-      if (!Array.isArray(arr)) return [];
-      return arr.map(function (m) { return typeof m === "string" ? m : m && (m.id || m.name || m.model); }).filter(services.safeModel).slice(0,1000);
-    }).catch(function () { return []; });
-  };
+    if (!baseUrl() || !hasKey()) return Promise.reject(Error('请先检查账号地址和密钥'));
+    return get('/models').catch(function(){return null;}).then(function(r){
+      if(!r || r.status!==200)throw Error(apiFailure(r,true));
+      var j;try{j=JSON.parse(r.body);}catch(_){}
+      var rows=Array.isArray(j)?j:j&&(j.data||j.models);
+      var list=Array.isArray(rows)?rows.map(function(m){return typeof m==='string'?m:m&&(m.id||m.name||m.model);}):[];
+      list=Array.from(new Set(list.filter(services.safeModel))).slice(0,1000);
+      if(!list.length)throw Error('服务未列出模型，可直接输入模型 ID。');
+      return list;
+    });
+  }
+  Chat.listModels = function () {return readModels().catch(function(){return [];});};
+  var probing=false;
+  function testApi(model) {
+    if(probing)return Promise.reject(Error('正在测试，请稍候。'));
+    if(trial || !hasKey() || !services.safeModel(model))return Promise.reject(Error('请先保存接口并填写模型 ID。'));
+    var limit=mediaBudgetProblem();
+    if(limit)return Promise.reject(Error(limit));
+    var start=Date.now(),api=sharedApi(),payload={model:model,messages:[{role:'user',content:'Reply only OK.'}],max_tokens:64,stream:!!features(model).stream};
+    probing=true;
+    return post('/chat/completions',payload,35000).catch(function(){return null;}).then(function(r){
+      if(!r || r.status!==200)throw Error(apiFailure(r,false));
+      var j;try{j=JSON.parse(r.body);}catch(_){}
+      var choice=j && j.choices && j.choices[0];
+      var streamed=!j && parseSse(r.body);
+      if(!((choice && !j.error && (digText(j)||digReason(j))) ||
+          (streamed && !streamed.failed && (streamed.text || streamed.reason))))
+        throw Error('接口未返回有效对话内容，请核对地址和模型。');
+      recordApi(api,200,'',model);
+      return Date.now()-start;
+    }).finally(function(){probing=false;});
+  }
   Chat.complete = function (opt) {
     opt = opt || {};
     if (!isReady()) return Promise.resolve({ ok: false, text: '', error: '还没配置可用的 API 密钥' });
@@ -508,6 +656,19 @@
   // Resolve a DSH import by service identity. An unrelated active chat key must never be tried.
   function phoneService(provider,model) {
     if (trial || !services.safeModel(model)) return null;
+    var api=sharedApi();
+    if(api){
+      if(!api.available || api.provider!==provider || api.model!==model)return null;
+      var enabled=!!features(model).vision;
+      function stillSelected(){
+        var next=sharedApi();
+        return !!next && next.stamp===api.stamp && enabled===!!features(model).vision;
+      }
+      return {id:JSON.stringify([api.id,api.base]),baseUrl:api.base,vision:enabled,current:stillSelected,
+        completeMessages:function(messages,opt){
+          return completeMessages(messages,Object.assign({},opt,{model:model}),{id:api.id,root:api.base,current:stillSelected});
+        }};
+    }
     var imported;
     try { imported=JSON.parse(w.localStorage.getItem('lingda.dsh.imported')||'{}'); } catch(_){return null;}
     var matches=(cfg.apiServices||[]).filter(function(x){
@@ -542,6 +703,17 @@
     if (!bound && !baseUrl()) { blank.error = '还没填接口网址'; return Promise.resolve(blank); }
     if (!bound && !hasKey()) { blank.error = '还没填 API Key'; return Promise.resolve(blank); }
     var payload = { model: opt.model || cfg.model, messages: messages, stream: false };
+    // Use the lightest supported setting for latency-sensitive visual feedback. No change
+    // to normal chats or providers that do not explicitly support this parameter.
+    var endpoint=bound ? bound.root : baseUrl();
+    var live=opt.contentObservation===true && opt.fastVision===true && w.PhoneVision && !!w.PhoneVision.parseStream;
+    var supported=w.WorkEffort && w.WorkEffort.supports(endpoint, payload.model);
+    if (live && supported && /^deepseek-/.test(payload.model)) payload.thinking={type:'disabled'};
+    else if (opt.contentObservation && supported) payload.reasoning_effort = 'low';
+    // This gateway has returned incomplete streamed tool calls on device. Keep
+    // the short, single-image turn, but require an atomic response on that route.
+    if (live && endpoint!=='https://amr-link.open-design.ai/v1' &&
+        (supported || !bound && features(payload.model).stream===true)) payload.stream=true;
     if (Array.isArray(opt.tools) && opt.tools.length) {
       payload.tools = opt.tools;
       payload.tool_choice = opt.tool_choice || 'auto';
@@ -553,13 +725,19 @@
       if (!bound.current() || JSON.stringify(payload).includes('{'+'{secret:')) {
         blank.error='手机任务线路已变化或内容含密钥引用，未提交。';return Promise.resolve(blank);
       }
-      request=C.net(bound.root+'/chat/completions',{method:'POST',body:payload,timeoutMs:opt.timeoutMs||120000,
-        headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':'Bearer '+secretRef(bound.id)}});
-    } else request=post('/chat/completions',payload,opt.timeoutMs||120000);
+      request=C.net(bound.root+'/chat/completions',{method:'POST',body:payload,timeoutMs:opt.timeoutMs||120000,visionStream:payload.stream,
+        headers:{'Content-Type':'application/json','Accept':payload.stream?'text/event-stream':'application/json','Authorization':'Bearer '+secretRef(bound.id)}});
+    } else request=post('/chat/completions',payload,opt.timeoutMs||120000,opt.contentObservation);
     return request.then(function (r) {
       var ms = Date.now() - t0;
-      if (!r.status || r.status >= 400) { blank.ms = ms; blank.error = translate(r, payload.model); return blank; }
-      var j; try { j = JSON.parse(r.body); } catch (e) { blank.ms = ms; blank.error = '返回的不是 JSON，可能网址填到了网页地址'; return blank; }
+      if (!r.status || r.status >= 400) {
+        blank.ms=ms; blank.error=translate(r,payload.model);
+        if (opt.contentObservation) blank.visionFailure=r.status?'HTTP '+r.status:/超时/.test(r.error||'')?'网络超时':'连接中断';
+        return blank;
+      }
+      var j; try {
+        j = live && payload.stream && /^\s*(?:data:|:)/.test(r.body) ? w.PhoneVision.parseStream(r.body) : JSON.parse(r.body);
+      } catch (e) { blank.ms = ms; blank.visionFailure='响应格式不完整'; blank.error = live?'视觉响应未完整结束，未执行手势。':'返回的不是 JSON，可能网址填到了网页地址'; return blank; }
       var ch = j && j.choices && j.choices[0], raw = ch && (ch.message || ch.delta) || null;
       if (!raw) {
         blank.ms = ms;
@@ -575,6 +753,11 @@
         typeof item.id==='string'&&/^[a-zA-Z0-9_-]{1,180}$/.test(item.id)&&item.function&&
         typeof item.function.name==='string'&&typeof item.function.arguments==='string'&&
         !ch.tool_calls&&(!ch.finish_reason||ch.finish_reason==='tool_calls'||ch.finish_reason==='stop'));
+      if (live && (calls.length && !trusted || ch.finish_reason==='length')) {
+        blank.ms=ms;blank.error='视觉工具响应无效，已停止。';
+        blank.visionFailure=ch.finish_reason==='length'?'输出截断':'动作格式无效';
+        return blank;
+      }
       var message = { role: 'assistant', content: text || '' };
       if (calls.length) {
         message.tool_calls = calls;
@@ -619,7 +802,7 @@
   }
   function newSession(title) {
     var s = blankSession(title);
-    if (w.ChatDshFusion && ChatDshFusion.preferred()) {
+    if (!cfg.localId && w.ChatDshFusion && ChatDshFusion.preferred()) {
       s.engine = 'dsh';
       s.dshModel = ChatDshFusion.lastModel();
     }
@@ -692,7 +875,7 @@
 
   // ---------- 图层 ----------
   // A paid action or a reused phone grant needs a fresh direct input in this composer.
-  var typedInChat=null;
+  var typedInChat=null, dictated=false;
   var layer = null, bodyEl = null, inputEl = null, sendBtn = null, stopBtn = null, ttlEl = null,
       subEl = null, maskEl = null, sideEl = null, shadeEl = null, toEndBtn = null,
       popEl = null, fileEl = null, pageEl = null;
@@ -713,6 +896,7 @@
   }
 
   function toast(msg) {
+    if (w.I18n && typeof msg === 'string') msg = w.I18n.t(msg);
     try { if (N && N.toast) { N.toast(msg); return; } } catch (e) {}
     var el = $('#toast');
     if (!el) return;
@@ -744,9 +928,11 @@
         '<button class="ch-act ch-new" type="button" data-chact="new" aria-label="新建对话">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' +
       '</header>' +
+      '<div class="ch-history-bar" id="chSaveWarning"' + (historyDirty ? '' : ' hidden') + '><span role="alert">会话未保存，退出后可能丢失</span><button type="button" data-chact="retrySave">重试保存</button></div>' +
       '<div class="ch-history-bar" id="chArchived" hidden><span>已归档 · 发消息后自动恢复</span><button data-chpick="restoreCurrent">恢复</button></div>' +
       '<div class="ch-history-bar" id="chResults" hidden><span role="status"></span><button type="button" data-result>查看结果 ›</button></div>' +
       '<div class="ch-history-bar" id="chMatches" hidden><span role="status"></span><button data-hit="prev" aria-label="上一条匹配">↑</button><button data-hit="next" aria-label="下一条匹配">↓</button><button data-hit="close" aria-label="结束定位">×</button></div>' +
+      '<div class="ch-history-bar" id="chEarlier" hidden><button type="button" data-chact="earlier">加载更早消息</button></div>' +
       '<div class="ch-body"></div>' +
       '<button class="ch-toend" type="button" hidden aria-label="回到底部">↓</button>' +
       '<footer class="ch-foot">' +
@@ -772,11 +958,11 @@
           '<div id="chExtras" hidden>' +
             '<button type="button" class="ch-ext-item" data-chact="camera"><span class="ch-ext-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></svg></span><span>拍照</span></button>' +
             '<button type="button" class="ch-ext-item" data-chact="album"><span class="ch-ext-ic">' + w.LingdaIcon('photo') + '</span><span>相册</span></button>' +
-            '<button type="button" class="ch-ext-item" data-chact="document"><span class="ch-ext-ic">' + w.LingdaIcon('folder') + '</span><span>文件</span></button>' +
+            '<button type="button" class="ch-ext-item" data-chact="document" data-ch-device-file><span class="ch-ext-ic">' + w.LingdaIcon('folder') + '</span><span>文件</span></button>' +
             '<button type="button" class="ch-ext-item" data-chact="callChat"><span class="ch-ext-ic">' + w.LingdaIcon('voice') + '</span><span>语音通话</span></button>' +
             '<button type="button" class="ch-ext-item" data-chact="openPlugins"><span class="ch-ext-ic">' + w.LingdaIcon('plugin') + '</span><span>插件</span></button>' +
             '<button type="button" class="ch-ext-item" data-chact="openPC"><span class="ch-ext-ic">' + w.LingdaIcon('pc') + '</span><span>电脑任务</span></button>' +
-            '<button type="button" class="ch-ext-item" data-chact="openDsh"><span class="ch-ext-ic">' + w.LingdaIcon('cpu') + '</span><span>本机 DSH</span></button>' +
+            '<button type="button" class="ch-ext-item" data-chact="openDsh" data-ch-engine-shortcut><span class="ch-ext-ic">' + w.LingdaIcon('cpu') + '</span><span>本机 DSH</span></button>' +
             '<button type="button" class="ch-ext-item" data-chact="phone"><span class="ch-ext-ic">' + w.LingdaIcon('phone') + '</span><span>手机助手</span></button>' +
           '</div>' +
         '</div>' +
@@ -835,6 +1021,7 @@
       }
     });
     inputEl.addEventListener('input', function (event) {
+      dictated=false;
       typedInChat=event.isTrusted?{id:curId,text:inputEl.value}:null;
       cancelVoiceInput();
       if(callThread&&!muted)holdCall();else if(reading)stopReading();
@@ -865,6 +1052,53 @@
     if (!toEndBtn) return;
     var s = cur();
     toEndBtn.hidden = stick || !s.msgs.length || !opened;
+    var earlier = $('#chEarlier', layer);
+    var show = s.engine === 'dsh' && s.dshEarlier && bodyEl.scrollTop < 16 && matchAt < 0;
+    earlier.hidden = !show;
+    if (show) {
+      var btn = earlier.firstElementChild, reading = loadingHistory.has(s);
+      if (btn.disabled !== reading) {
+        btn.disabled = reading;
+        btn.textContent = reading ? '读取中…' : '加载更早消息';
+      }
+    }
+  }
+  var loadingHistory = new WeakSet();
+  function loadEarlier() {
+    var s = cur(), cut = s.dshEarlier;
+    if (!cut || s.engine !== 'dsh' || loadingHistory.has(s) || !w.ChatDshFusion) return;
+    loadingHistory.add(s);
+    updateToEnd();
+    ChatDshFusion.earlierHistory(s, cut).then(function (page) {
+      if (!page || s !== cur() || s.dshEarlier !== cut) return;
+      var old = s.msgs, anchor = bodyEl.querySelector('[data-mi="0"]');
+      var y = anchor && anchor.getBoundingClientRect().top;
+      s.msgs = page.msgs.concat(old);
+      if (page.next) s.dshEarlier = page.next; else delete s.dshEarlier;
+      if (!save()) {
+        s.msgs = old; s.dshEarlier = cut;
+        toast('未能保存更早的消息，原记录已保留');
+        return;
+      }
+      if (matchList.length) matchList = matchList.map(function (i) { return i + page.msgs.length; });
+      stick = false;
+      renderList();
+      if (anchor && page.msgs.length) {
+        var next = bodyEl.querySelector('[data-mi="' + page.msgs.length + '"]');
+        if (next) {
+          // The paging bar also leaves the layout when we move away from the top.
+          bodyEl.scrollTop += next.getBoundingClientRect().top - y;
+          updateToEnd();
+          bodyEl.scrollTop += next.getBoundingClientRect().top - y;
+        }
+      }
+      onBodyScroll();
+    }).catch(function () {
+      if (s === cur()) toast('未能读取会话内容，请重试');
+    }).then(function () {
+      loadingHistory.delete(s);
+      if (s === cur()) updateToEnd();
+    });
   }
 
   /** 长按（520ms，手指挪动超过 12px 就取消）：气泡 = 复制整条消息原文；侧边栏会话行 = 打开操作菜单 */
@@ -958,12 +1192,14 @@
     if (trial && s) trial.restore(s, drafts.has(s));
     if (!inputEl) return;
     clearMatches();
+    dictated=false;
     typedInChat=null;
     inputEl.value = textDrafts.get(curId);
     autoGrow(); syncActionBtn();
   }
   function setComposer(text, manual) {
     cancelVoiceInput();
+    dictated=false;
     typedInChat=null;
     inputEl.value = text;
     textDrafts.put(curId, text, !!manual);
@@ -1047,13 +1283,58 @@
   function note(html){
     var el=$('#wsNote',layer);el.hidden=!html;el.innerHTML=html;
   }
-  function canSee(){return !accountMode()&&isReady()&&!cfg.localId&&features().vision&&!(trial&&trial.active());}
+  // Bind each image draft to the exact service, model and conversation.
+  var recentDshPhotos = [];
+  function dshImageRoute(s) {
+    if (!s || s !== cur() || s.engine !== 'dsh' || !w.ChatDshFusion || ChatDshFusion.switching(s)) return null;
+    var target = ChatDshFusion.imageTarget(s);
+    var svc = target.provider && phoneService(target.provider, target.model);
+    if (!svc || !svc.vision || !svc.current()) return null;
+    return { provider: target.provider, model: target.model, key: JSON.stringify(['dsh', s.id, svc.id, target.provider, target.model]) };
+  }
+  function pictureKey(){
+    if (cur().engine !== 'dsh') return capabilityKey();
+    var route = dshImageRoute(cur());
+    return route ? route.key : '';
+  }
+  function canSee(){
+    if (cur().engine === 'dsh') return !!dshImageRoute(cur());
+    return !accountMode() && isReady() && !cfg.localId && features().vision && !(trial && trial.active());
+  }
+  function takeDshPicture(s, id, picture) {
+    var route = dshImageRoute(s);
+    if (!route || drafts.get(s) !== picture || picture.key !== route.key) return null;
+    // Keep a small, volatile preview cache. Never serialize data URLs into
+    // the chat database, or reuse them when switching back to plain chat.
+    recentDshPhotos.push({ session:s.id, id:id, picture:picture });
+    if (recentDshPhotos.length > 4) recentDshPhotos.shift();
+    drafts.delete(s);
+    showDraft();
+    return route;
+  }
+  function restoreDshPicture(s,id) {
+    var i=recentDshPhotos.findIndex(function (it) { return it.session===s.id && it.id===id; });
+    if (i < 0) return;
+    var picture=recentDshPhotos.splice(i,1)[0].picture;
+    if (!drafts.has(s)) drafts.set(s,picture);
+    if (cur()===s) showDraft();
+  }
   function visionHelp(){
-    note('<div class="ws-tip"><span>请在对话模式中选择已开启视觉理解的云端模型，再选图片。</span>'+
+    var hint=cur().engine==='dsh'?'请在本机 DSH 中选择已开启视觉理解的接口和模型。':'请在对话模式中选择已开启视觉理解的云端模型，再选图片。';
+    if (drafts.has(cur())) hint = '图片未发送。请确认模型后重新选择图片。';
+    note('<div class="ws-tip"><span>'+hint+'</span>'+
       '<button data-chact="model">选模型</button><button data-ws="closeNote">收起</button></div>');
   }
   var cameraPanel=null;
   function setExtras(open){
+    if (open) {
+      var dsh=cur().engine==='dsh' && !!w.ChatDshFusion;
+      var entry=$('[data-ch-engine-shortcut]',layer);
+      entry.dataset.chact=dsh?'openDshFiles':'openDsh';
+      entry.firstElementChild.innerHTML=w.LingdaIcon(dsh?'folder':'cpu');
+      entry.lastElementChild.textContent=dsh?'工作区':'本机 DSH';
+      $('[data-ch-device-file]',layer).lastElementChild.textContent=dsh?'手机文件':'文件';
+    }
     $('#chExtras',layer).hidden=!open;
     $('[data-chact="attach"]',layer).setAttribute('aria-expanded',String(open));
   }
@@ -1067,7 +1348,7 @@
     if(!canSee())return visionHelp();
     closeCamera();
     var panel=cameraPanel=doc.createElement('div');
-    var selection=picking={thread:cur(),model:capabilityKey()};
+    var selection=picking={thread:cur(),model:pictureKey()};
     panel.className='ch-camera';
     panel.innerHTML='<video playsinline autoplay muted></video><div><button>取消</button><button disabled>拍照</button><button aria-label="打开相册">相册</button></div>';
     layer.appendChild(panel);
@@ -1075,7 +1356,7 @@
     buttons[0].onclick=closeCamera;
     if(draft&&draft.key===selection.model){var img=doc.createElement('img');img.src=draft.src;img.alt='';buttons[2].prepend(img);}
     buttons[2].onclick=function(){closeCamera();pickFile(true);};
-    function valid(){return panel===cameraPanel&&opened&&!doc.hidden&&selection===picking&&selection.thread===cur()&&selection.model===capabilityKey();}
+    function valid(){return panel===cameraPanel&&opened&&!doc.hidden&&selection===picking&&selection.thread===cur()&&selection.model===pictureKey();}
     v.onloadeddata=function(){buttons[1].disabled=false;};
     buttons[1].onclick=function(){
       if(!valid()||!v.videoWidth)return closeCamera();
@@ -1120,9 +1401,16 @@
     if(!fileEl)return;
     if(album&&!canSee())return visionHelp();
     fileEl.accept=album?'image/*':'.txt,.md,.json,.js,.ts,.py,.java,.css,.html,.csv,.log';
-    coach.dismiss('attach');note('');picking={thread:cur(),model:capabilityKey()};fileEl.click();
+    coach.dismiss('attach');note('');picking={thread:cur(),model:pictureKey()};fileEl.click();
   }
+  function uiText(label) { return esc(w.I18n ? w.I18n.t(label) : label); }
   function photoBubble(m){
+    if (m.dshMirror) {
+      var cached=recentDshPhotos.find(function (it) { return it.session===curId && it.id===m.dshRequestId; });
+      return (cached?'<img role="button" tabindex="0" alt="本次附图" data-media-image class="ws-photo" src="'+esc(cached.picture.src)+'">':
+        '<small class="ws-gone">'+uiText('图片附件')+'</small>') +
+        (m.dshOffloaded?'<small class="ws-gone">'+uiText('模型只收到了图片占位符')+'</small>':'');
+    }
     var picture=photos.get(m);
     return picture?'<img role="button" tabindex="0" alt="本次附图" data-media-image class="ws-photo" src="'+picture.src+'">':
       '<small class="ws-gone">附图仅在上次运行时可见</small>';
@@ -1131,7 +1419,8 @@
     var el=$('#wsDraft',layer),picture=drafts.get(cur());
     el.hidden=!picture;
     el.innerHTML=picture?'<img role="button" tabindex="0" data-media-image alt="待发送图片" src="'+picture.src+'">'+
-      '<small>'+(picture.key===capabilityKey()&&canSee()?'发送给 '+esc(modelLabel())+' · 重启后不保留图片':'模型或模式已变更，请重新选择图片')+'</small>'+
+      '<small>'+(picture.key===pictureKey()&&canSee()?'发送给 '+esc(composerModel())+
+        (cur().engine==='dsh'?' · 图片将保存在本机 DSH 记录中':' · 重启后不保留图片'):'模型或模式已变更，请重新选择图片')+'</small>'+
       '<button data-ws="remove">移除</button>':'';
   }
   function closeExample(){
@@ -1192,7 +1481,7 @@
       note('正在本机处理图片…');
       coach.loadImage(f).then(function(src){
         if(selection!==picking||selection.thread!==cur())return;
-        if(!canSee()||selection.model!==capabilityKey())return visionHelp();
+        if(!canSee()||selection.model!==pictureKey())return visionHelp();
         drafts.set(cur(),{src:src,key:selection.model});
         note('');showDraft();
       }).catch(function(err){if(selection.thread===cur())note(esc(err.message));});
@@ -1203,10 +1492,12 @@
     var rd = new FileReader();
     rd.onload = function () {
       if(selection!==picking||selection.thread!==cur())return;
-      var txt = String(rd.result || '').slice(0, 6000);
+      var txt = String(rd.result || '');
+      var shortened = txt.length > 6000 && cur().engine !== 'dsh';
+      if (shortened) txt = txt.slice(0, 6000).replace(/[\uD800-\uDBFF]$/, '');
       var prefix = inputEl.value ? inputEl.value.replace(/\s+$/, '') + '\n\n' : '';
       fillInput(prefix + '[附件: ' + f.name + ']\n' + txt);
-      note('已读入文本，检查后点 ↑ 发送。');
+      note(shortened ? '只读入了前 6000 字。要查看全文，请用本机 DSH 重新导入。' : '已读入文本，检查后点 ↑ 发送。');
     };
     rd.onerror = function () { toast('读取文件失败'); };
     rd.readAsText(f);
@@ -1238,7 +1529,7 @@
     setVoiceInput(null);
     if(!current)return;
     if(error)return toast(error);
-    if(text)fillInput((job.text?job.text+' ':'')+text,true);
+    if(text){fillInput((job.text?job.text+' ':'')+text,true);dictated=true;}
   }
   function stopReading(){
     voiceEpoch++;reading=false;
@@ -1552,6 +1843,8 @@
       copy(code ? code.textContent : (box ? box.querySelector('pre').textContent : ''));
       return;
     }
+    var editPrompt = t.closest('[data-ch-edit-prompt]');
+    if (editPrompt) { restoreQuestion(+editPrompt.getAttribute('data-ch-edit-prompt')); return; }
     var rt = t.closest('[data-chretry]');
     if (rt) { retry(+rt.getAttribute('data-chretry')); return; }
     if(exampleThread&&t.closest('[data-worktab],[data-chact],[data-chq]'))closeExample();
@@ -1564,6 +1857,11 @@
     var act = t.closest('[data-chact]');
     if (act) {
       var k = act.getAttribute('data-chact');
+      if (k === 'earlier') { loadEarlier(); return; }
+      if (k === 'retrySave') {
+        toast(save() ? '会话已保存' : '保存失败，请检查存储空间或整理旧会话');
+        return;
+      }
       if (k === 'pop') { togglePop(); return; }
       hidePop();
       if (k === 'closepop') return;
@@ -1594,8 +1892,9 @@
           '<div class="wk-card"><b>生图 · 2K</b><p>Nano Banana 3、Seedream 5.5 和 5.0</p><b>视频</b><p>Magi-2 1080p · 5 秒</p></div>');
       }
       else if (k === 'workspace') showWorkspace();
+      else if (k === 'dshModels') { if (personaOpen) hidePersonas(); showModels(); }
       else if (k === 'model') showModels();
-      else if (k === 'modelPicker') { showModelPicker(); }
+      else if (k === 'modelPicker') { showModelPicker(true); }
       else if (k === 'localModels') { hideSub(); if (w.Llm) w.Llm.open(); else toast('此版本不支持本地模型'); }
       else if (k === 'phone') {
         if (personaOpen) hidePersonas();
@@ -1612,6 +1911,7 @@
       else if (k === 'openDshWeb') { if (w.ChatDshFusion) ChatDshFusion.enableForCurrent(false); }
       else if (k === 'openDshFiles') { setExtras(false); if (w.ChatDshFusion) ChatDshFusion.openFilesSheet(cur()); }
       else if (k === 'openDshTerm') { setExtras(false); if (w.ChatDshFusion) ChatDshFusion.openTerminalSheet(cur()); }
+      else if (k === 'dshPermission') { if (w.ChatDshFusion) ChatDshFusion.openPermPicker(cur()); }
       else if (k === 'dshInit') { if (w.ChatDshFusion) ChatDshFusion.connectEngine(true); else toast('当前版本不支持'); }
       else if (k === 'openPlugins') { if (personaOpen) hidePersonas(); showWorkspace('plugins'); }
       else if (k === 'openPC') { if (personaOpen) hidePersonas(); showWorkspace('pc'); }
@@ -1662,6 +1962,12 @@
         if(cur().engine==='dsh'&&w.ChatDshFusion)ChatDshFusion.leave(cur());
         endCall();cancelVoiceInput();if(settingsOpen)hideSettings();hideSub();render();inputEl.focus();return;
       }
+      if (v === 'plain') {
+        if(!canLeaveDsh())return;
+        if(drafts.has(cur()))return toast('请先移除待发送的图片');
+        if(w.ChatDshFusion)ChatDshFusion.leave(cur());
+        save();hideSub();render();return;
+      }
       if (v === 'dshModel') { pickEngineModel(pv || ''); hideSub(); return; }
       if (v === 'dshImport') { if (w.ChatDshFusion) ChatDshFusion.openImportSheet(); return; }
       if (v === 'model' && pv != null) {
@@ -1682,6 +1988,7 @@
         return;
       }
       if (v === 'new') { startSession(); return; }
+      if (v === 'dshHistory') { showDshHistory(); return; }
       if (v === 'open' && pv) { openSession(pv, '', manageFilter); return; }
       if (v === 'scope') { showSessions(pv === 'archived'); return; }
       if (v === 'restoreCurrent') { toggleSession(curId, 'archived'); return; }
@@ -1695,7 +2002,7 @@
       if (v === 'save') { saveKey(); return; }
       if (v === 'models') { fetchModelsInto(pick); return; }
       if (v === 'perm' && pv) { requestPerm(pv); return; }
-      if (v === 'useacct' && pv) { if (useUsageAccount(pv)) { hideSettings(); showModels(); } return; }
+      if (v === 'useacct' && pv) { if (useUsageAccount(pv)) { if(settingsOpen)hideSettings(); showModels(); } return; }
       if (v === 'statrange' && pv) {
         if (pv !== statsRange) { statsRange = pv; showUsagePage(true); }
         return;
@@ -1765,14 +2072,27 @@
     return String(s || '').toLowerCase().replace(/^.*\//, '').replace(/[^a-z0-9]+/g, '');
   }
   /** 查真实模型报价与上下文窗口：先查 C.sources.prices，再兜底 C.sources.aa */
-  function modelSpecOf(model, provider) {
+  function modelSpecOf(model, provider, dsh) {
+    function rate(value) {
+      // An explicit zero cache price differs from an unquoted rate.
+      return value != null && Number.isFinite(+value) && +value >= 0 ? +value : null;
+    }
     var key = String(model || cfg.model || ''), k = matchKey(key);
     var pr = C.sources && C.sources.prices && C.sources.prices.data;
     var best = null;
     if (pr && pr.providers) {
       var prefPid = provider === 'ark' ? 'volcengine' : provider;
       var pids = Object.keys(pr.providers);
-      pids.sort(function (a, b) { return (a === prefPid ? -1 : 0) - (b === prefPid ? -1 : 0); });
+      // Imported DSH routes often have local IDs. Use the matching public
+      // model family for a reference quote, independent of catalog ordering.
+      var family = key.toLowerCase();
+      function priority(pid) {
+        if (pid === prefPid) return -1;
+        return dsh && (family.indexOf(pid + '/') === 0 || family.indexOf(pid + '-') === 0) ? 0 : 1;
+      }
+      pids.sort(function (a, b) {
+        return priority(a) - priority(b) || (dsh ? (a < b ? -1 : a > b ? 1 : 0) : 0);
+      });
       for (var pi = 0; pi < pids.length; pi++) {
         var pv = pr.providers[pids[pi]], ms = (pv && pv.models) || [];
         for (var i = 0; i < ms.length; i++) {
@@ -1781,7 +2101,8 @@
           var mk = matchKey(m.id), mn = matchKey(m.n);
           var hit = (m.id === key || m.n === key || (k && (mk === k || mn === k)));
           if (hit) {
-            if (m.i || m.o) return { i: +m.i || 0, o: +m.o || 0, cr: +m.cr || 0, cw: +m.cw || 0, ctx: +m.ctx || 0 };
+            if (m.i || m.o) return { i: +m.i || 0, o: +m.o || 0, cr: rate(m.cr), cw: rate(m.cw), ctx: +m.ctx || 0,
+              source: String(pv.name || pids[pi]).slice(0,64) };
             if (!best && m.ctx) best = { i: 0, o: 0, cr: 0, cw: 0, ctx: +m.ctx || 0 };
           }
         }
@@ -1794,7 +2115,7 @@
         var ak = matchKey(am.releaseName || am.name), as = matchKey(am.slug);
         if (k && (ak === k || as === k)) {
           if (am.priceInputPer1M != null || am.priceOutputPer1M != null) {
-            return { i: +am.priceInputPer1M || 0, o: +am.priceOutputPer1M || 0, cr: +am.priceCacheReadPer1M || 0, cw: +am.priceCacheWritePer1M || 0, ctx: +am.contextWindowTokens || 0 };
+            return { i: +am.priceInputPer1M || 0, o: +am.priceOutputPer1M || 0, cr: rate(am.priceCacheReadPer1M), cw: rate(am.priceCacheWritePer1M), ctx: +am.contextWindowTokens || 0, source:'Artificial Analysis' };
           }
           if (!best && am.contextWindowTokens) best = { i: 0, o: 0, cr: 0, cw: 0, ctx: +am.contextWindowTokens || 0 };
         }
@@ -1805,18 +2126,43 @@
   var priceCache = new Map(), lastPrices, lastAA;
   function costOf(u, m) {
     if (m.local) return {usd:0, known:true};
-    if (m.usd != null) return {usd:m.usd, known:true};
+    if (m.usd != null) return {usd:m.usd, known:true, source:m.dshPriceSource};
     var prices = C.sources.prices && C.sources.prices.data, aa = C.sources.aa && C.sources.aa.data;
     if (lastPrices !== prices || lastAA !== aa) {
       priceCache.clear(); lastPrices = prices; lastAA = aa;
     }
-    var key = [m.providerId,m.model].join('/'), tok = u;
-    if (!priceCache.has(key)) priceCache.set(key, m.model && modelSpecOf(m.model, m.providerId));
+    var provider = m.dshMirror && m.dshProvider || m.providerId;
+    var key = JSON.stringify([!!m.dshMirror, provider, m.model]), tok = u;
+    if (!priceCache.has(key)) priceCache.set(key, m.model && modelSpecOf(m.model, provider, !!m.dshMirror));
     var p = priceCache.get(key);
     if (!p || !(p.i || p.o)) return {usd:0, known:false};
     var fresh = Math.max(0, tok.inTok - tok.cr - tok.cw);
-    var usd = (fresh * p.i + tok.cr * (p.cr || p.i) + tok.cw * (p.cw || p.i) + tok.outTok * p.o) / 1e6;
-    return { usd: usd, known: true };
+    var usd = (fresh * p.i + tok.cr * (p.cr == null ? p.i : p.cr) + tok.cw * (p.cw == null ? p.i : p.cw) + tok.outTok * p.o) / 1e6;
+    return { usd: usd, known: true, source:p.source };
+  }
+  // The engine replays durable messages on reconnect. Reuse each message's
+  // original estimate unless its model, provider or usage was corrected.
+  function retainDshCosts(old, next) {
+    if (!next.length) return;
+    var estimates = new Map();
+    old.forEach(function (m) {
+      if (m.dshMirror && m.role === 'assistant' && m.dshSeq != null && m.use && Number.isFinite(m.usd)) estimates.set(m.dshSeq, m);
+    });
+    next.forEach(function (m) {
+      if (m.role !== 'assistant' || !m.model || m.dshSeq == null || m.streaming || m.err || !m.use || !m.use.total) return;
+      var prev = estimates.get(m.dshSeq), x = prev && prev.use, y = m.use;
+      if (x && prev.model === m.model && prev.dshProvider === m.dshProvider &&
+          x.inTok === y.inTok && x.outTok === y.outTok && x.cr === y.cr && x.cw === y.cw && x.total === y.total) {
+        m.usd = prev.usd;
+        m.dshPriceSource = prev.dshPriceSource;
+        return;
+      }
+      var quote = costOf(y, m);
+      if (quote.known && Number.isFinite(quote.usd)) {
+        m.usd = quote.usd;
+        m.dshPriceSource = quote.source;
+      }
+    });
   }
   function fmtCost(usd) {
     if (usd > 0 && w.Calc && w.Calc.money) return w.Calc.money(usd);
@@ -1835,7 +2181,10 @@
     return '<details class="ch-usage"><summary><span>' + (u.est ? '约 ' : '') + u.total.toLocaleString() +
       ' Token' + timeStr + '</span><b>' + money + '</b>' + w.LingdaIcon('down') + '</summary>' +
       '<div>输入 ' + u.inTok.toLocaleString() + '　输出 ' + u.outTok.toLocaleString() +
-      (u.cr ? '　缓存 ' + u.hitRate + '%' : '') + '</div></details>';
+      (u.cr ? '　缓存 ' + u.hitRate + '%' : '') + '</div>' +
+      (m.dshMirror && c.known && c.source && !trial ?
+        '<div class="ch-price-ref"><span>参考价来源</span> <span data-no-i18n>' + esc(c.source) +
+        '</span> · <span>实际扣费以接口账单为准</span></div>' : '') + '</details>';
   }
   var statsRange = '7d';
   function daily(offset) {
@@ -1984,7 +2333,7 @@
   function metaOf(m) {
     var name = String((m && m.model) || (m && m.dshMirror ? '本机 DSH · 未记录模型' : cfg.model) || '模型');
     var when = m && m.at ? C.ago(m.at) : '';
-    return '<div class="ch-meta"><i class="ch-meta-dot" aria-hidden="true"></i><b>' + esc(name) + '</b>' + (when ? '<small>' + esc(when) + '</small>' : '') + '</div>';
+    return '<div class="ch-meta"><i class="ch-meta-dot" aria-hidden="true"></i><b' + (m && m.model ? ' data-no-i18n' : '') + '>' + esc(name) + '</b>' + (when ? '<small>' + esc(when) + '</small>' : '') + '</div>';
   }
   function render() {
     if (!layer) return;
@@ -1994,8 +2343,12 @@
     var st = composerReady();
     var persona = sessionPersona(s);
     w.Companion.bind(persona,personaPicture(persona),openCompanion);
-    sm.textContent = (s.engine === 'dsh' && w.ChatDshFusion) ? dshHeader(s) : (accountMode()?assigned.label():st ? (cfg.localId ? '本机 · ' : '') + modelLabel() + (persona ? ' · ' + persona.name.split(' · ')[0] : '') : '选择模型');
-    ttlEl.setAttribute('aria-label', '切换模型，' + sm.textContent);
+    if (s.engine === 'dsh' && w.ChatDshFusion) paintDshHeader(sm, s);
+    else {
+      delete sm._dshTitle;
+      sm.textContent = accountMode()?assigned.label():st ? (cfg.localId ? '本机 · ' : '') + modelLabel() + (persona ? ' · ' + persona.name.split(' · ')[0] : '') : '选择模型';
+      ttlEl.setAttribute('aria-label', '切换模型，' + sm.textContent);
+    }
     var phone = $('.ch-top [data-chact=workspace]',layer), enabled = accountMode() ?
       !assigned.phone().error : st && !cfg.localId && features().tools;
     if (s.engine === 'dsh') enabled = !!(w.PhoneAgent && w.ChatDshFusion && ChatDshFusion.phoneRoute);
@@ -2062,16 +2415,23 @@
     box.innerHTML = '<span class="ch-pchip"><b>' + esc(pendingPluginChip.label) + '</b><small>key=' + esc(pendingPluginChip.key) + '</small>' +
       '<button type="button" data-chact="pluginChipRemove" aria-label="移除插件标签">×</button></span>';
   }
+  function permissionNotice(label) {
+    return '<span data-dsh-permission-label>' + esc(label) + '</span>' +
+      '<button type="button" data-chact="dshPermission" aria-label="调整执行权限"' +
+      (label === '正在切换执行权限…' ? ' disabled' : '') + '>调整</button>';
+  }
   function homeHtml(s, st) {
     function shortcut(icon,label,act,tab) {
       return '<button type="button" class="ch-q" data-'+(tab?'worktab':'chact')+'="'+act+'">'+w.LingdaIcon(icon)+'<b>'+label+'</b></button>';
     }
     var useFiles=s.engine==='dsh';
+    var permission=useFiles && w.ChatDshFusion && ChatDshFusion.livePermission(s);
     return '<div class="ch-guide ch-launch">'+
       '<header><img width="46" height="46" src="assets/lingda.svg" alt=""><h2>今天想做什么？</h2>'+
-      '<p>'+(st||useFiles?'直接发消息，或选择下方工具':'点顶部选择模型，开始对话')+'</p></header>'+
+      (permission?'<p class="ch-dnotice" role="status">'+permissionNotice(permission)+'</p>':
+        '<p>'+(st||useFiles?'直接发消息，或选择下方工具':'点顶部选择模型，开始对话')+'</p>')+'</header>'+
       '<div class="ch-qs">'+
-        shortcut('cpu',useFiles?'工作区文件':'本机 DSH',useFiles?'openDshFiles':'openDsh')+
+        shortcut(useFiles?'folder':'cpu',useFiles?'工作区文件':'本机 DSH',useFiles?'openDshFiles':'openDsh')+
         shortcut('phone','手机助手','phone')+shortcut('pc','电脑任务','pc',true)+
         shortcut('voice','语音陪伴','voice',true)+shortcut('plugin','插件工坊','plugins',true)+
         shortcut('edit','提示模板','templates')+'</div>'+
@@ -2096,22 +2456,34 @@
     };
     s.msgs.forEach(function (m, i) {
       if (i < start) return;
+      if (m.dshNotice) {
+        // Only the latest permission card is live. Earlier replies describe the original query.
+        var live = m.dshPermission && i === s.msgs.length - 1 && w.ChatDshFusion && ChatDshFusion.livePermission(s);
+        h += '<p class="ch-dnotice" role="status" data-mi="' + i + '">' +
+          (live ? permissionNotice(live) : esc(m.dshPermission ? String(m.dshNotice).replace(/^当前执行权限：/, '查询时权限：') : m.dshNotice)) + '</p>';
+        return;
+      }
       if(m.localList&&m.role==='assistant'){h+=coach.receipt(m,i,st);return;}
       if(m.studio){h+=studio.render(m,i);return;}
       var u = m.role === 'user';
       if (m.streaming) liveOn = true;
       if (u) {
         h += '<div class="ch-msg ch-u' + inCls(i) + '" data-mi="' + i + '"' + inSty(i) + '><div class="ch-bub">' + (m.withPhoto?photoBubble(m):'')+esc(m.content) +
-          (m.dshUnconfirmed ? '<div><small>引擎尚未确认收到，已保留原文</small></div>' : '') + '</div></div>';
+          (m.dshUnconfirmed ? '<div><small>'+uiText('引擎尚未确认收到，已保留原文')+'</small> ' +
+            '<button class="ch-mini" type="button" data-ch-edit-prompt="'+i+'">'+uiText('编辑')+'</button></div>' : '') + '</div></div>';
         return;
       }
-      h += '<div class="ch-msg ch-a' + (m.err ? ' ch-err' : '') + inCls(i) + '" data-mi="' + i + '"' + inSty(i) + '">' +
+      var prev = s.msgs[i-1], localTask = m.dshMirror || m.dshPhone || m.providerId === 'dsh';
+      var canRetry = !m.directPC && !m.dshPhone && !(m.task && m.task.oneShot);
+      if (localTask) canRetry = canRetry && !m.streaming && prev && prev.role === 'user' && !prev.dshUnconfirmed && !prev.dshPhone;
+      h += '<div class="ch-msg ch-a' + (m.err ? ' ch-err' : '') + inCls(i) + '" data-mi="' + i + '"' + inSty(i) + '>' +
         '<div class="ch-col">' + metaOf(m) +
-        '<div class="ch-bub">' + taskSummary(m.task) + msgInner(m) + (w.ChatDshFusion ? ChatDshFusion.toolsHtml(m.dshTools) : '') + computerHtml(m,i) +
-        '<div class="ch-tools"><button class="ch-mini" type="button" data-chcopy="1" data-mi="' + i + '">' + w.LingdaIcon('copy') + '复制</button>' +
+        '<div class="ch-bub">' + taskSummary(m.task) + activityHtml(m) + msgInner(m) + computerHtml(m,i) +
+        '<div class="ch-tools">' + (localTask && !m.content ? '' : '<button class="ch-mini" type="button" data-chcopy="1" data-mi="' + i + '">' + w.LingdaIcon('copy') + '复制</button>') +
         (m.content && !m.streaming ? '<button class="ch-mini" data-speak="'+i+'">'+w.LingdaIcon('speak')+'朗读</button>' : '') +
         (!busy&&m.content&&!m.untrusted&&!m.directPC&&sessionPersona(s)?'<button class="ch-mini" data-remember="'+i+'">记住</button>':'')+
-        (m.directPC||m.task&&m.task.oneShot?'':'<button class="ch-mini" type="button" data-chretry="' + i + '">' + w.LingdaIcon('retry') + '重发</button>')+'</div>' +
+        (canRetry ? '<button class="ch-mini" type="button" data-chretry="' + i + '">' +
+          (localTask || s.engine === 'dsh' ? w.LingdaIcon('edit') + '编辑重发' : w.LingdaIcon('retry') + '重发') + '</button>' : '')+'</div>' +
         '</div></div></div>';
     });
     if (agentReturn && agentReturn.thread === s.id) {
@@ -2135,6 +2507,7 @@
     var i = 0, rows = bodyEl.children;
     for (; i < s.msgs.length && i < paintedRows.length; i++) {
       var m = s.msgs[i], prev = paintedRows[i];
+      if (m.dshPermission && (i === paintedRows.length - 1 || i === s.msgs.length - 1)) break;
       if (i === freshFrom || m.streaming || prev.streaming || m.studio || m.localList || m.withPhoto ||
           m.task || m.computer || !rows[i] || rows[i].dataset.mi !== String(i)) break;
       if (m === prev) continue;
@@ -2145,21 +2518,22 @@
   }
   function openPanels(s, start) {
     var panels = [];
-    $$('details[open]',bodyEl).forEach(function (panel) {
+    $$('details[open], details.ch-progress',bodyEl).forEach(function (panel) {
       var row = panel.closest('.ch-msg[data-mi]');
       if (!row) return;
       var i = Number(row.dataset.mi), before = paintedRows[i], after = s.msgs[i];
+      var shift = s.msgs.length - paintedRows.length;
+      if (before && shift > 0 && before === s.msgs[i + shift]) { i += shift; after = before; }
       if (i < start || !before || !after || before.role !== after.role || !!before.dshMirror !== !!after.dshMirror) return;
       if (before !== after && !before.streaming &&
           (before.dshSeq == null || before.dshSeq !== after.dshSeq)) return;
       if (before.streaming && before.dshTurn != null && before.dshTurn !== after.dshTurn) return;
       var kind = panel.classList[0];
-      if (!/^(ch-think|ch-usage|ch-err-detail|ch-dtool|ch-sources)$/.test(kind)) return;
+      if (!/^(ch-progress|ch-think|ch-usage|ch-err-detail|ch-dtool|ch-sources|wk-task-history)$/.test(kind)) return;
       var selector = 'details.' + kind;
       var n = $$(selector,row).indexOf(panel);
-      if (kind === 'ch-dtool' && (!before.dshTools || !before.dshTools[n] || !after.dshTools || !after.dshTools[n] ||
-          after.dshTools[n].id !== before.dshTools[n].id)) return;
-      panels.push({ row:i, selector:selector, index:n });
+      panels.push({ row:i, selector:selector, index:n, open:panel.open, tool:panel.dataset.toolId,
+        standalone:(kind === 'ch-think' || kind === 'ch-dtool') && !panel.closest('.ch-progress') });
     });
     return panels;
   }
@@ -2183,8 +2557,11 @@
     opened.forEach(function (item) {
       var row = bodyEl.children[item.row];
       if (!row || row.dataset.mi !== String(item.row)) return;
-      var el = $$(item.selector,row)[item.index];
-      if (el) el.open = true;
+      var nodes = $$(item.selector,row);
+      var el = item.tool ? nodes.find(function (node) { return node.dataset.toolId === item.tool; }) : nodes[item.index];
+      if (!el) return;
+      el.open = item.open;
+      if (item.standalone && el.closest('.ch-progress')) el.closest('.ch-progress').open = true;
     });
     studio.watch(bodyEl);
     if (matchAt >= 0) {
@@ -2209,6 +2586,51 @@
         return '<section><b>'+esc(pair[0])+'</b>'+esc(pair[1]||'')+'</section>';
       }).join('')+'</details>';
   }
+  // The engine stores offsets, not a second copy of the visible text. Older
+  // histories keep their original single reason and ordered list of tools.
+  function activityHtml(m) {
+    var reason = typeof m.reason === 'string' ? m.reason : '';
+    var tools = w.ChatDshFusion && Array.isArray(m.dshTools) ? m.dshTools : [];
+    if (!reason && !tools.length) return '';
+    var rows = [], byId = new Map(), used = new Set(), thoughts = 0, failed = 0, running = 0;
+    tools.forEach(function (tool) {
+      if (tool) byId.set(String(tool.id),tool);
+    });
+    function addTool(tool) {
+      if (!tool || used.has(tool)) return;
+      used.add(tool);
+      rows.push({tool:tool});
+      if (tool.status === 'err') failed++;
+      if (tool.status === 'running') running++;
+    }
+    if (Array.isArray(m.activityOrder)) m.activityOrder.forEach(function (part) {
+      if (!part) return;
+      if (part.tool) return addTool(byId.get(part.tool));
+      if (Number.isInteger(part.from) && Number.isInteger(part.to) && part.from >= 0 &&
+          part.from < part.to && part.to <= reason.length) {
+        rows.push({text:reason.slice(part.from,part.to)});
+        thoughts++;
+      }
+    });
+    if (reason && !thoughts) { rows.unshift({text:reason}); thoughts++; }
+    tools.forEach(addTool);
+    var grouped = rows.length > 1;
+    var content = rows.map(function (row) {
+      if (row.tool) return ChatDshFusion.toolsHtml([row.tool]);
+      var label = grouped ? '思考<span class="ch-step-preview" data-no-i18n>' +
+        esc(row.text.slice(0,180).replace(/\s+/g,' ').trim()) + '</span>' : '思考过程';
+      return '<details class="ch-think"><summary>' + label + '</summary><div class="ch-md">' +
+        mdHtml(row.text) + '</div></details>';
+    }).join('');
+    if (!grouped) return content;
+    var labels = [];
+    if (thoughts) labels.push(thoughts + ' 段思考');
+    if (used.size) labels.push(used.size + ' 次工具调用');
+    var status = failed ? '<em class="ch-step-fail">' + failed + ' 次失败</em>' :
+      running ? '<em>执行中</em>' : '';
+    return '<details class="ch-progress"' + (m.streaming ? ' open' : '') + '><summary><span>' +
+      labels.join(' · ') + '</span>' + status + '</summary><div class="ch-step-list">' + content + '</div></details>';
+  }
   function msgInner(m) {
     if (m.err && m.task) return '<p class="ch-errmsg">'+esc(m.err)+'</p><p class="wk-hint">请先查看执行记录，确认已完成的步骤，再决定是否重发。</p>';
     if (m.err && guidedErrors.includes(m.err)) return '<p class="ch-errmsg">'+esc(m.err)+'</p>';
@@ -2220,12 +2642,13 @@
         return '<p class="ch-errmsg">' + esc(billing) + '</p>' + errRawHtml +
           '<button class="wk-link" data-chact="model">选择模型或接口</button>';
       }
+      if (m.dshMirror) return '<p class="ch-errmsg">' + esc(m.err) + '</p>' + errRawHtml +
+        '<button class="wk-link" data-chact="model">检查模型和接口</button>';
       return '<p class="ch-errmsg">' + esc(m.err) + '</p>' + errRawHtml +
         '<p class="wk-hint">'+(cfg.localId?'检查本机模型是否下载完成，再点重发。':'检查网络和当前模型是否可用，再点重发。')+
         ' <button class="wk-link" data-chact="model">检查模型</button></p>';
     }
     var h = '';
-    if (m.reason) h += '<details class="ch-think"><summary>思考过程</summary><div class="ch-md">' + mdHtml(m.reason) + '</div></details>';
     h += '<div class="ch-md">' + mdHtml(m.content) + '</div>';
     if (m.streaming) h += '<div class="ch-typing ch-typing-in"><i></i><i></i><i></i></div>';
     if (m.modelRefs) h += referencesHtml(m.modelRefs);
@@ -2276,6 +2699,10 @@
   function submitPhone(s, text) {
     if (!w.PhoneAgent || !ChatDshFusion.phoneRoute) return toast('当前版本未接入手机助手');
     if (busy || ChatDshFusion.isBusy(s) || ChatDshFusion.switching(s)) return toast('请先结束当前任务或等待模型切换完成');
+    var api=sharedApi();
+    if(api && !api.available){showSettings();return toast('请检查接口和密钥，消息未发送');}
+    if(api && !api.model){showModels();return toast('请先选择模型，消息未发送');}
+    if(api && !checkWorkKey())return;
     var device=ChatDshFusion.phoneRoute(s,phoneService);
     if (!device.current()) return toast('DSH 会话已变化，请重新发送');
     coach.dismiss('message'); note('');
@@ -2298,7 +2725,7 @@
     var text = String(inputEl.value || '').trim();
     if (!text) { toast(drafts.has(cur())?'写下想问的图片问题':'先写点内容'); return; }
     var remoteLink=text.match(/https?:\/\/[^\s?#]+\/pair#v1\.[A-Za-z0-9_-]+/i);
-    if(remoteLink||/dsh\.remote\.pairing|\/pair#v1\./i.test(text)){
+    if(remoteLink||/dshgo:\/\/pair|dsh\.remote\.pairing|\/pair#v1\./i.test(text)){
       endCall();setComposer('');showWorkspace('pc');
       if(w.RemoteUI&&w.Workbench.state().relayReady)w.RemoteUI.inspect(remoteLink?remoteLink[0]:text);
       return toast('配对信息只在连接面板处理，不会发给聊天模型');
@@ -2314,9 +2741,10 @@
     var picture=drafts.get(cur());
     if(picture){
       if(callThread){endCall();return toast('请确认图片和问题后手动发送');}
-      if(!canSee()||picture.key!==capabilityKey())return visionHelp();
+      if(!canSee()||picture.key!==pictureKey())return visionHelp();
       if(/^\//.test(text))return toast('请先移除图片，再使用工作指令');
     }
+    if(/^\/(电脑|pc)\s+(绑定|配对|连接|pair|connect)$/i.test(text)){endCall();setComposer('');showWorkspace('pc');return;}
     if(/^\/(电脑|pc)\s+/i.test(text)){endCall();sendComputer(cur(),text.replace(/^\/(电脑|pc)\s+/i,''));return;}
     if(/^\/(陪伴|桌宠|记忆)$/.test(text)){
       endCall();setComposer('');showWorkspace('voice',text==='/记忆'?1:text==='/桌宠'?2:0);return;
@@ -2329,15 +2757,17 @@
     var sDsh = cur();
     if(/^\/(?:手机|phone)$/i.test(text) && w.PhoneAgent) {setComposer(''); w.PhoneAgent.open({tab:'run',goal:''});return;}
     if (sDsh && sDsh.engine === 'dsh' && w.ChatDshFusion) {
+      if (picture && pendingPluginChip) return toast('请先移除插件或图片，再发送');
       if (!pendingPluginChip && !picture && !callThread && (phoneEdit || dshPhoneGoal(text))) {
         if (!typed && !phoneEdit) return toast('请在当前对话确认并手动输入手机任务');
         return submitPhone(sDsh,text);
       }
       var chipD = pendingPluginChip;
       var tDsh = chipD ? ('请使用插件动作 ' + chipD.key + '（key=' + chipD.key + '，rev=' + chipD.rev + '）处理以下内容：\n' + text) : text;
-      if (chipD) { pendingPluginChip = null; renderPluginChip(); }
       coach.dismiss('message'); note('');
-      ChatDshFusion.submit(sDsh, tDsh);
+      // Dictation is a source hint only. It never counts as trusted device input.
+      var queued = ChatDshFusion.submit(sDsh, tDsh, chipD ? 'plugin' : (dictated || callThread ? 'voice' : 'chat'), picture);
+      if (chipD && queued) { pendingPluginChip = null; renderPluginChip(); }
       return;
     }
     var accountChoice=accountMode()?assigned.capture():null;
@@ -2369,6 +2799,7 @@
       save();setComposer('');return;
     }
     if (!accountChoice&&!isReady()) { showModels(); return; }
+    if(!accountChoice && !cfg.localId && !checkWorkKey())return;
     coach.dismiss('message');note('');
     var s = cur();
     if (busy && forceInject) {
@@ -2421,7 +2852,7 @@
   async function sendComputer(s,raw){
     var text=String(raw||'').trim(),link=w.Workbench.state();
     if(!text||text.length>4096)return toast('请填写 1 至 4096 字的电脑任务');
-    if(/\/pair#v1\.|dsh\.remote\.pairing|[?&]token=/i.test(text))return toast('请在配对框处理连接信息');
+    if(/dshgo:\/\/pair|\/pair#v1\.|dsh\.remote\.pairing|[?&]token=/i.test(text))return toast('请在配对框处理连接信息');
     if(!link.remote){showWorkspace('pc');return toast('请先连接电脑');}
     if(s!==cur()||directPending.has(s.id))return toast('正在等待电脑确认接收');
     var okSC=await w.LayerStack.confirm({title:'发送给电脑 Remote',text:'将以下任务直接发给「'+link.remote+'」？\n'+text+'\n由电脑端处理，执行权限由电脑端管理。',okText:'发送给电脑',cancelText:'取消',danger:false}).catch(function(){return false;});
@@ -2542,6 +2973,14 @@
     var counts = rows.length ? (failed ? (rows.length-failed) + '/' + rows.length + ' 次成功' : rows.length + ' 次调用') : '';
     var timing=task.local?'本机处理 · '+(task.elapsed/1000).toFixed(1)+' 秒（含步骤确认）':
       task.modelMs?'模型 '+task.requests+' 次 · '+(task.modelMs/1000).toFixed(1)+' 秒':'';
+    var frames=rows.map(function(r){return r.vision;}).filter(function(v){return v && Number.isInteger(v.frame);});
+    if (frames.length) {
+      var inputs=frames.filter(function(v){return Number.isInteger(v.check) && Number.isInteger(v.input);});
+      function mean(list,key) { return Math.round(list.reduce(function(n,v){return n+v[key];},0)/list.length); }
+      timing+=(timing?' · ':'')+'平均取图 '+mean(frames,'frame')+' 毫秒';
+      if(inputs.length) timing+=' · 平均复核 '+mean(inputs,'check')+' 毫秒 · 触控共 '+
+        (inputs.reduce(function(n,v){return n+v.input;},0)/1000).toFixed(1)+' 秒';
+    }
     return '<details class="wk-task-history"><summary>' + w.LingdaIcon(task.work?'list':'phone') +
       '<strong>' + (task.work?'工具任务':'手机任务') + '</strong><span>' + esc(status) + '</span>' +
       '<small>' + counts + '</small>' + w.LingdaIcon('down') + '</summary>' +
@@ -2669,6 +3108,7 @@
       else if(device)fin.accountDirect=true;
       else if(accountChoice)assigned.remember(fin,accountChoice);
       if (r.ok) {
+        if (r.activityOrder) fin.activityOrder = r.activityOrder;
         if (refs) fin.modelRefs = refs;
         if (r.task) fin.task = r.task;
         if (r.task && r.task.local) {fin.phoneLocal=true;fin.model='手机助手 · 本机执行';fin.use=null;}
@@ -2722,11 +3162,27 @@
     touch(s); save(); render(); toast('已停止生成');
     applyPendingModel(s);
   }
-  /** 重发：丢掉这一条及其后面的消息，用最后一条用户消息重新跑一轮（用户原文保留，不重复入列） */
+  // DSH turns can have effects on files or devices. Reuse only the user's
+  // visible text, without replaying tools or truncating the event history.
+  function restoreQuestion(i) {
+    var s = cur(), user = s && s.msgs[i];
+    if (!user || user.role !== 'user' || !user.content || user.dshPhone || user.accountDirect || user.directPC) return;
+    if (busy || callThread || (w.ChatDshFusion && (ChatDshFusion.isBusy(s) || ChatDshFusion.switching(s))))
+      return toast('请先结束当前任务或等待模型切换完成');
+    if ((inputEl.value && inputEl.value !== user.content) || drafts.has(s) || pendingPluginChip)
+      return toast('输入框已有草稿，请先处理草稿');
+    cancelVoiceInput();
+    setComposer(user.content);
+    inputEl.focus();
+    toast(user.withPhoto ? '已填入文字，请重新选择图片' : '已填入原问题，确认后再发送');
+  }
+  /** 普通对话的重发保留用户原文，再生成本轮回复。 */
   function retry(i) {
     var s = cur(), m = s.msgs[i];
     if (!m || busy || m.task&&m.task.oneShot) return;
     if(m.dshPhone||s.msgs[i-1]&&s.msgs[i-1].dshPhone)return note('手机操作不会自动重放，请核对结果后手动发送。');
+    if(s.engine==='dsh'||m.dshMirror||m.providerId==='dsh'||s.msgs[i-1]&&s.msgs[i-1].dshMirror)
+      return restoreQuestion(i-1);
     if(accountMode()||m.accountDirect||s.msgs[i-1]&&s.msgs[i-1].accountDirect)
       return note('专属请求不会自动重发，请核对模型后手动发送。');
     if (m.phoneLocal && (cfg.localId || !features().tools || !w.PhoneAgent))
@@ -2795,7 +3251,7 @@
     var a = row.activity;
     var status = a.unread.length ? '未读' : a.running.length ? '进行中' : a.pending.length ? '待办' : '';
     if (status) tag = status + (tag ? ' · ' + tag : '');
-    return '<b>' + (tag ? '<i class="ch-history-tag">' + tag + '</i>' : '') + row.title + '</b>' +
+    return '<b>' + (tag ? '<i class="ch-history-tag">' + tag + '</i>' : '') + '<span data-no-i18n>' + row.title + '</span></b>' +
       '<small' + (row.snippet ? ' class="ch-snippet"' : '') + '>' + (row.snippet || esc(historyStatus(s))) + '</small>';
   }
   function sideRowsHtml(q) {
@@ -2945,7 +3401,7 @@
     newSession('新对话');
     hideSub(); closeSide(); paneSwap();
     forceStick = true; render();
-    toast('已新建对话');
+    if (!historyDirty) toast('已新建对话');
   }
   function openSession(id, query, filter) {
     var s = byId(id);
@@ -2958,7 +3414,7 @@
       endCall(); note('');
       curId = id;
       cfg.localId = s.localId || ''; cfg.localName = s.localName || '';
-      if (!trial && !cfg.localId && s.cloudModel && s.cloudModel.service === activeSecretId() &&
+      if (!trial && !cfg.localId && !sharedApi() && s.cloudModel && s.cloudModel.service === activeSecretId() &&
           (cfg.models.indexOf(s.cloudModel.id) >= 0 || cfg.rememberedModels.indexOf(s.cloudModel.id) >= 0)) {
         cfg.model = s.cloudModel.id;
         cfg.stream = !!features().stream;
@@ -3037,6 +3493,7 @@
   // ---------- 子面板 ----------
   var onOfferCancel = null;
   function dismissSub() {
+    if (subKind === 'dshHistory') { showSessions(archiveView); return; }
     var back = subKind === 'handoff' && onOfferCancel;
     hideSub();
     if (back) back();
@@ -3123,12 +3580,88 @@
   function dshHeader(s) {
     return '本机 DSH · ' + (ChatDshFusion.switching(s) ? '切换中…' : ChatDshFusion.modelLabel(s));
   }
+  function paintDshHeader(node, s) {
+    var title = dshHeader(s);
+    if (node._dshTitle === title) return;
+    node._dshTitle = title;
+    // Keep the variant or release suffix readable when the middle must be
+    // ellipsized. The accessible name and the selected model ID stay whole.
+    var parts = title.length > 22 && /^(.+)([-_/:.][a-zA-Z0-9]{2,10})$/.exec(title);
+    if (parts) {
+      node.innerHTML = '<span class="ch-dhead"><span>' + esc(parts[1]) +
+        '</span><span data-no-i18n>' + esc(parts[2]) + '</span></span>';
+      var head = node.firstElementChild, tail = head.lastElementChild;
+      var reserve = tail.getBoundingClientRect().width;
+      // Hidden chats can be repainted before layout. Reserve room for the
+      // suffix there too. Keep the spans inline so innerText stays one ID.
+      head.style.setProperty('--ch-tail', reserve ? reserve + 'px' :
+        parts[2].length + (/^[-_.:/]\d+$/.test(parts[2]) ? 'ch' : 'em'));
+    } else node.textContent = title;
+    ttlEl.setAttribute('aria-label', '切换模型，' + title);
+  }
+  function apiRows() {
+    var items=services.all();
+    return Object.keys(items).map(function(id){
+      var a=items[id],selected=activeSecretId()===id && services.root(baseUrl())===a.base;
+      var m=selected?cfg.model:a.model,hint=apiIssue(a,m);
+      return '<button type="button" class="wk-option'+(selected?' selected':'')+'" data-chpick="'+(a.account?'useacct':'service')+'" data-chpv="'+
+        esc(id)+'" aria-pressed="'+selected+'"><span>'+esc(services.name(a))+'<small data-no-i18n>'+esc(a.base)+'</small><small>'+
+        (m?'<span data-no-i18n>'+esc(m)+'</span>':'待选模型')+'</small>'+
+        '<small class="ch-api-warn" data-api-issue="'+esc(id)+'"'+(hint?'':' hidden')+'>'+esc(hint)+'</small></span>'+(selected?'✓':'›')+'</button>';
+    }).join('');
+  }
+  function showSharedModels(api) {
+    var owner=cur(),dsh=owner.engine==='dsh',devices=(w.Llm && w.Llm.installed ? w.Llm.installed() : []);
+    var rows=apiRows();
+    var mode=dsh?'<b>本机 DSH</b><button class="wk-link" data-chpick="plain">切到普通对话</button>':
+      '<b>普通对话</b><button class="wk-link" data-chact="openDsh">启用本机 DSH</button>';
+    var local='<div class="wk-line"><b>本机离线模型</b><button class="wk-link" data-chact="localModels">管理与下载 ›</button></div><div id="chDevices"></div>';
+    showSub('models','<div class="wk-line"><h2>选择模型</h2><button class="wk-link" data-chact="settings">API 设置</button>'+
+      '<button class="wk-link" data-chact="close">完成</button></div>'+
+      '<div class="ch-api-mode wk-line">'+mode+'</div>'+
+      (dsh?'<div class="ch-dperm" id="chDshPermBox"></div>':'')+
+      '<div class="wk-line ch-api-line"><b id="chDshSource">'+esc(api.label)+'</b>'+
+      (rows?'<button type="button" class="wk-link" id="chSwitchApi" aria-controls="chApiList" aria-expanded="false">切换接口</button>':'')+'</div>'+
+      '<div id="chApiList" class="wk-card" hidden>'+rows+'<button class="wk-link" data-chact="settings">管理接口 ›</button></div>'+
+      '<div class="ch-api-search"><input class="wk-search" type="search" id="chModelSearch" placeholder="搜索名称或输入模型 ID" autocomplete="off" autocapitalize="off" spellcheck="false">'+
+      (api.available?'<button class="wk-link" data-chpick="models">刷新模型</button>':'')+'</div>'+
+      '<p class="wk-hint" role="status" id="chModelStatus" hidden></p>'+
+      (!dsh && cfg.localId?local:'')+'<div id="chCloud"></div>'+(!dsh && !cfg.localId?local:''));
+    var input=$('#chModelSearch',subEl),toggle=$('#chSwitchApi',subEl),list=$('#chApiList',subEl);
+    if (toggle)toggle.onclick=function(){
+      list.hidden=!list.hidden;
+      toggle.setAttribute('aria-expanded',String(!list.hidden));
+      toggle.textContent=list.hidden?'切换接口':'收起';
+    };
+    function row(id,label,device,selected){
+      return '<button class="wk-option'+(selected?' selected':'')+'" data-chpick="'+(device?'device':'model')+
+        '" aria-pressed="'+selected+'" data-chpv="'+esc(id)+'"><span data-no-i18n>'+esc(label)+'</span>'+
+        (selected?'<b class="wk-checked">✓</b>':'')+'</button>';
+    }
+    input.oninput=function(){
+      var raw=input.value.trim(), query=raw.toLowerCase();
+      var ids=Array.from(new Set([cfg.model].concat(cfg.models||[],cfg.rememberedModels||[]).filter(services.safeModel)));
+      var html=ids.filter(function(m){return m.toLowerCase().includes(query);}).map(function(m){
+        return row(m,m,false,!cfg.localId && cfg.model===m);
+      }).join('');
+      if(services.safeModel(raw) && !ids.includes(raw))html+=row(raw,'使用 '+raw,false,false);
+      $('#chCloud',subEl).innerHTML=api.available ? html||'<p class="wk-hint">刷新列表，或手动输入模型 ID</p>' :
+        '<p class="wk-hint">请在 API 设置中检查地址和密钥。</p>';
+      if(!dsh)$('#chDevices',subEl).innerHTML=devices.filter(function(m){
+        return (m.name+' '+m.id).toLowerCase().includes(query);
+      }).map(function(m){return row(m.id,m.name,true,cfg.localId===m.id);}).join('');
+    };
+    input.oninput();
+    if(dsh && w.ChatDshFusion)ChatDshFusion.renderPermBox($('#chDshPermBox',subEl));
+  }
   function showModels() {
+    var api=sharedApi();
+    if(api)return showSharedModels(api);
     if(trial){showSub('models',coach.hint('model','点模型切换对话。需要看图时，选择已声明视觉能力的模型。')+trial.menu(cfg));return;}
     var devices = w.Llm && w.Llm.installed ? w.Llm.installed() : [];
     var ready = hasKey(), ac = activeUsageAccount() || services.direct(activeSecretId());
     var headHtml = '<div class="wk-line"><h2>选择模型</h2><button class="wk-link" type="button" data-chact="modelPicker">分组选择</button><button class="wk-link" data-chact="close">完成</button></div>' +
-      (cur().engine==='dsh'?'<p class="wk-hint">运行位置 · 本机 DSH　<span id="chDshSource">引擎默认线路</span></p>':
+      (cur().engine==='dsh'?'<p class="wk-hint ch-dsource">运行位置 · 本机 DSH<span id="chDshSource">引擎默认线路</span></p>':
         (ready||accountMode()?'<p class="wk-hint">'+esc(usageSummary())+'</p>':''))+
       '<input class="wk-search" type="search" id="chModelSearch" placeholder="搜索名称或输入模型 ID" autocomplete="off" autocapitalize="off">';
     var localHtml = '<div class="wk-line"><b>本机</b><button class="wk-link" data-chact="localModels">管理与下载 ›</button></div>' +
@@ -3137,10 +3670,14 @@
       (ready ? '<button class="wk-link" data-chpick="models">刷新模型</button>' : '') +
       '<button class="wk-link" data-chact="settings">API 设置 ›</button></div><div id="chCloud"></div>';
     var dshHtml =
-      '<div class="wk-line"><b>本机 DSH 引擎</b><button class="wk-link" type="button" data-chpick="dshImport">导入灵搭 API ›</button></div><p class="wk-hint">可读写本机文件、运行命令。</p><button class="wk-option' + (cur().engine === 'dsh' && !cur().dshModel ? ' selected' : '') + '" type="button" data-chpick="dshModel" data-chpv=""><span>使用本机 DSH 默认模型</span>' + (cur().engine === 'dsh' && !cur().dshModel ? '<b class="wk-checked">✓</b>' : '') + '</button><div id="chDshCat"></div>';
+      '<div class="wk-line ch-dmodel-head"><b>本机 DSH</b><button class="wk-link" type="button" data-chpick="dshImport">导入接口</button>'+
+      '<button class="wk-link" type="button" data-dsh-reload>刷新</button></div>'+
+      (cur().engine==='dsh'?'':'<p class="wk-hint">选用下方模型后，可在本机处理文件、运行命令。</p>')+
+      '<button class="wk-option ch-ddefault' + (cur().engine === 'dsh' && !cur().dshModel ? ' selected' : '') + '" type="button" data-chpick="dshModel" data-chpv=""><span>使用本机 DSH 默认模型</span>' + (cur().engine === 'dsh' && !cur().dshModel ? '<b class="wk-checked">✓</b>' : '') + '</button>'+
+      '<div id="chDshCat"></div>';
     // 本机 DSH 会话：DSH 引擎与执行权限（fillModelsSub 插在 #chDshCat 之前）置顶
     var modelHtml = cur().engine === 'dsh'
-      ? headHtml + dshHtml + '<p class="wk-hint" style="margin-top:14px">选择下方模型将切回普通对话</p>' + localHtml + cloudHtml
+      ? headHtml + dshHtml + '<div class="ch-dother"><b>普通对话</b><span>选择下方模型将退出 DSH</span></div>' + localHtml + cloudHtml
       : headHtml + localHtml + cloudHtml + dshHtml;
     showSub('models', modelHtml);
     var input = $('#chModelSearch', subEl);
@@ -3164,9 +3701,14 @@
     input.oninput();
     if (w.ChatDshFusion) ChatDshFusion.fillModelsSub(subEl);
   }
-  function showModelPicker() {
+  function showModelPicker(fromModels) {
+    if(sharedApi())return showModels();
     if (!w.LayerStack || !w.LayerStack.picker) return null;
-    hideSub(); hidePop();
+    var owner = cur(), dsh = w.ChatDshFusion && owner.engine === 'dsh';
+    // Keep the user's model list underneath, including the query and scroll.
+    var parent = dsh && fromModels && subKind === 'models' && $('#chDshCat', subEl);
+    if (!parent) hideSub();
+    hidePop();
     var items = [], localMap = Object.create(null), seen = Object.create(null);
     var devices = (w.Llm && w.Llm.installed) ? w.Llm.installed() : [];
     for (var d = 0; d < devices.length; d++) {
@@ -3186,26 +3728,67 @@
       if (!cfg.localId && cur().engine !== 'dsh' && String(cm) === String(cfg.model)) it.badge = '当前';
       items.push(it);
     }
-    if (!items.length) items.push({ value: String(cfg.model || 'default'), label: String(cfg.model || '默认模型'), group: cloudGroup, badge: '当前' });
-    if (w.ChatDshFusion) { ChatDshFusion.warmCatalog(false); var dshIts = ChatDshFusion.pickerItems(); for (var di = 0; di < dshIts.length; di++) items.push(dshIts[di]); }
+    if (!items.length && !dsh) items.push({ value: String(cfg.model || 'default'), label: String(cfg.model || '默认模型'), group: cloudGroup, badge: '当前' });
+    function grouped() {
+      if (!w.ChatDshFusion) return items;
+      var choices = ChatDshFusion.pickerItems(owner);
+      // The provider is already the heading of each group. Avoid repeating
+      // the same host on every row. Search still matches the full group.
+      choices.forEach(function (item) { if (item.modelId) item.sub = ''; });
+      if (dsh && owner.dshModel) choices.push(choices.shift());
+      return dsh ? choices.concat(items) : items.concat(choices);
+    }
+    var first = grouped();
     return w.LayerStack.picker({
-      title: '选择模型',
+      title: '按接口选模型',
+      cls: 'ch-model-picker',
+      dynamicItems: true,
       value: (cur().engine === 'dsh' && w.ChatDshFusion) ? (ChatDshFusion.dshPickerValue(cur()) || '__dsh__default__') : (cfg.localId ? String(cfg.localId) : String(cfg.model || '')),
-      items: items,
+      items: first,
       search: true,
+      searchPlaceholder: '搜索名称或输入模型 ID',
       groupFilter: true,
-      footer: '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap">' +
+      footer: dsh ? '<div class="ch-model-picker-actions"><button type="button" class="btn" data-mp-act="back">返回模型列表</button>' +
+        '<button type="button" class="btn" data-mp-act="refresh">刷新模型</button></div>' :
+        '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap">' +
         '<button type="button" class="btn" data-mp-act="local">管理与下载</button>' +
         '<button type="button" class="btn" data-mp-act="api">API 设置</button>' +
         '<button type="button" class="btn ld-cancel">取消</button></div>',
       itemAttrs: function (it) {
         if (String(it.value).indexOf('__dsh__') === 0) return {}; return localMap[String(it.value)] ? { 'data-chpick': 'device', 'data-chpv': String(it.value) } : { 'data-chpick': 'model', 'data-chpv': String(it.value) };
       },
-      onMount: function (shell) {
+      onMount: function (shell, handle) {
         if (!shell || !shell.querySelector) return;
         var lb = shell.querySelector('[data-mp-act="local"]');
         var ab = shell.querySelector('[data-mp-act="api"]');
-        function closeThis() { var b = shell.querySelector('.ld-cancel'); if (b) b.click(); }
+        function closeThis() { handle.close({reason:'cancel'}); }
+        if (dsh) {
+          var reload = shell.querySelector('[data-mp-act="refresh"]');
+          shell.querySelector('[data-mp-act="back"]').onclick = function () {
+            closeThis();
+            if (!parent && opened && owner === cur()) showModels();
+          };
+          function refresh(force) {
+            if (reload.disabled || !handle.isOpen() || cur() !== owner) return;
+            reload.disabled = true;
+            reload.textContent = '读取中…';
+            ChatDshFusion.warmCatalog(force).then(function (ok) {
+              if (!handle.isOpen() || cur() !== owner) return;
+              reload.disabled = false;
+              reload.textContent = ok ? '刷新模型' : '重试';
+              if (ok) {
+                var rows = grouped();
+                if (force || JSON.stringify(rows) !== JSON.stringify(first)) {
+                  handle.setItems(rows, ChatDshFusion.dshPickerValue(owner));
+                  if (parent && parent.isConnected && subKind === 'models') ChatDshFusion.fillModelsSub(subEl);
+                  first = rows;
+                }
+              } else toast('模型列表暂时不可用，请点刷新');
+            });
+          }
+          reload.onclick = function () { refresh(true); };
+          refresh(false);
+        }
         if (lb) lb.onclick = function () {
           closeThis();
           setTimeout(function () { if (w.Llm && w.Llm.open) w.Llm.open(); }, 0);
@@ -3216,7 +3799,8 @@
         };
       },
       onPick: function (v) {
-        if (v == null || v === '') return;
+        if (v == null || v === '' || cur() !== owner) return;
+        if (parent && parent.isConnected && subKind === 'models') hideSub();
         var vs = String(v);
         if (vs === '__dsh__default__') { pickEngineModel(''); return; }
         if (vs.indexOf('__dsh__') === 0) { pickEngineModel(vs.slice(7)); return; }
@@ -3226,17 +3810,30 @@
     });
   }
   function fetchModelsInto(btn) {
-    var id = activeSecretId(), url = baseUrl();
-    btn.disabled = true; btn.textContent = '加载中…';
-    return Chat.listModels().then(function (list) {
-      if (id !== activeSecretId() || url !== baseUrl() || !btn.isConnected) return;
-      btn.disabled = false; btn.textContent = '刷新模型';
-      if (!list.length) { toast('没有获取到模型，请检查接口或手动输入 ID'); return; }
-      cfg.models = list; cfg.verified = true; saveModelList();
-      $('#chModelSearch', subEl).oninput();
-      toast('已更新 ' + list.length + ' 个模型');
-    }).catch(function(){
-      if (btn.isConnected) { btn.disabled=false; btn.textContent='刷新模型'; toast('刷新失败，请重试或手动输入模型 ID'); }
+    var id=activeSecretId(),url=baseUrl(),revision=apiRevision,info=$('#chModelStatus',subEl);
+    function current(){return id===activeSecretId() && url===baseUrl() && revision===apiRevision &&
+      btn.isConnected && subKind==='models';}
+    if(btn.disabled)return;
+    btn.disabled=true;btn.textContent='读取中…';
+    if(info)info.hidden=true;
+    return readModels().then(function(list){
+      if(!current())return;
+      var prev=selectionSnapshot();
+      cfg.models=list;
+      services.remember();
+      if(!save()){restoreSelection(prev);throw Error('未能保存列表，请检查存储空间。');}
+      saveModelList();
+      $('#chModelSearch',subEl).oninput();
+      if(info && cfg.model && !list.includes(cfg.model)){
+        info.textContent='当前 ID 不在列表中，已保留。可到 API 设置测试调用。';
+        info.hidden=false;
+      }else toast('已更新 '+list.length+' 个模型');
+    }).catch(function(err){
+      if (!current())return;
+      if(info){info.hidden=false;info.textContent=err.message;}
+      else toast(err.message);
+    }).finally(function(){
+      if(btn.isConnected){btn.disabled=false;btn.textContent='刷新模型';}
     });
   }
   Chat.useLocal = function (id) {
@@ -3341,8 +3938,11 @@
   }
   function hideSettings() {
     if (settingsOpen && pageEl) {
+      w.__ldCheckWorkKey=null;w.__ldWorkCredentialResult=null;
       var sel = $('#chProvider', pageEl), key = $('#chKey', pageEl);
       if (sel) sel.onchange = null;
+      var form=$('#chApiForm',pageEl);
+      if(form)$$('input,select,button',form).forEach(function(el){el.onchange=el.oninput=el.onclick=null;});
       var base = $('#chBase', pageEl);
       if (base) base.oninput = null;
       if (key) key.value = '';
@@ -3534,30 +4134,94 @@
 
   function setModel(m) {
     if(trial&&!trial.available(m))return;
+    if(!trial&&!services.safeModel(m))return toast('请填写有效的模型 ID，不要包含空格或密钥。');
     if (!hasKey()) { toast('请先检查 API 设置'); return; }
     if (busy) { deferModel('cloud', m); return; }
-    if (!canLeaveDsh()) return;
+    var keepDsh=cur().engine==='dsh' && !!sharedApi();
+    if (!keepDsh && !canLeaveDsh()) return;
     if (trial && w.CardBackup && !C.saveSettings({trialTextModel:m})) { toast('无法保存模型偏好'); return; }
-    usePersonal();switchDevice('');
-    if (cur() && cur().engine === 'dsh' && w.ChatDshFusion) ChatDshFusion.leave(cur());
-    cancelVoiceInput();
-    if(trial)trial.set('chat',cur());
+    var prev=selectionSnapshot();
     cfg.model = String(m).trim();
-    if (!trial) cur().cloudModel = { service: activeSecretId(), id: cfg.model };
     if (cfg.pendingFlags) {
+      cfg.capabilities=Object.assign({},cfg.capabilities);
       cfg.capabilities[capabilityKey()] = cfg.pendingFlags;
       cfg.pendingFlags = null;
     }
+    cfg.verified=false;
     cfg.stream = !!features().stream;
-    if (cfg.models.indexOf(cfg.model) < 0) cfg.models.unshift(cfg.model);
-    saveModelList(); render(); toast('已切换到 ' + modelLabel());return true;
+    if (cfg.models.indexOf(cfg.model) < 0) cfg.models=[cfg.model].concat(cfg.models);
+    if (!commitSelection(prev)) { toast('保存失败，仍使用原模型'); return; }
+    if (!keepDsh && cur().engine === 'dsh' && w.ChatDshFusion) ChatDshFusion.leave(cur());
+    cancelVoiceInput();
+    if(trial)trial.set('chat',cur());
+    if (!trial) cur().cloudModel = { service: activeSecretId(), id: cfg.model };
+    saveModelList();render();
+    if(!keepDsh || !ChatDshFusion.switching(cur()))toast('已切换到 ' + modelLabel());
+    return true;
   }
 
+  function showDshHistory() {
+    if (!w.ChatDshFusion || busy) { toast('请先停止生成'); return; }
+    showSub('dshHistory', '<div class="wk-line"><h2>找回 DSH 会话</h2><button class="wk-link" data-chact="close">返回</button></div>' +
+      '<p class="wk-hint">仅显示尚未保存到灵搭的本机会话。找回后沿用原会话的模型和权限。</p>' +
+      '<div class="ch-recovery"><p class="wk-hint" role="status">正在查找本机会话，可先返回</p></div>');
+    var area = $('.ch-recovery', subEl);
+    function visible() { return subKind === 'dshHistory' && area.isConnected && !subEl.hidden; }
+    function failed(message) {
+      if (!visible()) return;
+      area.innerHTML = '<p class="wk-hint" role="alert">' + esc(message) +
+        '</p><button class="wk-primary ch-history-new" data-chpick="dshHistory">重新查找</button>';
+    }
+    function recoveryError(e) {
+      var reason = e && e.message;
+      var known = ['会话已变更或不可用，请重新查找', '这条会话没有可恢复的消息', '未能确认归档状态，请重试',
+        '正在读取本机会话，请稍后重试', '这条会话仍在运行', '未能读取会话内容，请重试', '未能读取本机会话列表'];
+      failed(known.indexOf(reason) !== -1 ? reason : '找回失败，请检查本机 DSH 后重试');
+    }
+    ChatDshFusion.historyCandidates().then(function (rows) {
+      if (!visible()) return;
+      if (!rows.length) {
+        area.innerHTML = '<p class="ch-empty" role="status">没有需要找回的会话</p>';
+        return;
+      }
+      area.innerHTML = '<div class="wk-group">' + rows.map(function (row, i) {
+        var stamp = row.at ? new Date(row.at).toLocaleString() : '';
+        return '<button type="button" class="wk-option" data-restore-row="' + i + '"><span>' +
+          (row.title ? '<span data-no-i18n>' + esc(row.title) + '</span>' : '本机 DSH') +
+          '<small>' + esc(stamp) + '</small></span><b>找回</b></button>';
+      }).join('') + '</div>';
+      area.onclick = function (event) {
+        var btn = event.target.closest('[data-restore-row]');
+        if (!visible() || !btn || btn.disabled) return;
+        var row = rows[Number(btn.dataset.restoreRow)];
+        if (!row) return;
+        $$('button', area).forEach(function (b) { b.disabled = true; });
+        $('b', btn).textContent = '读取中…';
+        var candidate = blankSession();
+        candidate.localId = candidate.localName = candidate.personaId = '';
+        ChatDshFusion.readHistory(candidate, row).then(function (s) {
+          if (!visible()) return;
+          if (busy) { failed('请先停止生成'); return; }
+          sessions.push(s);
+          if (!save()) {
+            sessions.pop();
+            failed('未能保存到灵搭，原会话仍在本机 DSH 中');
+            return;
+          }
+          openSession(s.id);
+          toast('已找回会话');
+        }).catch(recoveryError);
+      };
+    }).catch(recoveryError);
+  }
   function showSessions(archived, refresh) {
     archiveView = !!archived;
     var selected = activityRows('', archiveView, manageFilter), rows = selected.rows;
     var count = sessions.filter(function (s) { return s.archived; }).length;
-    var h = '<div class="wk-line"><h2>会话管理</h2><button class="wk-link" data-chact="close">完成</button></div>' +
+    var recover = !archiveView && w.ChatDshFusion && (ChatDshFusion.preferred() || sessions.some(function (s) { return s.engine === 'dsh'; }));
+    var h = '<div class="wk-line ch-history-heading"><h2>会话管理</h2>' +
+      (recover ? '<button class="wk-link" data-chpick="dshHistory">找回 DSH 会话</button>' : '') +
+      '<button class="wk-link" data-chact="close">完成</button></div>' +
       '<div class="ch-history-tabs"><button data-chpick="scope" data-chpv="recent" aria-pressed="' + !archiveView + '">最近会话</button>' +
       '<button data-chpick="scope" data-chpv="archived" aria-pressed="' + archiveView + '">已归档 · ' + count + '</button></div>';
     h += selected.bar;
@@ -3705,67 +4369,118 @@
       mic:function(){hidePersonas();startVoice();}
     });
   }
-  function selectService(id) {
-    var a=services.direct(id);
-    if(trial||busy||!a||!N.hasSecret(id)||services.root(a.address)!==a.base)return toast('接口已变化，请重新导入。');
+  function selectionSnapshot(){
     services.remember();
-    var prev=Object.assign({},cfg);
-    cfg.directId=id; cfg.activeAccountId='';cfg.provider=a.provider;
-    setBaseUrl(a.address,'user');
-    cfg.models=(a.models||[]).slice();cfg.rememberedModels=(a.rememberedModels||[]).slice();
-    cfg.model=a.model||'';cfg.stream=!!features().stream;cfg.verified=false;cfg.pendingFlags=null;
-    if(!save()){Object.assign(cfg,prev);return toast('未能保存，原接口仍在使用。');}
-    usePersonal();switchDevice('');save();hideSettings();render();showModels();
+    return Object.assign({},cfg,{apiServices:cfg.apiServices.map(function(x){return Object.assign({},x);})});
   }
-  function showSettings() {
+  function restoreSelection(previous){
+    Object.keys(cfg).forEach(function(k){if(!Object.prototype.hasOwnProperty.call(previous,k))delete cfg[k];});
+    Object.assign(cfg,previous);
+  }
+  function commitSelection(previous,newService,updateKey){
+    services.remember();
+    if(!save()){
+      if(newService)services.discard(newService);
+      restoreSelection(previous);
+      return false;
+    }
+    if(updateKey){
+      var stored=false;
+      try{stored=updateKey();}catch(_){}
+      if(!stored){restoreSelection(previous);save();return false;}
+    }
+    usePersonal();
+    switchDevice('');
+    apiChanged();
+    return true;
+  }
+  function selectService(id) {
+    if(trial || busy)return toast('请先停止生成');
+    var a=services.direct(id);
+    if(!a||!N.hasSecret(id)||!services.root(a.base)||services.root(a.address||a.base)!==a.base)return toast('接口已变化，请重新导入。');
+    var prev=selectionSnapshot();
+    cfg.directId=id;cfg.activeAccountId='';cfg.provider=a.provider||'custom';
+    setBaseUrl(a.address||a.base,'user');
+    cfg.models=(a.models||[]).slice();cfg.rememberedModels=(a.rememberedModels||[]).slice();
+    cfg.model=services.safeModel(a.model)?a.model:'';
+    cfg.pendingFlags=cfg.model?null:a.pendingFlags||null;
+    cfg.stream=!!features().stream;cfg.verified=false;
+    if(!commitSelection(prev))return toast('未能保存，原接口仍在使用。');
+    if(settingsOpen)hideSettings();
+    render();showModels();
+  }
+  function endpointProblem(address,root){
+    if(!validAddress(address)||!root)return '请使用完整的 HTTPS 接口地址，去掉查询参数。';
+    if(/\/(?:responses|messages|images\/generations|videos)$/i.test(address))
+      return '这里需要兼容 /chat/completions 的接口根地址。';
+    var message=services.problem(root);
+    return /已登记的接口主机/.test(message)?'这个域名尚未支持，请核对地址或选择预设接口。':message;
+  }
+  function canUpdateKey(address){
+    var id=activeSecretId(),s=services.direct(id);
+    return !!(s && id.startsWith('svc_') && services.root(address)===s.base && hasKey() &&
+      !['image','video'].some(function(k){return cfg.mediaRoutes[k] && cfg.mediaRoutes[k].id===id;}));
+  }
+  function showSettings(adding) {
     if (busy) { toast('请先停止生成'); return; }
+    adding=adding===true;
+    w.__ldCheckWorkKey=null;w.__ldWorkCredentialResult=null;
     hideSub(); personaOpen = personaEditOpen = false; settingsOpen = true;
-    var accounts = ((w.Usage && w.Usage.accounts) || []).map(function (a) {
-      if (!accountBase(a) || !N.hasSecret(a.id)) return '';
-      return '<button class="wk-option' + (a.id === cfg.activeAccountId ? ' selected' : '') + '" data-chpick="useacct" data-chpv="' +
-        esc(a.id) + '"><span>' + esc(a.label || a.providerId) + '<small>' + esc(accountBase(a)) + '</small></span>' +
-        (a.id === cfg.activeAccountId ? '✓' : '›') + '</button>';
-    }).join('');
-    var standalones=cfg.apiServices.map(function(a){
-      if(!N.hasSecret(a.id))return '';
-      var selected=activeSecretId()===a.id;
-      return '<button type="button" class="wk-option'+(selected?' selected':'')+'" data-chpick="service" data-chpv="'+esc(a.id)+'"><span>'+esc(a.label)+'<small>'+esc(a.base)+' · '+esc(a.model||'待选模型')+'</small></span>'+(selected?'✓':'›')+'</button>';
-    }).join('');
-    var textForm=coach.hint('api','API 是连接模型的接口。选服务商，填它提供的地址和密钥（Key），保存后选模型。密钥只填在这里，调用可能计费。')+
+    var rows=trial?'':apiRows(), edit=!!(rows && !adding && hasKey());
+    var textForm=(!rows?coach.hint('api','选服务商或填写接口地址，粘贴密钥，再选择模型。调用可能计费。'):'')+
       (assigned&&assigned.liveAccount?assigned.slot():'')+
-      (standalones?'<h3>独立接口</h3><div class="wk-card">'+standalones+'</div>':'')+
-      (accounts ? '<h3>已保存的额度账号</h3><div class="wk-card">' + accounts + '</div>' : '') +
-      '<h3>云端接口</h3><div class="wk-card wk-form"><label>服务商<select id="chProvider">' +
-      '<option value="">请选择服务商</option><optgroup label="预设接口">' +
+      '<p class="wk-hint ch-api-hint">普通对话和本机 DSH 共用接口与模型，下一条消息生效。</p>'+
+      (rows?'<div class="wk-line ch-api-head"><b>已保存的接口</b><button type="button" class="wk-link" id="chAddApi">'+(adding?'取消新增':'＋ 新增接口')+'</button></div>'+
+        '<div class="wk-card ch-api-list">'+rows+'</div>':'')+
+      '<div class="wk-line ch-api-head"><b>'+(edit?'当前接口':'新增接口')+'</b>'+
+      (edit?'<button type="button" class="wk-link" id="chApiUnlock" hidden>验证身份</button><button type="button" class="wk-link" id="chApiTest">测试调用</button>':'')+'</div>'+
+      (edit?'<p id="chApiResult" role="status" class="wk-hint">测试会发送一条短消息，可能计费。不会发送聊天记录。</p>':'')+
+      '<div id="chApiForm" class="wk-card wk-form"><label>服务商<select id="chProvider" data-title="服务商">'+
+      '<option value="">自填地址或选预设</option><optgroup label="预设接口">'+
       PRESETS.slice(0,-1).map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('') +
       '</optgroup><option value="custom">自定义接口</option></select></label>' +
-      '<label id="chAliasRow" hidden>接口名称<input id="chAlias" maxlength="40" autocomplete="off" placeholder="例如：工作接口"></label>' +
-      '<label>接口地址<input type="url" id="chBase" autocomplete="off" placeholder="https://…/v1"></label>' +
-      '<label>API Key<input type="password" id="chKey" autocomplete="new-password"></label>' +
-      '<label>默认模型<input id="chModel" autocomplete="off" placeholder="可留空，保存后选择模型"></label>' +
+      '<label>接口地址<input type="url" id="chBase" aria-describedby="chAddressProblem" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/v1"></label>' +
+      '<p id="chAddressProblem" role="status" class="wk-hint ch-api-error" hidden></p>'+
+      '<label>API Key<input type="password" id="chKey" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>' +
+      '<label id="chAliasRow">接口名称<input id="chAlias" maxlength="40" autocomplete="off" placeholder="可选，用于区分同站点的密钥"></label>' +
+      '<label>模型 ID<input id="chModel" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="可手填或保存后选择"></label>'+
+      '<p role="status" id="chMsg" class="wk-hint"></p><button type="button" class="wk-primary" data-chpick="save">保存并选择模型</button>'+
       '<fieldset class="wk-features"><legend>当前模型能力</legend>' +
       '<label><input type="checkbox" id="chStream">流式输出</label>' +
       '<label><input type="checkbox" id="chVision">视觉理解</label>' +
       '<label><input type="checkbox" id="chTools">工具调用</label>' +
       '<label><input type="checkbox" id="chThink">思考深度</label></fieldset>' +
+      '<details class="ch-api-limits"><summary>高级设置</summary>'+
       '<label>上下文上限（Token）<input type="number" min="1" step="1" id="chContext" placeholder="按模型默认"></label>' +
-      '<label>输出上限（Token）<input type="number" min="1" step="1" id="chOutput" placeholder="按模型默认"></label></div>' +
-      '<p class="wk-hint">视觉理解用于看图。启用工具调用后，明确要求生图或视频时将直接使用对应服务，可能计费。能力按接口和模型保存。</p>' +
-      '<p role="status" id="chMsg" class="wk-hint"></p><button class="wk-primary" data-chpick="save">保存并选择模型</button>';
+      '<label>输出上限（Token）<input type="number" min="1" step="1" id="chOutput" placeholder="按模型默认"></label>'+
+      '<p class="wk-hint">视觉理解用于看图。启用工具调用后，明确要求生图或视频时将直接使用对应服务，可能计费。能力按接口和模型保存。</p></details></div>';
     panel('API 设置',services.html(textForm));
     services.mount(pageEl);
     if(trial)return;
     if(assigned&&assigned.liveAccount)assigned.refresh($('[data-account-models]',pageEl));
-    var sel = $('#chProvider', pageEl), base = $('#chBase', pageEl), key = $('#chKey', pageEl), model = $('#chModel', pageEl);
-    var alias=$('#chAlias',pageEl), existing=services.direct(activeSecretId());
-    var drafts = Object.create(null), current = sel.value = cfg.provider ? preset(cfg.provider).id : '';
-    if (existing && current==='custom') alias.value=existing.label;
-    function mode(){
-      $('#chAliasRow',pageEl).hidden=current!=='custom';
-      base.readOnly=!!current && current!=='custom';
+    var sel=$('#chProvider',pageEl),base=$('#chBase',pageEl),key=$('#chKey',pageEl),model=$('#chModel',pageEl);
+    var alias=$('#chAlias',pageEl),existing=edit && services.direct(activeSecretId());
+    var addressMsg=$('#chAddressProblem',pageEl);
+    function addressHint(message){
+      addressMsg.textContent=message||'';
+      addressMsg.hidden=!message;
+      base.setAttribute('aria-invalid',String(!!message));
     }
-    mode();
-    base.value = baseUrl(); model.value = cfg.model;
+    base.onchange=function(){
+      var value=normBaseUrl(base.value);
+      addressHint(value && endpointProblem(value,services.root(value)));
+    };
+    var form=$('#chApiForm',pageEl),add=$('#chAddApi',pageEl),test=$('#chApiTest',pageEl);
+    var result=$('#chApiResult',pageEl),msg=$('#chMsg',pageEl),submit=$('[data-chpick=save]',form);
+    var drafts=Object.create(null),current=sel.value=edit && cfg.provider?preset(cfg.provider).id:'';
+    var change=0,problem=edit?secretProblem():'';
+    form.dataset.keyProblem=problem?'1':'0';
+    form.dataset.newApi=edit?'0':'1';
+    if(existing && existing.label!=='原独立接口')alias.value=existing.label;
+    if(add)add.onclick=function(){showSettings(!adding);};
+    base.value=edit?baseUrl():'';
+    model.value=edit?cfg.model:'';
+    if(adding)form.scrollIntoView({block:'start'});
     function loadFlags(flags) {
       $('#chStream', pageEl).checked = !!flags.stream;
       $('#chVision', pageEl).checked = !!flags.vision;
@@ -3777,31 +4492,132 @@
       $('#chContext',pageEl).value=flags.context||'';
       $('#chOutput',pageEl).value=flags.output||'';
     }
+    var unlock=$('#chApiUnlock',pageEl);
+    function syncKeyState(success){
+      if(!edit || !result || !result.isConnected || !settingsOpen || !reuse() || key.value)return;
+      var prior=problem;
+      problem=secretProblem();
+      form.dataset.keyProblem=problem?'1':'0';
+      if(prior!==problem || success){
+        hint();
+        if(!problem){
+          result.classList.add('ch-api-ok');
+          result.textContent='密钥已可读取，尚未发送请求。';
+        }
+      }
+    }
+    if(unlock){
+      // The keystore may finish reopening after onResume. Re-read only
+      // the local binding; an unchanged state must preserve the result text.
+      var checkPass=0;
+      function recheckKey(){
+        var pass=++checkPass;
+        if(unlock.disabled)return;
+        syncKeyState(false);
+        if(!problem)return;
+        [700,2000,4500,8000].forEach(function(ms){
+          w.setTimeout(function(){
+            if(pass===checkPass && problem && !unlock.disabled && /密钥库.*解锁/.test(problem))syncKeyState(false);
+          },ms);
+        });
+      }
+      w.__ldCheckWorkKey=recheckKey;
+      w.__ldWorkCredentialResult=function(verified){
+        if(!result.isConnected || !settingsOpen)return;
+        unlock.disabled=false;
+        syncKeyState(verified);
+        if(problem){
+          result.className='wk-hint ch-api-error';
+          result.textContent=verified?'系统验证已完成，但密钥仍不可用。请锁屏后用密码解锁，再回来检查。':
+            '未完成验证。可以重试，或锁屏后用密码解锁。';
+          if(verified)w.setTimeout(recheckKey,400);
+        }
+      };
+      unlock.onclick=function(){
+        if(unlock.disabled)return;
+        syncKeyState(false);
+        if(!problem || unlock.hidden)return;
+        unlock.disabled=true;
+        try{N.verifyWorkCredential();}
+        catch(_){unlock.disabled=false;result.textContent='请用锁屏密码解锁手机后重试。';}
+      };
+    }
+    function reuse(){
+      return !!(edit && services.root(base.value)===services.root(baseUrl()) && hasKey());
+    }
     function updateFlags() {
-      var same = normBaseUrl(base.value) === baseUrl();
-      loadFlags(same && !key.value && model.value.trim() ? features(model.value.trim()) : {});
+      var id=model.value.trim();
+      loadFlags(reuse() && (!key.value || canUpdateKey(base.value)) ? (id?features(id):cfg.pendingFlags||{}) : {});
     }
-    loadFlags(Object.assign({stream:cfg.stream}, features()));
-    model.oninput = updateFlags;
-    var newSlot=false;
-    key.oninput=function(){
-      if(newSlot!==!!key.value){newSlot=!!key.value;updateFlags();}
-    };
+    loadFlags(edit?Object.assign({stream:cfg.stream},cfg.model?features():cfg.pendingFlags||{}):{});
     function hint() {
-      var reuse = normBaseUrl(base.value) === baseUrl() && hasKey();
-      key.placeholder = reuse ? '已保存，留空沿用' : '填写此接口的密钥';
-      $('#chMsg', pageEl).textContent = reuse && cfg.activeAccountId ? '沿用已关联账号。填写新密钥会另存为独立接口。' : '密钥仅存于本机。保存时不会发送测试消息。';
+      change++;
+      var same=reuse(), rotate=!!key.value && !problem && same && canUpdateKey(base.value);
+      alias.parentElement.hidden=!!(same && cfg.activeAccountId && !key.value);
+      key.placeholder=problem && same?'请检查密钥':same?'已保存，留空沿用':'填写此接口的密钥';
+      msg.textContent=rotate?'将替换当前接口的密钥。想保留两份，请用「新增接口」。':
+        edit && key.value?'新密钥将另存为新接口，旧接口不变。':
+        same && cfg.activeAccountId?'沿用已关联账号。填写新密钥会另存为独立接口。':
+        '兼容 OpenAI 对话接口，密钥仅存本机。';
+      msg.classList.remove('ch-api-error');
+      submit.textContent=rotate?'更新密钥并保存':edit && key.value?'另存并选择模型':'保存并选择模型';
+      if(result){
+        unlock.hidden=!(typeof N.verifyWorkCredential==='function' && same && !key.value && /密钥库.*解锁/.test(problem));
+        test.hidden=!unlock.hidden;
+        result.textContent=!same || key.value?'请先保存新接口，再测试调用。':
+          !model.value.trim()?'请填写模型 ID 后测试。':'测试会发送一条短消息，可能计费。不会发送聊天记录。';
+        result.classList.remove('ch-api-error','ch-api-ok');
+        if(problem && same && !key.value){result.textContent=problem;result.classList.add('ch-api-error');}
+      }
     }
-    sel.onchange = function () {
-      drafts[current] = {alias:alias.value,base:base.value, model:model.value, key:key.value, flags:formFlags()};
-      current = sel.value;
-      var p = preset(current), d = drafts[current];
-      alias.value=d?d.alias:'';mode();
-      base.value = d ? d.base : p.baseUrl; model.value = d ? d.model : '';
-      key.value = d ? d.key : ''; newSlot=!!key.value; loadFlags(d ? d.flags : {}); hint();
+    var keyed=false;
+    model.oninput=function(){updateFlags();hint();};
+    key.oninput=function(){
+      if(keyed!==!!key.value){keyed=!!key.value;updateFlags();}
+      hint();
     };
-    base.oninput = function () { key.value = ''; newSlot=false; updateFlags(); hint(); };
+    sel.onchange=function(){
+      addressHint('');
+      drafts[current]={alias:alias.value,base:base.value,model:model.value,key:key.value,flags:formFlags()};
+      current=sel.value;
+      var p=preset(current),draft=drafts[current];
+      alias.value=draft?draft.alias:'';
+      base.value=draft?draft.base:p.baseUrl;model.value=draft?draft.model:'';
+      key.value=draft?draft.key:'';keyed=!!key.value;
+      loadFlags(draft?draft.flags:{});hint();
+    };
+    base.oninput=function(){
+      addressHint('');
+      key.value='';keyed=false;
+      if(current && current!=='custom' && services.root(base.value)!==services.root(preset(current).baseUrl)){
+        sel.value=current='custom';
+      }
+      updateFlags();hint();
+    };
+    if(test)test.onclick=async function(){
+      var id=model.value.trim();
+      if(test.disabled)return;
+      syncKeyState(false);
+      if(test.hidden || (problem && reuse() && !key.value))return;
+      if(!reuse() || key.value || !services.safeModel(id)){
+        result.textContent=!reuse()||key.value?'请先保存新接口，再测试调用。':'请先填写有效的模型 ID。';
+        result.className='wk-hint ch-api-error';return;
+      }
+      test.disabled=true;result.className='wk-hint';result.textContent='正在测试调用…';
+      var rev=apiRevision,stamp=change;
+      function currentForm(){return result.isConnected && settingsOpen && rev===apiRevision && stamp===change;}
+      try{
+        var ms=await testApi(id);
+        if(!currentForm())return;
+        result.classList.add('ch-api-ok');
+        result.textContent='调用成功 · '+id+' · '+(ms/1000).toFixed(1)+' s';
+      }catch(e){
+        if(!currentForm())return;
+        result.classList.add('ch-api-error');result.textContent=e.message;
+      }finally{test.disabled=false;}
+    };
     hint();
+    if(unlock && problem)w.__ldCheckWorkKey();
   }
   function formFlags() {
     return {context:Number($('#chContext',pageEl).value),output:Number($('#chOutput',pageEl).value),
@@ -3810,46 +4626,54 @@
   }
   function saveKey() {
     if(trial||busy)return;
-    var address = normBaseUrl($('#chBase', pageEl).value).replace(/\/(chat\/completions|models)$/i, '');
-    var key = $('#chKey', pageEl).value.trim(), model = $('#chModel', pageEl).value.trim();
-    var provider = $('#chProvider', pageEl).value;
-    function fail(msg) { $('#chMsg', pageEl).textContent = msg; }
-    var label=$('#chAlias',pageEl).value.trim(), flags=formFlags();
-    if (!provider && address) provider='custom';
-    if (!provider) return fail('请选择服务商或自定义接口。');
-    if (!['#chContext','#chOutput'].every(function(id){var el=$(id,pageEl);return el.validity.valid && Number.isSafeInteger(+el.value);}) ||
-        (flags.context && flags.output>flags.context)) return fail('上限须为正整数，输出不能超过上下文。');
-    if (!validAddress(address)||!services.root(address)) return fail('请使用完整的 HTTPS 接口地址，去掉查询参数。');
-    if (key&&model.includes(key))return fail('模型 ID 里不能包含密钥。');
-    if (model&&!services.safeModel(model)) return fail('请填写有效的模型 ID，不要包含空格或密钥。');
-    var changed = address !== baseUrl();
-    var currentService=services.direct(activeSecretId());
-    if (!key && provider==='custom' && label && (!currentService || currentService.label!==label)) return fail('新接口需单独填写 API Key。');
-    if (!key && (changed || !hasKey())) return fail('请填写此接口的 API Key。');
-    services.remember();
-    var previous=Object.assign({},cfg,{apiServices:cfg.apiServices.slice()}),service=null;
-    if (key) {
-      try { service=services.add(address,key,provider,provider==='custom'?label:''); }
-      catch (e) { return fail(e.message); }
-      cfg.directId=service.id;
-      cfg.activeAccountId = '';
+    var form=$('#chApiForm',pageEl);
+    if(!form || !settingsOpen)return;
+    var address=normBaseUrl($('#chBase',form).value).replace(/\/(chat\/completions|models)$/i,'');
+    var key=$('#chKey',form).value.trim(), model=$('#chModel',form).value.trim();
+    var provider=$('#chProvider',form).value || 'custom';
+    var label=$('#chAlias',form).value.trim(),flags=formFlags(),root=services.root(address);
+    function fail(message){
+      var msg=$('#chMsg',form);msg.textContent=message;msg.classList.add('ch-api-error');
+      msg.scrollIntoView({block:'nearest'});
     }
-    if (changed || key) { cfg.models = []; cfg.rememberedModels = []; cfg.verified = false; }
-    setBaseUrl(address, cfg.activeAccountId ? 'account' : 'user');
-    cfg.provider = cfg.activeAccountId ? cfg.provider : provider;
-    cfg.model = model; cfg.stream = $('#chStream', pageEl).checked;
+    if(!['#chContext','#chOutput'].every(function(id){var el=$(id,form);return el.validity.valid && Number.isSafeInteger(+el.value);}) ||
+        (flags.context && flags.output>flags.context)){
+      $('.ch-api-limits',form).open=true;return fail('上限须为正整数，输出不能超过上下文。');
+    }
+    var problem=endpointProblem(address,root);
+    if(problem)return fail(problem);
+    if(key && (!/^[!-~]{1,4096}$/.test(key) || key.includes('{{secret:') || address.includes(key)))return fail('请填写这个服务的有效密钥。');
+    if(key && model.includes(key))return fail('模型 ID 里不能包含密钥。');
+    if(model && !services.safeModel(model))return fail('请填写有效的模型 ID，不要包含空格或密钥。');
+    if(label && (/sk-|bearer|https?:|[\r\n]/i.test(label) || (key && label.includes(key))))return fail('服务名称不能包含地址或密钥。');
+    var same=form.dataset.newApi==='0' && root===services.root(baseUrl()) && hasKey();
+    if(!key && !same)return fail('请填写此接口的 API Key。');
+    if(!key && same && form.dataset.keyProblem==='1'){
+      var existingProblem=secretProblem();if(existingProblem)return fail(existingProblem);
+    }
+    var current=services.direct(activeSecretId()),replace=key && same && form.dataset.keyProblem!=='1' && canUpdateKey(address);
+    var previous=selectionSnapshot(),service=null;
+    if(key && !replace){
+      try{service=services.add(address,key,provider,label);}
+      catch(e){return fail(e.message);}
+      cfg.directId=service.id;cfg.activeAccountId='';
+      cfg.models=[];cfg.rememberedModels=[];
+    }else if(current){
+      current.label=label||new URL(root).hostname;
+      current.provider=provider;current.address=address;
+      if(replace)delete current.lastIssue;
+    }
+    setBaseUrl(cfg.activeAccountId?accountBase(activeUsageAccount()):address,cfg.activeAccountId?'account':'user');
+    if(!cfg.activeAccountId)cfg.provider=provider;
+    cfg.model=model;cfg.stream=flags.stream;cfg.verified=false;
     cfg.capabilities=Object.assign({},cfg.capabilities||{});
-    if (model) cfg.capabilities[capabilityKey(model)] = formFlags();
-    cfg.pendingFlags = model ? null : formFlags();
-    services.remember();
-    if(!save()){
-      if(service)services.discard(service);
-      Object.assign(cfg,previous);cfg.directId=previous.directId||'';
-      if(service)cfg.apiServices=cfg.apiServices.filter(function(a){return a!==service;});
-      return fail('无法保存配置，原接口仍可使用。');
-    }
-    usePersonal();switchDevice('');
-    coach.dismiss('api');saveModelList(); hideSettings(); render(); showModels();
+    if(model)cfg.capabilities[capabilityKey(model)]=flags;
+    cfg.pendingFlags=model?null:flags;
+    if(!commitSelection(previous,service,replace?function(){
+      return N.replaceWorkSecret(current.id,current.base,key)===true;
+    }:null))return fail('保存失败，原接口和密钥仍可使用。');
+    $('#chKey',form).value='';
+    coach.dismiss('api');saveModelList();hideSettings();render();showModels();
   }
 
   function park() {
@@ -3896,6 +4720,9 @@
       layer.classList.remove('out');
       layer.hidden = false;
       doc.body.classList.add('ch-open');
+      // Restoring via a shortcut (e.g. Mine → DSH) bypasses the tab's
+      // click handler. Remember the actual origin for Back as on first open.
+      C.emit('workVisible', true, { resumed: true });
       renderPluginChip();
       if (opts.engine === 'dsh' && w.ChatDshFusion) ChatDshFusion.enableForCurrent(true);
       if (opts.pluginPrompt) offerText('plugin', opts.pluginPrompt);
@@ -4020,14 +4847,35 @@
     mdHtml: mdHtml, decorate: decorate, setDshSeg: setDshSeg,
     dshHost: {
       billingError: billingError,
+      retainDshCosts: retainDshCosts,
       cur: cur, sessions: function () { return sessions; }, ensureCur: function () { if (!sessions.length) newSession('新对话'); return cur(); },
+      prepareDsh: function () {
+        if (cfg.localId) {
+          switchDevice('');
+          save(); render();
+        }
+        return cur();
+      },
       save: save, touch: touch, render: render, renderList: renderList, syncAction: syncActionBtn, toast: toast,
+      unsaved: function () { return historyDirty; },
       setComposer: setComposer, mdHtml: mdHtml, esc: esc,
+      takeDshPicture: takeDshPicture, restoreDshPicture: restoreDshPicture, dshImageRoute:dshImageRoute,
+      hasPicture: function (s) { return drafts.has(s); },
+      dshServiceRoot: services.root, showApiSettings: showSettings, sharedApi:sharedApi, showModels:showModels,
+      apiModels:function(){return Array.from(new Set([cfg.model].concat(cfg.models||[],cfg.rememberedModels||[]).filter(services.safeModel))).slice(0,360);},
+      secretProblem:secretProblem, checkWorkKey:checkWorkKey, recordApi:recordApi,
       restoreUnsent: function (s, text) {
         var draft = cur() === s ? inputEl.value : textDrafts.get(s.id);
         var value = text + (draft ? '\n' + draft : '');
         if (cur() === s) setComposer(value);
         else textDrafts.put(s.id, value, false);
+      },
+      canInsertRef: function (s) {
+        if (s !== cur()) return false;
+        if (s.engine === 'dsh') return true;
+        if (busy || callThread) { toast('请先结束当前任务'); return false; }
+        if (drafts.has(s)) { toast('请先移除待发送的图片'); return false; }
+        return true;
       },
       insertRef: function (relPath) {
         var t = '@' + relPath + ' ';
@@ -4053,11 +4901,7 @@
         var s = cur();
         if (!layer || !s || s.engine !== 'dsh' || !w.ChatDshFusion) return false;
         var sm = $('small', ttlEl);
-        if (sm) {
-          var t = dshHeader(s);
-          if (sm.textContent !== t) sm.textContent = t;
-          ttlEl.setAttribute('aria-label', '切换模型，' + t);
-        }
+        if (sm) paintDshHeader(sm, s);
         return true;
       }
     },
@@ -4090,7 +4934,7 @@
   Chat.showSettings = showSettings;
   // 所有带入入口共用一个接收流程。先确定目标，避免把外部内容作为创作描述或工作指令。
   var offerLabels={list:'未完成事项',pc:'电脑回复',rank:'榜单提问',quick:'快捷提问',
-    goal:'手机任务',prompt:'提问',plugin:'插件动作',linux:'本机处理结果'};
+    goal:'手机任务',prompt:'提问',plugin:'插件动作',pluginResult:'插件结果',linux:'本机处理结果'};
   function offerText(kind, text) {
     var source=offerLabels[kind], fromTools=personaOpen;
     text=String(text||'');
@@ -4118,8 +4962,8 @@
       '<button class="ch-btn" data-chact="close">取消</button></div>');
     if(kind==='goal'&&w.PhoneAgent){
       onOfferCancel=function(){w.PhoneAgent.open({tab:'run',goal:text});};
-    }else if(fromTools&&(plugin||kind==='linux')){
-      onOfferCancel=function(){showWorkspace(plugin?'plugins':'linux');};
+    }else if(fromTools&&(plugin||kind==='pluginResult'||kind==='linux')){
+      onOfferCancel=function(){showWorkspace(kind==='linux'?'linux':'plugins');};
     }
     $$('[data-offer]',subEl).forEach(function(btn){
       btn.onclick=function(){

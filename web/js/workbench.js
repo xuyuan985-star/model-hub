@@ -184,7 +184,7 @@
   function button(action,label,primary){return '<button type="button" class="'+(primary?'wk-primary':'wk-link')+'" data-work="'+action+'">'+esc(label)+'</button>';}
   function header(id,name,detail){
     return '<button type="button" class="wk-option" data-work="tab-'+id+'" aria-expanded="'+(id===section)+'">'+
-      w.LingdaIcon(id)+'<span><b>'+name+'</b>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+w.LingdaIcon(id==='pet'||id==='voice'?'arrow':'down')+'</button>';
+      w.LingdaIcon(id)+'<span><b>'+name+'</b>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+w.LingdaIcon(id==='linux'?'down':'arrow')+'</button>';
   }
   function workshop(c){
     if(w.RemoteUI)w.RemoteUI.leave();
@@ -201,15 +201,22 @@
         if(!byName.has(b.name))byName.set(b.name,{name:b.name,title:b.name,desc:b.description||'',actions:[]});
         byName.get(b.name).bundle=b;
       });
-      actions.forEach(function(a){if(byName.has(a.pkg))byName.get(a.pkg).actions.push(a);});
+      actions.forEach(function(a){
+        var p=byName.get(a.pkg), b=p&&p.bundle;
+        if(!b||!b.enabled||b.overridden||b.restartRequired||b.errorCode)return;
+        if(a.staticEffects&&a.staticEffects.length&&a.staticEffects.every(function(e){return e.type==='open';}))return;
+        p.actions.push(a);
+      });
     }
-    return {items:Array.from(byName.values()),busy:workBusy,running:running,count:running?installed.length:0,actions:running?actions.length:0};
+    var items=Array.from(byName.values());
+    return {items:items,busy:workBusy,running:running,count:running?installed.length:0,actions:items.reduce(function(n,p){return n+p.actions.length;},0)};
   }
   async function manage(key,name){
     if(workBusy)throw new Error('上一项插件操作尚未完成');
     workBusy=key;
     try{
-      if(key==='stop'){await op('pluginsStop');installed=[];actions=[];inventoryReady=false;return;}
+      inventoryReady=false;
+      if(key==='stop'){await op('pluginsStop');installed=[];actions=[];return;}
       if(!state().ready)await op('setup');
       if(key==='local')installed=await op('textPlugin');
       else{
@@ -230,28 +237,81 @@
         (key==='enable'&&!target.enabled)||(key==='disable'&&target.enabled))throw new Error('插件状态未更新，请刷新查看');
     }finally{workBusy='';}
   }
-  function showDshState(c,node,attempt){
-    // A startup may finish after the panel opens. Do not reuse an idle result or update a replaced page.
-    function visible(){return c===ctx && node && node.isConnected && node.getClientRects().length;}
-    if(!node || !w.workRequest || (attempt && !visible()))return;
-    w.workRequest('dsh_state',{},8000).then(function(st){
-      if(!node.isConnected || c!==ctx)return;
-      var d=st && (st.value && typeof st.value==='object'?st.value:st);
-      if(d && (d.ready||d.connected)){node.textContent='运行中';return;}
-      var starting=d && (d.phase==='starting'||d.installPhase);
-      node.textContent=starting?'启动中…':d && d.phase==='error'?'连接中断':'使用时启动';
-      if((starting||c.dsh) && attempt<10){
-        setTimeout(function(){showDshState(c,node,attempt+1);},1500);
+  function showDshState(c,node){
+    if(!node || !w.workRequest)return;
+    var timer, waiting=false, started=0, observedStart=false, refreshPending=false;
+    function visible(){return c===ctx && node.isConnected && !!node.getClientRects().length;}
+    function paint(label,state){
+      node.dataset.state=state;
+      node.textContent=label;
+      node.setAttribute('aria-label',label+'，刷新引擎状态');
+      var perm=c.el.querySelector('#wkDshPermBox');
+      if(perm && w.ChatDshFusion && (state==='ready'||(state!=='reading' && perm._engineReady))){
+        perm._engineReady=state==='ready';
+        w.ChatDshFusion.renderPermBox(perm);
       }
-    },function(){if(visible())node.textContent='暂未连接';});
+    }
+    function check(){
+      clearTimeout(timer);
+      if(waiting || !visible())return;
+      waiting=true;
+      w.workRequest('dsh_state',{},8000).then(function(st){
+        waiting=false;
+        if(!visible())return;
+        if(refreshPending){refreshPending=false;check();return;}
+        var d=st && (st.value && typeof st.value==='object'?st.value:st);
+        if(!d){paint('重新查询','error');return;}
+        if(d.ready || (d.connected && d.ready!==false) || d.enginePhase==='ready'){
+          paint('运行中','ready');
+          return;
+        }
+        if(d.phase==='error'){paint('连接中断','error');return;}
+        // installPhase may retain the last completed install step. Only use
+        // it while the rootfs is actually being prepared.
+        var starting=!!(d.enginePhase==='starting' || d.connected || /^(starting|connecting|installing)$/.test(d.phase) ||
+          (!d.linuxReady && d.installPhase));
+        observedStart=observedStart||starting;
+        if(!starting && (observedStart || !c.dsh || Date.now()-started>6500)){
+          paint('使用时启动','idle');return;
+        }
+        if(Date.now()-started>90000){paint('重新查询','error');return;}
+        paint(starting?'启动中…':'使用时启动',starting?'starting':'idle');
+        timer=setTimeout(check,Date.now()-started>20000?3500:1500);
+      },function(){
+        waiting=false;
+        if(refreshPending){refreshPending=false;check();return;}
+        if(visible())paint('重新查询','error');
+      });
+    }
+    node.refreshStatus=function(){
+      if(!visible())return;
+      started=Date.now();
+      if(waiting){refreshPending=true;return;}
+      check();
+    };
+    node.onclick=function(){
+      if(waiting)return;
+      started=Date.now();observedStart=false;
+      paint('查询中…','reading');check();
+    };
+    started=Date.now();
+    check();
+  }
+  function refreshDshState(){
+    var el=ctx && ctx.el && ctx.el.querySelector('#wkDshSub');
+    if(el && el.refreshStatus)el.refreshStatus();
   }
   function draw(){
     var s=state();
     var h='<div class="wk-line wk-identity"><img class="wk-avatar" src="'+esc(ctx.avatar||'assets/lingda.svg')+'" alt="">'+
       '<b>'+esc(ctx.persona||'灵搭')+'<small>'+esc(ctx.model||'未选择模型')+'</small></b><button data-chact="personas" class="wk-link">人格卡</button></div>'+
       (ctx.phoneHint?'<p class="wk-hint">'+esc(ctx.phoneHint)+'</p>':'')+
-        '<div class="wk-dsh-card"><div class="wk-dsh-top"><span class="wk-dsh-ic">'+w.LingdaIcon('cpu')+'</span><span class="wk-dsh-info"><b>本机 DSH</b><small id="wkDshSub">查询中…</small></span></div>'+
-        '<div class="wk-dsh-actions"><button type="button" class="wk-primary-sm" data-chact="openDsh">'+(ctx.dsh?'返回对话':'切换到 DSH')+'</button><button type="button" class="wk-link" data-chact="openDshFiles">工作区文件</button><button type="button" class="wk-link" data-chact="openDshTerm">本机终端</button></div>'+
+        '<div class="wk-dsh-card"><div class="wk-dsh-top"><span class="wk-dsh-ic">'+w.LingdaIcon('cpu')+'</span><span class="wk-dsh-info"><b>本机 DSH</b><button type="button" id="wkDshSub" aria-label="刷新引擎状态">查询中…</button></span></div>'+
+        (!ctx.dsh?'<p class="wk-hint wk-dsh-help">在当前对话里处理文件、运行命令。</p>':'')+
+        '<div class="wk-dsh-actions">'+(ctx.dsh?
+          '<button type="button" class="wk-link" data-chact="dshModels">切换模型</button>':
+          '<button type="button" class="wk-primary-sm" data-chact="openDsh">启用 DSH</button>')+
+        '<button type="button" class="wk-link" data-chact="openDshFiles">工作区文件</button><button type="button" class="wk-link" data-chact="openDshTerm">本机终端</button></div>'+
         (ctx.dsh?'<div id="wkDshPermBox" class="ch-dperm"></div>':'')+'</div>'+
       '<div class="wk-sec-t">设备与工具</div><div class="wk-tools">'+
       '<div class="wk-handset"><button class="wk-option" data-chact="phone">'+w.LingdaIcon('phone')+'<span><b>手机助手</b></span>'+w.LingdaIcon('arrow')+'</button>'+
@@ -266,8 +326,9 @@
         (text.result?'<div id="wkTextResult"><pre class="wk-output">'+esc(text.result)+'</pre>'+button('insert','带回当前对话')+'</div>':'')+button('setup','检查运行环境'):
         s.bundled?'<p class="wk-hint">首次展开请预留 1.6 GB，模型仍按需下载。</p>'+button('setup','准备 Linux',true):'')+'</div>';
     }
-    h+=header('pc','电脑任务',s.remote||(s.relaySaved?'已配对':''));
+    h+=header('pc','电脑任务',s.remote||(s.relaySaved?'已配对':'Remote · 绑定电脑'));
     if(section==='pc'){
+      h='';
       if(s.remote){
         var previous=ctx.lastPC(),job=previous&&previous.computer;
         h+='<div class="wk-group wk-pc-send"><b>直接交给电脑</b><p class="wk-hint">只发送下方文字，不附带聊天记录。回复会回到当前对话。</p>'+
@@ -281,7 +342,7 @@
         '<p class="wk-hint">当前安装包无法使用 Remote 扫码。填写你电脑上 dsh web 服务的 HTTPS 配对链接。连接只在应用运行期间有效，不会把链接交给模型。</p>'+
         '<input id="wkPair" type="password" autocomplete="off" placeholder="https://主机/?token=…">'+button('pair','连接电脑',true))+'</div>';
     }
-    h+='</div><div class="wk-sec-t">扩展与陪伴</div><div class="wk-tools">'+
+    if(section!=='pc')h+='</div><div class="wk-sec-t">扩展与陪伴</div><div class="wk-tools">'+
       '<button class="wk-option" data-work="workshop">'+w.LingdaIcon('plugin')+'<span><b>插件工坊</b></span>'+w.LingdaIcon('arrow')+'</button>'+
       header('pet','桌宠','')+header('voice','语音陪伴',ctx.auto()?'自动朗读中':'')+'</div>';
     if(section==='voice'){
@@ -289,15 +350,15 @@
       '<div class="wk-actions">'+button('auto',ctx.auto()?'关闭自动朗读':'自动朗读回复')+button('quiet','停止朗读')+'</div>'+(s.voice?button('call','连续语音对话',true)+button('mic','语音输入') :'<button disabled>本机暂不支持语音输入</button>'):'')+'</div>';
     }
     var body=ctx.el.querySelector('.wk-work');
-    var title=section==='voice'?(ctx.pane===2?'桌宠':'语音陪伴'):'工具箱';
-    if(!body||section==='voice'&&!body.querySelector('.bd-room'))ctx.panel(title,'<div class="wk-work">'+h+'</div>');
+    var title=section==='pc'?'电脑任务 · Remote':section==='voice'?(ctx.pane===2?'桌宠':'语音陪伴'):'工具箱';
+    if(!body||section==='pc'||section==='voice'&&!body.querySelector('.bd-room'))ctx.panel(title,'<div class="wk-work">'+h+'</div>');
     else {
       body.innerHTML=h;
       var heading=ctx.el.querySelector('.ch-page-hd h2');
       if(heading)heading.textContent=title;
     }
-    if(ctx.dsh && w.ChatDshFusion) w.ChatDshFusion.renderPermBox(ctx.el.querySelector('#wkDshPermBox'));
-    showDshState(ctx,ctx.el.querySelector('#wkDshSub'),0);
+    if(ctx.dsh && w.ChatDshFusion && ctx.el.querySelector('#wkDshPermBox')) w.ChatDshFusion.renderPermBox(ctx.el.querySelector('#wkDshPermBox'));
+    showDshState(ctx,ctx.el.querySelector('#wkDshSub'));
     var input=ctx.el.querySelector('#wkText'),mode=ctx.el.querySelector('#wkMode');
     if(input)input.oninput=mode.onchange=function(){
       text.input=input.value;text.mode=mode.value;text.result='';
@@ -325,7 +386,7 @@
         section='voice';c.pane=key==='tab-pet'?2:0;
       }else section=section===key.slice(4)?'':key.slice(4);
       draw();
-      if (section) w.PageMotion.enter(c.el.querySelector('.wk-option[aria-expanded=true] + .wk-group'),0,true);
+      if (section==='linux') w.PageMotion.enter(c.el.querySelector('.wk-option[aria-expanded=true] + .wk-group'),0,true);
       return;
     }
     if(key==='workshop')return workshop(c);
@@ -376,5 +437,5 @@
     }
     runWorkOp();
   }
-  w.Workbench={inventory:workInventory,restoreInventory:restoreInventory,manage:manage,restore:function(){if(w.RemoteUI)w.RemoteUI.restore(op);},state:state,show:show,click:click,voice:voice,tools:tools,describe:describe,execute:execute,pc:pc};
+  w.Workbench={inventory:workInventory,restoreInventory:restoreInventory,manage:manage,restore:function(){if(w.RemoteUI)w.RemoteUI.restore(op);},state:state,show:show,click:click,voice:voice,tools:tools,describe:describe,execute:execute,pc:pc,refreshDshState:refreshDshState};
 })(window);

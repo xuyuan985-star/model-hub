@@ -12,12 +12,19 @@ import java.util.List;
 final class VisionWindow {
     final Box screen, window;
     final int id;
+    final long contentToken;
+    Box contentBounds;
     final List<Box> masks = new ArrayList<Box>();
+    private int overlayEnd;
     private final List<String> page = new ArrayList<String>();
 
     static VisionWindow from(Capture c, List<Box> covered, boolean complete) {
+        return from(c, covered, complete, 0L);
+    }
+
+    static VisionWindow from(Capture c, List<Box> covered, boolean complete, long token) {
         if (!complete || c.windows.size() != 1 || c.hiddenWindowTitle || c.unreadableWindowTitle ||
-                c.systemInFront || c.ownAppInFront || c.keyboardShown || c.truncated || c.partial ||
+                c.systemInFront || c.ownAppInFront != (token > 0) || c.keyboardShown || c.truncated || c.partial ||
                 c.screen == null || c.screen.isEmpty() || c.packageName == null || c.packageName.isEmpty() ||
                 PhonePolicies.deniedNow(c.packageName) || PhonePolicies.isSystemPackage(c.packageName)) return null;
         UiWindow app = c.windows.get(0);
@@ -26,15 +33,17 @@ final class VisionWindow {
                 ProtectedPages.isProtected(c.packageName, ProtectedPages.titleTexts(app.root, c.screen.height()))) return null;
         Box visible = c.screen.intersect(app.bounds);
         if (visible.area() < c.screen.area() * 0.8) return null;
-        VisionWindow v = new VisionWindow(c, app, visible);
+        VisionWindow v = new VisionWindow(c, app, visible, token);
         for (Box box : covered) {
             if (box.area() >= c.screen.area() * 0.5) return null;
             v.masks.add(box);
         }
+        v.overlayEnd=v.masks.size();
         return v.scan(app.root) ? v : null;
     }
 
-    private VisionWindow(Capture c, UiWindow app, Box visible) {
+    private VisionWindow(Capture c, UiWindow app, Box visible, long token) {
+        contentToken = token;
         id = app.id;
         screen = c.screen;
         window = app.bounds;
@@ -58,14 +67,26 @@ final class VisionWindow {
             if (node.bounds == null || node.bounds.isEmpty()) return false;
             masks.add(node.bounds);
         }
-        page.add(node.className);
-        page.add(node.viewId);
-        page.add(node.bounds == null ? "" : node.bounds.toString());
-        page.add(node.editable || node.password ? null : node.text);
-        page.add(node.desc);
-        page.add(node.checked ? "1" : "0");
+        // A registered surface can animate continuously. Keep every action target
+        // and all masks stable, without treating a changing readout as navigation.
+        if (contentToken == 0 || node.clickable || node.actionClick || node.longClickable
+                || node.editable || node.checkable || node.scrollable) {
+            page.add(node.className);
+            page.add(node.viewId);
+            page.add(node.bounds == null ? "" : node.bounds.toString());
+            page.add(node.editable || node.password ? null : node.text);
+            page.add(node.desc);
+            page.add(node.checked ? "1" : "0");
+            if (contentToken > 0) page.add(node.enabled ? "1" : "0");
+        }
         for (UiNode child : node.children) if (!scan(child)) return false;
         return true;
+    }
+
+    String obstruction(int x,int y,int x2,int y2) {
+        for(int i=0;i<masks.size();i++) if(masks.get(i).intersectsSegment(x,y,x2,y2))
+            return i<4?"屏幕边缘":i<overlayEnd?"悬浮遮挡":"敏感区域";
+        return null;
     }
 
     private static boolean privateText(String text) {
@@ -79,7 +100,7 @@ final class VisionWindow {
     }
 
     boolean samePage(VisionWindow other) {
-        return other != null && id == other.id && screen.width() == other.screen.width() &&
+        return other != null && contentToken == other.contentToken && id == other.id && screen.width() == other.screen.width() &&
                 screen.height() == other.screen.height() && page.equals(other.page);
     }
 

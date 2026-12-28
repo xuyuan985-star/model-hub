@@ -52,7 +52,7 @@ def driver(cp, work, port, cert=None):
             if op=='poolUrl':
                 assert not (set(value)-{'ok','saved','base','error'})
                 return value
-            assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning'})
+            assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning','phone','phoneBinding','sent'})
             return value
         try:
             yield invoke
@@ -213,7 +213,11 @@ def check_features(page, vault, calls, url, secret, client, probe, out):
     flow=calls[start:]
     assert len(flow)==3 and all(p=='/v1/chat/completions' and ok for p,ok,_ in flow)
     assert all('hello from test' not in str(req) and '英译简体' not in str(req) for _,_,req in flow)
-    assert [len(req['messages']) for _,_,req in flow]==[2,5,8]
+    assert [len(req['messages']) for _,_,req in flow]==[2,5,7]
+    assert all([m['role'] for m in req['messages']].count('system')==1 for _,_,req in flow)
+    # Keep both tool receipts but only the latest untrusted screen observation.
+    assert [m['role'] for m in flow[-1][2]['messages']]==['system','user','assistant','tool','assistant','tool','user']
+    assert 'LAB_BUTTON_DONE' in flow[-1][2]['messages'][-1]['content']
     assert [m['tool_call_id'] for m in flow[-1][2]['messages'] if m['role']=='tool']==['read_1','touch_1']
     assert all('<untrusted_data' in req['messages'][-1]['content'] for _,_,req in flow[1:])
     assert 'DO_NOT_EXPOSE' not in str(flow)
@@ -545,11 +549,16 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
         page.fill('.ch-input textarea','hello from test')
         page.tap('.ch-action')
         page.wait_for_function('document.body.innerText.includes("TEST_LOCK_OK")')
-        assert calls==[('/v1/chat/completions',True,dict(model='sample/locked-1',messages=[dict(role='user',content='hello from test')],stream=False))]
+        system=calls[0][2]['messages'][0]
+        assert system['role']=='system' and '灵搭' in system['content'] and '仅文字' in system['content']
+        original=[dict(role='user',content='hello from test')]
+        assert calls==[('/v1/chat/completions',True,dict(model='sample/locked-1',messages=[system,*original],stream=False))]
         probe=dict(binding=info['access']['binding'],kind='text',requestId=secrets.token_hex(16),
-                   model='unauthorized',messages=calls[0][2]['messages'],tool='')
+                   model='unauthorized',messages=original,tool='')
         assert client('assignedText',json.dumps(probe))['error']=='assignment_expired'
         probe['model']='sample/locked-1'
+        assert client('assignedText',json.dumps(dict(probe,messages=[system,*original])))['error']=='incompatible'
+        assert len(calls)==1
         check_features(page,vault,calls,url,secret,client,probe,out)
         assert client('assignedText',json.dumps(probe))['error']=='assignment_expired'
         assert secret not in page.content()+page.evaluate('JSON.stringify([localStorage,sessionStorage,requests])')
@@ -577,6 +586,116 @@ def check_form(browser, serve, client, vault, out,tls,timed=False):
     assert vault.users()['online']==0
     print('PASS form, terms, duplicate submit, nickname escaping, session restore, logout, wrong password, re-login, revocation')
     return page,who,password
+
+
+def check_phones(page, client, vault, who, password, out):
+    """The same WebView resources and native client against disposable HTTPS and a local SMS sink."""
+    number='2025550143'
+    target='+1'+number
+    pretty='+1 (202) 555-0143'
+    entry='[data-phone-open]'
+    submit='.rg-phone-form [type=submit]'
+    error='.rg-phone-form [role=status]'
+    def profile():
+        page.wait_for_selector(entry+':visible:enabled')
+        assert page.inner_text('.rg-profile span')==who
+        assert number not in page.inner_text('.rg-profile')
+        assert not page.evaluate('document.querySelector("main").scrollWidth>document.querySelector("main").clientWidth')
+    def reopen():
+        page.tap('[data-rg-back]')
+        page.tap('#mineAccount')
+        profile()
+    def signout():
+        page.tap('[data-logout]')
+        page.wait_for_selector('.rg-login input[name=account]:enabled')
+        assert page.inner_text('[for=rg-account]')=='账号或手机号'
+    def login(name):
+        page.fill('main [name=account]',name)
+        page.fill('main [name=password]',password)
+        page.tap('main form .rg-submit')
+    def unlink():
+        page.tap(entry)
+        assert not page.locator('#rg-mobile').count()
+        page.fill('#rg-currentPassword',password)
+        page.tap(submit)
+        page.wait_for_selector('[data-phone-open]:text-is("绑定手机号"):enabled')
+        profile()
+    assert not page.locator(entry).count()
+    vault.phone_mode='password'
+    reopen()
+    page.tap(entry)
+    page.fill('#rg-mobile',pretty)
+    page.fill('#rg-currentPassword',password)
+    assert page.evaluate('__onBack()')
+    assert not page.locator('#rg-currentPassword').count() and page.is_visible('.rg-profile')
+    page.tap(entry)
+    assert not page.input_value('#rg-mobile')
+    page.fill('#rg-mobile','123')
+    page.tap(submit)
+    page.wait_for_selector(error+':has-text("手机号")')
+    page.fill('#rg-mobile',pretty)
+    page.fill('#rg-currentPassword',password+'x')
+    page.tap(submit)
+    page.wait_for_selector(error+':has-text("密码不正确")')
+    assert not page.input_value('#rg-currentPassword') and client('status')['saved']
+    page.fill('#rg-currentPassword',password)
+    page.locator('.rg-phone-form').evaluate('f=>{f.requestSubmit();f.requestSubmit()}')
+    page.wait_for_selector('[data-phone-open]:has-text("未验证"):enabled')
+    profile()
+    assert client('status')['phone']==dict(tail='0143',verified=False)
+    signout()
+    login(pretty)
+    profile()
+    assert not page.input_value('#rg-account') and not page.input_value('#rg-password')
+    unlink()
+    signout()
+    login(target)
+    page.wait_for_selector('.rg-status[data-error]')
+    assert not client('status')['saved']
+    login(who)
+    profile()
+    sent=[]
+    vault.phone_mode='sms'
+    vault.send_phone_code=lambda n,code:sent.append((n,code))
+    reopen()
+    page.tap(entry)
+    assert page.inner_text(submit)=='发送验证码'
+    if out: page.screenshot(path=out/'phone-link.png')
+    page.fill('#rg-mobile',target)
+    page.fill('#rg-currentPassword',password)
+    page.tap(submit)
+    page.wait_for_selector('#rg-smsCode:visible:enabled')
+    assert len(sent)==1 and sent[0][0]==target
+    page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+    assert page.locator('#rg-mobile').evaluate('n=>n.readOnly') and not page.input_value('#rg-currentPassword')
+    page.fill('#rg-smsCode','%06d'%((int(sent[0][1])+1)%1000000))
+    page.tap(submit)
+    page.wait_for_selector(error+':has-text("验证码错误")')
+    page.fill('#rg-smsCode',sent[0][1])
+    page.tap(submit)
+    page.wait_for_selector('[data-phone-open]:has-text("已验证"):enabled')
+    profile()
+    assert client('status')['phone']==dict(tail='0143',verified=True)
+    if out: page.screenshot(path=out/'phone-profile.png')
+    signout()
+    login(pretty)
+    profile()
+    page.tap(entry)
+    assert page.evaluate("I18n.set('en')")
+    page.wait_for_selector(submit+':has-text("Confirm unlink")')
+    assert not page.evaluate(r"/[\u4e00-\u9fa5]/.test(document.querySelector('.rg-phone-form').innerText)")
+    assert page.evaluate("I18n.set('zh')")
+    page.tap('[data-phone-cancel]')
+    unlink()
+    assert not client('status').get('phone')
+    stored=page.evaluate('JSON.stringify([localStorage,sessionStorage,requests])')
+    assert number not in stored and pretty not in stored and password not in stored
+    vault.phone_mode=''
+    page.tap('[data-rg-back]')
+    page.tap('#mineAccount')
+    page.wait_for_selector('.rg-profile:visible')
+    assert not page.locator(entry).count()
+    print('PASS optional phone link, password recheck, disabled service, OTP sink, SMS return, login, unlink, privacy, English and legacy UI')
 
 
 def test(args,work,serve):
@@ -625,6 +744,7 @@ def test(args,work,serve):
             page.tap('main form .rg-submit')
             page.wait_for_selector('.rg-profile:visible')
             assert not page.locator('[data-online]').count()
+            check_phones(page,client,vault,who,password,args.out)
         # No foreground UI activity is required for the native timer.
         assert client('coldStart')['saved']
         page.tap('[data-logout]')

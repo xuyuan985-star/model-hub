@@ -41,7 +41,7 @@ public final class WebGameActivity extends Activity {
     private View failure;
     private ProgressBar progress;
     private boolean fullScreen;
-    private final Runnable timeout = () -> fail("网络连接超时，请检查网络后重试");
+    private final Runnable timeout = () -> fail(AppLanguage.text("网络连接超时，请检查网络后重试", "Connection timed out. Check your network and try again."));
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
@@ -69,8 +69,8 @@ public final class WebGameActivity extends Activity {
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(bar, MATCH_PARENT, dp(48));
-        TextView back = label("‹ 返回", 16, GOLD);
-        back.setContentDescription("返回网页游戏列表");
+        TextView back = label(AppLanguage.text("‹ 返回", "‹ Back"), 16, GOLD);
+        back.setContentDescription(AppLanguage.text("返回网页游戏列表", "Back to web games"));
         back.setOnClickListener(v -> finish());
         bar.addView(back, dp(72), MATCH_PARENT);
         LinearLayout heading = new LinearLayout(this);
@@ -81,11 +81,11 @@ public final class WebGameActivity extends Activity {
         heading.addView(title);
         heading.addView(label(WebGame.HOST, 11, 0xffc3cee7));
         bar.addView(heading, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        TextView expand = label("全屏", 15, GOLD);
+        TextView expand = label(AppLanguage.text("全屏", "Full screen"), 15, GOLD);
         expand.setOnClickListener(v -> {
             if (failure.getVisibility() == View.VISIBLE) return;
             setFullScreen(true);
-            Toast.makeText(this, "按返回键退出全屏", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppLanguage.text("按返回键退出全屏", "Press back to exit full screen"), Toast.LENGTH_SHORT).show();
         });
         bar.addView(expand, dp(72), MATCH_PARENT);
 
@@ -100,7 +100,7 @@ public final class WebGameActivity extends Activity {
         message.setPadding(dp(20), 0, dp(20), 0);
         error = label("", 16, Color.WHITE);
         message.addView(error);
-        TextView retry = label("重新加载", 16, GOLD);
+        TextView retry = label(AppLanguage.text("重新加载", "Reload"), 16, GOLD);
         retry.setOnClickListener(v -> recreate());
         message.addView(retry, dp(132), dp(56));
         stage.addView(message, MATCH_PARENT, MATCH_PARENT);
@@ -111,8 +111,8 @@ public final class WebGameActivity extends Activity {
                 && java.util.Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a");
         boolean compatibility = getIntent().getBooleanExtra("compatibility", false);
         if (supported && !compatibility) {
-            TextView alternative = label("兼容", 15, GOLD);
-            alternative.setContentDescription("用兼容模式重新打开游戏");
+            TextView alternative = label(AppLanguage.text("兼容", "Compatibility"), 15, GOLD);
+            alternative.setContentDescription(AppLanguage.text("用兼容模式重新打开游戏", "Reopen in compatibility mode"));
             alternative.setOnClickListener(v -> {
                 getIntent().putExtra("compatibility", true);
                 recreate();
@@ -126,7 +126,7 @@ public final class WebGameActivity extends Activity {
                 stage.addView(engine.view(), 0, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
                 engine.open(game.startUrl());
             } catch (RuntimeException | LinkageError e) {
-                fail("兼容模式启动失败，请重新加载");
+                fail(AppLanguage.text("兼容模式启动失败，请重新加载", "Compatibility mode failed. Reload to try again."));
             }
         } else {
             openWebView(stage);
@@ -160,6 +160,7 @@ public final class WebGameActivity extends Activity {
     }
 
     void fail(String reason) {
+        PhoneContentSurface.detach(this);
         if (isFinishing() || isDestroyed() || failure.getVisibility() == View.VISIBLE) return;
         endLoading();
         setFullScreen(false);
@@ -179,12 +180,12 @@ public final class WebGameActivity extends Activity {
         WebGame.Route route = game.route(url);
         if (route == WebGame.Route.GAME) return true;
         if (route == WebGame.Route.LIBRARY) finish();
-        else if (userGesture) Toast.makeText(this, "游戏内无法打开此链接", Toast.LENGTH_SHORT).show();
+        else if (userGesture) Toast.makeText(this, AppLanguage.text("游戏内无法打开此链接", "This link cannot open in the game."), Toast.LENGTH_SHORT).show();
         return false;
     }
 
     void checkLocation(String url) {
-        if (game.route(url) != WebGame.Route.GAME) fail("无法打开此页面，请重新进入游戏");
+        if (game.route(url) != WebGame.Route.GAME) fail(AppLanguage.text("无法打开此页面，请重新进入游戏", "Cannot load this page. Reopen the game."));
     }
 
     private final class GameClient extends WebViewClient {
@@ -194,25 +195,29 @@ public final class WebGameActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+            PhoneContentSurface.detach(WebGameActivity.this);
             // Some navigations (including form posts) skip shouldOverrideUrlLoading.
             checkLocation(url);
         }
 
         @Override public void onPageCommitVisible(WebView view, String url) {
-            if (view == web && game.route(url) == WebGame.Route.GAME) endLoading();
+            if (view == web && game.route(url) == WebGame.Route.GAME) {
+                endLoading();
+                PhoneContentSurface.attach(WebGameActivity.this, view);
+            }
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError e) {
-            if (view == web && request.isForMainFrame()) fail("无法连接游戏网站，请检查网络后重试");
+            if (view == web && request.isForMainFrame()) fail(AppLanguage.text("无法连接游戏网站，请检查网络后重试", "Cannot connect. Check your network and try again."));
         }
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-            if (view == web && request.isForMainFrame()) fail("游戏网站暂时不可用，请稍后重试");
+            if (view == web && request.isForMainFrame()) fail(AppLanguage.text("游戏网站暂时不可用，请稍后重试", "The game site is unavailable. Please try again later."));
         }
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             releaseWebView();
-            fail("游戏已停止运行，请重新加载");
+            fail(AppLanguage.text("游戏已停止运行，请重新加载", "The game stopped. Reload to try again."));
             return true;
         }
     }
@@ -238,6 +243,7 @@ public final class WebGameActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        PhoneContentSurface.focus(this, hasWindowFocus());
         if (tide != null) tide.resume();
         if (web != null) web.onResume();
         if (engine != null && !failure.isShown()) engine.setActive(true);
@@ -245,6 +251,7 @@ public final class WebGameActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        PhoneContentSurface.focus(this, false);
         if (tide != null) tide.pause();
         if (web != null) web.onPause();
         if (engine != null) engine.setActive(false);
@@ -252,6 +259,7 @@ public final class WebGameActivity extends Activity {
     }
 
     private void releaseWebView() {
+        PhoneContentSurface.detach(this);
         if (web == null) return;
         ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
@@ -259,6 +267,7 @@ public final class WebGameActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        PhoneContentSurface.detach(this);
         if (tide != null) { tide.release(); tide = null; }
         if (progress != null) progress.removeCallbacks(timeout);
         releaseWebView();
@@ -267,5 +276,16 @@ public final class WebGameActivity extends Activity {
             engine = null;
         }
         super.onDestroy();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        PhoneContentSurface.focus(this, focused);
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+            PhoneContentSurface.userTouch(this);
+        return super.dispatchTouchEvent(event);
     }
 }

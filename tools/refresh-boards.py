@@ -7,7 +7,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BOARDS = ('aa', 'prices', 'fx', 'aa_providers', 'aa_t2i', 'aa_t2v', 'cn_bench', 'arena')
+BOARDS = ('aa', 'prices', 'fx', 'aa_providers', 'aa_t2i', 'aa_t2v', 'arena')
 
 
 def due(board, doc, now):
@@ -30,8 +30,8 @@ def main():
         if os.getenv('FORCE_REFRESH') != 'true' and isinstance(doc, dict) and not due(board, doc, time.time()*1000):
             print(board, 'fresh')
             continue
-        cmd = {'arena': [sys.executable, 'tools/build-arena.py'],
-               'cn_bench': ['node', 'tools/build-cn-bench.mjs']}.get(board, ['node', 'tools/build-seed.mjs', board])
+        cmd = ([sys.executable, 'tools/build-arena.py'] if board == 'arena'
+               else ['node', 'tools/build-seed.mjs', board])
         try:
             subprocess.run(cmd, cwd=ROOT, timeout=240, check=True)
         except (subprocess.SubprocessError, OSError) as err:

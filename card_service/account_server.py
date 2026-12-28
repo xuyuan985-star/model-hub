@@ -17,6 +17,7 @@ import threading
 from archive import Problem, decode
 from server import API, LocalServer, running
 from storage import Vault
+import phone_binding
 from friend_rooms import SCHEMA, account_room, tick_arena
 from shutil import which
 from features import WINDOW, cleanup, consent_state, invite_key
@@ -55,6 +56,8 @@ class AccountVault(Vault):
     def init(self):
         super().init()
         with self.connection(write=True) as db:
+            self.phone_key = phone_binding.initialize(db, self.path)
+            self.phone_mode = phone_binding.configuration(self.path)
             for statement in SCHEMA:
                 db.execute(statement)
             db.execute('''CREATE TABLE IF NOT EXISTS invite_access(
@@ -98,6 +101,7 @@ class AccountVault(Vault):
         with self.connection(write=True) as db:
             now = int(self.clock())
             cleanup(db, now)
+            phone_binding.clean(db, now)
             tick_arena(db, now)
             db.execute('DELETE FROM rooms WHERE until<=?', (now,))
             self._clear_presence(db, now)
@@ -422,8 +426,30 @@ class AccountVault(Vault):
             self._bind(db, owner, now)
         return self.current(token)
 
+    def login(self, account, password):
+        if not isinstance(account, str) or self.account_pattern.fullmatch(account):
+            return super().login(account, password)
+        if not phone_binding.mode(self):
+            raise Problem(401, 'invalid_login')
+        try:
+            number = phone_binding.normalize(account)
+        except Problem:
+            raise Problem(400, 'invalid_login_format') from None
+        self._valid_password(password)
+        tag = phone_binding.lookup(self.phone_key, number)
+        with self.connection() as db:
+            row = db.execute('''SELECT a.* FROM accounts a JOIN account_phones p
+                                ON p.owner=a.id WHERE p.lookup=?''', (tag,)).fetchone()
+
+        def still_bound(db, owner):
+            return db.execute('SELECT 1 FROM account_phones WHERE owner=? AND lookup=?',
+                              (owner, tag)).fetchone() is not None
+
+        return self._password_session(row, password, still_bound)
+
     def _session(self, db, owner, account):
         result = super()._session(db, owner, account)
+        result['phone'] = phone_binding.summary(db, owner)
         result['access'] = self._access(db, owner, False)
         return result
 
@@ -441,6 +467,7 @@ class AccountVault(Vault):
                 return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'],
                             access=access)
             return dict(account=row['name'], nickname=row['nickname'], expiresAt=row['expires'],
+                        phone=phone_binding.summary(db, owner),
                         pool=self._pool(db, owner),
                         stats=consent_state(db, owner, self.key(token)),
                         access=self._access(db, owner, direct))
@@ -460,7 +487,8 @@ class AccountAPI(API):
                 db.execute('SELECT 1 FROM accounts LIMIT 1')
             return {'ok': True}
         if key == ('GET', '/v1/capabilities'):
-            return CAPABILITIES
+            mode = phone_binding.mode(vault)
+            return dict(CAPABILITIES, phoneBinding=mode) if mode else CAPABILITIES
         auth = self.headers.get_all('Authorization', [])
         if key == ('POST', '/v1/rooms') and CAPABILITIES['friendRooms']:
             raw = self.body(512)
@@ -491,6 +519,12 @@ class AccountAPI(API):
                 if self.path != '/v1/session' or len(auth) != 1 or not auth[0].startswith('Bearer '):
                     raise Problem(400, 'unexpected_authorization')
                 params = decode(raw)
+                if type(params) is dict and 'phoneAction' in params:
+                    self.server.limit('phone_action', 60)
+                    with vault.connection() as db:
+                        owner = vault.owner(db, auth[0][7:])
+                    self.server.limit('phone_owner_%d' % owner, 12)
+                    return phone_binding.change(vault, auth[0][7:], params)
                 if type(params) is dict and set(params) == {'claimPoolXp'} and params['claimPoolXp'] is True:
                     self.server.limit('pool_claim', 30)
                     return vault.claim_pool_xp(auth[0][7:])

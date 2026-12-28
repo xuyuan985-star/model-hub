@@ -504,20 +504,29 @@
   // ---------- 文章阅读器 ----------
   function renderLoad(title, sub, url) {
     setTop(title, sub, url);
-    setBody('<div class="vw-load"><i class="vw-spin"></i><span>正在应用内加载正文…</span></div>');
+    setBody('<div class="vw-load"><i class="vw-spin"></i><span>'+articleText('正在应用内加载正文…','Loading article…')+'</span></div>');
     busy(true);
   }
   var loadToken=0, recent=new Map();
+  function articleText(zh,en){ return w.I18n && w.I18n.lang()==='en' ? en : zh; }
   function reading(item,ex,url,sub,token,notice) {
-    busy(false);
-    var title=item.title||ex.title||hostOf(url)||'快讯';
-    setTop(item.src==='AI 工作引用'?'AI 工作引用':'AI 快讯',sub,url);
-    var stage=setBody('<article class="nw-story"><h1 class="vw-h1">'+esc(title)+'</h1>'+
-      '<div class="nw-meta">'+esc([item.src||hostOf(url),item.at?C.ago(item.at):'',ex.text?'约 '+ex.text+' 字':''].filter(Boolean).join(' · '))+'</div>'+
-      '<div class="nt-bar"></div>'+
-      (notice?'<div class="nw-status"><b>'+esc(notice.label)+'</b><p>'+esc(notice.reason)+'</p><button type="button" data-vw="retry">重新加载</button></div>':'')+
-      '<div class="vw-art">'+ex.html+'</div>'+
-      (isHttp(url)?'<div class="vw-btns"><button class="btn" data-vw="ext">在浏览器打开原文</button></div>':'')+'</article>');
+    var t=articleText, brief=item.news && w.News, waiting=!!(notice && notice.loading);
+    busy(waiting);
+    var title=item.title||ex.title||hostOf(url)||t('快讯','News');
+    var translatedSummary=brief && item.news[t('titleZh','titleEn')];
+    setTop(item.src==='AI 工作引用'?'AI 工作引用':t('AI 快讯','AI News'),sub,url);
+    var stage=setBody('<article class="nw-story" data-no-i18n><h1 class="vw-h1">'+esc(title)+'</h1>'+
+      '<div class="nw-meta">'+esc([item.src||hostOf(url),item.at?(brief?brief.ago(item.at):C.ago(item.at)):'',
+        ex.text?t('约 '+ex.text+' 字',ex.text+' characters'):''].filter(Boolean).join(' · '))+'</div>'+
+      (brief ? brief.cover(item.news,true) : '')+
+      (brief && ex.text && item.summary ? '<p class="news-digest">'+esc(item.summary)+'</p>' : '')+
+      (brief ? brief.original(item.news) : '')+
+      (brief && ex.text ? '<div class="news-original">'+t('原文','Full article')+'</div>' : '')+
+      '<div class="nt-bar"></div><div class="vw-art">'+ex.html+'</div>'+
+      (waiting ? '<p class="news-post-meta" role="status">'+t('正在读取原文…','Loading article…')+'</p>' :
+        notice?'<div class="nw-status"><b>'+esc(notice.label)+'</b><p>'+esc(notice.reason)+'</p><button type="button" data-vw="retry">'+t('重新加载','Retry')+'</button></div>':'')+
+      (isHttp(url)?'<div class="vw-btns"><button class="btn" data-vw="ext">'+t('在浏览器打开原文','Open in browser')+'</button></div>':'')+'</article>');
+    if(brief) brief.bindPhotos(stage);
     var ext=stage.querySelector('[data-vw=ext]'),retry=stage.querySelector('[data-vw=retry]');
     if(ext)ext.onclick=function(){openExt(url);};
     if(retry)retry.onclick=function(){loadArticle(item,{});};
@@ -526,24 +535,24 @@
       img.addEventListener('error',failed,{once:true});
       if(img.complete&&!img.naturalWidth)failed();
     });
-    if(w.NewsTranslate)w.NewsTranslate.mount(stage.querySelector('.nt-bar'),[stage.querySelector('.vw-h1'),stage.querySelector('.vw-art')],
+    if(!waiting && (ex.text || !translatedSummary) && w.NewsTranslate)w.NewsTranslate.mount(stage.querySelector('.nt-bar'),[brief && ex.text?null:stage.querySelector('.vw-h1'),stage.querySelector('.vw-art')],
       {active:function(){return token===loadToken;},post:!!notice&&!ex.text});
   }
   function loadArticle(item,opts){
     opts=opts||{};item=item||{};
-    var token=++loadToken,url=safeRef(item.url,item.url),title=item.title||hostOf(url)||'文章';
+    var t=articleText,token=++loadToken,url=safeRef(item.url,item.url),title=item.title||hostOf(url)||t('文章','Article');
     var sub=[item.src,hostOf(url)].filter(Boolean).join(' · ');
     show('article');
     function fallback(msg){
       if(token!==loadToken)return;
       var cached=recent.get(url),hasSum=!!item.summary;
       reading(item,cached||{html:hasSum?mdHtml(item.summary):'',text:0},url,sub,token,
-        {label:cached?'正在显示上次读取的正文':hasSum?'暂时只显示快讯摘要':'暂时无法读取原文',reason:msg});
+        {label:cached?t('正在显示上次读取的正文','Showing saved article'):hasSum?t('暂时只显示快讯摘要','Showing saved summary'):t('暂时无法读取原文','Article unavailable'),reason:msg});
     }
     function consume(html,finalUrl){
       if(token!==loadToken)return;
       var ex=extractArticle(html,finalUrl||'https://fixture.local/');
-      if(!ex.ok)return fallback('原站没有提供可直接阅读的正文，可能需要登录或在浏览器中打开。');
+      if(!ex.ok)return fallback(t('原站没有提供可直接阅读的正文，可能需要登录或在浏览器中打开。','This story may require sign-in. Open the original in a browser.'));
       if(!opts.html&&ex.html.length<450000){
         while(recent.size>=8)recent.delete(recent.keys().next().value);
         recent.set(url,ex);
@@ -551,16 +560,18 @@
       reading(item,ex,finalUrl,sub,token);
     }
     if(opts.html){consume(opts.html,url);return;}
-    if(!url){fallback('没有可用的原文链接');return;}
-    renderLoad(title,sub,url);
+    if(!url){fallback(t('没有可用的原文链接','No valid source link'));return;}
+    if(item.news && item.summary) reading(item,{html:mdHtml(item.summary),text:0},url,sub,token,{loading:true});
+    else renderLoad(title,sub,url);
     C.net(url,{reader:true,timeoutMs:24000}).then(function(r){
       if(token!==loadToken)return;
       if(!r||r.status<200||r.status>=300||!r.body){
-        fallback(r&&r.error||(r&&r.status?'原站暂时无法提供内容（HTTP '+r.status+'）':'网络不可用，请检查连接'));
+        fallback(r&&r.status?t('原站暂时无法提供内容（HTTP '+r.status+'）','Publisher unavailable (HTTP '+r.status+')'):
+          t(r&&r.error&&r.error!=='offline'?r.error:'网络不可用，请检查连接','Check your connection and try again.'));
         return;
       }
       consume(r.body,safeRef(r.url,url)||url);
-    }).catch(function(){fallback('读取未完成，请稍后再试。');});
+    }).catch(function(){fallback(t('读取未完成，请稍后再试。','Could not load the article. Try again later.'));});
   }
 
   /** 打开一篇文章。item = {title,url,src,at,summary}；opts.html 直接渲染（本地验证用）。 */
@@ -568,7 +579,7 @@
     opts = opts || {};
     item = item || {};
     if (!opts.push) stack.length = 0;
-    stack.push({ title: item.title, url: item.url, src: item.src, at: item.at, summary: item.summary, opts: opts });
+    stack.push({ title: item.title, url: item.url, src: item.src, at: item.at, summary: item.summary, news: item.news, opts: opts });
     if (stack.length > 12) stack.shift();
     loadArticle(item, opts);
   }

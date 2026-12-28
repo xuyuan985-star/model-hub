@@ -362,11 +362,11 @@ public final class LingdaChoiceDialog {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         if (negativeText != null && negativeText.length() > 0) {
-            TextView neg = button(negativeText, colors.surface2, colors.ink, false, negClick);
+            TextView neg = button(AppLanguage.approval(negativeText), colors.surface2, colors.ink, false, negClick);
             bar.addView(neg);
         }
         if (positiveText != null && positiveText.length() > 0) {
-            positiveButton = button(positiveText, colors.brandSolid, colors.onBrand, true, posClick);
+            positiveButton = button(AppLanguage.approval(positiveText), colors.brandSolid, colors.onBrand, true, posClick);
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (negativeText != null && negativeText.length() > 0) plp.leftMargin = dp(10);
             bar.addView(positiveButton, plp);
@@ -390,23 +390,23 @@ public final class LingdaChoiceDialog {
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text("手机审批 · 当前会话", 17, colors.ink, true), lpWeight());
-        TextView capsule = text("当前 · " + labelForMode(model.getCurrentMode(), model), 12, colors.brand, true);
+        header.addView(text(AppLanguage.text("手机审批 · 当前会话", "Phone approvals"), 17, colors.ink, true), lpWeight());
+        TextView capsule = text(AppLanguage.text("当前 · ", "Now · ") + AppLanguage.approval(labelForMode(model.getCurrentMode(), model)), 12, colors.brand, true);
         capsule.setGravity(Gravity.CENTER);
         capsule.setBackground(roundRect(colors.brandSoftFill, 0, 0, 12));
         capsule.setPadding(dp(9), dp(4), dp(9), dp(4));
-        capsule.setContentDescription("当前模式：" + labelForMode(model.getCurrentMode(), model));
+        capsule.setContentDescription(AppLanguage.text("当前模式：", "Current mode: ") + AppLanguage.approval(labelForMode(model.getCurrentMode(), model)));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(8);
         header.addView(capsule, clp);
         root.addView(header, lp());
-        root.addView(text(model.isActive() ? "选择 Full 或只允许本轮并应用，将继续当前等待的普通步骤。" : "选择本机手机操作的审批方式，仅对当前会话生效。", 13, colors.inkSecondary, false), lpMargin(6, 0));
+        root.addView(text(model.isActive() ? AppLanguage.text("选择 Full 或只允许本轮并应用，将继续当前等待的普通步骤。", "Apply Full or This task only to resume the pending routine step.") : AppLanguage.text("选择本机手机操作的审批方式，仅对当前会话生效。", "Choose how to approve phone actions in this chat."), 13, colors.inkSecondary, false), lpMargin(6, 0));
 
         LinearLayout body = vertical();
         List<ApprovalChoiceModel.Option> opts = model.getOptions();
         for (int i = 0; i < opts.size(); i++) {
             final ApprovalChoiceModel.Option opt = opts.get(i);
-            Row r = newRow(opt.label, opt.desc, true);
+            Row r = newRow(AppLanguage.approval(opt.label), AppLanguage.approval(opt.desc), true);
             r.view.setOnClickListener(v -> { model.setSelectedMode(opt.mode); refreshApprovalUi(); });
             body.addView(r.view, lpMargin(0, 8));
             rows.add(r);
@@ -417,7 +417,7 @@ public final class LingdaChoiceDialog {
         warnText.setOnTouchListener(touchTracker);
         body.addView(warnText, lpMargin(2, 0));
         ackBox = new CheckBox(activity);
-        ackBox.setText("我已了解风险");
+        ackBox.setText(AppLanguage.text("我已了解风险", "I understand the risks"));
         ackBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         ackBox.setTextColor(colors.ink);
         ackBox.setMinHeight(dp(48));
@@ -446,9 +446,14 @@ public final class LingdaChoiceDialog {
         for (int i = 0; i < rows.size() && i < opts.size(); i++) {
             boolean sel = opts.get(i).mode.equals(m.getSelectedMode());
             styleRow(rows.get(i), sel);
-            rows.get(i).view.setContentDescription(opts.get(i).label + "，" + opts.get(i).desc + (sel ? "，已选中" : "，未选中"));
+            rows.get(i).view.setContentDescription(AppLanguage.approval(opts.get(i).label) + AppLanguage.text("，", ", ") + AppLanguage.approval(opts.get(i).desc) + (sel ? AppLanguage.text("，已选中", ", selected") : AppLanguage.text("，未选中", ", not selected")));
         }
-        warnText.setText(m.warningText());
+        String warning = ApprovalChoiceModel.MODE_FULL.equals(m.getSelectedMode())
+                ? "Routine steps in this chat won’t prompt. Sensitive actions, coordinate taps and system keys still require approval. Switching back clears remembered approvals."
+                : ApprovalChoiceModel.MODE_TASK.equals(m.getSelectedMode())
+                    ? "Allow routine actions until this task ends. Sensitive actions still require approval."
+                    : "You will be asked before each sensitive action.";
+        warnText.setText(AppLanguage.text(m.warningText(), warning + "\nFull applies to this chat only. Previously approved queries, app launches, local searches and number taps can be reused."));
         boolean needAck = m.requiresFullAck();
         ackBox.setVisibility(needAck ? View.VISIBLE : View.GONE);
         if (ackBox.isChecked() != m.isFullAcknowledged()) ackBox.setChecked(m.isFullAcknowledged());
@@ -456,7 +461,7 @@ public final class LingdaChoiceDialog {
             boolean en = m.isConfirmEnabled();
             positiveButton.setEnabled(en);
             positiveButton.setAlpha(en ? 1.0f : 0.45f);
-            positiveButton.setContentDescription(positiveText + (en ? "" : "，请先勾选我已了解风险"));
+            positiveButton.setContentDescription(AppLanguage.approval(positiveText) + (en ? "" : AppLanguage.text("，请先勾选我已了解风险", ", acknowledge the risks first")));
         }
     }
 

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270">
+ <defs>
+  <linearGradient id="jade" x2="1" y2="1">
+   <stop stop-color="#022d36"/><stop offset=".38" stop-color="#0c5d60"/><stop offset=".7" stop-color="#15978a"/><stop offset="1" stop-color="#83ddad"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".4" y2="1">
+   <stop stop-color="#caffdb" stop-opacity=".56"/><stop offset=".73" stop-color="#06404f" stop-opacity=".45"/><stop offset="1" stop-color="#003144" stop-opacity=".7"/>
+  </linearGradient>
+  <radialGradient id="shine" cx=".32" cy=".25" r=".72"><stop stop-color="#edffd8"/><stop offset=".56" stop-color="#75e2af"/><stop offset="1" stop-color="#078386"/></radialGradient>
+  <path id="wave" d="M-50 70C70 229 134 -43 238 86S383 257 520 -24"/>
+ </defs>
+ <rect width="480" height="270" fill="url(#jade)"/>
+ <g fill="none" stroke="#abf8d9" stroke-width="1">
+  <use href="#wave" transform="translate(0 0) rotate(-9 240 135)" opacity="0.12"/>
+  <use href="#wave" transform="translate(0 4) rotate(-8.24 240 135)" opacity="0.20"/>
+  <use href="#wave" transform="translate(0 8) rotate(-7.48 240 135)" opacity="0.27"/>
+  <use href="#wave" transform="translate(0 12) rotate(-6.72 240 135)" opacity="0.34"/>
+  <use href="#wave" transform="translate(0 16) rotate(-5.96 240 135)" opacity="0.41"/>
+  <use href="#wave" transform="translate(0 20) rotate(-5.2 240 135)" opacity="0.47"/>
+  <use href="#wave" transform="translate(0 24) rotate(-4.4399999999999995 240 135)" opacity="0.52"/>
+  <use href="#wave" transform="translate(0 28) rotate(-3.6799999999999997 240 135)" opacity="0.57"/>
+  <use href="#wave" transform="translate(0 32) rotate(-2.92 240 135)" opacity="0.60"/>
+  <use href="#wave" transform="translate(0 36) rotate(-2.16 240 135)" opacity="0.63"/>
+  <use href="#wave" transform="translate(0 40) rotate(-1.4000000000000004 240 135)" opacity="0.64"/>
+  <use href="#wave" transform="translate(0 44) rotate(-0.6400000000000006 240 135)" opacity="0.65"/>
+  <use href="#wave" transform="translate(0 48) rotate(0.120000000000001 240 135)" opacity="0.64"/>
+  <use href="#wave" transform="translate(0 52) rotate(0.8800000000000008 240 135)" opacity="0.63"/>
+  <use href="#wave" transform="translate(0 56) rotate(1.6400000000000006 240 135)" opacity="0.60"/>
+  <use href="#wave" transform="translate(0 60) rotate(2.4000000000000004 240 135)" opacity="0.57"/>
+  <use href="#wave" transform="translate(0 64) rotate(3.16 240 135)" opacity="0.52"/>
+  <use href="#wave" transform="translate(0 68) rotate(3.92 240 135)" opacity="0.47"/>
+  <use href="#wave" transform="translate(0 72) rotate(4.68 240 135)" opacity="0.41"/>
+  <use href="#wave" transform="translate(0 76) rotate(5.4399999999999995 240 135)" opacity="0.34"/>
+  <use href="#wave" transform="translate(0 80) rotate(6.199999999999999 240 135)" opacity="0.27"/>
+  <use href="#wave" transform="translate(0 84) rotate(6.960000000000001 240 135)" opacity="0.20"/>
+  <use href="#wave" transform="translate(0 88) rotate(7.719999999999999 240 135)" opacity="0.12"/>
+ </g>
+ <circle cx="240" cy="135" r="106" fill="none" stroke="#a2ffe3" opacity=".28" stroke-dasharray="2 6"/>
+ <circle cx="240" cy="135" r="90" fill="url(#glass)" stroke="#b4ffe0" stroke-width="1.4"/>
+ <circle cx="240" cy="135" r="74" fill="#002730" fill-opacity=".58" stroke="#aaffd4" stroke-opacity=".5"/>
+ <circle cx="240" cy="135" r="61" fill="#f2fffb"/>
+ <g fill="url(#shine)"><circle cx="101" cy="171" r="13"/><circle cx="367" cy="65" r="22"/><circle cx="392" cy="215" r="7"/><circle cx="175" cy="55" r="5"/></g>
+ <path d="M49 60v20m-10-10h20M413 137v27m-13-14h26M142 197v14m-7-7h14" stroke="#d6ffca" stroke-width="3" stroke-linecap="round"/>
+</svg>

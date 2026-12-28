@@ -290,8 +290,9 @@ if __name__ == '__main__':
     parser.add_argument('--port',type=int,default=PORT)
     args=parser.parse_args()
     if args.health:
+        live = expect(request(args.port,'GET','/v1/capabilities'),200)
         if (expect(request(args.port,'GET','/health'),200) != {'ok':True} or
-                expect(request(args.port,'GET','/v1/capabilities'),200) != CAPABILITIES):
+                live.pop('phoneBinding', '') not in ('', 'sms', 'password') or live != CAPABILITIES):
             raise SystemExit('Wrong service or incompatible version')
         print('PASS account service health and protocol')
     else:

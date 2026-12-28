@@ -66,7 +66,8 @@ public class AgentAccService extends AccessibilityService {
             PhoneTasks tasks = tasksOf(PhoneCore.instance(service));
             if (service == instance && service.control != null && tasks != null
                     && tasks.isActive() && owner == tasks.taskId()) {
-                service.control.setProgress(owner, step, stage, action);
+                service.control.setProgress(owner, step, stage, action,
+                        "com.android.bbkcalculator".equals(tasks.app()));
             }
         });
     }
@@ -194,10 +195,17 @@ public class AgentAccService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
-        if (driver != null && event.getPackageName() != null
-                && !getPackageName().contentEquals(event.getPackageName())) {
-            driver.onUiChange();
+        if (driver != null && event.getPackageName() != null) {
+            boolean own=getPackageName().contentEquals(event.getPackageName());
+            if (!own) driver.onUiChange();
+            // A return to a real Lingda Activity breaks an external observation,
+            // even if Android restores the same external window ID a moment later.
+            // Our accessibility approval cards and progress bubble do not.
+            if (event.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                    (!own || (event.getClassName()!=null && event.getClassName().toString().endsWith("Activity"))))
+                driver.onForegroundEvent(event.getPackageName().toString(),event.getWindowId());
         }
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED && driver != null) driver.onWindowsChange();
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED && control != null) {
             control.onWindowsChanged();
             // 窗口状态变化时同步确认卡可用性。
@@ -284,7 +292,7 @@ public class AgentAccService extends AccessibilityService {
                     box.setPadding(pad * 2, pad, pad * 2, pad);
 
                     TextView backBtn = new TextView(AgentAccService.this);
-                    backBtn.setText("↩ 回传灵搭");
+                    backBtn.setText(AppLanguage.text("↩ 回传灵搭", "↩ Send to Lingda"));
                     backBtn.setTextColor(Color.WHITE);
                     backBtn.setTextSize(13f);
                     backBtn.setOnClickListener(new View.OnClickListener() {
@@ -294,7 +302,7 @@ public class AgentAccService extends AccessibilityService {
                             // 这里以前只写 pendingAgentReturn、没写包名，白名单会 100% 拦下所有回传。
                             String srcPkg = (targetPkg == null || targetPkg.isEmpty()) ? currentPackage() : targetPkg;
                             if (srcPkg == null || srcPkg.isEmpty() || !MainActivity.isAgentReturnAllowed(srcPkg)) {
-                                Toast.makeText(AgentAccService.this, "这段屏幕文字来自没在网页里授权过的应用，已放弃回传", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(AgentAccService.this, AppLanguage.text("这段屏幕文字来自没在网页里授权过的应用，已放弃回传", "This app is not authorized. Nothing was sent."), Toast.LENGTH_SHORT).show();
                                 return;
                             }
                             String txt = captureLastReplyText(srcPkg);
@@ -303,7 +311,7 @@ public class AgentAccService extends AccessibilityService {
                                 MainActivity.pendingAgentReturnPackage = srcPkg;
                                 MainActivity.pendingAgentReturn = txt;
                             } else {
-                                Toast.makeText(AgentAccService.this, "没读到可回传的正文（屏幕上全是密码 / 验证码类文字，或还没回复）", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(AgentAccService.this, AppLanguage.text("没读到可回传的正文（屏幕上全是密码 / 验证码类文字，或还没回复）", "No message to return. Passwords and verification codes are excluded."), Toast.LENGTH_SHORT).show();
                                 return;
                             }
                             Intent i = new Intent(AgentAccService.this, MainActivity.class);
@@ -342,7 +350,7 @@ public class AgentAccService extends AccessibilityService {
                     wm.addView(box, lp);
                     overlayView = box;
                 } catch (Throwable t) {
-                    Toast.makeText(AgentAccService.this, "悬浮回传启动失败", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(AgentAccService.this, AppLanguage.text("悬浮回传启动失败", "Unable to show the floating button"), Toast.LENGTH_SHORT).show();
                 }
             }
         });

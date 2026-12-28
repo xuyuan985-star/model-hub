@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from auto_skills import adapt
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / 'web/assets/neon-tide/index.html'
@@ -98,7 +99,7 @@ def bundle(source, verify_only=False):
                 f.write('\n'+(HERE/extra).read_text(encoding='utf-8')+'\n')
         run('test')
         run('run','build')
-        content = html.read_bytes()
+        content = adapt(html.read_bytes())
         if not all(x in content for x in (b'Permission is hereby granted', b'data:audio/', b'NeonTide', b'neon-tide.pilot.v1')):
             raise ValueError('Missing game runtime, audio, storage, or license')
         OUT.parent.mkdir(exist_ok=True, parents=True)

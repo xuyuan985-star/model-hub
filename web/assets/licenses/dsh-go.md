@@ -1,8 +1,16 @@
-# DSH Go 手机助手
+# DSH Go 代码、运行环境与许可
 
-上游项目 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go/tree/5f8d072)，作者为 DSH Go 贡献者。对照本地检出版本 5f8d072。上游许可见同目录 dsh-go-AGPL-3.0.txt。
+上游项目为 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go)，作者为 DSH Go 贡献者。上游核心代码采用 [AGPL-3.0](https://github.com/ccch1mneyyy/dsh-Go/blob/v2.3.3/LICENSE)，随附[许可全文](dsh-go-AGPL-3.0.txt)。第三方组件和品牌素材分别见上游[第三方声明](https://github.com/ccch1mneyyy/dsh-Go/blob/v2.3.3/THIRD_PARTY_NOTICES.md)和[素材说明](https://github.com/ccch1mneyyy/dsh-Go/blob/v2.3.3/ASSETS.md)。
 
-本应用使用 Java 与 WebView。以下模块按上游 Android Kotlin 源码移植和修改，使用灵搭本身的会话与导航。完整版包含来自 [v1.8.2](https://github.com/ccch1mneyyy/dsh-Go/releases/tag/v1.8.2) 的 arm64 Linux 文件系统与原生库，随附许可位于 APK 的 assets/runtime/licenses。重打包步骤见 tools/assemble-dsh.py。
+## Linux arm64 运行环境
+
+完整版从 [DSH Go v2.3.3](https://github.com/ccch1mneyyy/dsh-Go/releases/tag/v2.3.3) 的[官方 arm64 APK](https://github.com/ccch1mneyyy/dsh-Go/releases/download/v2.3.3/dsh-go-2.3.3-arm64.apk) 提取 r17 文件系统与原生库。官方 APK 的 SHA-256 为 `247c73755d1a64f140fee799ac086170dee08ac05acbdc6b3dfd4bf190bf97fd`。重打包脚本为 `tools/assemble-dsh.py`，随附的 PRoot、libtalloc 和 libandroid-shmem 许可与声明位于 APK 的 `assets/runtime/licenses/`。
+
+灵搭的 `RuntimeUpgrade.java` 参考上游 v2.3.3 的 [EngineUpgrade.kt](https://github.com/ccch1mneyyy/dsh-Go/blob/da15c4d81b3c56b58c070838898fcb7a3df33d73/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/EngineUpgrade.kt) 与 [RuntimeUpgradeCompatibility.kt](https://github.com/ccch1mneyyy/dsh-Go/blob/da15c4d81b3c56b58c070838898fcb7a3df33d73/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/RuntimeUpgradeCompatibility.kt)。r15 与 r17 的 Ubuntu 24.04.5 底座兼容。核验底座标识和路径清单后，只更新 DSH、Node.js、桥接程序、配置、pnpm 及命令入口共 15 个路径，保留用户目录和工作文件。
+
+## 手机助手的 Java 移植
+
+以下模块按上游 [5f8d072 修订](https://github.com/ccch1mneyyy/dsh-Go/tree/5f8d072ea3cc605270a377f5a484d5458d995bd1) 的 Android Kotlin 源码移植和修改。灵搭使用 Java 与 WebView 接入自己的会话与导航。
 
 | 上游源码 | 本项目 | 适配内容 |
 | --- | --- | --- |
@@ -25,4 +33,4 @@ AI 工作的本机会话管理参考同一修订下的 `app/lib/ui/shell/session
 
 ## Remote 实验功能
 
-电脑配对模块使用上游同一修订的 packages/dsh_remote 与 packages/dsh_client，保留配对、设备指纹校验和中继协议。灵搭的适配层见 remote/bin/lingda_remote.dart 与 RemoteLink.java。构建方法见 tools/build-remote.ps1。[Dart SDK 和依赖许可](remote-dart.txt)随包附带。二维码解码使用 [jsQR 1.4.0](https://github.com/cozmo/jsQR)，见 [Apache 2.0 许可](jsQR.txt)。
+电脑配对模块从上游 v2.3.3 提交 `da15c4d81b3c56b58c070838898fcb7a3df33d73` 构建 [dsh_remote](https://github.com/ccch1mneyyy/dsh-Go/tree/v2.3.3/packages/dsh_remote) 与 [dsh_client](https://github.com/ccch1mneyyy/dsh-Go/tree/v2.3.3/packages/dsh_client)。灵搭在 `remote/bin/lingda_remote.dart` 和 `RemoteLink.java` 中接入配对和设备指纹校验，仅使用中继连接。构建脚本为 `tools/build-remote.ps1`。[Dart SDK 和依赖许可](remote-dart.txt)随包附带。二维码解码使用 [jsQR 1.4.0](https://github.com/cozmo/jsQR)，见 [Apache 2.0 许可](jsQR.txt)。

@@ -1,11 +1,11 @@
-/* subpage-rank.css — 榜单「其他」五榜平级化 + 榜单子页面视觉统一（subui / t49）
- * 只读 app.css 的变量与质感；规则全部带 .rk / .oth- / .cn- / .sc- 前缀作用域，不覆盖 subpage-mine.css（.sp / #dlg.sp）。
+/* subpage-rank.css — 榜单子页面视觉统一（subui / t49）
+ * 只读 app.css 的变量与质感；规则全部带 .rk / .oth- / .sc- 前缀作用域，不覆盖 subpage-mine.css（.sp / #dlg.sp）。
  * 面向 Chrome 91 WebView：只写扁平选择器，不用 CSS 嵌套、逻辑伪类、容器查询、颜色混合函数与新色彩空间、属性注册。
  * 挂载位置：web/index.html 里 subpage-mine.css 之后、tycoon.css 之前（tycoon.css / motion.css 必须仍排最后）。
  */
 
-/* ---------- 1. 顶部分段八段平级：整条横滚，不撑宽页面 ----------
-   .rk .rk-tabs .seg button 是 flex:0 0 auto + nowrap，八段约 560px，360px 视口放不下：
+/* ---------- 1. 顶部分段平级：整条横滚，不撑宽页面 ----------
+   .rk .rk-tabs .seg button 是 flex:0 0 auto + nowrap，360px 视口放不下：
    让 .seg 自己成为横向滚动容器（position:relative 供 app.js centerRankSeg() 用 offsetLeft 定位当前段）。 */
 .rk .rk-tabs{min-width:0;max-width:100%}
 .rk .rk-tabs .seg-wrap{min-width:0;max-width:100%}
@@ -18,10 +18,6 @@
 .rk .oth-row{min-height:64px}
 .rk .oth-ic{width:32px;height:32px;font:700 15px/1 var(--serif);letter-spacing:0}
 .rk .oth-go{flex:none;margin-left:auto;font-size:18px;line-height:1;color:var(--ink3)}
-
-/* ---------- 3. 中文评测榜：排序胶囊是直接切换，不带「▾」下拉箭头 ---------- */
-.rk .chips.cn-sorts .chip::after{content:none}
-.rk .chips.cn-sorts .chip{font-variant-numeric:tabular-nums}
 
 /* ---------- 4. 设计场景榜：场景胶囊 / 图表切换 / 图表卡片 ---------- */
 .rk .chips.sc-chips .chip::after,.rk .chips.sc-picks .chip::after{content:none}

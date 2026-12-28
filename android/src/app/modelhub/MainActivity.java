@@ -161,6 +161,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1002;
     private static final int REQ_OVERLAY = 1003;
     private static final int REQ_NOTIFY = 1004;
+    private static final int REQ_WORK_CREDENTIAL = 1005;
+    private boolean verifyingWorkCredential;
     // Decide before Store or the WebView can create files on the first launch.
     // Upgrades and restored data keep their existing onboarding choices.
     private android.content.SharedPreferences setup;
@@ -186,6 +188,7 @@ public class MainActivity extends Activity {
         ApkTransfer.clearOld(getApplicationContext());
         runtime = new LingdaRuntime(this);
         store = new Store(this);
+        AppLanguage.sync(store.read("settings.json"));
         http = new Http(store);
         studio = new TrialStudio(this,store);
         web = new WebView(this);
@@ -244,15 +247,17 @@ public class MainActivity extends Activity {
                         if (allowed.isEmpty()) { safeDenyOnce(request, new boolean[1]); return; }
                         final boolean wantsVideo = allowed.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
                         final boolean wantsAudio = allowed.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
-                        String what = wantsVideo && wantsAudio ? "相机和麦克风" : (wantsVideo ? "相机" : "麦克风");
+                        String what = wantsVideo && wantsAudio ? AppLanguage.text("相机和麦克风", "camera and microphone")
+                                : (wantsVideo ? AppLanguage.text("相机", "camera") : AppLanguage.text("麦克风", "microphone"));
                         final String[] grantResources = allowed.toArray(new String[0]);
                         final boolean[] done = {false};
                         try {
                             LingdaChoiceDialog dlg = new LingdaChoiceDialog.Builder(MainActivity.this)
                                     .setDark(isNight())
-                                    .setTitle("灵搭想要使用" + what)
-                                    .setMessage("当前本机页面请求调用" + what + "，仅用于当前网页正在使用的功能。\n只有点「允许」才会放行；点「取消」或关闭弹窗将拒绝访问。")
-                                    .setPositiveButton("允许", new Runnable() {
+                                    .setTitle(AppLanguage.text("灵搭想要使用", "Allow Lingda to use your ") + what)
+                                    .setMessage(AppLanguage.text("当前本机页面请求调用" + what + "，仅用于当前网页正在使用的功能。\n只有点「允许」才会放行；点「取消」或关闭弹窗将拒绝访问。",
+                                            "This local page wants to use your " + what + " for the current feature. Cancel or dismiss to deny access."))
+                                    .setPositiveButton(AppLanguage.text("允许", "Allow"), new Runnable() {
                                         @Override
                                         public void run() {
                                             if (done[0]) return;
@@ -265,7 +270,7 @@ public class MainActivity extends Activity {
                                             }
                                         }
                                     })
-                                    .setNegativeButton("取消", new Runnable() {
+                                    .setNegativeButton(AppLanguage.text("取消", "Cancel"), new Runnable() {
                                         @Override
                                         public void run() {
                                             safeDenyOnce(request, done);
@@ -322,7 +327,7 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     warn("MainActivity onShowFileChooser: " + e);
                     MainActivity.this.filePathCallback = null;
-                    Toast.makeText(MainActivity.this, "打不开文件选择器", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, AppLanguage.text("打不开文件选择器", "Unable to open the file picker"), Toast.LENGTH_SHORT).show();
                     return false;
                 }
                 return true;
@@ -373,7 +378,7 @@ public class MainActivity extends Activity {
             if (!"https".equals(sc)) {
                 if ("http".equals(sc)) {
                     try {
-                        Toast.makeText(this, "明文 http 链接已停用", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, AppLanguage.text("明文 http 链接已停用", "Insecure HTTP links are disabled"), Toast.LENGTH_SHORT).show();
                     } catch (Throwable ignored) {
                         warn("MainActivity openExternal: " + ignored);
                     }
@@ -529,7 +534,7 @@ public class MainActivity extends Activity {
             // Ignore a lost foreground or a busy workspace. Preserve the explicit choice.
             if(!ApkTransfer.foreground||!hasWindowFocus()||isFinishing()||isDestroyed())return;
             if(!"true".equals(result)){
-                Toast.makeText(this,"仍有任务或未保存内容，已暂缓更新",Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,AppLanguage.text("仍有任务或未保存内容，已暂缓更新", "Update postponed while tasks or unsaved changes remain"),Toast.LENGTH_SHORT).show();
                 return;
             }
             UpdateInstall.onExplicitExit(this);
@@ -549,7 +554,7 @@ public class MainActivity extends Activity {
                 if (lastBack>0 && now - lastBack < 2000) { lastBack=0; exitAfterSaving(); }
                 else {
                     lastBack = now;
-                    Toast.makeText(MainActivity.this, "再按一次退出", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, AppLanguage.text("再按一次退出", "Press back again to exit"), Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -562,9 +567,41 @@ public class MainActivity extends Activity {
         js("window.__onSystemTheme&&window.__onSystemTheme(" + isNight() + ")");
     }
 
+    // The OS owns the credential UI. A result only requests a new read of the
+    // same bound secret. It must never authorize a send or supply a PIN to JS.
+    private void finishWorkCredential(boolean verified) {
+        verifyingWorkCredential = false;
+        js("window.__ldWorkCredentialResult && window.__ldWorkCredentialResult(" + verified + ")");
+    }
+
+    @SuppressWarnings("deprecation")
+    private void requestWorkCredential() {
+        if (verifyingWorkCredential) return;
+        if (!webAlive() || !accountForeground || !hasWindowFocus() || !touchWithin(3500)) {
+            finishWorkCredential(false);
+            return;
+        }
+        String title = AppLanguage.text("验证身份以使用 API 密钥", "Verify to use your API key");
+        String description = AppLanguage.text("验证后不会自动发送消息", "No messages will be sent automatically");
+        try {
+            android.app.KeyguardManager manager = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            if (manager == null || !manager.isDeviceSecure()) { finishWorkCredential(false); return; }
+            // Only a device credential is useful for this Keystore failure on
+            // affected Android 12 devices. This path needs no biometric permission.
+            Intent intent = manager.createConfirmDeviceCredentialIntent(title, description);
+            if (intent == null) { finishWorkCredential(false); return; }
+            verifyingWorkCredential = true;
+            startActivityForResult(intent, REQ_WORK_CREDENTIAL);
+        } catch (RuntimeException unavailable) { finishWorkCredential(false); }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_WORK_CREDENTIAL) {
+            if (verifyingWorkCredential) finishWorkCredential(resultCode == RESULT_OK);
+            return;
+        }
         if (requestCode == REQ_OVERLAY) {
             boolean granted = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
             pendingPermissionName = null;
@@ -617,6 +654,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         accountForeground = true;
+        if (web != null) js("window.__ldCheckWorkKey && window.__ldCheckWorkKey()");
         if (accountClient != null) accountClient.foreground(true);
         if (cardSave != null) cardSave.foreground(true);
         CompanionPet.showApp(true);
@@ -625,7 +663,7 @@ public class MainActivity extends Activity {
         UpdateInstall.recover(this);
         if ("accessibility".equals(pendingPermissionName)) {
             pendingPermissionName = null;
-            js("window.__permResult && window.__permResult(\"accessibility\"," + isAccEnabled() + ")");
+            js("window.__permResult && window.__permResult(\"accessibility\"," + phoneConnected() + ")");
         }
         if (pendingAgentReturn != null && !pendingAgentReturn.isEmpty()) {
             String ret = pendingAgentReturn;
@@ -634,11 +672,11 @@ public class MainActivity extends Activity {
             pendingAgentReturnPackage = null;
             // SEC-02：来源包名必须是用户显式授权过的应用，否则整段丢掉，连网页都不给。
             if (from == null || from.isEmpty() || !isAgentReturnAllowed(from)) {
-                Toast.makeText(this, "有一段本机 Agent 回传被拦下：来源应用没有在网页里授权过", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppLanguage.text("有一段本机 Agent 回传被拦下：来源应用没有在网页里授权过", "Blocked a response from an app you haven’t authorized"), Toast.LENGTH_SHORT).show();
             } else {
                 String clean = sanitizeAgentReturn(ret);
                 if (clean.isEmpty()) {
-                    Toast.makeText(this, "回传内容全是密码 / 验证码类文字，已全部丢弃", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, AppLanguage.text("回传内容全是密码 / 验证码类文字，已全部丢弃", "Discarded the response because it only contained passwords or verification codes"), Toast.LENGTH_SHORT).show();
                 } else {
                     js("window.__agentReturn && window.__agentReturn(" + JSONObject.quote(clean) + ","
                             + JSONObject.quote(from) + ")");
@@ -651,6 +689,17 @@ public class MainActivity extends Activity {
             }
         }
         js("window.__onResume&&window.__onResume()");
+    }
+
+    // The system toggle may stay on after Android disconnects the service.
+    // Use the same live service and driver checks as a phone task.
+    private boolean phoneConnected() {
+        try {
+            return AgentAccService.isConnected() && PhoneRegistry.available();
+        } catch (Throwable t) {
+            warn("MainActivity phoneAvailable: " + t);
+            return false;
+        }
     }
 
     private boolean isAccEnabled() {
@@ -706,8 +755,8 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 NotificationChannel ch = nm.getNotificationChannel(chId);
                 if (ch == null) {
-                    ch = new NotificationChannel(chId, "抽卡奖励", NotificationManager.IMPORTANCE_DEFAULT);
-                    ch.setDescription("卡包冷却结束、奖励到账时提醒");
+                    ch = new NotificationChannel(chId, AppLanguage.text("抽卡奖励", "Card rewards"), NotificationManager.IMPORTANCE_DEFAULT);
+                    ch.setDescription(AppLanguage.text("卡包冷却结束、奖励到账时提醒", "Notify when new packs or rewards are ready"));
                     nm.createNotificationChannel(ch);
                 }
             } else {
@@ -774,8 +823,9 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|assignedText|rooms|poolApply|poolUrl|poolCopy") ||
+                    op == null || !op.matches("status|register|login|logout|redeem|phoneLink|assignedText|rooms|poolApply|poolUrl|poolCopy") ||
                     ("poolCopy".equals(op) && (!accountForeground || !touchWithin(2500))) ||
+                    ("phoneLink".equals(op) && !accountForeground) ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
             try {
@@ -814,7 +864,7 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(MainActivity.this, WebGameActivity.class)
                             .putExtra(NeonTidePlayer.EXTRA, true));
                 } catch (android.content.ActivityNotFoundException e) {
-                    Toast.makeText(MainActivity.this, "暂时无法打开潮汐航线", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, AppLanguage.text("暂时无法打开潮汐航线", "Unable to open Neon Tide"), Toast.LENGTH_SHORT).show();
                 }
             });
             return true;
@@ -832,7 +882,7 @@ public class MainActivity extends Activity {
                             .putExtra("id", id).putExtra("title", title)
                             .putExtra("compatibility", compatibility));
                 } catch (android.content.ActivityNotFoundException e) {
-                    Toast.makeText(MainActivity.this, "暂时无法打开网页游戏", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, AppLanguage.text("暂时无法打开网页游戏", "Unable to open this web game"), Toast.LENGTH_SHORT).show();
                 }
             });
             return true;
@@ -906,6 +956,21 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean setWorkSecret(String id,String base,String key) { return http.addService(id,base,key); }
+
+        @JavascriptInterface
+        public boolean replaceWorkSecret(String id,String base,String key) { return http.replaceServiceKey(id,base,key); }
+
+        @JavascriptInterface
+        public String workSecretProblem(String id, String base) {
+            try { Http.boundWorkSecret(store, id, base); return ""; }
+            catch (IllegalStateException e) { return e.getMessage(); }
+            catch (Exception e) { return "请核对接口地址和密钥。"; }
+        }
+
+        @JavascriptInterface
+        public void verifyWorkCredential() {
+            runOnUiThread(MainActivity.this::requestWorkCredential);
+        }
 
         @JavascriptInterface
         public String workState() { return runtime.state(); }
@@ -1185,7 +1250,7 @@ public class MainActivity extends Activity {
                 return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(MainActivity.this);
             }
             if ("accessibility".equals(name)) {
-                return isAccEnabled();
+                return phoneConnected();
             }
             String perm = permissionFor(name);
             if (perm == null) return false;
@@ -1223,12 +1288,17 @@ public class MainActivity extends Activity {
                         return;
                     }
                     if ("accessibility".equals(safeName)) {
-                        if (isAccEnabled()) {
+                        if (phoneConnected()) {
                             js("window.__permResult && window.__permResult(\"accessibility\",true)");
                             return;
                         }
                         pendingPermissionName = "accessibility";
-                        Toast.makeText(MainActivity.this, "请在无障碍列表开启「灵搭 · 本机 Agent 协作助手」", Toast.LENGTH_LONG).show();
+                        String hint = isAccEnabled()
+                                ? AppLanguage.text("灵搭的无障碍服务未连接，请在列表中关闭后重新开启。",
+                                        "Lingda’s accessibility service is disconnected. Turn it off and back on.")
+                                : AppLanguage.text("请在无障碍列表开启「灵搭 · 本机 Agent 协作助手」",
+                                        "Turn on Lingda in the Accessibility settings");
+                        Toast.makeText(MainActivity.this, hint, Toast.LENGTH_LONG).show();
                         try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
                         catch(RuntimeException e){
                             pendingPermissionName = null;
@@ -1354,13 +1424,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean writeFile(String name, String text) {
             if (!WebFiles.writable(name)) return false;
-            return store.write(name, text);
+            boolean saved = store.write(name, text);
+            if (saved && "settings.json".equals(name)) AppLanguage.sync(text);
+            return saved;
         }
 
         @JavascriptInterface
         public boolean deleteFile(String name) {
             if (!WebFiles.writable(name)) return false;
-            return store.delete(name);
+            boolean deleted = store.delete(name);
+            if (deleted && "settings.json".equals(name)) AppLanguage.sync(null);
+            return deleted;
         }
 
         @JavascriptInterface
@@ -1426,7 +1500,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(MainActivity.this, text, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, AppLanguage.approval(text), Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -1690,7 +1764,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
-                        Toast.makeText(MainActivity.this, "这个页面版本过旧，没有清空任何数据", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, AppLanguage.text("这个页面版本过旧，没有清空任何数据", "This page is out of date. No data was erased."), Toast.LENGTH_SHORT).show();
                     } catch (Throwable ignored) {
                         warn("MainActivity run: " + ignored);
                     }
@@ -1887,12 +1961,7 @@ public class MainActivity extends Activity {
         // 1. phoneAvailable() -> boolean
         @JavascriptInterface
         public boolean phoneAvailable() {
-            try {
-                return PhoneRegistry.available();
-            } catch (Throwable t) {
-                warn("MainActivity phoneAvailable: " + t);
-                return false;
-            }
+            return phoneConnected();
         }
 
         // 2. phoneTools() -> {"tools":[...]}  OpenAI tools 数组

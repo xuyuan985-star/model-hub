@@ -17,15 +17,15 @@
   };
   document.documentElement.classList.toggle('dl-classic',!art.duel);
   var selected=0;
-  var games=[
-    ['pack','抽卡','撕开卡包，收集模型角色','收藏',''],
-    ['tycoon','商业街','开店、经营，建设你的街区','经营','data-tycoon'],
-    ['brawl','电子斗蛐蛐','街机选人，围观单挑和组队赛','观战','data-brawl'],
-    ['duel','对决','三人组队，掷骰打连锁','对战','data-duel-start'],
-    ['neon-tide','潮汐航线','驾驶飞船，穿过光环，躲避障碍','飞行','']
-  ];
-  var subtitles=['星海典藏','星樱商业街','电子斗蛐蛐','模型对决','潮汐航线'];
-  var themes=['#374a82','#873d39','#692e75','#135753','#693765'];
+  // 两个目录都在末尾登记新游戏。大厅倒序展示，切换分区时不改动原始目录。
+  function newestFirst(entries){return entries.slice().reverse();}
+  var games=newestFirst([
+    {id:'duel', name:'对决', cover:'模型对决', genre:'对战', desc:'三人组队，掷骰打连锁', glow:'#135753', attr:'data-duel-start'},
+    {id:'brawl', name:'电子斗蛐蛐', genre:'观战', desc:'街机选人，围观单挑和组队赛', glow:'#692e75', attr:'data-brawl'},
+    {id:'tycoon', name:'商业街', cover:'星樱商业街', genre:'经营', desc:'开店、经营，建设你的街区', glow:'#873d39', attr:'data-tycoon'},
+    {id:'pack', name:'抽卡', cover:'星海典藏', genre:'收藏', desc:'撕开卡包，收集模型角色', glow:'#374a82'},
+    {id:'neon-tide', name:'潮汐航线', genre:'飞行', desc:'驾驶飞船，穿过光环，躲避障碍', glow:'#693765'}
+  ]);
   function coverArt(id,title){
     var src='assets/covers/hall/'+id+'.webp';
     var cards='';
@@ -92,9 +92,9 @@
       '<span>灵搭游乐场</span>';
     page.innerHTML='<section class="lib-hall"><header><h1>游戏</h1>'+shelves+'<em></em>'+
       '</header>'+
-      '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g,i){
-        return '<button type="button" data-launch="'+g[0]+'" '+g[4]+' class="lib-cover lib-'+g[0]+'" aria-label="进入'+g[1]+'">'+
-          coverArt(g[0],subtitles[i])+'</button>';
+      '<div class="lib-track" role="group" aria-label="游戏封面，左右滑动切换">'+games.map(function(g){
+        return '<button type="button" data-launch="'+g.id+'" '+(g.attr||'')+' class="lib-cover lib-'+g.id+'" aria-label="进入'+g.name+'">'+
+          coverArt(g.id,g.cover||g.name)+'</button>';
       }).join('')+'</div><div class="lib-nav"><button aria-label="上一个游戏" data-move="-1">'+w.LingdaIcon('arrow')+'</button>'+
       '<div aria-live="polite"><strong></strong><small></small></div><button aria-label="下一个游戏" data-move="1">'+w.LingdaIcon('arrow')+'</button></div>'+
       '<div class="lib-dots" aria-hidden="true">'+games.map(function(){return '<i></i>';}).join('')+'</div>'+
@@ -114,7 +114,7 @@
     function switchShelf(button){
       if(button.getAttribute('aria-pressed')==='true')return;
       var online=button.dataset.shelf==='web';
-      if(online&&!shelf.firstChild)shelf.innerHTML=webCovers(webGames);
+      if(online&&!shelf.firstChild)shelf.innerHTML=webCovers(newestFirst(webGames));
       box.querySelectorAll('[data-shelf]').forEach(function(b){b.setAttribute('aria-pressed',String(b===button));});
       clearTimeout(pending);
       box.classList.toggle('lib-online',online);
@@ -131,12 +131,13 @@
         c.setAttribute('aria-current',String(i===n));
         dots[n].classList.toggle('active',n===i);
       });
-      box.style.setProperty('--glow',themes[i]);
+      var game=games[i];
+      box.style.setProperty('--glow',game.glow);
       counter.textContent=localCount();
-      box.querySelector('.lib-nav strong').textContent=games[i][3];
-      box.querySelector('.lib-nav small').textContent=games[i][2];
-      start.innerHTML='进入'+games[i][1]+w.LingdaIcon('arrow');
-      box.querySelector('.lib-friend').hidden=!['duel','brawl'].includes(games[i][0]);
+      box.querySelector('.lib-nav strong').textContent=game.genre;
+      box.querySelector('.lib-nav small').textContent=game.desc;
+      start.innerHTML='进入'+game.name+w.LingdaIcon('arrow');
+      box.querySelector('.lib-friend').hidden=!['duel','brawl'].includes(game.id);
     }
     function position(i){
       return cards[i].offsetLeft-(track.clientWidth-cards[i].offsetWidth)/2;
@@ -193,9 +194,9 @@
         return;
       }
       if(b.hasAttribute('data-move')){center(selected+Number(b.dataset.move));return;}
-      if(b.classList.contains('lib-friend'))return w.GameRoomPilotView.open(games[selected][0]);
-      var id=b.dataset.launch||games[selected][0];
-      var i=games.findIndex(function(g){return g[0]===id;});
+      if(b.classList.contains('lib-friend'))return w.GameRoomPilotView.open(games[selected].id);
+      var id=b.dataset.launch||games[selected].id;
+      var i=games.findIndex(function(g){return g.id===id;});
       if(i>=0)center(i,true);
       if(id==='neon-tide')return openNeonTide(toast);
       if(w.GameSound&&['pack','reward','book','ach'].includes(id))w.GameSound.sfx(id==='pack'?'enter':'sheet');
@@ -203,5 +204,5 @@
     };
     center(selected,true);
   }
-  w.GameLibrary={coverArt:coverArt,show:show,ids:games.map(function(g){return g[0];})};
+  w.GameLibrary={coverArt:coverArt,show:show,ids:games.map(function(g){return g.id;})};
 })(window);

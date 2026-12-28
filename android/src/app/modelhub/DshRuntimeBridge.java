@@ -45,6 +45,7 @@ public class DshRuntimeBridge {
     /** Adds Linux rootfs readiness and unpack progress to dsh_state without changing the bridge contract. */
     private void decorateState(JSONObject state) {
         try {
+            state.put("enginePhase", host.localEnginePhase());
             boolean linuxReady = lingda.ready();
             state.put("linuxReady", linuxReady);
             state.put("linuxBundled", lingda.isBundled());
@@ -119,9 +120,7 @@ public class DshRuntimeBridge {
             String problem = Http.serviceProblem(base);
             if (problem != null) throw new IllegalArgumentException(problem);
             if (!store.hasSecret(serviceId)) throw new IllegalArgumentException("该服务尚未保存密钥");
-            String record = store.getSecret(serviceId);
-            if (serviceId.startsWith("svc_")) return Http.serviceKey(record, base);
-            return Http.legacyKey(store, serviceId, base);
+            return Http.boundWorkSecret(store, serviceId, base);
         }
 
         @Override public void validateServiceBase(String base) throws Exception {

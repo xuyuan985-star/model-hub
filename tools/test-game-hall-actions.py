@@ -79,7 +79,7 @@ def market():
 def covers():
     p=scene()
     games=['pack','tycoon','brawl','duel']
-    assert p.locator('.lib-track [data-launch]').evaluate_all('els=>els.map(e=>e.dataset.launch)') == games+['neon-tide']
+    assert p.locator('.lib-track [data-launch]').evaluate_all('els=>els.map(e=>e.dataset.launch)') == ['neon-tide']+games
     assert not p.locator('[data-launch=fish],.lib-fish').count()
     assert p.evaluate('!window.FishGame && !window.FishRules')
     p.tap('[data-launch=ach]')

@@ -41,7 +41,7 @@ public final class PhoneToolCatalog {
             "alarm", "timer", "calendar", "dial", "sms_draft", "share", "navigate", "settings"));
     public static final List<String> SETTINGS_PAGES = Collections.unmodifiableList(Arrays.asList(
             "home", "wifi", "bluetooth", "mobile_network", "airplane", "display", "sound", "battery",
-            "location", "date", "language", "storage", "nfc", "app_notifications"));
+            "location", "date", "language", "usage_time", "storage", "nfc", "app_notifications"));
     public static final List<String> KEYS = Collections.unmodifiableList(Arrays.asList(
             "back", "home", "recents", "notifications"));
     public static final List<String> DIRECTIONS = Collections.unmodifiableList(Arrays.asList(
@@ -178,7 +178,7 @@ public final class PhoneToolCatalog {
                             "lng", num("经度 GCJ-02"),
                             "mode", enumOf(NAV_MODES, "出行方式，默认 drive"),
                             "map", enumOf(MAPS, "地图，默认先高德再百度"),
-                            "page", enumOf(SETTINGS_PAGES, "设置页；app_notifications 还需 app")),
+                            "page", enumOf(SETTINGS_PAGES, "app_notifications 还需 app。language 打开系统语言页，usage_time 打开使用时间管理页。打开页面不会更改语言或限制应用。")),
                     "kind"));
         }
 
@@ -250,7 +250,14 @@ public final class PhoneToolCatalog {
                         "action", enumOf(TAP_XY_ACTIONS, "操作类型，省略为 tap；long 为长按，swipe 为滑动"),
                         "x2", integer("仅 swipe：终点横坐标（原截图像素，非负整数）"),
                         "y2", integer("仅 swipe：终点纵坐标（原截图像素，非负整数）"),
-                        "duration_ms", integer("仅 swipe：时长 100–2000 毫秒，省略为 400")),
+                        "path", props("type", "array", "minItems", 1,
+                                "maxItems", 8,
+                                "description", "仅限已授权的本应用独立内容页 swipe。可省略，或按顺序填 1–8 个中途点 {x,y}，均为原截图非负整数像素。起点和终点仍填在外层。一次按下，各段等时，中途不松手。",
+                                "items", props("type", "object", "required", Arrays.asList("x","y"),
+                                        "additionalProperties", Boolean.FALSE, "properties", props(
+                                                "x", props("type", "integer", "minimum", 0),
+                                                "y", props("type", "integer", "minimum", 0)))),
+                        "duration_ms", integer("仅 swipe：总时长 100–2000 毫秒，省略为 400")),
                 "observation", "x", "y"));
 
         tools.add(tool(HANDOFF,

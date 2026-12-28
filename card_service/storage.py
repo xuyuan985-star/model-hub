@@ -72,8 +72,12 @@ class Vault(Features):
             cleanup(db, int(self.clock()))
 
     def _credentials(self, account, password):
-        if not (isinstance(account, str) and self.account_pattern.fullmatch(account) and
-                isinstance(password, str) and self.password_min <= len(password) <= 128 and
+        if not (isinstance(account, str) and self.account_pattern.fullmatch(account)):
+            raise Problem(400, 'invalid_login_format')
+        self._valid_password(password)
+
+    def _valid_password(self, password):
+        if not (isinstance(password, str) and self.password_min <= len(password) <= 128 and
                 password.isprintable() and password.strip()):
             raise Problem(400, 'invalid_login_format')
 
@@ -158,6 +162,9 @@ class Vault(Features):
         self._credentials(account, password)
         with self.connection() as db:
             row = db.execute('SELECT * FROM accounts WHERE name=?', (account,)).fetchone()
+        return self._password_session(row, password)
+
+    def _password_session(self, row, password, valid_binding=None):
         proof = derive(password, row['salt'] if row else bytes(16))
         if not row or not hmac.compare_digest(proof, row['verifier']):
             raise Problem(401, 'invalid_login')
@@ -167,7 +174,9 @@ class Vault(Features):
             if not db.execute('SELECT 1 FROM accounts a JOIN account_info i ON i.owner=a.id WHERE a.id=? AND a.generation=? AND i.enabled=1',
                               (row['id'], row['generation'])).fetchone():
                 raise Problem(401, 'session_expired')
-            return self._session(db, row['id'], account)
+            if valid_binding is not None and not valid_binding(db, row['id']):
+                raise Problem(401, 'invalid_login')
+            return self._session(db, row['id'], row['name'])
 
     @staticmethod
     def key(token):

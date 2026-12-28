@@ -1,5 +1,7 @@
 package app.modelhub.phone.a11y;
 
+import app.modelhub.AppLanguage;
+
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
@@ -133,6 +135,7 @@ public final class ControlOverlay {
     private Glyph ball;
     private WindowManager.LayoutParams ballParams;
     private boolean ballTucked;
+    private final BallDock ballDock = new BallDock();
 
     private FrameLayout confirmRoot;
     private WindowManager.LayoutParams confirmParams;
@@ -184,16 +187,17 @@ public final class ControlOverlay {
     }
 
     /** 只显示动作名称和步骤数，不展示用户的输入内容。 */
-    public void setProgress(long owner, int step, int stage, String action) {
+    public void setProgress(long owner, int step, int stage, String action, boolean calculator) {
         if (destroyed || !active) return;
+        ballDock.setCalculator(calculator);
         taskOwner = owner;
-        subText = step > 0 ? "灵搭  ·  第 " + step + " 步" : "灵搭  ·  手机助手";
+        subText = step > 0 ? "灵搭  ·  第 " + step + AppLanguage.text(" 步", "") : AppLanguage.text("灵搭  ·  手机助手", "Lingda  ·  Phone assistant");
         if (stage == 2 && action != null && !action.isEmpty()) {
             actionText = "正在" + action;
             steps.add(String.format(java.util.Locale.ROOT, "%02d    %s", step, action));
             while (steps.size() > STEP_CAPACITY) steps.remove(0);
-        } else if (stage == 1) actionText = step > 0 ? "核对操作结果" : "规划下一步";
-        else if (stage == 3) actionText = "等待你确认";
+        } else if (stage == 1) actionText = step > 0 ? AppLanguage.text("核对操作结果", "Checking result") : AppLanguage.text("规划下一步", "Planning next step");
+        else if (stage == 3) actionText = AppLanguage.text("等待你确认", "Awaiting approval");
         renderCapsule();
     }
 
@@ -251,7 +255,38 @@ public final class ControlOverlay {
                 closeConfirm(pending);
             }
         });
+        if (pending.bounds!=null && !"cancel".equals(decision)) awaitDismissed(pending.bounds);
         return decision;
+    }
+
+    // A click resolves the pending approval before WindowManager has removed
+    // its overlay from the accessibility window list. Wait only for the old
+    // rectangle to leave. The normal mask check still decides whether to act.
+    private void awaitDismissed(Rect old) {
+        long deadline=SystemClock.uptimeMillis()+500L;
+        while (!destroyed && SystemClock.uptimeMillis()<deadline) {
+            List<AccessibilityWindowInfo> windows=null;
+            boolean present=false;
+            try {
+                windows=service.getWindows();
+                if (windows==null) return;
+                Rect r=new Rect();
+                for (AccessibilityWindowInfo w:windows) {
+                    if (w.getType()!=AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
+                    w.getBoundsInScreen(r);
+                    if (r.intersect(old) && (long)r.width()*r.height()>(long)old.width()*old.height()*3/4) {
+                        present=true;
+                        break;
+                    }
+                }
+            } catch (RuntimeException unavailable) { return; }
+            finally {
+                if (windows!=null && Build.VERSION.SDK_INT<33)
+                    for (AccessibilityWindowInfo w:windows) w.recycle();
+            }
+            if (!present) return;
+            SystemClock.sleep(32L);
+        }
     }
 
     public void say(final String status, final String thought) {
@@ -287,6 +322,8 @@ public final class ControlOverlay {
                 paused = taskPaused;
                 if (status != null) statusText = status;
                 if (!taskActive || starting) {
+                    ballDock.setCalculator(false);
+                    ballDock.touching = false;
                     taskOwner = 0;
                     steps.clear();
                     actionText = subText = "";
@@ -448,11 +485,11 @@ public final class ControlOverlay {
         }
         if (capsule == null) buildCapsule();
         if (statusView == null) return;
-        String title = paused ? "已暂停" : pendingConfirm != null ? "等待你确认"
-                : !actionText.isEmpty() ? actionText : statusText.isEmpty() ? "正在准备" : statusText;
+        String title = paused ? AppLanguage.text("已暂停", "Paused") : pendingConfirm != null ? AppLanguage.text("等待你确认", "Awaiting approval")
+                : !actionText.isEmpty() ? actionText : statusText.isEmpty() ? AppLanguage.text("正在准备", "Preparing") : statusText;
         statusView.setText(title);
-        subView.setText(paused ? "继续后再核对界面" : subText.isEmpty() ? "点左侧收起 · 点文字看详情" : subText);
-        pauseKey.setContentDescription(paused ? "继续操作" : "暂停操作");
+        subView.setText(paused ? AppLanguage.text("继续后再核对界面", "Resume to check the screen") : subText.isEmpty() ? AppLanguage.text("点左侧收起 · 点文字看详情", "Tap left to collapse or tap for details") : subText);
+        pauseKey.setContentDescription(paused ? AppLanguage.text("继续操作", "Resume") : AppLanguage.text("暂停操作", "Pause"));
         pauseKey.invalidate();
         capsuleIcon.invalidate();
         applyHidden(capsule);
@@ -468,7 +505,7 @@ public final class ControlOverlay {
         capsule.setPadding(dp(8), 0, dp(4), 0);
         capsule.setElevation(dp(SHADOW_DP));
 
-        capsuleIcon = new Glyph(Glyph.MARK, "收起为可拖动的浮球");
+        capsuleIcon = new Glyph(Glyph.MARK, AppLanguage.text("收起为可拖动的浮球", "Collapse to a floating button"));
         capsuleIcon.setOnClickListener(v -> {
             if (pendingConfirm == null && !editing && !paused) foldToBall();
             else expand();
@@ -496,7 +533,7 @@ public final class ControlOverlay {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         textParams.height = dp(48);
-        textBox.setContentDescription("展开任务详情");
+        textBox.setContentDescription(AppLanguage.text("展开任务详情", "Show task details"));
         textBox.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 lastTouchAt = SystemClock.uptimeMillis();
@@ -505,9 +542,9 @@ public final class ControlOverlay {
         });
         capsule.addView(textBox, textParams);
 
-        pauseKey = new Glyph(Glyph.PAUSE, "暂停操作");
+        pauseKey = new Glyph(Glyph.PAUSE, AppLanguage.text("暂停操作", "Pause"));
         pauseKey.setOnClickListener(v -> togglePause());
-        stopKey = new Glyph(Glyph.STOP, "停止任务");
+        stopKey = new Glyph(Glyph.STOP, AppLanguage.text("停止任务", "Stop task"));
         stopKey.setOnClickListener(v -> {
             Listener l = listener;
             if (l != null) l.onStop();
@@ -583,8 +620,8 @@ public final class ControlOverlay {
     }
 
     private void refreshCard() {
-        modeView.setText(waived ? "敏感操作仍需确认" : "逐步确认");
-        String lines = steps.isEmpty() ? "正在准备第一步" : TextUtils.join("\n",steps);
+        modeView.setText(waived ? AppLanguage.text("敏感操作仍需确认", "Sensitive actions need approval") : AppLanguage.text("逐步确认", "Ask each time"));
+        String lines = steps.isEmpty() ? AppLanguage.text("正在准备第一步", "Preparing first step") : TextUtils.join("\n",steps);
         historyView.setText(lines);
         placeCard();
     }
@@ -598,7 +635,7 @@ public final class ControlOverlay {
 
         LinearLayout head = new LinearLayout(context);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(label("操作记录",15,TEXT,true));
+        head.addView(label(AppLanguage.text("操作记录", "History"),15,TEXT,true));
         modeView = label("",12,ACCENT,false);
         modeView.setGravity(Gravity.END);
         head.addView(modeView,new LinearLayout.LayoutParams(0,-2,1));
@@ -615,7 +652,7 @@ public final class ControlOverlay {
         steer.setGravity(Gravity.CENTER_VERTICAL);
         steer.setBackground(rounded(INSET,15));
         steerInput = new EditText(context);
-        steerInput.setHint("补充要求，输入时暂停");
+        steerInput.setHint(AppLanguage.text("补充要求，输入时暂停", "Add instructions. Typing pauses the task."));
         steerInput.setTextSize(TypedValue.COMPLEX_UNIT_SP,14);
         steerInput.setTextColor(TEXT);
         steerInput.setHintTextColor(MUTED);
@@ -630,18 +667,18 @@ public final class ControlOverlay {
         });
         steerInput.setOnClickListener(v -> startEditing());
         steer.addView(steerInput,new LinearLayout.LayoutParams(0,dp(48),1));
-        TextView send = label("发送",14,ACCENT,true);
+        TextView send = label(AppLanguage.text("发送", "Send"),14,ACCENT,true);
         send.setGravity(Gravity.CENTER);
         send.setOnClickListener(v -> sendSteer());
         steer.addView(send,dp(56),dp(48));
         card.addView(steer,-1,-2);
 
         LinearLayout actions = new LinearLayout(context);
-        TextView back = label("返回灵搭",13,TEXT,true);
+        TextView back = label(AppLanguage.text("返回灵搭", "Back to Lingda"),13,TEXT,true);
         back.setGravity(Gravity.CENTER);
         back.setOnClickListener(v -> { collapseToCapsule(); backToApp(); });
         actions.addView(back,new LinearLayout.LayoutParams(0,dp(48),1));
-        TextView fold = label("收起",13,MUTED,true);
+        TextView fold = label(AppLanguage.text("收起", "Collapse"),13,MUTED,true);
         fold.setGravity(Gravity.CENTER);
         fold.setOnClickListener(v -> collapseToCapsule());
         actions.addView(fold,new LinearLayout.LayoutParams(0,dp(48),1));
@@ -706,11 +743,11 @@ public final class ControlOverlay {
         if (text.isEmpty()) return;
         Listener l = listener;
         if (pendingConfirm != null || l == null || !l.onSteer(taskOwner,text)) {
-            steerInput.setError("未发送，请检查任务状态或缩短内容");
+            steerInput.setError(AppLanguage.text("未发送，请检查任务状态或缩短内容", "Not sent. Check task status or shorten your message."));
             return;
         }
         boolean resume = pausedForEdit && paused;
-        actionText = "已收到补充";
+        actionText = AppLanguage.text("已收到补充", "Instructions received");
         collapseToCapsule();
         if (resume) togglePause();
     }
@@ -738,6 +775,7 @@ public final class ControlOverlay {
 
     private void unfold() {
         if (form != Form.BALL) return;
+        ballDock.touching = false;
         form = Form.CAPSULE;
         remove(ball);
         ball = null;
@@ -747,7 +785,7 @@ public final class ControlOverlay {
 
     private void ensureBall() {
         if (ball != null) return;
-        ball = new Glyph(Glyph.MARK, "展开灵搭手机助手");
+        ball = new Glyph(Glyph.MARK, AppLanguage.text("展开灵搭手机助手", "Open phone assistant"));
         ball.setBackground(panel(BALL_DP / 2));
         ball.setOnClickListener(v -> unfold());
         ball.setElevation(dp(SHADOW_DP));
@@ -769,6 +807,7 @@ public final class ControlOverlay {
                         moved[0] = false;
                         ballTucked = false;
                         placeBall();
+                        ballDock.touching = true;
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         int dx = (int) event.getRawX() - start[2];
@@ -780,13 +819,20 @@ public final class ControlOverlay {
                         return true;
                     }
                     case MotionEvent.ACTION_UP: {
+                        ballDock.touching = false;
                         if (moved[0]) {
+                            ballDock.manual = true;
                             snapBall();
                         } else {
                             v.performClick();
                         }
                         return true;
                     }
+                    case MotionEvent.ACTION_CANCEL:
+                        ballDock.touching = false;
+                        ballTucked = true;
+                        placeBall();
+                        return true;
                     default:
                         return false;
                 }
@@ -809,15 +855,36 @@ public final class ControlOverlay {
         placeBall();
     }
 
+    // vivo's right-aligned readout ends above the history row. Use the opposite edge
+    // in that gap for this visit only. Only an explicit drag changes the saved dock.
+    static final class BallDock {
+        private boolean calculator;
+        boolean manual, touching;
+
+        void setCalculator(boolean value) {
+            if (calculator != value) manual = false;
+            calculator = value;
+        }
+
+        int side(int preferred) {
+            return calculator && !manual ? -1 : preferred;
+        }
+
+        int centerY(int top, int bottom, int height, float fraction) {
+            return calculator && !manual ? top + Math.round((bottom - top) * 0.32f)
+                    : Math.round(fraction * height);
+        }
+    }
+
     private void placeBall() {
-        if (ball == null || ballParams == null) return;
+        if (ball == null || ballParams == null || ballDock.touching) return;
         Area area = safeArea();
         int d = dp(BALL_DP);
-        int side = prefs.getInt(KEY_SIDE, 1);
+        int side = ballDock.side(prefs.getInt(KEY_SIDE, 1));
         float fraction = prefs.getFloat(KEY_FRACTION, 0.3f);
         int hidden = ballTucked ? dp(5) : 0;
         int x = side > 0 ? area.right - d + hidden : area.left - hidden;
-        int y = Math.round(fraction * area.height) - d / 2;
+        int y = ballDock.centerY(area.top, area.bottom, area.height, fraction) - d / 2;
         int minY = area.top + dp(4);
         int maxY = Math.max(minY, area.bottom - d - dp(4));
         if (y < minY) y = minY;
@@ -859,7 +926,7 @@ public final class ControlOverlay {
         final TextView head = label(headText(timeoutMs), 12, AMBER, true);
         box.addView(head);
 
-        TextView titleView = label(title == null || title.isEmpty() ? "需要你确认" : title, 16, TEXT, true);
+        TextView titleView = label(title == null || title.isEmpty() ? AppLanguage.text("需要你确认", "Approval needed") : title, 16, TEXT, true);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         titleParams.topMargin = dp(6);
@@ -889,20 +956,20 @@ public final class ControlOverlay {
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rowParams.topMargin = dp(12);
-        row.addView(confirmButton("取消", MUTED, armedAt, pending, "cancel"));
+        row.addView(confirmButton(AppLanguage.text("取消", "Cancel"), MUTED, armedAt, pending, "cancel"));
         if (canAllowRound) {
             final android.widget.CheckBox full = new android.widget.CheckBox(context);
-            full.setText("Full · 记住本会话的选择");
+            full.setText(AppLanguage.text("Full · 记住本会话的选择", "Full · Remember in this chat"));
             full.setTextColor(TEXT);
             full.setTextSize(15);
             full.setMinHeight(dp(44));
             full.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
             full.setFilterTouchesWhenObscured(true);
             box.addView(full);
-            box.addView(label("普通操作免确认，敏感操作仍会询问", 12, MUTED, false));
-            final TextView round = confirmButton("本轮允许", ACCENT, armedAt, pending, "task");
-            final TextView once = confirmButton("允许一次", TEXT, armedAt, pending, "once");
-            final TextView apply = confirmButton("允许并开启 Full", ACCENT, armedAt, pending, "full");
+            box.addView(label(AppLanguage.text("普通操作免确认，敏感操作仍会询问", "Allow routine steps. Sensitive actions still need approval."), 12, MUTED, false));
+            final TextView round = confirmButton(AppLanguage.text("本轮允许", "Allow this task"), ACCENT, armedAt, pending, "task");
+            final TextView once = confirmButton(AppLanguage.text("允许一次", "Allow once"), TEXT, armedAt, pending, "once");
+            final TextView apply = confirmButton(AppLanguage.text("允许并开启 Full", "Allow and enable Full"), ACCENT, armedAt, pending, "full");
             apply.setVisibility(View.GONE);
             full.setOnCheckedChangeListener((button, checked) -> {
                 round.setVisibility(checked ? View.GONE : View.VISIBLE);
@@ -913,7 +980,7 @@ public final class ControlOverlay {
             row.addView(once);
             row.addView(apply);
         } else {
-            row.addView(confirmButton("允许一次", TEXT, armedAt, pending, "once"));
+            row.addView(confirmButton(AppLanguage.text("允许一次", "Allow once"), TEXT, armedAt, pending, "once"));
         }
         box.addView(row, rowParams);
 
@@ -957,7 +1024,7 @@ public final class ControlOverlay {
 
     private String headText(long ms) {
         long seconds = Math.max(0L, (ms + 999L) / 1000L);
-        return "手机助手 · 等待确认 · " + seconds + " 秒后自动取消";
+        return AppLanguage.text("手机助手 · 等待确认 · ", "Phone assistant · Awaiting approval · ") + seconds + AppLanguage.text(" 秒后自动取消", "s until canceled");
     }
 
     private TextView confirmButton(String text, int color, final long armedAt,
@@ -976,6 +1043,11 @@ public final class ControlOverlay {
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (SystemClock.uptimeMillis() < armedAt) return; // 防误触：刚弹出时点到
+                if (confirmRoot!=null && confirmRoot.isAttachedToWindow()) {
+                    int[] p=new int[2];
+                    confirmRoot.getLocationOnScreen(p);
+                    pending.bounds=new Rect(p[0],p[1],p[0]+confirmRoot.getWidth(),p[1]+confirmRoot.getHeight());
+                }
                 pending.resolve(decision);
                 closeConfirm(pending);
             }
@@ -1320,6 +1392,7 @@ public final class ControlOverlay {
         private volatile boolean resolved;
         /** R4-P1-3：确认卡窗口真的挂上了没有；false 表示画不出来（回落网页 confirmId）。 */
         volatile boolean shown;
+        volatile Rect bounds;
 
         boolean resolve(String v) {
             synchronized (this) {

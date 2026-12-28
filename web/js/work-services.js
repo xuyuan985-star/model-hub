@@ -87,6 +87,7 @@
       }
       if(!item||item.base!==url)return;
       item.model=cfg.model;item.models=unique([cfg.model].concat(cfg.models||[]));
+      item.pendingFlags=cfg.model?null:cfg.pendingFlags||null;
       item.rememberedModels=unique(cfg.rememberedModels);
     }
     var before=cfg.apiServices.length;
@@ -104,6 +105,16 @@
         map[a.id]={id:a.id,label:a.label||a.providerId||'额度账号',base:base,account:true,model:a.defaultModel,models:unique([a.defaultModel].concat(a.models||[]))};
       });
       return map;
+    }
+    // Labels are for presentation only. Identity and authorization always use id + base.
+    function name(s) {
+      var host=new URL(s.base).hostname;
+      var label=s.label && s.label!=='原独立接口'?s.label:host;
+      var same=cfg.apiServices.filter(function(x){return x && x.base===s.base;});
+      var n=same.findIndex(function(x){return x.id===s.id;});
+      if (s.account) return label+' · 额度账号';
+      if (n>=0 && same.length>1) return label+' · 接口 '+(n+1);
+      return label;
     }
     function add(address,key,provider,label) {
       var base=root(address),error=addressProblem(base);
@@ -156,7 +167,7 @@
     function html(textHTML) {
       var entries=all(),ids=Object.keys(entries);
       var source='<option value="">未启用</option>'+(trial?'<option value="builtin">内测内置服务</option>':'')+
-        ids.map(function(id){var a=entries[id];return '<option value="'+esc(id)+'">'+esc(a.label)+' · '+esc(new URL(a.base).hostname)+'</option>';}).join('');
+        ids.map(function(id){var a=entries[id];return '<option value="'+esc(id)+'">'+esc(name(a))+(a.label!==new URL(a.base).hostname?' · '+esc(new URL(a.base).hostname):'')+'</option>';}).join('');
       var text=trial?'<div class="wk-card"><b>内测内置文字服务</b><p>内置密钥仅用于内测服务。可在模型页切换文字模型。</p><button class="wk-link" data-chpick="trial-list">选择文字模型</button></div>':textHTML;
       var tabs=['text'].concat(kinds);
       return '<div class="route-tabs" role="group" aria-label="独立配置能力">'+tabs.map(function(k){
@@ -179,7 +190,7 @@
         '<button type="button" class="wk-primary" data-route-add>保存服务</button><p role="status" class="route-notice wk-hint"></p></div></details>'+
       '<details class="route-import" data-route-maintain><summary>管理独立服务</summary><div class="wk-card wk-form">'+
       '<label>本机保存的服务<select data-route-remove-id><option value="">选择要移除的服务</option>'+
-      ids.filter(function(id){return id.startsWith('svc_');}).map(function(id){var s=entries[id];return '<option value="'+id+'">'+esc(s.label)+' · '+esc(s.base)+'</option>';}).join('')+
+      ids.filter(function(id){return id.startsWith('svc_');}).map(function(id){var s=entries[id];return '<option value="'+id+'">'+esc(name(s))+' · '+esc(s.base)+'</option>';}).join('')+
       '</select></label><button type="button" data-route-remove class="wk-link">移除本机服务与密钥</button>'+
       '<p class="wk-hint" data-remove-status role="status">已绑定的服务请先切换或停用。删除后将不能再查询这个服务的历史任务。</p></div></details>';
     }
@@ -190,6 +201,8 @@
         tab=k;
         box.querySelectorAll('[data-route-tab]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.routeTab===k));});
         box.querySelectorAll('[data-route-page]').forEach(function(p){p.hidden=p.dataset.routePage!==k;});
+        var importer=find('.route-import:not([data-route-maintain])');
+        importer.hidden=k==='text' && !trial;
         box.scrollTop=0;
       }
       box.querySelectorAll('[data-route-tab]').forEach(function(b){b.onclick=function(){select(b.dataset.routeTab);};});
@@ -312,7 +325,7 @@
       };
       select(openTab||'text');
     }
-    return {resolve:resolve,same:same,add:add,discard:discard,remember:remember,all:all,direct:direct,
+    return {resolve:resolve,same:same,add:add,discard:discard,remember:remember,all:all,direct:direct,name:name,
       html:html,mount:mount,validate:validate,root:root,safeModel:safeModel,problem:addressProblem};
   }
   w.WorkServices={bind:bind,intent:authorizeInput,requestId:randomId};

@@ -993,6 +993,9 @@ body.ch-open #page { overflow: hidden; }
   font:500 13px var(--sans); color:var(--ink2); background:var(--surface); border-bottom:1px solid var(--line);
 }
 .ch-history-bar span { margin-right:auto; }
+#chSaveWarning span { color:var(--ink); line-height:1.45; padding:5px 8px 5px 0; }
+#chSaveWarning button { flex:none; white-space:nowrap; }
+#chEarlier button { width:100%; font-size:14px; }
 .ch-history-bar button { min-width:42px; min-height:42px; color:var(--c-brand,var(--zhu)); background:none; border:0; font:600 15px var(--sans); }
 .ch-history-bar button:disabled { opacity:.35; }
 .ch-body .ch-hit .ch-bub,.ch-body .ws-result.ch-hit,.ch-body .ld-art.ch-hit .ch-col {

@@ -433,9 +433,11 @@ public final class DshAgentBridgeTest {
         testEmitWaterfallAndCancel();
         testWaterfallResultRetriesAndGeneration();
         testRpcWhitelistBlacklist();
+        testHistoryRead();
         testFollowActivationUnfollowEnd();
         testQuestionAttachAnswerDetach();
         testImportServiceOrderKeyIsolation();
+        testSharedService();
         testSetApiKeyContractAndRedaction();
         testTerminalContract();
         testSafeDeleteContract();
@@ -714,6 +716,54 @@ public final class DshAgentBridgeTest {
         } finally { e.close(); }
     }
 
+    private static void testHistoryRead() throws Exception {
+        try (Env e = new Env()) {
+            FakeConn c = e.connectReady("client-history");
+            JSONObject main = new JSONObject().put("sessionId", "s-main").put("cwd", "hidden-path")
+                    .put("updatedAt", 42).put("projections", new JSONObject()
+                    .put("values", new JSONObject().put("title", "Test chat").put("extra", "private")));
+            JSONArray rows = new JSONArray().put(main).put(main)
+                    .put(new JSONObject().put("sessionId", "empty").put("blank", true))
+                    .put(new JSONObject().put("sessionId", "archived"))
+                    .put(new JSONObject().put("sessionId", "in-use").put("running", true))
+                    .put(new JSONObject().put("sessionId", "nested").put("parentSessionId", "s-main"))
+                    .put(new JSONObject().put("sessionId", "child").put("origin", "subagent"));
+            for (int i = 0; i < 4; i++) {
+                final int n = i;
+                e.host.script("session/list", new JSONObject().put("items", rows));
+                Call cb = new Call();
+                e.bridge.request("history", "dsh_history", i == 0 ? "{}" : objArgs("sessionId", "s-main"), cb);
+                awaitUntil(() -> c.opens("workspace/follow").size() > n, 3000, "request archive state");
+                String id = c.opens("workspace/follow").get(i).getString("streamId");
+                JSONObject state = new JSONObject();
+                if (i != 3) state.put("archivedSessionIds", new JSONArray().put("archived").put(i == 2 ? "s-main" : "other"));
+                c.item(id, new JSONObject().put("type", "baseline").put("value", state));
+                if (i == 0) {
+                    check(cb.await().error == null, "history list success");
+                    JSONArray result = ((JSONObject) cb.value).getJSONArray("items");
+                    check(result.length() == 1 && result.getJSONObject(0).getString("title").equals("Test chat"),
+                            "history excludes archived, active, duplicate, blank and child sessions");
+                    check(!result.toString().contains("private") && !result.toString().contains("hidden-path"),
+                            "only minimal list metadata returned");
+                    check(c.opens("session/follow").isEmpty(), "listing does not follow or activate sessions");
+                } else if (i == 1) {
+                    awaitUntil(() -> c.opens("session/follow").size() == 1, 3000, "history read snapshot");
+                    JSONObject frame = c.opens("session/follow").get(0);
+                    JSONObject req = frame.getJSONObject("payload").getJSONObject("args").getJSONObject("request");
+                    check(!req.has("activate") && !req.has("assistantStream"), "snapshot omits opt-in fields");
+                    String streamId = frame.getString("streamId");
+                    c.item(streamId, new JSONObject().put("type", "snapshot").put("records", new JSONArray()));
+                    check(cb.await().error == null && ((JSONObject) cb.value).has("snapshot"), "selected snapshot received");
+                    check(!c.cancelsFor(streamId).isEmpty(), "cancel snapshot stream");
+                } else {
+                    check(cb.await().error != null && c.opens("session/follow").size() == 1, "fail closed on archive or absent state");
+                }
+                check(!c.cancelsFor(id).isEmpty(), "workspace baseline stream cancelled");
+            }
+            check(!e.host.methods.contains("session/prompt") && !e.host.methods.contains("session/create"), "read only history");
+        }
+    }
+
     private static void testFollowActivationUnfollowEnd() throws Exception {
         Env e = new Env();
         try {
@@ -869,6 +919,34 @@ public final class DshAgentBridgeTest {
             e.ok("dsh_rpc", objArgs("method", "userQuestions/answer", "args",
                     new JSONObject().put("agentId", "sess-q").put("callId", "c2")
                             .put("answer", new JSONObject().put("answers", answers))));
+        } finally { e.close(); }
+    }
+
+    private static void testSharedService() throws Exception {
+        Env e = new Env();
+        try {
+            JSONObject input = new JSONObject(objArgs("serviceId", "svc_test_01", "route", "lingda-svc-test-01",
+                    "shared", true, "base", "https://api.deepseek.com", "model", "private/active:latest",
+                    "models", new JSONArray().put("listed").put("listed").put("bad name").put("sk-hidden")));
+            JSONObject out = (JSONObject) e.ok("dsh_import_service", input.toString());
+            eq("private/active:latest", out.getString("defaultModel"), "manual selection wins even when unlisted");
+            eq("lingda-svc-test-01", out.getString("route"), "exact bound identity");
+            eq(2, out.getInt("modelCount"), "only safe unique model ids");
+            eq(Arrays.asList("credentials/set", "settings/describe", "settings/mutate"),
+                    new ArrayList<String>(e.host.methods), "no list dependency for an explicit model");
+            String firstRef = e.host.nthArgs("credentials/set", 0).getString("ref");
+            String settings = e.host.nthArgs("settings/mutate", 0).toString();
+            check(settings.contains("private") && settings.contains("listed") && !settings.contains("bad name")
+                    && !settings.contains("sk-hidden") && !settings.contains(SECRET), "only model ids and credential ref saved");
+            input.put("serviceId", "svc_test_02");
+            e.fail("dsh_import_service", input.toString());
+            input.put("route", "lingda-svc-test-02").put("model", "sk-hidden");
+            e.fail("dsh_import_service", input.toString());
+            input.put("model", "private/active:latest");
+            e.ok("dsh_import_service", input.toString());
+            eq(6, e.host.methods.size(), "invalid routes never write credentials");
+            check(!firstRef.equals(e.host.nthArgs("credentials/set", 1).getString("ref")), "separate refs at same endpoint");
+            check(!e.sink.allText().contains(SECRET) && !out.toString().contains(SECRET), "no secret in frontend");
         } finally { e.close(); }
     }
 
@@ -1049,6 +1127,7 @@ public final class DshAgentBridgeTest {
             String termId = openRes.getString("id");
             check(termId != null && !termId.isEmpty(), "dsh_term_open returns top-level id string");
             eq(termId, openRes.getString("termId"), "dsh_term_open termId alias equals id");
+            check(openRes.getBoolean("requireSnapshot"), "opening the stream is not input readiness");
 
             JSONObject createArgs = e.host.nthArgs("terminal/create", 0);
             eq(Integer.valueOf(2), Integer.valueOf(createArgs.length()), "terminal/create {agentId, request}");
@@ -1088,6 +1167,7 @@ public final class DshAgentBridgeTest {
             }, 3000, "terminal output pushed");
 
             JSONObject in1 = (JSONObject) e.ok("dsh_term_input", objArgs("id", termId, "data", "ls" + NL));
+            eq(1, in1.getInt("lastSequence"), "first write should be confirmed by ACK 1");
             eq(Boolean.TRUE, in1.get("sent"), "term_input sent true");
             e.ok("dsh_term_input", objArgs("id", termId, "data", "pwd" + NL));
             JSONObject rz = (JSONObject) e.ok("dsh_term_resize", objArgs(

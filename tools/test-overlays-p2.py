@@ -376,6 +376,7 @@ def run():
           window.__p2WbCtx = {
             el: fix, thread: 'p2-wb-thread', pane: 0, card: null, model: 'p2-alpha',
             section: 'pc', esc: Core.esc,
+            panel: function (title, html) { fix.innerHTML = html; },
             localText: {input: '', mode: 'count', result: ''},
             toast: function () {}, back: function () {}, refresh: function () {},
             lastPC: function () { return null; }, auto: function () { return false; },
@@ -525,6 +526,26 @@ def run():
         page.wait_for_function('!LayerStack.hasExternal("chat-sub")')
         assert_idle_stack(page, "D1 showModels")
 
+        # A personal API has one model selector, including programmatic entry.
+        page.evaluate("Chat.showModelPicker()")
+        page.wait_for_selector('#chCloud [data-chpv="p2-beta"][aria-pressed=true]')
+        assert page.locator('#chSwitchApi').is_visible()
+        assert page.locator('#chCloud [data-chpv="p2-beta"]').count() == 1
+        assert page.locator('.lopt[data-chpick],#chDshCat').count() == 0
+        assert page.evaluate('LayerStack.hasExternal("chat-sub")')
+        page.click('#chCloud [data-chpv="p2-alpha"]')
+        page.wait_for_function("Chat._internal.cfg.model === 'p2-alpha'")
+        if page.evaluate('LayerStack.hasExternal("chat-sub")'):
+            assert page.evaluate('window.__onBack()')
+        page.wait_for_function('!LayerStack.hasExternal("chat-sub")')
+        assert_idle_stack(page, "D1 shared picker onPick")
+
+        # Without a personal binding, retain the grouped engine/offline picker.
+        page.evaluate("""() => {
+          const cfg=Chat._internal.cfg;
+          window.__p2SavedAPIs=cfg.apiServices;
+          cfg.apiServices=[]; cfg.model='p2-beta';
+        }""")
         page.evaluate("Chat.showModelPicker()")
         page.wait_for_selector('.lopt[data-chpick="model"][data-chpv="p2-beta"]', state="visible")
         mp = page.evaluate("""() => {
@@ -565,13 +586,19 @@ def run():
         assert_idle_stack(page, "D2 picker footer cancel")
 
         page.evaluate("Chat.showModelPicker()")
-        page.wait_for_selector('.lopt[data-chpick="model"][data-chpv="p2-alpha"]', state="visible")
-        page.locator('.lopt[data-chpick="model"][data-chpv="p2-alpha"]').first.click()
+        page.wait_for_selector('.lopt[data-chpick="device"][data-chpv="local-p2-1"]', state="visible")
+        page.locator('.lopt[data-chpick="device"][data-chpv="local-p2-1"]').first.click()
         assert page.evaluate("LayerStack.count()") == 0
-        page.wait_for_function("Chat._internal.cfg.model === 'p2-alpha' && !document.querySelector('.lopt[data-chpick]')")
+        page.wait_for_function("Chat._internal.cfg.localId === 'local-p2-1' && !document.querySelector('.lopt[data-chpick]')")
         assert_idle_stack(page, "D2 picker onPick")
 
         page.evaluate("""() => {
+          const cfg=Chat._internal.cfg;
+          cfg.apiServices=window.__p2SavedAPIs; cfg.localId=''; cfg.localName=''; cfg.model='p2-alpha';
+          const s=Chat._internal.dshHost.cur();
+          s.localId=s.localName='';
+          delete window.__p2SavedAPIs;
+          Chat._internal.save(); Chat.render();
           if (window.Llm && window.__p2OldLlmInstalled) window.Llm.installed = window.__p2OldLlmInstalled;
           delete window.__p2OldLlmInstalled;
         }""")

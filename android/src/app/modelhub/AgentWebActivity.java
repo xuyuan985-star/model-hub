@@ -84,7 +84,7 @@ public class AgentWebActivity extends Activity {
         top.setBackgroundColor(dark ? Color.parseColor("#1B202A") : Color.parseColor("#FFFFFF"));
 
         TextView back = new TextView(this);
-        back.setText("‹ 返回");
+        back.setText(AppLanguage.text("‹ 返回", "‹ Back"));
         back.setTextColor(dark ? Color.parseColor("#ECEFF4") : Color.parseColor("#191F2B"));
         back.setTextSize(15f);
         back.setPadding((int) (6 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
@@ -106,7 +106,7 @@ public class AgentWebActivity extends Activity {
 
         if (!agentPkg.isEmpty()) {
             TextView openNative = new TextView(this);
-            openNative.setText("开原 App");
+            openNative.setText(AppLanguage.text("开原 App", "Open app"));
             openNative.setTextColor(Color.parseColor("#C5282F"));
             openNative.setTextSize(13f);
             openNative.setPadding((int) (10 * d), (int) (8 * d), (int) (6 * d), (int) (8 * d));
@@ -255,11 +255,11 @@ public class AgentWebActivity extends Activity {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(launch);
             } else {
-                Toast.makeText(this, "未检测到该原生应用", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppLanguage.text("未检测到该原生应用", "App not installed"), Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
             warn("AgentWebActivity launchNativeApp: " + e);
-            Toast.makeText(this, "拉起应用失败", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppLanguage.text("拉起应用失败", "Unable to open app"), Toast.LENGTH_SHORT).show();
         }
     }
 

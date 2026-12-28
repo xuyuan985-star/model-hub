@@ -18,7 +18,7 @@ def scene(browser, trial):
         Native.workOp=(id,key,raw)=>{
           if(key==='linux_text')return local.push(id);
           const entry={name:'demo',enabled:true};
-          __workResult(id,{value:key==='pluginActions'?
+          __workResult(id,{value:key==='plugin_invoke'?{text:'处理完成 '+JSON.parse(raw).text}:key==='pluginActions'?
             [{pkg:'demo',label:'整理文字',key:'demo:clean',rev:'1'}]:[entry]});
         };
         Core.net=async (url,options)=>{
@@ -70,18 +70,23 @@ def check_entries(browser):
     tap('.ch-launch [data-worktab=plugins]')
     tap('.wk-shop [data-scope=work]')
     tap('[data-wfilter=installed]')
-    tap('[data-use]')
+    def plugin_result():
+        tap('.wk-shop [data-ws-run]')
+        page.fill('#wsRunInput','示例')
+        tap('[data-ws-run-go]')
+        tap('[data-ws-run-insert]')
+    plugin_result()
     assert page.evaluate('Trial.active()') and page.input_value(field) == '雪山日出'
     tap('[data-offer=new]')
-    assert 'demo:clean' in page.input_value(field) and not page.evaluate('Trial.active()')
+    assert page.input_value(field)=='处理完成 示例' and not page.evaluate('Trial.active()')
     page.fill(field, '草稿原文')
     tap('.ch-top [data-chact=workspace]')
     tap('[data-work=workshop]')
     tap('.wk-shop [data-wfilter=installed]')
-    tap('.wk-shop [data-use]')
+    plugin_result()
     tap('[data-offer=merge]')
     value = page.input_value(field)
-    assert 'demo:clean' in value and value.endswith('\n草稿原文')
+    assert value=='草稿原文\n\n处理完成 示例'
     page.wait_for_function('value=>saved(Chat.threadId())===value', arg=value)
     assert page.evaluate('!posts.length&&!jobs.length&&!local.length')
     assert not errors, errors

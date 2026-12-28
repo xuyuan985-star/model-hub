@@ -88,3 +88,4 @@
 .ws-steps li { border-top:1px solid var(--line); padding:7px 0; display:flex; justify-content:space-between; gap:12px; }
 .ws-steps b { font-weight:500; color:var(--good); }
 .ws-steps b.missed { color:var(--dian); }
+.ws-steps b { flex-shrink:0; }

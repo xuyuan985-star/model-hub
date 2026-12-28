@@ -289,6 +289,63 @@ def check_model_history(page):
     print("PASS DSH historical source, per-step usage, selection and default restore")
 
 
+def check_runtime_replay(page):
+    """重连快照可能截断历史。重绘不能覆盖运行态或撤销成功的停止请求。"""
+    states = page.evaluate("""async () => {
+      const f = ChatDshFusion, s = Chat._internal.dshHost.cur(), sid = s.dshSessionId;
+      const states = {};
+      function record(name) {
+        f.rebuildCurrent();
+        states[name] = [f.isBusy(s), s.msgs.some(m => m.streaming)];
+      }
+      function snapshot(records, running) {
+        __dshNativeEvent({kind:'follow', sessionId:sid,
+          data:{type:'snapshot', records, projections:{values:{running}}}});
+      }
+      snapshot([__rec('turn/end', 20, {turn:3})], true);
+      record('truncatedRunning');
+      __dshNativeEvent(__chunk(sid, 'still-open', 0, {type:'text-delta', text:'已收到片段'}));
+      __dshNativeEvent({kind:'emit', event:'api-session/status', args:[sid, false]});
+      record('idleStatus');
+      states.keptText = s.msgs.some(m => m.content === '已收到片段');
+      snapshot([__rec('turn/start', 21, {turn:4})], false);
+      record('idleSnapshot');
+      __dshNativeEvent(__evWrap(sid, __rec('turn/start', 23, {turn:5})));
+      record('started');
+      __dshNativeEvent(__evWrap(sid, __rec('turn/end', 22, {turn:4})));
+      record('lateEnd');
+      f.stop(s);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      record('cancelledBeforeEnd');
+      f.submit(s, '新一轮');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const next = __dshPrompts[__dshPrompts.length - 1];
+      states.nextMode = next.mode;
+      snapshot([__usrMsg(24, next.requestId, '新一轮'), __rec('turn/start', 25, {turn:6})]);
+      record('legacySnapshot');
+      __dshNativeEvent(__evWrap(sid, __asstMsg(26, 6, 1, '新回复')));
+      __dshNativeEvent(__evWrap(sid, __rec('turn/end', 27, {turn:6})));
+      record('ended');
+      states.received = s.msgs.some(m => m.content === '新回复');
+      __dshNativeEvent(__evWrap(sid, __rec('turn/start', 28, {turn:7})));
+      f.stop(s);
+      __dshNativeEvent(__evWrap(sid, __rec('turn/end', 29, {turn:7})));
+      __dshNativeEvent(__evWrap(sid, __rec('turn/start', 30, {turn:8})));
+      __dshNativeEvent(__chunk(sid, 'next', 0, {type:'text-delta', text:'下一轮草稿'}));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      record('lateCancel');
+      states.keptDraft = s.msgs.some(m => m.content === '下一轮草稿');
+      __dshNativeEvent(__evWrap(sid, __rec('turn/end', 31, {turn:8})));
+      return states;
+    }""")
+    active, idle = [True, True], [False, False]
+    assert states == {"truncatedRunning": active, "idleStatus": idle, "idleSnapshot": idle,
+                      "keptText": True, "started": active, "lateEnd": active, "cancelledBeforeEnd": idle,
+                      "nextMode": "queue", "legacySnapshot": active, "ended": idle, "received": True,
+                      "lateCancel": active, "keptDraft": True}, states
+    print("PASS DSH runtime after replay, status updates and cancel")
+
+
 def run():
     out_dir = Path(__file__).resolve().parents[1].parent / ".tmp" / "fusion-ui-shots"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -339,7 +396,9 @@ def run():
         page.wait_for_function("window.__dshPrompts.length === 1")
         req = page.evaluate("window.__dshPrompts[0]")
         assert req["mode"] == "queue" and isinstance(req["requestId"], str) and len(req["requestId"]) >= 8, req
-        assert req["content"] == [{"type": "text", "text": "帮我写一个 hello.py"}], req
+        assert req["content"][0] == {"type": "text", "text": "帮我写一个 hello.py"}, req
+        assert len(req["content"]) == 2 and req["content"][1]["type"] == "text"
+        assert '安卓应用「灵搭」' in req["content"][1]["text"] and req["requestId"].startswith('lingda-host-v1-')
         s1 = cur_info(page)
         assert sum(1 for m in s1["msgs"] if m["role"] == "user" and m["content"] == "帮我写一个 hello.py") == 1, s1["msgs"]
         sid = s1["dshSessionId"]
@@ -589,7 +648,8 @@ def run():
 
         # 工具箱本机 DSH 卡按钮（在当前对话使用 / 文件 / 终端）
         page.click(".ch-top [data-chact=workspace]")
-        page.wait_for_selector('.ch-page [data-chact=openDsh]')
+        page.wait_for_selector('.ch-page [data-chact=dshModels]')
+        assert page.locator('.ch-page [data-chact=openDsh]').count() == 0
         assert page.locator('.ch-page [data-chact=openDshFiles]').count() == 1
         assert page.locator('.ch-page [data-chact=openDshTerm]').count() == 1
 
@@ -607,7 +667,7 @@ def run():
           };
         }''')
         assert wb_info['init'] == 0, f'引擎运行中不应渲染连接引擎按钮: {wb_info}'
-        assert wb_info['acts'] == ['openDsh', 'openDshFiles', 'openDshTerm'], f'引擎运行中 DSH 卡应只剩 3 个操作按钮: {wb_info}'
+        assert wb_info['acts'] == ['dshModels', 'openDshFiles', 'openDshTerm'], f'引擎运行中 DSH 卡应只剩 3 个操作按钮: {wb_info}'
         assert max(wb_info['rows']) - min(wb_info['rows']) <= 2, f'引擎运行中 3 个按钮应排在同一行: {wb_info}'
         assert '运行中' in wb_info['sub'], wb_info
         print('8-pre OK 引擎运行中工具箱 DSH 卡仅 3 个按钮同行:', wb_info)
@@ -649,15 +709,15 @@ def run():
         page.wait_for_function("LayerStack.count() === %d && document.querySelectorAll('.ld-sheet').length === 0 && window.__dshCalls.filter(c => c.op === 'dsh_term_close' && c.args && c.args.id === 'term-1').length === %d" % (_base_layers, term_close_before + 1))
         page.wait_for_timeout(250)
 
-        # 8c. 工具箱「在当前对话使用」统一回到对话引擎，关闭工具箱页回到消息区
-        page.click('.ch-page [data-chact=openDsh]')
+        # 8c. 已启用的会话可直接切换模型，完成后返回消息区，不再堆叠工具箱。
+        page.click('.ch-page [data-chact=dshModels]')
+        page.wait_for_selector('.ch-sub #chDshCat')
+        page.wait_for_selector('.ch-page.show', state='hidden')
+        page.click('.ch-sub [data-chact=close]')
+        page.wait_for_selector('.ch-sub.show', state='hidden')
         page.wait_for_function("Chat._internal.dshHost.cur().engine === 'dsh'")
         page.wait_for_timeout(350)
-        if page.evaluate("(function(){var p=document.querySelector('.ch:not([hidden]) .ch-page');return !!p && !p.hidden && p.classList.contains('show');})()"):
-            page.click(".ch-page .ch-page-hd [data-chact=close]")
-            page.wait_for_function("(function(){var p=document.querySelector('.ch:not([hidden]) .ch-page');return !p || p.hidden || !p.classList.contains('show');})()")
-            page.wait_for_timeout(300)
-        assert page.locator(".dsh-overlay").count() == 0, "工具箱 openDsh 不应打开独立覆盖层"
+        assert page.locator(".dsh-overlay").count() == 0, "切换模型不应打开独立覆盖层"
         assert page.locator(".ch-segbar").count() == 0
         page.wait_for_selector(".ch-body .ch-dtool")
         assert cur_info(page)["dshSessionId"] == sid
@@ -1554,7 +1614,7 @@ def run():
         perm_row = page3.evaluate("""() => { var nodes = document.querySelectorAll('#chDshPermBox'); var n = nodes[0]; var sub = document.querySelector('.ch-sub'); var btn = n ? n.querySelector('[data-chf-perm="open"]') : null; var r = btn ? btn.getBoundingClientRect() : null; return { count: nodes.length, text: n ? String(n.innerText || '') : '', visible: !!(n && n.offsetWidth > 0 && n.offsetHeight > 0), btnCls: btn ? btn.className : '', btnPressed: btn ? btn.getAttribute('aria-pressed') : null, btnInSub: !!(btn && sub && sub.contains(btn)), ownSelected: n ? n.querySelectorAll('.wk-option.selected, .wk-checked').length : -1, overflowX: sub ? sub.scrollWidth - sub.clientWidth : 0, rect: r ? { w: r.width, h: r.height, left: r.left, right: r.right } : null, listCalls: window.__dshCalls.filter(function (x) { return x.op === 'dsh_rpc' && x.args && x.args.method === 'session/list'; }).map(function (x) { return x.args.args; }), cache: ChatDshFusion._internal.permCache['dsh-s-perm'] || '' }; }""")
         assert perm_row["count"] == 1, f"#chDshPermBox 应恰 1 个（重复调用 fillModelsSub 不叠加）: {perm_row['count']}"
         assert perm_row["visible"] is True and perm_row["btnInSub"] is True, f"权限行应在模型子页内可见: {perm_row}"
-        assert "执行权限" in perm_row["text"] and "当前：工作区写入" in perm_row["text"] and "安卓无系统沙箱" in perm_row["text"], f"权限行应显示当前预设与默认提示: {perm_row['text']!r}"
+        assert "执行权限" in perm_row["text"] and "当前：工作区写入" in perm_row["text"] and "可修改工作区文件，部分命令需要确认" in perm_row["text"], f"权限行应显示当前预设与默认提示: {perm_row['text']!r}"
         assert "wk-option" in perm_row["btnCls"].split() and "selected" not in perm_row["btnCls"].split(), f"权限按钮应复用 wk-option 且不带 selected: {perm_row['btnCls']!r}"
         assert perm_row["btnPressed"] is None, f"权限按钮不应带 aria-pressed（不干扰模型单选断言）: {perm_row['btnPressed']}"
         assert perm_row["ownSelected"] == 0, f"权限按钮内不应出现 selected/wk-checked: {perm_row['ownSelected']}"
@@ -1570,8 +1630,8 @@ def run():
         page3.wait_for_selector('.lopt[data-value="danger-full-access"]', state="visible")
         page3.wait_for_timeout(240)
         pick = page3.evaluate("""() => { var opts = Array.prototype.slice.call(document.querySelectorAll('.lopt')); var sheet = document.querySelector('.ld-sheet'); var t = document.querySelector('.ld-title'); return { n: opts.length, values: opts.map(function (o) { return o.getAttribute('data-value'); }), labels: opts.map(function (o) { return String((o.querySelector('.lopt-label') || o).innerText || '').trim(); }), title: t ? String(t.innerText || '').trim() : '', sheet: !!sheet }; }""")
-        assert pick["n"] == 3 and pick["values"] == ["workspace-write", "danger-full-access", "read-only"], f"权限 picker 选项/顺序不符: {pick['values']}"
-        assert pick["labels"] == ["工作区写入", "完整权限", "只读"], f"权限 picker 标签不符: {pick['labels']}"
+        assert pick["n"] == 3 and pick["values"] == ["read-only", "workspace-write", "danger-full-access"], f"权限 picker 选项/顺序不符: {pick['values']}"
+        assert pick["labels"] == ["只读", "工作区写入", "完整权限"], f"权限 picker 标签不符: {pick['labels']}"
         assert pick["title"] == "执行权限（本机 DSH）" and pick["sheet"] is True, f"权限 picker 标题/形态不符: {pick}"
         shot_pick = out_dir / "fusion-permission-picker.png"
         page3.screenshot(path=str(shot_pick))
@@ -1581,12 +1641,12 @@ def run():
         page3.click('.lopt[data-value="danger-full-access"]')
         page3.wait_for_function("(function(){ var c = window.__dshCalls; for (var i = 0; i < c.length; i++) { var x = c[i]; if (x.op === 'dsh_rpc' && x.args && x.args.method === 'commands/execute' && x.args.args && x.args.args.agentId === 'dsh-s-perm' && x.args.args.line === '/permission danger-full-access') return true; } return false; })()")
         page3.wait_for_function("document.querySelectorAll('.lopt').length === 0")
-        page3.wait_for_function("(function(){ var n = document.querySelector('#chDshPermBox'); return !!n && String(n.innerText || '').indexOf('完整权限') >= 0 && String(n.innerText || '').indexOf('本机终端直接执行') >= 0; })()")
+        page3.wait_for_function("(function(){ var n = document.querySelector('#chDshPermBox'); return !!n && String(n.innerText || '').indexOf('当前：完整权限') >= 0 && !!n.querySelector('[data-chf-perm=open]:enabled'); })()")
         pick_after = page3.evaluate("""() => { var c = window.__dshCalls.filter(function (x) { return x.op === 'dsh_rpc' && x.args && x.args.method === 'commands/execute' && x.args.args && x.args.args.line === '/permission danger-full-access' && x.args.args.agentId === 'dsh-s-perm'; }); var n = document.querySelector('#chDshPermBox'); return { exec: c.map(function (x) { return x.args.args; }), permBoxes: document.querySelectorAll('#chDshPermBox').length, text: n ? String(n.innerText || '') : '', toasts: window.__toasts.slice(), prompts: window.__dshPrompts.length, cache: ChatDshFusion._internal.permCache['dsh-s-perm'] || '', lopt: document.querySelectorAll('.lopt').length }; }""")
         assert len(pick_after["exec"]) == 1, f"picker 选择应恰好发出 1 次 commands/execute: {pick_after['exec']}"
         assert pick_after["exec"][0] == {"agentId": "dsh-s-perm", "line": "/permission danger-full-access", "submittedAttachments": []}, f"commands/execute 参数不符: {pick_after['exec'][0]}"
         assert pick_after["lopt"] == 0, f"选择后 picker 应自动关闭: {pick_after['lopt']}"
-        assert pick_after["permBoxes"] == 1 and "当前：完整权限" in pick_after["text"] and "Full · 本机终端直接执行" in pick_after["text"] and "仅对本会话生效" in pick_after["text"], f"切换后权限行文案应更新为完整权限: {pick_after['text']!r}"
+        assert pick_after["permBoxes"] == 1 and "当前：完整权限" in pick_after["text"] and "本会话可直接运行命令、读写和删除文件" in pick_after["text"] and "手机操作仍需单独授权" in pick_after["text"], f"切换后权限行文案应更新为完整权限: {pick_after['text']!r}"
         assert pick_after["cache"] == "danger-full-access", f"切换成功后 permCache 应更新: {pick_after['cache']!r}"
         assert "已切换执行权限：完整权限" in pick_after["toasts"], f"切换成功应 toast 提示: {pick_after['toasts']}"
         assert pick_after["prompts"] == prompts_before_pick, f"权限切换不应调用 session/prompt: {prompts_before_pick} -> {pick_after['prompts']}"
@@ -1610,7 +1670,7 @@ def run():
         page3.wait_for_function("(function(){var c=document.querySelector('.ch:not([hidden]) .ch-composer'); return c && c.getAttribute('data-state') === 'send';})()")
         page3.click(".ch-action")
         page3.wait_for_function("(n) => window.__dshCalls.filter(function (x) { return x.op === 'dsh_rpc' && x.args && x.args.method === 'commands/execute' && x.args.args && x.args.args.line === '/permission danger-full-access'; }).length > n", arg=line22)
-        page3.wait_for_function("(function(){ return Array.prototype.slice.call(document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-errmsg')).some(function (el) { return String(el.innerText || '').indexOf('执行权限已切换为 完整权限') >= 0; }); })()")
+        page3.wait_for_function("(function(){ return Array.prototype.slice.call(document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-dnotice')).some(function (el) { return String(el.innerText || '').indexOf('执行权限已切换为 完整权限') >= 0; }); })()")
         slash_set = page3.evaluate("""() => { var h = Chat._internal.dshHost; var s = h.cur(); var ta = document.querySelector('.ch:not([hidden]) .ch-input textarea'); return { value: ta ? ta.value : null, prompts: window.__dshPrompts.length, cache: ChatDshFusion._internal.permCache['dsh-s-perm'] || '', execs: window.__dshCalls.filter(function (x) { return x.op === 'dsh_rpc' && x.args && x.args.method === 'commands/execute' && x.args.args && x.args.args.line === '/permission danger-full-access'; }).map(function (x) { return x.args.args; }), userBubbles: Array.prototype.slice.call(document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-msg.ch-u')).map(function (el) { return String(el.innerText || ''); }), msgs: s.msgs.map(function (m) { return String(m.content || ''); }) }; }""")
         assert slash_set["value"] == "", f"/permission 后输入框应清空: {slash_set['value']!r}"
         assert slash_set["prompts"] == prompts22, f"/permission 不应调用 session/prompt: {prompts22} -> {slash_set['prompts']}"
@@ -1624,11 +1684,12 @@ def run():
         page3.fill(".ch-input textarea", "/permission")
         page3.wait_for_function("(function(){var c=document.querySelector('.ch:not([hidden]) .ch-composer'); return c && c.getAttribute('data-state') === 'send';})()")
         page3.click(".ch-action")
-        page3.wait_for_function("(function(){ return Array.prototype.slice.call(document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-errmsg')).some(function (el) { return String(el.innerText || '').indexOf('当前执行权限：完整权限') >= 0; }); })()")
-        q22 = page3.evaluate("""() => { var ta = document.querySelector('.ch:not([hidden]) .ch-input textarea'); var es = document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-errmsg'); return { value: ta ? ta.value : null, prompts: window.__dshPrompts.length, cmds: window.__dshCalls.filter(function (x) { return x.op === 'dsh_rpc' && x.args && x.args.method === 'commands/execute' && x.args.args && x.args.args.line === '/permission'; }).length, lastErr: es.length ? String(es[es.length - 1].innerText || '') : '' }; }""")
+        page3.wait_for_function("(function(){ return Array.prototype.slice.call(document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-dnotice')).some(function (el) { return String(el.innerText || '').indexOf('当前执行权限：完整权限') >= 0; }); })()")
+        q22 = page3.evaluate("""() => { var ta = document.querySelector('.ch:not([hidden]) .ch-input textarea'); var es = document.querySelectorAll('.ch:not([hidden]) .ch-body .ch-dnotice'); return { value: ta ? ta.value : null, prompts: window.__dshPrompts.length, cmds: window.__dshCalls.filter(function (x) { return x.op === 'dsh_rpc' && x.args && x.args.method === 'commands/execute' && x.args.args && x.args.args.line === '/permission'; }).length, lastNotice: es.length ? String(es[es.length - 1].innerText || '') : '' }; }""")
         assert q22["value"] == "" and q22["prompts"] == prompts22 and q22["cmds"] == 0, f"/permission 无参应只查询并反馈，不调用 session/prompt 或 commands/execute: {q22}"
-        assert "当前执行权限：完整权限" in q22["lastErr"] and "模型 → 执行权限" in q22["lastErr"], f"/permission 无参反馈文案不符: {q22['lastErr']!r}"
-        print("22b OK /permission 无参 → 反馈「当前执行权限：完整权限（可在 模型 → 执行权限 中切换）」，未调用 session/prompt / commands/execute")
+        assert page3.locator('.ch:not([hidden]) .ch-body .ch-errmsg').count() == 0
+        assert "当前执行权限：完整权限" in q22["lastNotice"] and "调整" in q22["lastNotice"], f"/permission 无参反馈文案不符: {q22['lastNotice']!r}"
+        print("22b OK /permission 无参 → 反馈「当前执行权限：完整权限（可直接调整）」，未调用 session/prompt / commands/execute")
 
         toasts_before = page3.evaluate("window.__toasts.length")
         cmd_before_bad = cmd_count()
@@ -1842,11 +1903,12 @@ def run():
         assert any("已恢复本机 DSH 默认模型" in t for t in df["toasts"]), f"应 toast 已恢复默认: {df['toasts']}"
         assert df["unhandled"] == [], f"恢复默认不应产生未处理 rejection: {df['unhandled']}"
         check_model_history(page4)
+        check_runtime_replay(page4)
         assert not errors4, "page4 pageerrors(23): " + chr(10).join(errors4[:5])
         page4.close()
         print("23e OK 恢复默认：s.dshModel=null，引擎收到 session/selectModel llm-local/minimax-m4，lastModel 清空，顶栏 本机 DSH · MiniMax M4 与 modelLabel 一致")
 
-        # ================= 24. 非 DSH 模式：模型子页保持原顺序，云端模型切换不受影响 =================
+        # ================= 24. 已选个人 API 的普通对话只保留一个云端模型区，切换不改变模式 =================
         page5 = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         page5.set_default_timeout(6000)
         page5.set_default_navigation_timeout(30000)
@@ -1892,7 +1954,8 @@ def run():
           var cr = cbtn ? cbtn.getBoundingClientRect() : null;
           var dshBtn = sub.querySelector('[data-chpick="dshModel"][data-chpv=""]');
           return {
-            devBeforeCat: before(dev, cat), cloudBeforeCat: before(cloud, cat), devBeforeCloud: before(dev, cloud),
+            unified: !cat && before(cloud,dev) && !!sub.querySelector('#chSwitchApi'),
+            modeSwitch: !!sub.querySelector('[data-chact=openDsh]'),
             permCount: document.querySelectorAll('#chDshPermBox').length,
             cloudBtns: Array.prototype.slice.call(sub.querySelectorAll('[data-chpick="model"]')).map(function (b) { return { pv: b.getAttribute('data-chpv') || '', selected: b.classList.contains('selected'), shown: (function () { var r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })() }; }),
             cbtnShown: !!(cr && cr.width > 0 && cr.height > 0), cbtnText: cbtn ? String(cbtn.textContent || '') : '',
@@ -1901,12 +1964,12 @@ def run():
             subText: String(sub.innerText || '')
           };
         }""")
-        assert ord5["devBeforeCat"] and ord5["cloudBeforeCat"] and ord5["devBeforeCloud"], f"非 DSH 模式应保持原顺序（本机 → 云端 → 本机 DSH 引擎）: {ord5}"
+        assert ord5["unified"] and ord5["modeSwitch"], f"个人 API 应提供单一云端列表、切换接口与独立模式按钮: {ord5}"
         assert ord5["permCount"] == 0, f"非 DSH 模式不应出现执行权限行: {ord5['permCount']}"
         assert ord5["cloudBtns"] and any(b["pv"] == "p2-beta" and b["shown"] for b in ord5["cloudBtns"]), f"应能看到云端模型按钮: {ord5['cloudBtns']}"
         assert any(b["pv"] == "p2-alpha" and b["selected"] for b in ord5["cloudBtns"]), f"当前云端模型 p2-alpha 应处于选中态: {ord5['cloudBtns']}"
         assert ord5["cbtnShown"] and "p2-beta" in ord5["cbtnText"], f"p2-beta 按钮应可见: {ord5['cbtnText']!r}"
-        assert ord5["dshDefaultExists"] and not ord5["dshDefaultSelected"], "本机 DSH 默认模型按钮应存在但不应被选中"
+        assert not ord5["dshDefaultExists"] and len(ord5["cloudBtns"]) == 2, "不重复展示引擎旧接口"
         page5.locator('.ch-sub [data-chpick="model"][data-chpv="p2-beta"]').first.click()
         page5.wait_for_function("Chat._internal.cfg.model === 'p2-beta'")
         page5.wait_for_timeout(200)
@@ -1915,7 +1978,7 @@ def run():
         page5.screenshot(path=str(shot_normal))
         assert not errors5, "page5 pageerrors(24): " + chr(10).join(errors5[:5])
         page5.close()
-        print("24 OK 非 DSH 模式：模型子页保持 #chDevices → #chCloud → #chDshCat 原顺序，无执行权限行，云端模型 p2-alpha 选中且点击 p2-beta 切换成功")
+        print("24 OK 个人 API 共用一个云端列表，无执行权限行，普通对话点击 p2-beta 切换成功")
 
 
         assert not errors, "pageerrors: " + "\n".join(errors[:5])
