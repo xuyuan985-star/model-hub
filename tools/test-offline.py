@@ -165,6 +165,14 @@ def check_public_account(browser, out=None):
         page.add_init_script(SHIM + """
             Native.info=()=>JSON.stringify({packageName:'app.modelhub'});
             Native.trialBuild=()=>false;
+            // Observe the cold-start plugin index separately from the account screen.
+            window.indexReads=[];
+            const startupHttp=Native.http;
+            Native.http=(id,raw)=>{
+                const opt=JSON.parse(raw);
+                if (opt.url.includes('/community/index.json')) indexReads.push(opt);
+                return startupHttp(id,raw);
+            };
             localStorage.setItem('settings.json', JSON.stringify({theme:""" + repr(theme) + """}));
         """)
 
@@ -199,6 +207,18 @@ def check_public_account(browser, out=None):
             page.wait_for_selector('#ks:visible',state='hidden')
             assert page.is_visible('.ld-quota-box') and page.evaluate('window.__onBack()')
             page.wait_for_selector('.ld-usage-wrap',state='hidden')
+            # Wait for the actual five-second background refresh and its fallbacks.
+            # Keep the zero-request assertion below strict, even on slow machines.
+            page.wait_for_function('() => !!window.Community && !!Community.promise && !Community.loading')
+            assert page.evaluate("""() => {
+                const index='https://raw.githubusercontent.com/xuyuan985-star/model-hub-community/main/community/index.json';
+                const mirrors=['','https://ghproxy.net/','https://gh-proxy.com/','https://ghfast.top/'];
+                return indexReads.length === mirrors.length && indexReads.every((r,i) =>
+                    r.url === mirrors[i] + index && r.method === 'GET' && r.body === null &&
+                    Object.keys(r.headers).length === 1 && r.headers['User-Agent'] === 'ModelHub');
+            }""")
+            print('PASS public workshop startup reads without credentials or request body', width,
+                  page.evaluate('indexReads.length'))
             page.evaluate("""() => {
                 window.accountWrites=[];
                 const write=Native.writeFile;
@@ -368,7 +388,11 @@ def check_work(browser, read_asset=None):
             return JSON.stringify({ok:true,text:'OK',snapshot:name==='open'?
                 {id:'s4',appLabel:'计算器',text:'[1] 计算器 private_content'}:null});
         };
+        // Keep background GETs on the existing read fixture. They have no model
+        // request body and must not be counted as chat turns.
+        const readFixture=Core.net;
         Core.net=async(url,o)=>{
+            if ((o.method||'GET')==='GET') return readFixture(url,o);
             const body=o.body;
             calls.push(body);
             let last=body.messages.at(-1), msg={content:'你好'};
@@ -386,7 +410,7 @@ def check_work(browser, read_asset=None):
         };
     }""")
     send()
-    assert page.evaluate("calls.at(-1).tools.some(t=>t.function.name==='run') && !acted.length")
+    assert page.evaluate("calls.length===3 && calls.at(-1).tools.some(t=>t.function.name==='run') && !acted.length")
     for decision in ('cancel','allow'):
         page.fill('.ch-input textarea', '打开计算器')
         page.click('.ch-action')
