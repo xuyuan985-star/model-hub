@@ -766,11 +766,24 @@
     });
   }
 
+  // Reading an existing number is a different instruction from calculating one.
+  // Only expose observation tools for an explicitly read-only check. Native code
+  // still checks support and requests separate permission for local recognition.
+  function readDisplayOnly(goal) {
+    var text=String(goal||'');
+    return /(?:只(?:需要|需|要|用)?(?:读|看|查|核对)|仅读|仅查|不要(?:点|按|改|操作)|\bread\s+only\b|\bonly\s+(?:read|check|report)\b|\bdo not (?:press|tap|touch|change)\b)/i.test(text) &&
+      /(?:显示|屏幕|读数|界面|\b(?:display|screen|on-screen|shown)\b)/i.test(text) &&
+      /(?:数字|读数|数值|显示值|结果|\b(?:number|value|digits?|reading|result)\b)/i.test(text);
+  }
+  function unverifiedReply(text) {
+    return /(?:无法|没能|未能|不能|未)(?:直接|实际|准确|可靠地)?(?:核实|核对|验证|确认|读出|读取|识别|看清)|\b(?:cannot|can't|could not|couldn't|unable to)\s+(?:verify|confirm|read|identify|see)\b/i.test(text);
+  }
   function calculatorGoal(goal) {
     return /(?:计算器|calculator)/i.test(goal) && /(?:计算\s*\d|算[一算下出]*\s*\d|calculate|plus|minus|[0-9]\s*[+＋\-×*÷/]\s*[0-9])/i.test(goal);
   }
 
   function integerCalculation(c) {
+    if (c && c.inspect) return null;
     if (!c || !c.route || !c.route.dsh || st.steering.length) return null;
     var match=String(c.goal).trim().match(/^(?:(?:请|请你|帮我|麻烦你|please\s+)\s*)*(?:(?:用|使用|打开|在|启动|open\s+|use\s+)\s*)?(?:手机上的?|系统)?(?:计算器|com\.android\.bbkcalculator|calculator)(?:里|中)?[，,。 ]*(?:并|然后|帮我|and\s+)?\s*(?:计算|算一下|算出|算|calculate\s+)?\s*(\d{1,7})\s*(\+|加上?|plus|减去?|minus|-|乘以?|times|[×*])\s*(\d{1,7})[。.!！]?$/i);
     if(!match)return null;
@@ -845,8 +858,10 @@
       msgs=msgs.slice();
       if(msgs.length)msgs[msgs.length-1]={role:'user',content:options.goal};
     }
-    var calculator=!!(route && calculatorGoal(options.goal));
+    var inspect=!!(dsh && readDisplayOnly(options.goal));
+    var calculator=!!(route && !inspect && calculatorGoal(options.goal));
     var tools = route?phoneToolsForModel().filter(function(t){
+      if(inspect)return /^(apps|open|screen)$/.test(t.function.name);
       if(calculator)return /^(apps|open|screen|tap|handoff)$/.test(t.function.name);
       if(dsh)return Object.prototype.hasOwnProperty.call(toolNames,t.function.name)&&!isWork(t.function.name);
       return /^(apps|open|screen|tap|type|scroll|key|handoff)$/.test(t.function.name);
@@ -855,7 +870,7 @@
     if(route&&(!route.current()||!tools.length))
       return Promise.resolve({ok:false,error:'专属模型授权已变化或手机工具未接入，本轮没有执行。'});
     var config=route||Ch.state();
-    var job=!options.attachment && w.PhoneScenes && w.PhoneScenes.parse(options.goal);
+    var job=!inspect && !options.attachment && w.PhoneScenes && w.PhoneScenes.parse(options.goal);
     if(job){
       if(!tools.some(function(t){return t.function.name==='open';})){
         if(options.local)options.local();
@@ -863,7 +878,7 @@
       }
       return proposeLocal(job,options,tools,config);
     }
-    if(dsh) {
+    if(dsh && !inspect) {
       var direct=directTask(options,tools,route);
       if(direct)return direct;
     }
@@ -873,7 +888,9 @@
       var valid=function(){return options.current() && (!route || route.current());};
       vision=w.PhoneVision.create(config.model, dsh?{vision:true,baseUrl:route.baseUrl,
         completeMessages:route.completeMessages,current:valid,goal:options.goal}:{current:valid,goal:options.goal});
-      if(vision) tools=vision.tools(tools).filter(function(t){return t.function.name!=='tap_xy';});
+      if(vision) tools=vision.tools(tools).filter(function(t){
+        return inspect ? /^(apps|open|screen)$/.test(t.function.name) : t.function.name!=='tap_xy';
+      });
     }
     var skills = route&&!dsh?[]:(bSkills() || {}).skills || [];
     var refs = skills.filter(function(k){return k.name && (options.goal.includes(k.name) ||
@@ -918,6 +935,7 @@
       '\n本轮需要实际操作系统计算器。第一步用 open 打开指定计算器。每次只能 tap 一个键并核对最新屏幕，禁止使用 run、猜按键或心算代替。'+
       '本机视觉读数是计算器显示区文字。做新计算时若有无关旧算式，先点 AC 清除并核对空白。空白时不要点 AC。按键后与目标前缀比较，按错仅可使用一次退格纠正，无法核验就停止。'+
       '若明确要求按等号，预览值不算完成，须实际按下等号后核实主显示值，不能重复按。仅查询计算结果时可报告已显示的算式和读数。没有看到结果不得宣称已完成。';
+    if(inspect)prompt+='\n本轮只读。用 open 打开用户点名的应用，只读取显示区，不要按键。优先采用本机已授权的界面读数。看不到数字就说明未核实，不要猜测。';
     if(vision)prompt=vision.prompt(prompt);
     history.unshift({role:'system',content:prompt});
     var t0 = Date.now(), rejectedLookup = null;
@@ -971,13 +989,14 @@
       return new Promise(function(resolve){
         var c = st.chat = {done:resolve,model:config.model,config:config,base:t0,paint:options.paint,
           thread:options.thread || thread(),current:options.current,goal:options.goal,request:'ask',steps:[],calls:calls,use:{},requests:0,
-          vision:vision,work:detail,proposal:calls.map(titleFor).join(' → '),note:clip(r.message.content || '',180),begun:false,route:route};
+          vision:vision,inspect:inspect,work:detail,proposal:calls.map(titleFor).join(' → '),note:clip(r.message.content || '',180),begun:false,route:route};
         if(rejectedLookup)account(c,rejectedLookup);
         account(c,r);
         st.running = true; st.stopping = false; st.busy = false; st.step = 0; st.log = [];
         st.task = null; st.roundSnap = null; st.tools = tools;
         st.lookupOnly = lookupGoal(options.goal,calls);
         st.tools=(vision?vision.tools(tools):tools).filter(function(t){return !isWork(t.function.name);});
+        if (inspect) st.tools=st.tools.filter(function(t){return /^(apps|open|screen)$/.test(t.function.name);});
         if (work) { st.tools=[]; st.lookupOnly=true; }
         else if (st.lookupOnly) st.tools = tools.filter(function(t){return t.function.name === 'apps';});
         st.messages = history.concat([Object.assign({},r.message,{role:'assistant',tool_calls:calls})]);
@@ -1080,7 +1099,8 @@
     var last = st.messages[st.messages.length-1], done = tone === 'done';
     var answer = done && last && last.role === 'assistant' ? last.content : '';
     var status = c.cancelled ? '已取消' : !c.begun ? '未执行' : (!done && !c.result) ? '已停止' :
-      c.observed || c.steps.some(function(s){return !s.ok || s.vision;}) ? '已结束' :
+      !c.work && unverifiedReply(answer) ? '未核实' :
+      (c.inspect && !c.reading) || c.observed || c.steps.some(function(s){return !s.ok || s.vision;}) ? '已结束' :
       c.action && (c.action.media||c.action.pc) ? '已提交' : '已完成';
     st.chat = null; st.messages = []; st.tools = []; st.log = []; st.step = 0;
     c.done({ok:true, action:c.action, text:answer || reason || '任务结束', usage:c.use, ms:Date.now()-c.base,
@@ -1471,7 +1491,8 @@
     if(name==='open'){
       var launch=jparse(args,{})||{};
       delete launch.local_digits;
-      if(st.chat && st.chat.route && calculatorGoal(st.chat.goal) && launch.app && !launch.url) launch.local_digits=true;
+      if(st.chat && st.chat.route && (st.chat.inspect || calculatorGoal(st.chat.goal)) &&
+          launch.app && !launch.url && !launch.background) launch.local_digits=true;
       args=JSON.stringify(launch);
       var destination=String(launch.app||launch.url||'').trim().toLowerCase();
       if(destination&&destination===st.lastLaunch)
@@ -1583,6 +1604,8 @@
         // A successful read proves that we saw the screen, not that all the
         // requested information was visible. This also applies to single images.
         if (newImage) st.chat.observed=true;
+        if (!bad && st.chat.inspect && res.snapshot && res.snapshot.captureComplete===true &&
+            /\d/.test(res.snapshot.numericDisplay||'')) st.chat.reading=true;
         if (metrics) step.vision=metrics;
         st.chat.steps.push(step);
         report(bad ? issue : label);

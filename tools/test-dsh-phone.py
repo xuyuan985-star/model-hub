@@ -29,6 +29,12 @@ window.workRequest=async (name,request,timeout)=>{
       {type:'function',id:fix?'fix_2':'lookup_1',function:{name,arguments:JSON.stringify(args)}}]}};
   }
   const follow=request.messages.some(m=>m.role==='tool');
+  if (window.inspectDisplay && follow) {
+    if (inspectDisplay==='tap') return {ok:true,trustedTool:true,message:{role:'assistant',content:'',tool_calls:[
+      {type:'function',id:'blocked',function:{name:'tap',arguments:'{"id":3}'}}]}};
+    return {ok:true,message:{role:'assistant',content:inspectDisplay==='empty'?
+      '屏幕为空，无法核实主显示屏当前显示的数字。':'已核实显示区读数。'}};
+  }
   if (window.readout && follow) {
     if(request.messages.some(m=>m.name==='tap'))return {ok:false,error:'summary offline'};
     return {ok:true,trustedTool:true,message:{role:'assistant',content:'',tool_calls:[
@@ -200,6 +206,21 @@ def check(b):
                 assert not pg.locator('.wk-task [data-task=allow]:visible').count()
         pg.evaluate('window.discoveryCase=null')
         print('PASS app-name correction before approval, one lookup, no escalation, no late execution')
+        for mode in ('ok','empty','tap'):
+            pg.evaluate('m=>{window.inspectDisplay=m;window.calcMode=m==="empty"?null:"ok"}',mode)
+            base=pg.evaluate('actions.length')
+            send('Use phone tools to open the system Calculator. Read only the main display and report its number. Do not press any keys or open history.')
+            allow()
+            idle()
+            assert pg.evaluate('n=>actions.slice(n).map(a=>a.name)',base)==['task','open']
+            assert pg.evaluate('actions.at(-1).a.local_digits===true')
+            assert pg.evaluate("mobileCalls.slice(-2).every(r=>r.tools.every(t=>['apps','open','screen'].includes(t.function.name)))")
+            status=pg.evaluate('Chat._internal.dshHost.cur().msgs.at(-1).task.status')
+            if mode=='empty':assert status=='未核实',status
+            if mode=='ok':assert status=='已完成',status
+            if mode=='tap':assert status!='已完成',status
+        pg.evaluate('window.inspectDisplay=window.calcMode=null')
+        print('PASS read-only screen values, no action tools, unverified answers never shown as completed')
         pg.evaluate('window.noCall=true')
         send('/手机 在计算器里计算 12 + 34')
         idle()
