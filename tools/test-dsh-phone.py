@@ -16,6 +16,18 @@ window.workRequest=async (name,request,timeout)=>{
   mobileCalls.push(request);
   if(window.hold)return new Promise(resolve=>window.unblock=resolve);
   if(window.noCall)return {ok:true,message:{role:'assistant',content:'假装已经打开'}};
+  if(window.discoveryCase) {
+    const item=request.messages.at(-1);
+    const fix=item.role==='tool' && item.content.includes('未执行，未读取应用列表');
+    if(item.role==='tool' && !fix)
+      return {ok:true,message:{role:'assistant',content:'已核实原名'}};
+    const name=fix && discoveryCase==='escalate' ? 'open' : 'apps';
+    const query=fix && discoveryCase!=='wrong' ? 'Voice Recorder' : '录音机';
+    if(fix && discoveryCase==='hold')return new Promise(resolve=>window.releaseDiscovery=resolve);
+    const args=name==='open' ? {app:query} : {query};
+    return {ok:true,trustedTool:true,message:{role:'assistant',content:'',tool_calls:[
+      {type:'function',id:fix?'fix_2':'lookup_1',function:{name,arguments:JSON.stringify(args)}}]}};
+  }
   const follow=request.messages.some(m=>m.role==='tool');
   if (window.readout && follow) {
     if(request.messages.some(m=>m.name==='tap'))return {ok:false,error:'summary offline'};
@@ -156,6 +168,38 @@ def check(b):
             mobileCalls.at(-1).messages.some(m=>m.role==='system' &&
             m.content.includes('灵搭') && m.content.includes('预览值不算完成'))""")
         print('PASS explicitly requested phone tools use the permission-gated phone path after a prior task')
+        # A model may translate an explicit app name. Correction is planning only,
+        # scoped to the same session and to a single lookup, before user approval.
+        goal='/phone Open the system Voice Recorder. Read only the title.'
+        for mode in ('fix','wrong','escalate','hold'):
+            before,base=pg.evaluate('[mobileCalls.length,actions.length]')
+            pg.evaluate('mode=>window.discoveryCase=mode',mode)
+            send(goal)
+            pg.wait_for_function('n=>mobileCalls.length>=n+2',arg=before)
+            assert pg.evaluate('actions.length')==base
+            assert pg.evaluate('mobileCalls.at(-1).tools.map(t=>t.function.name)')==['apps']
+            assert pg.evaluate('mobileCalls.at(-1).tools[0].function.parameters.required')==['query']
+            assert pg.evaluate('mobileCalls.at(-1).messages.at(-1).tool_call_id')=='lookup_1'
+            if mode=='fix':
+                pg.wait_for_selector('.wk-task [data-task=allow]')
+                assert 'Voice Recorder' in pg.inner_text('.wk-task')
+                allow()
+            elif mode=='hold':
+                pg.wait_for_function('!!window.releaseDiscovery')
+                pg.click('.ch-action')
+                pg.evaluate("releaseDiscovery({ok:true,trustedTool:true,message:{tool_calls:[{id:'late',type:'function',function:{name:'apps',arguments:JSON.stringify({query:'Voice Recorder'})}}]}})")
+            idle()
+            if mode=='fix':
+                assert pg.evaluate('actions.slice(-2).map(x=>x.name)')==['task','apps']
+                assert pg.evaluate('actions.at(-1).a')==dict(query='Voice Recorder')
+                assert pg.evaluate('actions.length')==base+2
+                assert pg.evaluate('mobileCalls.length')==before+3
+            else:
+                assert pg.evaluate('actions.length')==base
+                assert pg.evaluate('mobileCalls.length')==before+2
+                assert not pg.locator('.wk-task [data-task=allow]:visible').count()
+        pg.evaluate('window.discoveryCase=null')
+        print('PASS app-name correction before approval, one lookup, no escalation, no late execution')
         pg.evaluate('window.noCall=true')
         send('/手机 在计算器里计算 12 + 34')
         idle()
