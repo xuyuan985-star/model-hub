@@ -70,6 +70,21 @@ def check(apk):
     print("Android assets checked:", apk)
 
 
+def check_remote(data):
+    """Lingda installs only one executable, so a launcher with a separate .so will not run."""
+    def arm64(offset):
+        return (offset + 64 <= len(data) and data[offset:offset+6] == b"\x7fELF\x02\x01"
+                and data[offset+18:offset+20] == b"\xb7\x00")
+
+    if not arm64(0):
+        raise ValueError("Remote launcher must be Linux ARM64")
+    if data[-8:] != bytes.fromhex("dcdcf6f600000000"):
+        raise ValueError("Remote needs a self-contained Dart AOT executable")
+    offset = int.from_bytes(data[-16:-8], "little")
+    if not offset or offset % 65536 or offset + 64 > len(data) - 16 or not arm64(offset):
+        raise ValueError("Remote has an invalid or non-ARM64 AOT payload")
+
+
 def check_public(apk):
     """Require the production account endpoint and the complete offline distribution."""
     check(apk)
@@ -94,6 +109,7 @@ def check_public(apk):
             raise ValueError("Private or test material found in public APK")
         validate = runpy.run_path(str(Path(__file__).with_name("stage-account.py")))["validate"]
         validate(z.read("assets/account-origin.txt").decode("ascii"))
+        check_remote(z.read("assets/runtime/lingda-remote"))
         if b"neon-tide.pilot.v1" not in z.read("assets/web/assets/neon-tide/index.html"):
             raise ValueError("Neon Tide offline build is missing its pilot storage")
     print("Public account, game and runtime assets checked:", apk)

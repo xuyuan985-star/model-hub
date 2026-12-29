@@ -75,6 +75,10 @@
 .registration-page .rg-access .rg-invite{margin-bottom:-10px}
 .registration-page [data-withdraw-all]{margin-bottom:-8px}
 .registration-page .rg-status[data-error]{color:var(--bad)}
+.registration-page .rg-guest-hint{display:block;margin-top:6px;color:var(--rg-caption)}
+.registration-page .rg-privacy{margin:8px 0 16px;color:var(--rg-caption);font:400 14px/1.65 var(--sans)}
+.registration-page .rg-privacy summary{line-height:44px;text-align:center;cursor:pointer}
+.registration-page .rg-privacy p{margin:0 0 10px}
 .registration-page [data-logout]{margin-top:22px}
 .registration-page .rg-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--rg-gap)}
 .registration-page .rg-control{position:relative;height:var(--rg-row)}

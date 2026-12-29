@@ -118,7 +118,16 @@
   function open(resume){
     if(root)return;
     focus=d.activeElement;
-    stage=resume||{view:'choose',ids:[],tried:[],index:0};
+    // Restore in display order. Never replay an interrupted system permission request.
+    var known=items.map(function(row){return row[0];});
+    function valid(list){return known.filter(function(id){return Array.isArray(list)&&list.includes(id);});}
+    resume=resume||{};
+    stage={view:'choose',ids:valid(resume.ids),tried:valid(resume.tried),index:0};
+    if(resume.view==='summary')stage.view='summary';
+    if(resume.view==='ask'&&Array.isArray(resume.ids)&&stage.ids.length===resume.ids.length&&
+       Number.isInteger(resume.index)&&resume.index>=0&&resume.index<stage.ids.length){
+      stage.view='ask';stage.index=resume.index;
+    }
     err='';awaiting='';save();
     root=d.createElement('section');root.id='accessGuide';root.setAttribute('role','dialog');
     root.setAttribute('aria-modal','true');root.setAttribute('aria-label','权限引导');
@@ -158,9 +167,9 @@
   function permissions(){
     initial='permissions';
     try{n.advanceSetup(initial);}catch(_){}
-    open();
+    open(read());
   }
-  if((read()||{}).done&&initial&&initial!=='done'){
+  if((read()||{}).done===true&&initial&&initial!=='done'){
     initial='done';try{n.advanceSetup('done');}catch(_){}
   }
   if(initial==='account'&&w.RegistrationPage&&!w.RegistrationPage.saved()){

@@ -2684,6 +2684,8 @@
   // Only a new, user-entered device instruction can start the assigned phone path.
   // No attached media, past messages, generated suggestions or news content.
   function phoneGoal(text){
+    // A fresh, explicit tool request can arrive from the composer as well as the phone panel.
+    if (/^(?:please\s+)?use\s+(?:the\s+)?(?:phone tools?|phone assistant|mobile assistant)\s+to\s+(?:open|reopen|launch|tap|press|swipe|scroll|read|check|inspect|type|enter|navigate|switch|go back)\b/i.test(text)) return true;
     return /^\/(?:手机|phone)(?:\s|$)/i.test(text)||!!(w.PhoneScenes&&w.PhoneScenes.parse(text))||
       /^(?:(?:请|帮我|请你|麻烦你|能不能|能否|现在|用手机助手|在(?:我的)?手机上|把手机上的)\s*)*(?:打开|启动|点开|点击|点一下|滑动|滑一下|上滑|下滑|左滑|右滑|滚动|读屏|读取(?:当前|手机)?(?:屏幕|界面)|查看(?:当前|手机)?屏幕|操作(?:我的)?手机|控制(?:我的)?手机|看看(?:我的)?手机(?:里|上)|查一下(?:手机)?(?:有没有|是否安装)|检查(?:手机)?是否安装|返回桌面|切回桌面|open\s|tap\s|read (?:my |the )?screen)/i.test(text);
   }

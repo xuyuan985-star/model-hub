@@ -146,7 +146,17 @@ def check(b):
             assert '已核对计算器' not in response and pg.evaluate('tapped.length')==count,(mode,response)
             if mode!='stopped':assert '最终目标尚未核实' in response
         print('PASS verified numeric keys, one model turn, readout mismatch, ambiguity, app switch, stale task')
-        pg.evaluate('window.calcMode=null;window.noCall=true')
+        pg.evaluate('window.calcMode=null')
+        before=pg.evaluate('mobileCalls.length')
+        send('Use phone tools to reopen the system Calculator. For the existing 7 plus 5 tap the equals button.')
+        allow()
+        idle()
+        assert pg.evaluate('mobileCalls.length')==before+2
+        assert pg.evaluate("""__dshPrompts.length===0 &&
+            mobileCalls.at(-1).messages.some(m=>m.role==='system' &&
+            m.content.includes('灵搭') && m.content.includes('预览值不算完成'))""")
+        print('PASS explicitly requested phone tools use the permission-gated phone path after a prior task')
+        pg.evaluate('window.noCall=true')
         send('/手机 在计算器里计算 12 + 34')
         idle()
         assert pg.evaluate("Chat._internal.dshHost.cur().msgs.at(-1).err.includes('未操作')")

@@ -965,7 +965,17 @@
   var RANK_TABS = [['llm', '智能体'], ['price', '价格'], ['aa', '大语言'], ['t2i', '生图'], ['t2v', '视频'], ['prov', '供应商速度']];
   /** 分段在 360px 下放不下所有分段：整条横滚（样式在 subpage-rank.css），渲染完把当前段滚到中间 */
   function centerRankSeg() {
-    var seg = page.querySelector('.rk-tabs .seg'), on = seg && seg.querySelector('button.on');
+    var bar = page.querySelector('.rk-tabs');
+    if (!bar) return;
+    if (w.AppRouter && !bar.querySelector('.home-pet')) {
+      var pet = document.createElement('button');
+      pet.type = 'button';
+      pet.className = 'home-pet';
+      pet.innerHTML = '<img width="26" height="26" alt="" src="assets/pets/pet-idle.webp">桌宠';
+      pet.onclick = function () { w.AppRouter.open('pet', { pane: 2 }); };
+      bar.appendChild(pet);
+    }
+    var seg = bar.querySelector('.seg'), on = seg && seg.querySelector('button.on');
     if (!seg || !on) return;
     var left = on.offsetLeft - (seg.clientWidth - on.offsetWidth) / 2;
     seg.scrollLeft = left > 0 ? Math.round(left) : 0;

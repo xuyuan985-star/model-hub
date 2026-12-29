@@ -486,6 +486,12 @@
           '<button class="rg-invite" type="submit">确认绑定</button></form></section>'+
         '<button type="button" class="rg-invite" data-retry hidden>重试</button>'+
         '<button type="button" class="rg-submit" data-logout hidden>退出登录</button>'+
+        '<details class="rg-privacy"><summary>隐私与游客模式</summary>'+
+          '<p>可以跳过登录和权限设置，先体验榜单、桌宠和本机游戏。好友和公益 API 需要登录。</p>'+
+          '<p>退出登录后，本机对话和游戏记录仍会保留。换账号也能查看。</p>'+
+          '<p>登录后，应用会定期向账号服务确认在线状态。使用公益 API 时，本机会将对话直接发给所选模型服务商。</p>'+
+          '<p>应用内桌宠无需悬浮窗权限。手机助手需要单独授权，跨应用操作时可能把屏幕内容发给所选模型。可在系统设置中撤销授权。</p>'+
+        '</details>'+
       '</div>');
     var form=view.querySelector('form'), login=form.querySelector('button'), refs=form.elements;
     var topButton=view.querySelector('[data-rg-back]');
@@ -508,6 +514,9 @@
     function profileMode(on){
       var title=on?'个人资料':'登录灵搭';
       view.classList.toggle('rg-personal',on);
+      var privacy=view.querySelector('.rg-privacy');
+      privacy.hidden=on;
+      if(on)privacy.open=false;
       view.querySelector('h1').textContent=title;
       view.setAttribute('aria-label',title);
     }
@@ -572,7 +581,15 @@
       if (active) {
         refs.account.value='';
         message('');
-      } else if (failed) message(saved()?'资料暂不可用':(reasons[result.error]||reasons.offline),true);
+      } else if (failed) {
+        message(saved()?'资料暂不可用':(reasons[result.error]||reasons.offline),true);
+        if(first&&!saved()){
+          var hint=document.createElement('span');
+          hint.className='rg-guest-hint';
+          hint.textContent='可先跳过登录，稍后在「我的」重试。';
+          status.appendChild(hint);
+        }
+      }
       else if (result.expired) message('登录已失效，请重新登录');
       else if (result.localOnly) message('已退出本机，服务器会话未确认撤销',true);
       else message(result.signedOut?'已退出登录':'使用灵搭账号登录');

@@ -1,5 +1,6 @@
 """Package the pinned DSH Go Linux distribution only, without Flutter or another launcher."""
 import os
+import runpy
 import argparse
 import gzip
 import hashlib
@@ -78,11 +79,9 @@ def assemble(a):
                 apk.writestr(loc,z.read(loc))
             if os.getenv('LINGDA_REMOTE'):
                 relay=Path(os.environ['LINGDA_REMOTE'])
-                with relay.open('rb') as exe:
-                    header=exe.read(20)
-                if header[:6]!=b'\x7fELF\x02\x01' or header[18:20]!=b'\xb7\x00':
-                    raise ValueError('Expected AArch64 Linux DSH Remote executable')
-                apk.write(relay,'assets/runtime/lingda-remote',zipfile.ZIP_DEFLATED)
+                data=relay.read_bytes()
+                runpy.run_path(str(Path(__file__).with_name('app-assets.py')))['check_remote'](data)
+                apk.writestr('assets/runtime/lingda-remote',data,zipfile.ZIP_DEFLATED)
             for loc in z.namelist():
                 if loc.startswith(RUNTIME+'licenses/') and not loc.endswith('/'):
                     apk.writestr(loc,z.read(loc),zipfile.ZIP_DEFLATED)

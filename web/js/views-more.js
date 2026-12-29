@@ -955,6 +955,12 @@
       drawPet();
     }
 
+    // The home shortcut is available before the first visit to Me.
+    if (w.AppRouter) {
+      w.AppRouter.register('usage', { title: '用量与额度', render: renderUsageRoute });
+      w.AppRouter.register('pet', { title: '桌宠与语音', render: renderPetRoute });
+    }
+
     function viewMine() {
       var hasPoints = !!(w.CardBackup && w.CardBackup.openPoints);
       var hasAccounts = U.accounts.length > 0;
@@ -982,12 +988,6 @@
         action('mineThanks', 'approve', '致谢') +
         '</div></div>';
       if (w.RewardCenter) w.RewardCenter.profile();
-      if (w.AppRouter && !w.AppRouter._usageRegistered) {
-        w.AppRouter.register('usage', { title: '用量与额度', render: renderUsageRoute });
-        w.AppRouter.register('pet', { title: '桌宠与语音', render: renderPetRoute });
-        w.AppRouter._usageRegistered = true;
-      }
-
       if (!w.CardBackup) w.RegistrationPage.showIdentity($('.mine-identity'));
       $('#mineAccount').onclick = function () {
         if (w.CardBackup) w.CardBackup.open(null);

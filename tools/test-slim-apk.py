@@ -66,9 +66,13 @@ class IntegratedBuild(unittest.TestCase):
             policy["check"](self.dst)
 
     def test_public_packaging(self):
+        arm = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00" + bytes(44)
+        vm = arm.ljust(65536, b"\0")
+        footer = len(vm).to_bytes(8, "little") + bytes.fromhex("dcdcf6f600000000")
+        remote = vm + arm + footer
         public = {
             **self.assets, "assets/account-origin.txt": b"https://accounts.example.com",
-            "assets/runtime/lingda.json": b"{}", "assets/runtime/lingda-remote": b"remote",
+            "assets/runtime/lingda.json": b"{}", "assets/runtime/lingda-remote": remote,
             "assets/web/assets/licenses/dsh-go-AGPL-3.0.txt": b"license",
         }
         for name in ("proot-COPYING", "libtalloc-notice", "libandroid-shmem-copyright"):
@@ -83,6 +87,10 @@ class IntegratedBuild(unittest.TestCase):
             policy["check_public"](self.dst)
 
         check(public)
+        for broken in (vm, remote[:-1], vm + bytes(64) + footer, vm + arm + bytes(8) + footer[-8:],
+                       bytes(len(vm)) + arm + footer, vm + arm[:30] + footer):
+            with self.subTest(length=len(broken)), self.assertRaisesRegex(ValueError, "Remote"):
+                check({**public, "assets/runtime/lingda-remote": broken})
         for name in ("assets/account-origin.txt", "assets/runtime/linux.ldx.gz",
                      "assets/runtime/lingda-remote", "assets/omni.ja"):
             with self.subTest(missing=name), self.assertRaisesRegex(ValueError, "Incomplete public APK"):

@@ -7,8 +7,18 @@
 /* ---------- 1. 顶部分段平级：整条横滚，不撑宽页面 ----------
    .rk .rk-tabs .seg button 是 flex:0 0 auto + nowrap，360px 视口放不下：
    让 .seg 自己成为横向滚动容器（position:relative 供 app.js centerRankSeg() 用 offsetLeft 定位当前段）。 */
-.rk .rk-tabs{min-width:0;max-width:100%}
-.rk .rk-tabs .seg-wrap{min-width:0;max-width:100%}
+.rk .rk-tabs{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.rk .rk-tabs .seg-wrap{flex:1 1 0;min-width:0;max-width:100%}
+.rk .home-pet{display:flex;align-items:center;justify-content:center;gap:4px;flex:none;min-height:44px;
+  min-width:44px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--ink);
+  font:600 14px/1.3 var(--sans);white-space:nowrap}
+.rk .home-pet:active{background:var(--jin-soft)}
+.rk .home-pet img{object-fit:contain;transform:scale(1.65);pointer-events:none}
+.rk .rk-tabs .seg{
+  -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);
+  mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent)
+}
+.rk .rk-tabs .seg::after{content:"";flex:0 0 16px}
 .rk .rk-tabs .seg{position:relative;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none}
 .rk .rk-tabs .seg::-webkit-scrollbar{display:none}
 .rk .rk-tabs .seg button{flex:0 0 auto}
