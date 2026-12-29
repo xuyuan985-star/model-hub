@@ -2475,6 +2475,9 @@
       }
       var prev = s.msgs[i-1], localTask = m.dshMirror || m.dshPhone || m.providerId === 'dsh';
       var canRetry = !m.directPC && !m.dshPhone && !(m.task && m.task.oneShot);
+      if (m.accountDirect || prev && prev.accountDirect)
+        canRetry = canRetry && canEditAssigned(prev,m);
+      else if (accountMode() && !localTask && s.engine !== 'dsh') canRetry = false;
       if (localTask) canRetry = canRetry && !m.streaming && prev && prev.role === 'user' && !prev.dshUnconfirmed && !prev.dshPhone;
       h += '<div class="ch-msg ch-a' + (m.err ? ' ch-err' : '') + inCls(i) + '" data-mi="' + i + '"' + inSty(i) + '>' +
         '<div class="ch-col">' + metaOf(m) +
@@ -2483,7 +2486,7 @@
         (m.content && !m.streaming ? '<button class="ch-mini" data-speak="'+i+'">'+w.LingdaIcon('speak')+'朗读</button>' : '') +
         (!busy&&m.content&&!m.untrusted&&!m.directPC&&sessionPersona(s)?'<button class="ch-mini" data-remember="'+i+'">记住</button>':'')+
         (canRetry ? '<button class="ch-mini" type="button" data-chretry="' + i + '">' +
-          (localTask || s.engine === 'dsh' ? w.LingdaIcon('edit') + '编辑重发' : w.LingdaIcon('retry') + '重发') + '</button>' : '')+'</div>' +
+          (localTask || m.accountDirect || s.engine === 'dsh' ? w.LingdaIcon('edit') + '编辑重发' : w.LingdaIcon('retry') + '重发') + '</button>' : '')+'</div>' +
         '</div></div></div>';
     });
     if (agentReturn && agentReturn.thread === s.id) {
@@ -2642,7 +2645,7 @@
         return '<p class="ch-errmsg">' + esc(billing) + '</p>' + errRawHtml +
           '<button class="wk-link" data-chact="model">选择模型或接口</button>';
       }
-      if (m.dshMirror) return '<p class="ch-errmsg">' + esc(m.err) + '</p>' + errRawHtml +
+      if (m.dshMirror || m.accountDirect) return '<p class="ch-errmsg">' + esc(m.err) + '</p>' + errRawHtml +
         '<button class="wk-link" data-chact="model">检查模型和接口</button>';
       return '<p class="ch-errmsg">' + esc(m.err) + '</p>' + errRawHtml +
         '<p class="wk-hint">'+(cfg.localId?'检查本机模型是否下载完成，再点重发。':'检查网络和当前模型是否可用，再点重发。')+
@@ -3166,9 +3169,16 @@
   }
   // DSH turns can have effects on files or devices. Reuse only the user's
   // visible text, without replaying tools or truncating the event history.
+  function canEditAssigned(user,answer) {
+    var thread = cur();
+    return !!(thread && thread.engine !== 'dsh' && assigned && assigned.canEdit &&
+      user && user.role === 'user' && answer &&
+      !answer.task && !answer.studio && assigned.canEdit(user) && assigned.canEdit(answer));
+  }
   function restoreQuestion(i) {
     var s = cur(), user = s && s.msgs[i];
-    if (!user || user.role !== 'user' || !user.content || user.dshPhone || user.accountDirect || user.directPC) return;
+    if (!user || user.role !== 'user' || !user.content || user.dshPhone || user.directPC) return;
+    if (user.accountDirect && !canEditAssigned(user,s.msgs[i+1])) return;
     if (busy || callThread || (w.ChatDshFusion && (ChatDshFusion.isBusy(s) || ChatDshFusion.switching(s))))
       return toast('请先结束当前任务或等待模型切换完成');
     if ((inputEl.value && inputEl.value !== user.content) || drafts.has(s) || pendingPluginChip)
@@ -3185,6 +3195,7 @@
     if(m.dshPhone||s.msgs[i-1]&&s.msgs[i-1].dshPhone)return note('手机操作不会自动重放，请核对结果后手动发送。');
     if(s.engine==='dsh'||m.dshMirror||m.providerId==='dsh'||s.msgs[i-1]&&s.msgs[i-1].dshMirror)
       return restoreQuestion(i-1);
+    if(m.accountDirect && canEditAssigned(s.msgs[i-1],m)) return restoreQuestion(i-1);
     if(accountMode()||m.accountDirect||s.msgs[i-1]&&s.msgs[i-1].accountDirect)
       return note('专属请求不会自动重发，请核对模型后手动发送。');
     if (m.phoneLocal && (cfg.localId || !features().tools || !w.PhoneAgent))

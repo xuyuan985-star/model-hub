@@ -33,9 +33,15 @@ final class AccountClient {
     private static final long BEAT_NS = TimeUnit.SECONDS.toNanos(90);
     private final Session session;
     private final String origin;
+    // Discard idle sockets well before the upstream keep-alive cutoff. Only reads
+    // may reconnect transparently. A write can have succeeded even if its reply was lost.
     private final OkHttpClient http = new OkHttpClient.Builder()
+            .connectionPool(new okhttp3.ConnectionPool(5, 25, TimeUnit.SECONDS))
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(5, TimeUnit.SECONDS).callTimeout(9, TimeUnit.SECONDS).build();
+    private final OkHttpClient reads = http.newBuilder().retryOnConnectionFailure(true).build();
+    private final OkHttpClient models = http.newBuilder().pingInterval(15, TimeUnit.SECONDS)
+            .callTimeout(80, TimeUnit.SECONDS).readTimeout(75, TimeUnit.SECONDS).build();
     private boolean checked;
     private boolean openRegistration;
     private boolean friendRooms;
@@ -70,6 +76,7 @@ final class AccountClient {
         direct=null;
         cancelText();
         http.dispatcher().cancelAll();
+        http.connectionPool().evictAll();
     }
 
     private synchronized boolean persist(String token) {
@@ -167,6 +174,17 @@ final class AccountClient {
         Failure(String code) { this.code = code; }
     }
 
+    // Prevent follow-up requests even for a proxy returning 503 with Retry-After: 0.
+    private static RequestBody jsonOnce(JSONObject value) {
+        final byte[] bytes = value.toString().getBytes(StandardCharsets.UTF_8);
+        return new RequestBody() {
+            @Override public MediaType contentType() { return MediaType.get("application/json"); }
+            @Override public long contentLength() { return bytes.length; }
+            @Override public boolean isOneShot() { return true; }
+            @Override public void writeTo(okio.BufferedSink sink) throws IOException { sink.write(bytes); }
+        };
+    }
+
     private JSONObject send(String method, String path, String token, JSONObject data) throws Exception {
         return send(method, path, token, data, -1);
     }
@@ -181,10 +199,8 @@ final class AccountClient {
         if (token != null) req.header("Authorization", "Bearer " + token);
         if ("GET".equals(method) && "/v1/session".equals(path) && token!=null) req.header("X-Lingda-Direct","1");
         if (poolBinding!=null) req.header("X-Lingda-Pool", poolBinding);
-        RequestBody body = data == null ? null : RequestBody.create(
-                data.toString().getBytes(StandardCharsets.UTF_8), MediaType.get("application/json"));
-        req.method(method, body);
-        okhttp3.Call call = http.newCall(req.build());
+        req.method(method, data == null ? null : jsonOnce(data));
+        okhttp3.Call call = ("GET".equals(method) ? reads : http).newCall(req.build());
         synchronized (this) {
             if (closed) throw new Failure("offline");
             if (ticket >= 0) {
@@ -762,9 +778,8 @@ final class AccountClient {
         Request req=new Request.Builder().url(route.base+"/chat/completions")
             .header("Authorization","Bearer "+route.key).header("Cache-Control","no-store")
             .header("Idempotency-Key",input.getString("requestId"))
-            .post(RequestBody.create(body.toString().getBytes(StandardCharsets.UTF_8),MediaType.get("application/json"))).build();
-        okhttp3.Call call=http.newBuilder().callTimeout(80,TimeUnit.SECONDS).readTimeout(75,TimeUnit.SECONDS)
-                .build().newCall(req);
+            .post(jsonOnce(body)).build();
+        okhttp3.Call call=models.newCall(req);
         generation=call;
         try {
             if (cancelled || direct!=route || !saved.equals(token())) throw new Failure("cancelled");
@@ -797,6 +812,11 @@ final class AccountClient {
                 } else if (!(msg.opt("content") instanceof String)) throw new Failure("provider_failed");
                 return result.put("text",msg.isNull("content")?"":msg.getString("content"));
             }
+        } catch (IOException e) {
+            if (cancelled || direct!=route) throw new Failure("cancelled");
+            if (e instanceof SSLException) throw new Failure("certificate");
+            throw new Failure(e instanceof java.io.InterruptedIOException
+                    ? "provider_timeout" : "provider_connection");
         } finally { generation=null; }
     }
 

@@ -61,6 +61,38 @@ def driver(cp, work, port, cert=None):
             assert process.wait(timeout=8)==0
 
 
+def check_stale_read(cp,work,cert,tls):
+    # Consume a GET on a previously healthy socket, then close without a reply.
+    # The client can safely reissue this lookup on a fresh socket.
+    seen=[]
+    class Reused(BaseHTTPRequestHandler):
+        protocol_version='HTTP/1.1'
+        def log_message(self,*args): pass
+        def do_GET(self):
+            seen.append((self.path,self.client_address))
+            if len(seen)==2:
+                self.close_connection=True
+                return
+            body=json.dumps(dict(service='lingda-account',api=1,termsVersion='account-v1')).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(('127.0.0.1',0),Reused) as http:
+        http.socket=tls.wrap_socket(http.socket,server_side=True)
+        threading.Thread(target=http.serve_forever,daemon=True).start()
+        try:
+            with driver(cp,work,http.server_port,cert) as client:
+                assert client('status')['ok'] and client('status')['ok']
+            assert [path for path,_ in seen]==['/v1/capabilities']*3
+            assert seen[0][1]==seen[1][1] and seen[2][1]!=seen[1][1]
+        finally:
+            http.shutdown()
+    print('PASS reconnect a stale reused account GET on a fresh socket')
+
+
 @contextlib.contextmanager
 def upstream(vault,tls):
     calls=[]
@@ -70,9 +102,15 @@ def upstream(vault,tls):
         def do_POST(self):
             req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             calls.append((self.path,self.headers.get('Authorization')=='Bearer '+secret,req))
+            user=next(m['content'] for m in req['messages'] if m['role']=='user')
+            if 'DROP_AFTER_RECEIPT' in user:
+                self.close_connection=True
+                return
             status,reply=assigned_reply(req)
             body=json.dumps(reply).encode()
             self.send_response(status)
+            if 'RETRY_ZERO' in user:
+                self.send_header('Retry-After','0')
             self.send_header('Connection','close')
             self.send_header('Content-Type','application/json')
             self.send_header('Content-Length',str(len(body)))
@@ -97,6 +135,8 @@ def assigned_reply(req):
     def call(name,args,call_id):
         msg.update(content=None,tool_calls=[{'id':call_id,'type':'function',
                    'function':dict(name=name,arguments=json.dumps(args))}])
+    if 'RETRY_ZERO' in user:
+        return 503,dict(error=dict(code='temporarily_unavailable'))
     if 'ZERO_BALANCE' in user:
         return 429,dict(error=dict(code='insufficient_quota'))
     if 'EMPTY_WALLET' in user:
@@ -182,6 +222,7 @@ def check_features(page, vault, calls, url, secret, client, probe, out):
     for mode,expected in [('BAD_TOOL','不合规'),('BAD_SCREEN','不合规'),('NO_TOOLS','未开通此功能'),
                           ('BAD_BATCH','不合规'),('BAD_PARTIAL','不合规'),('BUSY_UPSTREAM','过于频繁'),
                           ('REFUSED','拒绝访问'),('EMPTY_WALLET','额度已用尽'),
+                          ('DROP_AFTER_RECEIPT','连接中断'),('RETRY_ZERO','未重复提交'),
                           ('ZERO_BALANCE','额度已用尽'),('ONLY_TEXT','只返回了文字')]:
         before=len(calls)
         send('读取屏幕 '+mode)
@@ -189,6 +230,7 @@ def check_features(page, vault, calls, url, secret, client, probe, out):
         assert expected in page.locator('.ch-msg.ch-a').last.inner_text(),mode
         assert 'private-failure-details' not in page.inner_text('body')
         assert len(calls)==before+1 and not page.evaluate('actions.length')
+    print('PASS no model POST replay on lost reply or 503 Retry-After zero')
     print('PASS text-only, unsupported, insufficient balance and disallowed tool or screenshot all stop without fallback')
     send('读屏并点击一次')
     ask()
@@ -717,6 +759,7 @@ def test(args,work,serve):
                     ROOT/'android/src/app/modelhub/AccountClient.java',ROOT/'tools/AccountClientTest.java'],check=True)
     cert = issue_local_cert(work)
     tls = tls_context(cert,work/PRIVATE)
+    check_stale_read(cp,work,cert,tls)
     lab=Vault(work/'lab.db')
     lab.init()
     with running(lab,tls=tls) as port:

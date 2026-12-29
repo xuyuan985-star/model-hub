@@ -18,7 +18,10 @@
     quota_exhausted:'专属模型额度已用尽，请联系管理员。灵搭积分与专属额度分开计算。',
     provider_busy:'专属接口请求过于频繁，请稍后再试。',
     slow_down:'已有请求正在处理，请稍后再试。',
-    offline:'无法连接账号或专属模型服务，请检查网络。'
+    offline:'暂时无法连接账号服务，请检查网络后再试。',
+    certificate:'服务证书验证失败，已停止连接。',
+    provider_connection:'模型连接中断，可能已收到请求。请先核对用量，避免重复发送。',
+    provider_timeout:'模型响应超时，可能已收到请求。请先核对用量，避免重复发送。'
   };
   function stale(item){return !item || Date.now()>=item.until || performance.now()>=item.tick;}
   function expired(){return stale(assignment);}
@@ -239,6 +242,12 @@
     message.accountDirect=true;
     if(choice.current())context.set(message,{owner:session,id:choice.id});
   }
+  // Only plain chat from this live account and grant can be restored for editing.
+  // Device actions and persisted history have no entry in this in-memory map.
+  function canEdit(message){
+    var tag=context.get(message), activeRoute=selected==='text'&&route('text');
+    return !!(activeRoute&&tag&&tag.owner===session&&tag.id===activeRoute.id);
+  }
   async function converse(choice,thread,question,ticket,isCurrent){
     var start=performance.now();
     function live(){return choice.current()&&isCurrent()&&thread.msgs[thread.msgs.length-1]===question;}
@@ -290,6 +299,6 @@
   if(liveAccount && auth.saved())connect(auth.direct,Number.MAX_SAFE_INTEGER,reset);
   w.AccountRoutes={connect:connect,reset:reset,slot:slot,refresh:refresh,pick:pick,own:own,
     sync:sync,liveAccount:liveAccount,phone:phone,news:news,connected:function(){return liveAccount&&!!session;},
-    active:active,label:label,route:route,capture:capture,same:same,remember:remember,converse:converse,
+    active:active,label:label,route:route,capture:capture,same:same,remember:remember,canEdit:canEdit,converse:converse,
     media:media,stop:function(){if(textCall&&textCall.cancel)textCall.cancel();},watch:function(f){notify=f;}};
 })(window);

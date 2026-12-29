@@ -152,11 +152,23 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     assert calls[0][2]['model']=='pool-chat' and not calls[0][2].get('tools')
     assert secret not in page.evaluate('JSON.stringify([document.body.innerText,localStorage,sessionStorage])')
     print('PASS',route,'refresh, model picker, credential absent from WebView, in-app chat, invite present:',invite)
+    edit=page.locator('.ch-msg.ch-a').last.locator('[data-chretry]')
+    assert '编辑重发' in edit.inner_text()
+    page.fill('.ch-input textarea','Keep this draft')
+    edit.tap()
+    assert page.input_value('.ch-input textarea')=='Keep this draft'
+    page.fill('.ch-input textarea','')
+    edit.tap()
+    assert page.input_value('.ch-input textarea')=='Hello from public pool'
+    assert len(calls)==1 and not page.evaluate('Chat._internal.isBusy()')
+    page.fill('.ch-input textarea','')
     vault.revoke_pool(name)
     assert rpc('poolCopy',json.dumps(copy))['error']=='assignment_expired'
     assert rpc('testPaste')['text']==url
     chat('Stop on revoke')
     assert len(calls)==1 and page.evaluate('!AccountRoutes.capture()')
+    assert not page.locator('.ch-msg.ch-a [data-chretry]').count()
+    print('PASS edit assigned text only on same grant, preserve draft, no replay, blocked on revoke')
     sheet()
     status('撤销')
     assert not page.locator('#ldPoolCopybase:visible,#ldPoolCopykey:visible').count()
