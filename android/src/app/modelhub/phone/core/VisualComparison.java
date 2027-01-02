@@ -59,9 +59,83 @@ public final class VisualComparison {
         return seen<CELLS/4 ? null : hits>=Math.max(5,seen/800) ? "changed" : "same";
     }
 
+    // Relative activity near a contact and over the rest of the frame. A
+    // moving backdrop is never proof of a successful tap. Missing/masked
+    // contact data stays unknown, even when the rest of the screen changed.
+    public static String feedback(int[] before,int[] after,int width,int height,int x,int y) {
+        if (!usable(before) || !usable(after) || width<1 || height<1 ||
+                x<0 || y<0 || x>=width || y>=height) return null;
+        int cx=x*COLS/width, cy=y*ROWS/height;
+        if (before[cy*COLS+cx]==0 || after[cy*COLS+cx]==0) return null;
+        int seen=0, hits=0, near=0, local=0;
+        for (int k=0;k<CELLS;k++) {
+            if (before[k]==0 || after[k]==0) continue;
+            boolean diff=changed(before[k],after[k]);
+            if (Math.abs(k%COLS-cx)<=3 && Math.abs(k/COLS-cy)<=3) {
+                near++;
+                if (diff) local++;
+            } else {
+                seen++;
+                if (diff) hits++;
+            }
+        }
+        if (near<16 || seen<CELLS/4) return null;
+        if (local*10<near) return hits>8?"elsewhere":"still";
+        return hits*4>seen?"broad":"local";
+    }
+
+    // Find solid, contrasting rectangular regions with contrasting marks
+    // inside them. These are visual landmarks, never selectable elements or
+    // a source of dispatch coordinates. Work only on the already masked grid.
+    public static String landmarks(int[] grid,int width,int height) {
+        if (!usable(grid) || width<96 || height<96) return null;
+        boolean[] used=new boolean[CELLS];
+        int[] queue=new int[CELLS];
+        StringBuilder result=new StringBuilder();
+        int count=0;
+        for(int seed=0;seed<CELLS && count<6;seed++) {
+            int base=grid[seed];
+            if (used[seed] || base==0) continue;
+            int size=1,l=COLS,r=0,t=ROWS,b=0;
+            queue[0]=seed; used[seed]=true;
+            for (int i=0;i<size;i++) {
+                int k=queue[i],x=k%COLS,y=k/COLS;
+                l=Math.min(l,x); r=Math.max(r,x);
+                t=Math.min(t,y); b=Math.max(b,y);
+                for(int side=0;side<4;side++) {
+                    if (side==0 && x==0 || side==1 && x==COLS-1) continue;
+                    int n=k+(side==0?-1:side==1?1:side==2?-COLS:COLS);
+                    if (n<0 || n>=CELLS || used[n] || grid[n]==0 || changed(base,grid[n])) continue;
+                    used[n]=true;
+                    queue[size++]=n;
+                }
+            }
+            int w=r-l+1,h=b-t+1,area=w*h;
+            int px=w*width/COLS,py=h*height/ROWS;
+            if (l<1 || t<1 || r>=COLS-1 || b>=ROWS-1 || w<5 || h<3 ||
+                    px<py || px>10*py || area>CELLS/6 || size*10<area*6 || size==area) continue;
+            int border=0, ink=0;
+            boolean hidden=false;
+            for (int y=t-1;y<=b+1;y++) for(int x=l-1;x<=r+1;x++) {
+                int code=grid[y*COLS+x];
+                if (code==0) {hidden=true;continue;}
+                if (!changed(base,code)) continue;
+                if (x<l || x>r || y<t || y>b) border++;
+                else if (x>l && x<r && y>t && y<b) ink++;
+            }
+            if (hidden || border*10<(w+h+2)*13 || ink<2) continue;
+            if (count++>0) result.append(';');
+            result.append((l+r+1)*width/(2*COLS)).append(',').append((t+b+1)*height/(2*ROWS))
+                    .append('/').append(px).append('x').append(py);
+        }
+        return count==0 ? null : result.toString();
+    }
+
     public static boolean targetStable(int[] before,int[] now,Box display,int px,int py) {
         if (!usable(before) || !usable(now) || display==null || !display.contains(px,py)) return false;
         int x=(px-display.left)*COLS/display.width(),y=(py-display.top)*ROWS/display.height();
+        int center=y*COLS+x;
+        if (before[center]==0 || now[center]==0 || changed(before[center],now[center])) return false;
         int seen=0,hits=0;
         for(int j=Math.max(0,y-2); j<=Math.min(ROWS-1,y+2); j++)
             for(int i=Math.max(0,x-3); i<=Math.min(COLS-1,x+3); i++) {

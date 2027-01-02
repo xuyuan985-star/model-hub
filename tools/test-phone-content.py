@@ -111,7 +111,7 @@ def run(classes, sdk):
                 subprocess.run(["java", "-Djava.awt.headless=true", "-cp", cp, PKG + name],
                                check=True, timeout=45)
 
-        tests = ["PhoneVisionTest", "PhoneContentWindowTest", "ContentMotionTest", "VisualComparisonTest"]
+        tests = ["PhoneVisionTest", "PhoneContentWindowTest", "ContentMotionTest", "VisualComparisonTest", "VisualFollowTest", "DispatchGuardTest", "CollectStopTest"]
         suite(out, [HERE / (name + ".java") for name in tests], tests)
         folder = out / "StrokeSim"
         folder.mkdir()

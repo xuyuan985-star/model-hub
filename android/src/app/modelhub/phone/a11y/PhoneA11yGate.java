@@ -10,7 +10,7 @@ import app.modelhub.PhoneContracts;
  * 悬浮确认闸：把契约的 UserGate 接到 ControlOverlay。
  * 无障碍窗口无法显示时 ask() 返回 null，工具层退回网页确认卡。
  */
-public final class PhoneA11yGate implements PhoneContracts.UserGate {
+public final class PhoneA11yGate implements PhoneContracts.UserGate, PhoneContracts.Action.Feedback {
     private final ControlOverlay overlay;
 
     public PhoneA11yGate(ControlOverlay overlay) {
@@ -34,6 +34,10 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
     @Override
     public String ask(String title, String body, String detail, long timeoutMs) {
         return ask(title, body, detail, timeoutMs, false);
+    }
+
+    @Override public void accepted(long owner,String kind,int count,int dx,int dy) {
+        if (overlay!=null) overlay.onAccepted(owner,kind,count,dx,dy);
     }
 
     @Override public void setWaived(boolean on) {
@@ -64,10 +68,9 @@ public final class PhoneA11yGate implements PhoneContracts.UserGate {
         if (overlay != null) overlay.onTask(active, status, paused);
     }
 
-    @Override
-    public void setPassThrough(boolean on) {
-        if (overlay != null) overlay.setPassThrough(on);
-    }
+    void inputActive(boolean active) { if (overlay != null) overlay.inputActive(active); }
+
+    boolean pathClear(int[] points) { return overlay != null && overlay.pathClear(points); }
 
     @Override
     public void hideForCapture(boolean hide) {

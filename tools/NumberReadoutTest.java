@@ -22,6 +22,21 @@ public final class NumberReadoutTest {
             java.util.Arrays.fill(buf,row*300+x,row*300+x+w,0xfefefe);
     }
     public static void main(String[] args) throws Exception {
+        app.modelhub.PhoneContracts.ScreenSnapshot s=new app.modelhub.PhoneContracts.ScreenSnapshot();
+        s.packageName="calculator";s.captureComplete=true;s.screenWidth=1080;s.screenHeight=2400;
+        s.visionWindowId=42;s.visionWindowEpoch=3;
+        java.util.concurrent.atomic.AtomicLong input=new java.util.concurrent.atomic.AtomicLong(1);
+        NumberReadout.Grant before=new NumberReadout.Grant(s,()->true);
+        if (before.permits(s,5) || before.permits(s,3)) throw new AssertionError("switch during confirmation");
+        NumberReadout.Grant live=new NumberReadout.Grant(s,()->true);
+        if (!live.permits(s,3) || live.permits(s,5) || live.permits(s,3)) throw new AssertionError("switch during capture");
+        NumberReadout.Grant paused=new NumberReadout.Grant(s,()->input.get()==1);
+        if (!paused.permits(s,3)) throw new AssertionError("valid authorization");
+        input.addAndGet(2);
+        if (paused.permits(s,3)) throw new AssertionError("pause then resume");
+        NumberReadout.Grant different=new NumberReadout.Grant(s,()->true);
+        s.visionWindowId++;
+        if (different.permits(s,3)) throw new AssertionError("same app, different window");
         int[] pixels = new int[300 * 128];
         expect("",pixels,300,128,"blank");
         bar(pixels,34,15,12,96);

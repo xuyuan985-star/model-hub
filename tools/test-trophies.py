@@ -32,7 +32,7 @@ def live_achievements(page):
     page.tap('[data-tab=game]')
     assert page.evaluate('GameTrophies.games.map(g=>g.id)') == ['pack','tycoon','brawl','duel']
     assert page.evaluate("""()=>{
-        const unlockedDist={sakura:true,lantern:true,citadel:true,unknown:true};
+        const unlockedDist={sakura:true,lantern:true,citadel:true,cosmos:true,unknown:true};
         if(GameTrophies.districts({unlockedDist})!==1)return false;
         Object.assign(unlockedDist,{akiba:true,harajuku:true,skyline:true});
         return GameTrophies.districts({unlockedDist})===4;

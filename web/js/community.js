@@ -329,15 +329,23 @@
     if (!opt.force && hit && Array.isArray(hit.sections) && hit.sections.length === SECTIONS.length) {
       return Promise.resolve({ sections: hit.sections, source: hit.source || 'local', cached: true, at: hit.at || 0, key: key, aiError: hit.aiError || '' });
     }
+    // Resolve before awaiting the manifest. A late download cannot opt into
+    // a different API, or turn an account-only request into a personal one.
+    var Ch=w.Chat, active=w.AccountRoutes&&w.AccountRoutes.active();
+    var route=Ch&&Ch.capturePersonal&&Ch.capturePersonal();
+    function fallback(hint,docs){
+      return {sections:localSections(entry,docs),source:'local',key:key,at:Date.now(),cached:false,routeHint:hint};
+    }
+    if(!route)return Promise.resolve(fallback(active?'当前账号未开通插件解读，可选择个人或本机模型。':'请选择个人或本机模型，再解读插件。'));
+    function current(){return route.current() && (!opt.current || opt.current());}
+    var changed='接口或模型已变化，请重新确认后解读。';
     return loadDocs(entry, true).then(function (docs) {
       if (rawBase() !== source) return {sections:[],source:'local',aiError:'社区来源已变更'};
-      var Ch = w.Chat, useAi = !!(Ch && typeof Ch.hasKey === 'function' && typeof Ch.complete === 'function');
-      var hasKey = false;
-      if (useAi) { try { hasKey = !!Ch.hasKey(); } catch (e) { hasKey = false; } }
-      if (!useAi || !hasKey) return { sections: localSections(entry, docs), source: 'local', aiError: useAi ? '没配置 AI 密钥' : 'AI 模块不可用' };
+      if(!current())return fallback(changed,docs);
       var p;
       try { p = Ch.complete({ system: SYS, user: userPrompt(entry, docs), maxTokens: 700 }); } catch (e) { p = Promise.reject(e); }
       return Promise.resolve(p).then(function (r) {
+        if(!current())return fallback(changed,docs);
         var secs = (r && r.ok) ? parseSections(r.text) : null;
         if (!secs) return { sections: localSections(entry, docs), source: 'local', aiError: (r && r.error) || 'AI 没给出完整的四段' };
         return { sections: secs, source: 'ai', aiError: '' };
@@ -346,7 +354,7 @@
       });
     }).then(function (res) {
       res.key = key; res.cached = false; res.at = Date.now();
-      if (source !== rawBase() || !res.sections.length) return res;
+      if (res.routeHint || source !== rawBase() || !res.sections.length) return res;
       var c2 = sumCache();
       c2[key] = { sections: res.sections, source: res.source, at: res.at, aiError: res.aiError || '' };
       try { C.store.set(SUM_STORE, c2); } catch (e3) {}

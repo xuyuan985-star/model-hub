@@ -52,7 +52,7 @@ def fixture(browser):
                 return {key:item.key, name:w.skinName, px:TycoonStage.pxUrl(w.pxFile), creator:item.creator};
             }).filter(x => x.px && !seen.has(x.px) && seen.add(x.px)).slice(0, 28);
         }""")
-        shops = seed.js("TycoonData.SHOPS.map(({id,name,slots})=>({id,name,slots}))")
+        shops = seed.js("TycoonData.SHOPS.filter(s=>s.district!=='cosmos').map(({id,name,slots})=>({id,name,slots}))")
         assert len(cards) == len(shops) == 28
         game['collected'] = {c['key']: c['creator'] for c in cards}
         records = {s['id']: dict(owned=True, level=4+i, staffIds=[c['key']] + [None]*(s['slots']-1),
@@ -102,7 +102,7 @@ def verify_shops(browser, size):
     try:
         start(h)
         initial = h.game()
-        h.hittable('.ty-dist-chip', 6)
+        h.hittable('.ty-dist-chip', 7)
         for district, (names, points, monument) in DISTRICTS.items():
             h.tap(f'[data-ty=sel-dist][data-id={district}]')
             full(h)
@@ -133,7 +133,13 @@ def verify_shops(browser, size):
         assert h.game() == initial
         saved = h.saved()
         assert saved['balance'] == 'classic' and saved['ftueDone']
-        for key in ('keep', 'shops', 'wonders', 'cardStars', 'gifts'):
+        assert saved['wonders'] == {**files['tycoon.json']['wonders'], 'cosmos': 0}
+        original = files['tycoon.json']['shops']
+        assert {k: saved['shops'][k] for k in original} == original
+        new = [v for k, v in saved['shops'].items() if k not in original]
+        assert len(new) == 7 and all(not st['owned'] and st['level'] == 0 for st in new)
+        assert not saved['unlockedDist']['cosmos']
+        for key in ('keep', 'cardStars', 'gifts'):
             assert saved[key] == files['tycoon.json'][key], key
         assert all(saved['unlockedDist'][d] for d in DISTRICTS) and not saved['unlockedDist']['citadel']
         print("PASS", h.label, "v3 / 28 stores with distinct pixel staff / 4 wonders / reload")
@@ -268,7 +274,12 @@ def verify_citadel(browser):
         h.pg.reload(wait_until='networkidle')
         h.launch()
         assert h.saved()['citadel']['totalHarvested'] == 4
-        assert h.saved()['shops'] == old['shops'] and h.saved()['diaGoldEx']['used'] == 600
+        persisted = h.saved()
+        assert persisted['diaGoldEx']['used'] == 600
+        assert {k: persisted['shops'][k] for k in old['shops']} == old['shops']
+        added = [v for k, v in persisted['shops'].items() if k not in old['shops']]
+        assert len(added) == 7 and all(not v['owned'] and v['level'] == 0 for v in added)
+        assert not persisted['unlockedDist']['cosmos']
         print("PASS citadel / staged investment / 6 ornaments / vault / daily exchange cap / reload")
     finally:
         h.close()

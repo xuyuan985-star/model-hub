@@ -15,48 +15,58 @@ int serial = 0;
 class Vault implements SecretStore {
   final values = <String, String>{};
   Json target = {};
-  Future<void> save() async {
-    final id = ++serial, done = Completer<void>();
-    saves[id] = done;
-    send({
-      'save': id,
-      'vault': {'values': values, 'target': target},
+  // Serialize whole-vault writes. A credential refresh must never overwrite
+  // a newer binding, and an unacknowledged candidate is not a saved host.
+  Future<void> _tail = Future.value();
+
+  Future<void> update({
+    Json? destination,
+    bool? auto,
+    bool clear = false,
+    String? key,
+    String? value,
+  }) {
+    final op = _tail.then((_) async {
+      final data = clear ? <String, String>{} : {...values};
+      if (key != null) {
+        if (value == null) {
+          data.remove(key);
+        } else {
+          data[key] = value;
+        }
+      }
+      final next = clear ? <String, dynamic>{} : {...?destination};
+      if (!clear && destination == null) next.addAll(target);
+      if (auto != null && next.isNotEmpty) next['auto'] = auto;
+      final id = ++serial, done = Completer<void>();
+      saves[id] = done;
+      try {
+        send({
+          'save': id,
+          'vault': {'values': data, 'target': next},
+        });
+        await done.future.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => throw Problem('STORE_UNCONFIRMED'),
+        );
+        values
+          ..clear()
+          ..addAll(data);
+        target = next;
+      } finally {
+        saves.remove(id);
+      }
     });
-    try {
-      await done.future.timeout(const Duration(seconds: 10));
-    } finally {
-      saves.remove(id);
-    }
+    _tail = op.catchError((Object _) {});
+    return op;
   }
 
   @override
   Future<String?> read(String key) async => values[key];
   @override
-  Future<void> write(String key, String value) async {
-    final prev = values[key];
-    values[key] = value;
-    try {
-      await save();
-    } catch (_) {
-      if (prev == null) {
-        values.remove(key);
-      } else {
-        values[key] = prev;
-      }
-      rethrow;
-    }
-  }
-
+  Future<void> write(String key, String value) => update(key: key, value: value);
   @override
-  Future<void> delete(String key) async {
-    final prev = values.remove(key);
-    try {
-      await save();
-    } catch (_) {
-      if (prev != null) values[key] = prev;
-      rethrow;
-    }
-  }
+  Future<void> delete(String key) => update(key: key);
 }
 
 class Problem implements Exception {
@@ -64,11 +74,22 @@ class Problem implements Exception {
   Problem(this.code);
 }
 
+// In the pinned dsh_remote (DSH Go v2.3.3) the HTTP layer wraps a
+// HandshakeException in CONNECTION_FAILED. The pairing layer retains
+// that label, but loses the type. Only emit a public category over IPC.
+String transportReason(String code, String message) {
+  if (code == 'CONNECTION_FAILED') {
+    if (message.startsWith('TLS handshake failed:')) return 'TLS_ERROR';
+    if (message == 'The server request timed out.') return 'TIMEOUT';
+  }
+  return code;
+}
+
 String reason(Object e) => switch (e) {
   Problem p => p.code,
-  PairingException p => p.code,
-  RemoteConnectException p => p.code,
-  RemoteApiException p => p.code,
+  PairingException p => transportReason(p.code, p.message),
+  RemoteConnectException p => transportReason(p.code, p.failure.message),
+  RemoteApiException p => transportReason(p.code, p.message),
   DshException _ => 'RPC_REFUSED',
   TimeoutException _ => 'TIMEOUT',
   HandshakeException _ => 'TLS_ERROR',
@@ -84,6 +105,8 @@ String label(String raw) {
 
 class Bridge {
   final vault = Vault();
+  Json? pendingTarget;
+  Future<void>? pairingWrite;
   RemoteAccount? account;
   DshClient? client;
   PairingScan? scan;
@@ -142,7 +165,7 @@ class Bridge {
       offer = null;
       scan = null;
       final device = paired.host;
-      vault.target = {
+      pendingTarget = {
         'server': paired.user.serverUrl.origin,
         'id': device.deviceId,
         'name': label(device.name),
@@ -153,8 +176,7 @@ class Bridge {
           List.generate(18, (_) => random.nextInt(256)),
         ),
       };
-      await vault.save();
-      if (n == epoch) await connect();
+      await savePair(n);
     } catch (e) {
       if (n == epoch) {
         pairing = null;
@@ -163,6 +185,27 @@ class Bridge {
         state('failed', reason(e));
       }
     }
+  }
+
+  // The host already confirmed the code. Retrying writes the exact same
+  // binding locally, without sending another claim or exposing the code.
+  Future<void> savePair(int n) async {
+    final candidate = pendingTarget;
+    if (candidate == null || pairingWrite != null || n != epoch) {
+      throw Problem('PAIRING_SCAN_INVALID');
+    }
+    state('saving');
+    final write = pairingWrite = vault.update(destination: candidate);
+    try {
+      await write;
+    } catch (e) {
+      if (n == epoch) state('unsaved', reason(e));
+      return;
+    } finally {
+      pairingWrite = null;
+    }
+    pendingTarget = null;
+    if (n == epoch) unawaited(connect());
   }
 
   final random = Random.secure();
@@ -178,8 +221,8 @@ class Bridge {
       final a = await select(Uri.parse(target['server']));
       if (n != epoch) return;
       if (target['auto'] != true) {
-        target['auto'] = true;
-        await vault.save();
+        await vault.update(auto: true);
+        if (n != epoch) return;
       }
       final hosts = await a.listHosts().timeout(const Duration(seconds: 35));
       if (n != epoch) return;
@@ -196,7 +239,13 @@ class Bridge {
           if (n != epoch || s.phase == RemoteConnectionPhase.closed) return;
           if (s.phase == RemoteConnectionPhase.connected && client == null)
             return;
-          state(s.phase.name, s.failure?.code ?? '');
+          final failure = s.failure;
+          state(
+            s.phase.name,
+            failure == null
+                ? ''
+                : transportReason(failure.code, failure.message),
+          );
         },
       );
       if (n != epoch) {
@@ -213,6 +262,7 @@ class Bridge {
   Future<void> reset({bool forget = false}) async {
     ++epoch;
     final current = pairing;
+    pendingTarget = null;
     scan = null;
     offer = null;
     pairing = null;
@@ -223,12 +273,18 @@ class Bridge {
     client = null;
     account = null;
     await old?.close();
-    if (forget) {
-      vault.values.clear();
-      vault.target = {};
+    // Cancelling a scan has no destination to persist. Do not overwrite
+    // a binding whose late Android acknowledgement is still in transit.
+    if (!forget && target.isEmpty) {
+      state('idle');
+      return;
     }
-    if (target.isNotEmpty) target['auto'] = false;
-    await vault.save();
+    try {
+      await vault.update(clear: forget, auto: false);
+    } catch (e) {
+      state('failed', reason(e));
+      return;
+    }
     state(target.isEmpty ? 'idle' : 'disconnected');
   }
 
@@ -239,7 +295,7 @@ class Bridge {
         vault.target = Map<String, dynamic>.from(data['target'] ?? {});
         if (target.isNotEmpty) state('disconnected');
       case 'inspect':
-        if (target.isNotEmpty || pairing != null)
+        if (target.isNotEmpty || pairing != null || pendingTarget != null)
           throw Problem('ALREADY_PAIRED');
         final scanned = parsePairingScan(data['text']);
         if (scanned.origin.scheme != 'https') throw Problem('HTTPS_REQUIRED');
@@ -261,7 +317,27 @@ class Bridge {
         final current = pairing = await account!.claimPairing(offer!);
         state('code');
         unawaited(finishPair(current, n));
+      case 'status':
+        // A read-only barrier after a slow platform commit. All state
+        // notifications caused by the pending write precede this reply.
+        final saving = pairingWrite;
+        if (saving != null) {
+          try {
+            await saving;
+          } catch (_) {}
+        }
+      case 'retrySave':
+        if (phase != 'unsaved') throw Problem('PAIRING_SCAN_INVALID');
+        await savePair(epoch);
       case 'cancel':
+        // A cancel queued while Android commits cannot undo an acknowledged
+        // binding or race another whole-vault write against it.
+        final writing = pairingWrite;
+        if (writing != null) {
+          try {
+            await writing;
+          } catch (_) {}
+        }
         if (target.isEmpty) await reset();
       case 'forget':
         await reset(forget: true);

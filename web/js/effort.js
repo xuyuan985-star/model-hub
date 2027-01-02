@@ -1,10 +1,17 @@
 (function(w){
   'use strict';
-  var names={low:'轻快',medium:'均衡',high:'深入',max:'极致'};
+  var names={low:'轻快',medium:'均衡',high:'深入',max:'极致',xhigh:'更深入'};
   var four=['low','medium','high','max'], three=['low','medium','high'], direct=['low','high','max'];
 
   // Match the endpoint as well as the model. Do not add vendor parameters to unrelated APIs.
+  function profile(url,model){
+    if((url==='https://api.deepseek.com'||url==='https://api.deepseek.com/v1') &&
+       (model==='deepseek-flash'||model==='deepseek-v4-pro'))return 'deepseek';
+    if((url==='https://api.minimax.io/v1'||url==='https://api.minimaxi.com/v1') && model==='MiniMax-M4')return 'm4';
+    return '';
+  }
   function choices(url,model){
+    if(profile(url,model)==='m4')return ['low','medium','high','xhigh','max'];
     if(url==='https://amr-link.open-design.ai/v1'){
       if(model==='deepseek-v4.1-flash-1214'||model==='deepseek-v4.1-flash-eco')return four;
       if(model==='glm-5.4')return three;
@@ -136,5 +143,5 @@
     }
     return {mount:mount,unmount:unmount,sync:sync,apply:apply};
   }
-  w.WorkEffort={create:create,supports:function(url,model){return !!choices(url,model);}};
+  w.WorkEffort={profile:profile,create:create,supports:function(url,model){return !!choices(url,model);}};
 })(window);

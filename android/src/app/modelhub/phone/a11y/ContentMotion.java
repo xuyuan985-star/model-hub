@@ -36,6 +36,11 @@ final class ContentMotion {
     // discard a pending command if the start area no longer matches.
     boolean moved(int x, int y) {
         if (!cut || quiet < 2 || x < 0 || x >= EDGE || y < 0 || y >= EDGE) return false;
+        return contactChanged(x,y);
+    }
+
+    boolean contactChanged(int x,int y) {
+        if (samples<2 || x<0 || y<0 || x>=EDGE || y>=EDGE) return false;
         int different = 0;
         for (int j=Math.max(0,y-2); j<=Math.min(EDGE-1,y+2); ++j) {
             for (int i=Math.max(0,x-2); i<=Math.min(EDGE-1,x+2); ++i) {
@@ -50,6 +55,7 @@ final class ContentMotion {
 
     int samples() { return samples; }
     int changes() { return changes; }
+    boolean quietFor(int frames) { return quiet >= frames; }
     void erase() {
         java.util.Arrays.fill(reference,0);
         java.util.Arrays.fill(previous,0);

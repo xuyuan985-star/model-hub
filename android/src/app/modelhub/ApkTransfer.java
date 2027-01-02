@@ -213,8 +213,9 @@ final class ApkTransfer {
             if(!ApkGuard.shaOk(sha)||!version.matches("[0-9]+(\\.[0-9]+){1,3}")||
                 targetSize<0||targetSize>MAX||versionCode<0)throw new IOException();
             if(!cacheOnly){
+                if(versionCode<=installedCode)throw new IOException();
                 if(delta){
-                    if(versionCode<=installedCode || !app.getPackageName().equals(j.optString("packageName")) ||
+                    if(!app.getPackageName().equals(j.optString("packageName")) ||
                             !ApkGuard.shaOk(j.optString("signerSha256")) ||
                             !signer(app).equalsIgnoreCase(j.getString("signerSha256"))) throw new IOException();
                     if(targetSize<=0||versionCode<=0||patches==null||patches.length()<1||patches.length()>12)
@@ -366,7 +367,10 @@ final class ApkTransfer {
                 long need=(expected>0?expected:32L*1024*1024)-downloaded+(delta?targetSize:0)+16L*1024*1024;
                 if(app.getCacheDir().getUsableSpace()<need)throw new Stop("failed","存储空间不足，请腾出空间后重试");
                 if(expected>0&&downloaded==expected){validate();return;}
-                for(line=0;line<urls.length();line++){
+                ApkResume.Sources sources=new ApkResume.Sources(urls.length(),trial);
+                for(int index;(index=sources.next())>=0;){
+                    line=index;
+                    long before=part.length();
                     Network n=wifiOnly?wifi(app):null;
                     control(n);
                     try{
@@ -375,16 +379,17 @@ final class ApkTransfer {
                         if(trial&&delta&&TrialUpdates.USB.equals(url)&&transport==null)fetchUsb();
                         else fetch(url,n);
                     }catch(Stop e){throw e;}
-                    catch(ApkResume.Mismatch bad){throw new Stop("failed",bad.getMessage());}
                     catch(Exception e){
                         control(n);
-                        error=delta?"增量下载中断，请检查连接后继续。未下载完整包":"下载中断，请检查连接后继续";
+                        // No retry bypasses Range/If-Range, the strict response checks,
+                        // the Wi-Fi restriction, or the final artifact/identity checks.
+                        sources.failed(index,part.length()>before,e);
                         continue;
                     }finally{stream=null;connection=null;}
                     validate();return;
                 }
-                recoverable=delta;
-                if(error.isEmpty())error="未能取得有效安装包，请稍后重试";
+                recoverable=delta&&sources.recoverable();
+                error=sources.failure(delta);
                 phase="failed";
             }catch(Stop e){error=e.getMessage();phase=e.state;}
             catch(ApkDelta.Invalid e){if("restoring".equals(phase))part.delete();error=e.getMessage();phase="failed";}
@@ -469,7 +474,7 @@ final class ApkTransfer {
                 }
                 out.getFD().sync();
             }
-            if(got<(delta?96:4096)||(total>0&&got!=total))throw new IOException();
+            if(got<(delta?96:4096)||(total>0&&got!=total))throw new EOFException();
         }
         private void fetch(String target,Network n)throws Exception{
             long offset=part.length();
@@ -487,14 +492,7 @@ final class ApkTransfer {
                 connection=c;
                 try{
                     control(n);
-                    c.setUseCaches(false);
-                    c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);
-                    c.setRequestProperty("User-Agent","ModelHub-Android");
-                    c.setRequestProperty("Accept-Encoding","identity");
-                    if(offset>0){
-                        c.setRequestProperty("Range","bytes="+offset+"-");
-                        if(!etag.isEmpty())c.setRequestProperty("If-Range",etag);
-                    }
+                    ApkResume.configure(c,offset,etag);
                     int code=c.getResponseCode();
                     if(code>=300&&code<400&&transport==null){
                         target=new URI(target).resolve(c.getHeaderField("Location")).toString();continue;

@@ -31,7 +31,10 @@ final class WorkHost {
         String action=data.getString("action");
         if(pc!=null&&pc.relay==null&&!"status".equals(action))throw new WorkError("请先断开 DSH Web 主机");
         JSONObject view=link.action(action,data);
-        if("disconnect".equals(action)||"forget".equals(action)||"cancel".equals(action)){
+        // Cancelling a temporary ticket is never permission to retire a saved
+        // connection or to clear the per-chat task associations.
+        if("cancel".equals(action))return view;
+        if("disconnect".equals(action)||"forget".equals(action)){
             pc=null;pairingId="";sessions.clear();requests.clear();
         }else if(link.connected()&&(pc==null||!pairingId.equals(link.binding()))){
             sessions.clear();requests.clear();
@@ -303,6 +306,14 @@ final class WorkHost {
             sessions.clear();requests.clear();pairingId=UUID.randomUUID().toString();pc=peer;return list;
         }
         if(op.equals("disconnect")){if(pc!=null&&pc.relay!=null)link.action("disconnect",new JSONObject());pc=null;sessions.clear();requests.clear();pairingId="";return "已断开";}
+        if(op.equals("pluginConfigList") || op.equals("pluginConfigGet") || op.equals("pluginConfigSet")){
+            Peer channel=local;
+            if(channel==null)throw new WorkError("请先启动本机插件服务");
+            PluginSettings settings=new PluginSettings(channel::bridge);
+            if(op.equals("pluginConfigList"))return settings.entries();
+            if(channel.bundles.blocked(data.optString("name")))throw new WorkError("请先重启本机 DSH");
+            return settings.edit(data,op.equals("pluginConfigSet"));
+        }
         if(op.equals("pluginActions")||op.equals("plugin_run")||op.equals("plugin_invoke")){
             Peer channel=local;
             if(channel==null)throw new WorkError("请先启动本机插件服务");
@@ -445,6 +456,8 @@ final class WorkHost {
                 }
                 int code=c.getResponseCode();
                 if(code!=200){
+                    if(path.startsWith("plugin-config"))throw new WorkError(code==409?"插件配置已变化或被覆盖，请重新读取":
+                            code==422?"插件拒绝了这项配置":"配置接口不可用（HTTP "+code+"）");
                     String detail=null;
                     try(InputStream err=c.getErrorStream()){
                         if(err!=null){String text=LingdaRuntime.read(err,65536);try{JSONObject j=new JSONObject(text);detail=extractErrorMessage(j);if(detail==null){Object e=j.opt("error");if(e instanceof String)detail=(String)e;}}catch(Exception ignored){}}
@@ -455,23 +468,42 @@ final class WorkHost {
                 try(InputStream in=c.getInputStream()){return new JSONObject(LingdaRuntime.read(in,2*1024*1024));}
             }finally{c.disconnect();}
         }
+        JSONObject panels(String sid,JSONObject args,boolean act)throws Exception{
+            if(relay!=null||!origin.startsWith("http://127.0.0.1:"))throw new WorkError("插件面板需要本机 DSH");
+            return new DshPanels(this::bridge).run(sid,args,act,bundles.run("plugins",new JSONObject(),null));
+        }
         JSONArray actions()throws Exception{
-            String[] surfaces={"composer.actions","composer.tools","message.actions","session.actions"};
-            JSONObject catalog=bridge("contributions?v=1&app=2.3.3&locale=zh-CN&surfaces=composer.actions,composer.tools,message.actions,session.actions",null);
+            // The toolbox carries user-approved text only. A Lingda thread ID is not a
+            // DSH session ID. Do not advertise or invoke session-scoped actions here.
+            String[] surfaces={"composer.actions","composer.tools","message.actions"};
+            JSONObject catalog=bridge("contributions?v=1&app=2.3.3&locale=zh-CN&surfaces=composer.actions,composer.tools,message.actions&components=",null);
+            if(catalog.optInt("v")!=1 || catalog.has("error"))
+                throw new WorkError("插件能力协议不兼容，请核对 DSH Go 版本");
             JSONArray plugins=catalog.getJSONArray("plugins"),result=new JSONArray();
             for(int i=0;i<plugins.length();i++){
                 JSONObject plugin=plugins.getJSONObject(i),items=plugin.optJSONObject("contributes");
-                if(items==null||!"ok".equals(plugin.optString("state","ok"))||bundles.blocked(plugin.optString("pkg")))continue;
+                if(items==null||plugin.optString("version").isEmpty()||!"ok".equals(plugin.optString("state"))||bundles.blocked(plugin.optString("pkg")))continue;
                 for(String surface:surfaces){
                     JSONArray choices=items.optJSONArray(surface);
                     for(int j=0;choices!=null && j<choices.length() && result.length()<80;j++){
                         JSONObject a=choices.getJSONObject(j);
                         JSONArray needs=a.optJSONArray("requires");
-                        if(!a.optBoolean("ready",true)||(needs!=null&&needs.length()>0))continue;
+                        if(!a.optBoolean("ready")||a.has("panel")&&!a.isNull("panel")||(needs!=null&&needs.length()>0))continue;
+                        // A host-only panel is not an executable text tool.
+                        JSONArray effects=a.optJSONArray("effect");
+                        if(effects!=null && effects.length()>0 && effectText(effects).isEmpty())continue;
                         String pkg=plugin.getString("pkg"),id=a.getString("id");
+                        // This dynamic handler only opens a native panel. Read its DSH
+                        // commands through the verified team-session route instead.
+                        if("dsh-agent-team-playbook".equals(pkg) && "open-playbook".equals(id))continue;
+                        String field="message.actions".equals(surface)?"message":"draft";
+                        JSONArray wants=plugin.optJSONArray("wants");
+                        boolean accepts=false;
+                        for(int k=0;wants!=null&&k<wants.length();k++)if(field.equals(wants.opt(k)))accepts=true;
                         result.put(new JSONObject().put("key",pkg+":"+surface+":"+id)
                             .put("pkg",pkg).put("surface",surface).put("id",id)
                             .put("label",a.optString("label",id)).put("rev",plugin.optString("version"))
+                            .put("acceptsText",accepts && (effects==null||effects.length()==0))
                             .put("staticEffects",a.optJSONArray("effect")));
                     }
                 }
@@ -479,7 +511,10 @@ final class WorkHost {
             return result;
         }
         String invoke(JSONObject action,JSONObject data)throws Exception{
-            return invokeResult(action,data).getString("text");
+            JSONObject res=invokeResult(action,data);
+            if(res.getJSONArray("effects").length()==0 || effectText(res.getJSONArray("effects")).isEmpty())
+                throw new WorkError("未收到可展示的插件结果，请在插件工坊核对");
+            return res.getString("text");
         }
         JSONObject invokeResult(JSONObject action,JSONObject data)throws Exception{
             JSONArray staticEffects=action.optJSONArray("staticEffects");
@@ -491,6 +526,9 @@ final class WorkHost {
                 stream.open(10000L);
                 req.put("stream",stream.connId());
                 JSONObject res=bridge("invoke",req);
+                if(res.optInt("v")!=1)throw new WorkError("插件回执协议不兼容");
+                if(!res.has("pending") && res.optJSONArray("effects")==null && !res.has("error") && !res.optBoolean("isError"))
+                    throw new WorkError("插件没有返回有效回执");
                 JSONObject pending=res.optJSONObject("pending");
                 if(pending!=null&&!pending.optString("id").isEmpty()){
                     String pid=pending.getString("id");
@@ -512,11 +550,10 @@ final class WorkHost {
             String content=data.optString("text");
             if(content.length()>4096)throw new WorkError("输入最多 4096 字");
             JSONObject ctx=new JSONObject();
-            if(!surface.equals("session.actions"))ctx.put(surface.equals("message.actions")?"message":"draft",content);
+            if(!surface.matches("composer[.](actions|tools)|message[.]actions"))throw new WorkError("此操作需要真实的 DSH 会话上下文");
+            if(action.optBoolean("acceptsText"))ctx.put(surface.equals("message.actions")?"message":"draft",content);
             JSONObject req=new JSONObject().put("v",1).put("locale","zh-CN").put("context",ctx)
                 .put("scope",new JSONObject()).put("surface",surface).put("pkg",pkg).put("id",id);
-            String thread=data.optString("thread");
-            if(!thread.isEmpty())req.getJSONObject("scope").put("sessionId",thread);
             return req;
         }
         static String effectText(JSONArray effects){
@@ -881,7 +918,8 @@ final class WorkHost {
             String t = msg.optString("t");
             synchronized (lock) {
                 if ("welcome".equals(t)) {
-                    connId = msg.optString("conn");
+                    if(msg.optInt("v")!=1)failure="插件流协议不兼容";
+                    else connId = msg.optString("conn");
                     lock.notifyAll();
                 } else if ("done".equals(t) || "void".equals(t)) {
                     String pid = msg.optString("pending");

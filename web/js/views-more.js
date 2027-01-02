@@ -321,6 +321,7 @@
     function downloadAction(Up) {
       var d=Up.dl||Up.record;
       return '<button class="btn sm main" id="dl"' + (Up.locked() ? ' disabled' : '') + '>' + Up.action() + '</button>' +
+        (Up.retryPending()?'<button class="btn sm" id="pauseUpdateRetry">暂停自动重试</button>':'')+
         ((Up.canDefer()||Up.installPhase==='exit')&&!Up.installing?
           '<button class="btn sm" id="deferUpdate">'+(Up.installPhase==='exit'?'取消退出后更新':'退出后更新')+'</button>':'')+
         (d && !Up.installing && !Up.submitted() && !Up.checking && d.phase!=='discarding'?
@@ -329,6 +330,7 @@
     function bindDownload(Up) {
       syncDownload(Up);
       if ($('#dl')) $('#dl').onclick = function () { if(Up.dl)Up.pause();else Up.start(); };
+      if ($('#pauseUpdateRetry')) $('#pauseUpdateRetry').onclick=Up.pauseRetry;
       if ($('#discardUpdate')) $('#discardUpdate').onclick=Up.discard;
       if ($('#deferUpdate')) $('#deferUpdate').onclick=function(){
         var enabled=Up.installPhase!=='exit';
@@ -664,15 +666,17 @@
                 promo.textContent=item.route==='promo'?(item.state==='pending'?'待确认':item.state==='active'?'已确认':'请重新确认'):'申领后由管理员确认';
                 var eligible=claimed()>=15;
                 if(!route&&eligible&&['none','pending','expired'].includes(item.state)){
-                  if(item.autoXp)return load('xp');
-                  status.textContent='本机 XP 已达标，当前服务暂不支持自动发放，请联系管理员更新服务。';
+                  status.textContent=item.autoXp?'已达标。点领取后才会提交资格，使用前还需自行选择模型。':'当前服务暂不支持按 XP 领取。';
+                  if(item.autoXp)button('ldPoolApplyXp','使用 15 XP 资格领取',function(){load('xp');});
+                  if(item.state!=='pending')button('ldPoolApplyPromo','已申领流量卡，提交审核',function(){load('promo');});
                 }else if(item.state==='active'){
                   status.hidden=true;
                   status.textContent='';
                   offerCopy(item,'key','API Key','••••••••••••••••');
                   offerCopy(item,'base','固定 URL',item.base);
                 }else if(item.state==='empty'){
-                  status.textContent='本机 XP 已达标，暂时没有可发放的密钥。补充后点刷新即可领取，无需审核。';
+                  status.textContent='本机 XP 已达标，暂时没有可发放的密钥。补充后请点领取，无需审核。';
+                  if(eligible&&item.autoXp)button('ldPoolApplyXp','重新领取',function(){load('xp');});
                 }else if(item.state==='pending'){
                   status.textContent=(item.route==='xp'?'游戏成就':'流量卡申领')+'申请已提交，待审核。审核通过后刷新即可使用。';
                 }else if(item.state==='unavailable'){

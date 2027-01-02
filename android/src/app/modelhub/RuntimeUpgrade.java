@@ -69,6 +69,36 @@ final class RuntimeUpgrade {
         fs.syncDir(to.getParentFile());
         if(!from.getParentFile().equals(to.getParentFile()))fs.syncDir(from.getParentFile());
     }
+    interface ResolverAssets { InputStream open(String name) throws IOException; }
+
+    // The v1 profile guard resolves every core declaration including disabled
+    // providers. r17 omits one optional dependency. Add its verified manifests
+    // to the engine only, including on upgrades from the same r17 build.
+    synchronized void completePluginResolver(ResolverAssets assets) throws IOException {
+        if(!ready() || !"r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-f14c19342b3b".equals(config.opt("version")))return;
+        File dir=entry(root,"opt/dsh/node_modules/@deepseek-ai/dsh-cua-macos");
+        if(fs.kind(dir)!=MISSING)return;
+        File scope=dir.getParentFile(),tmp=new File(scope,".lingda-resolver-"+UUID.randomUUID());
+        File lib=new File(tmp,"lib"),module=new File(lib,"index.js"),manifest=new File(tmp,"package.json");
+        require(tmp.mkdir());
+        try{
+            require(lib.mkdir());
+            for(File out:new File[]{module,manifest}){
+                require(out.createNewFile());
+                try(InputStream in=assets.open(out.getName());FileOutputStream file=new FileOutputStream(out)){
+                    byte[] buf=new byte[8192];
+                    int total=0;
+                    for(int n;(n=in.read(buf))!=-1;){total+=n;require(total<=65536);file.write(buf,0,n);}
+                    require(total>0);
+                    file.getFD().sync();
+                }
+            }
+            fs.syncDir(lib);fs.syncDir(tmp);
+            if(fs.kind(dir)==MISSING)move(tmp,dir);
+        }finally{
+            if(fs.kind(tmp)==DIR){module.delete();manifest.delete();lib.delete();tmp.delete();}
+        }
+    }
     boolean ready(){
         try{
             return config!=null && fs.kind(pending)==MISSING && fs.kind(root)==DIR

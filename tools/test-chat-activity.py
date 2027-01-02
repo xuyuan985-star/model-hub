@@ -127,8 +127,7 @@ def check_results(browser):
     tap('.ch-side [data-activity=unread]')
     assert drawer_ids(page) == [thread]
     assert page.inner_text('.ch-side [data-activity=unread] b') == '1'
-    assert page.locator('#tabs [data-tab=chat].hasupd').count() == 1
-    assert '2 条' in page.inner_text('#chResults span')
+    assert not page.locator('#tabs [data-tab=chat].hasupd, #chResults, [data-result]').count()
     tap('.ch-sopen')
     assert page.is_visible('.ld-art.ch-hit[data-mi="3"]')
     assert page.evaluate('unread()') == [1]
@@ -149,10 +148,14 @@ def check_results(browser):
     page.wait_for_selector('.gen-paint')
     tap('[data-tab=mine]')
     page.evaluate('replyImage()')
-    page.wait_for_selector('#tabs [data-tab=chat].hasupd')
+    page.wait_for_function('unread().length===1')
+    assert not page.locator('#tabs [data-tab=chat].hasupd, #chResults').count()
     page.reload(wait_until='networkidle')
     tap('[data-tab=chat]')
-    tap('#chResults [data-result]')
+    assert not page.locator('#tabs [data-tab=chat].hasupd, #chResults').count()
+    tap('.ch-menu')
+    tap('.ch-side [data-activity=unread]')
+    tap('.ch-sopen')
     assert page.is_visible('.ld-art.ch-hit[data-mi="5"]')
     assert not page.locator('#tabs [data-tab=chat].hasupd').count()
     assert not errors, errors

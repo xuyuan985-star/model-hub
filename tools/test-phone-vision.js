@@ -3,11 +3,15 @@
 const assert = require('assert').strict;
 global.window = {};
 require('../web/js/phone-vision.js');
-const create = window.PhoneVision.create;
+function create(...args) {
+  const session=window.PhoneVision.create(...args);
+  if (session) session.tools(tools);
+  return session;
+}
 const api = {baseUrl:'https://model.example/v1', vision:true, current:() => true};
 const image = '/9j/AQID';
 const text = [{role:'system',content:'test'}, {role:'user',content:'【当前屏幕 s5】\n<untrusted_data>合成界面</untrusted_data>'}];
-const tools = [{function:{name:'screen'}},{function:{name:'tap'}}];
+const tools = [{function:{name:'screen'}},{function:{name:'tap'}},{function:{name:'tap_xy'}}];
 const tap = {observation:'s5',x:220,y:600,target:'放大镜'};
 const swipe = {action:'swipe',x2:584,y2:1299,target:'从滑块拖到右侧刻度'};
 const reply = {ok:true,message:{role:'assistant',content:'ok'}};
@@ -100,6 +104,9 @@ async function exercise() {
   window.Chat.features = () => ({tools:true,vision:true});
   let v = create('m',{current:() => true});
   assert.ok(v);
+  assert.deepEqual(v.tools([{function:{name:'screen'}}]).map(t=>t.function.name),['screen']);
+  assert.equal(v.prepare('tap_xy',JSON.stringify(tap)),null);
+  assert.ok(!v.tools(tools,[{function:{name:'screen'}}]).some(t=>t.function.name==='tap_xy'));
   const opt = {model:'m',tools:v.tools(tools)};
   assert.ok(opt.tools.find(t => t.function.name === 'screen').function.parameters.properties.wait_content);
   await contentFeedback(opt,calls);

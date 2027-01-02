@@ -90,6 +90,9 @@
     var header = /^(切换模型，)?本机 DSH · (.+)$/.exec(value);
     if (header) return (header[1] ? 'Switch model, ' : '') + 'Local DSH · ' +
       (/^(切换中…|默认模型|未记录模型)$/.test(header[2]) ? label(header[2]) : header[2]);
+    // Only translate the action. A model ID can also be a UI dictionary entry.
+    var model = /^切换模型，(.+)$/.exec(value);
+    if (model) return 'Switch model, ' + (/^(切换中…|默认模型|未记录模型|选择模型|请选择模型|请检查 API 设置)$/.test(model[1]) ? label(model[1]) : model[1]);
     var key = value.trim().replace(/\s+/g, ' ');
     var text = exact(key) || key.split(/(\s*[·｜|•]\s*|\s+\/\s+)/).map(label).join('');
     return text === key ? value : value.replace(value.trim(), function () { return text; });

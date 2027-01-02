@@ -278,7 +278,8 @@
       var generated=res.source==='ai';
       return '<div class="cm-sum-hd"><span>插件说明</span><small>'+(generated?'AI 生成':'本地解读')+'</small></div>'+
         res.sections.map(function(s){return '<div class="cm-sec"><b>'+esc(s.label)+'</b><p>'+esc(s.text)+'</p></div>';}).join('')+
-        '<div class="cm-sum-fb">'+(generated?'由 AI 根据插件说明生成，仅供参考。':res.aiError?'AI 暂不可用，以下为本地说明。':'AI 解读会将公开插件说明发送给当前模型。')+
+        '<div class="cm-sum-fb">'+(generated?'由 AI 根据插件说明生成，仅供参考。':res.routeHint?esc(res.routeHint):res.aiError?'AI 暂不可用，以下为本地说明。':'AI 解读会将公开插件说明发送给当前模型。')+
+        (res.routeHint?'<button class="btn sm ghost" id="cmChoose">选择模型</button>':'')+
         '<button class="btn sm ghost" id="cmRe">'+(generated?'重新生成':'AI 解读')+'</button></div>';
     }
     /** 拉总结并只替换 #cmSum 这一块，不整页重绘（保住滚动位置）。tok 用来丢弃过期的结果。 */
@@ -286,7 +287,7 @@
       var cm = CM();
       if (!cm || !entry || !cm.summary) return;
       var tok = ++st.sumTok;
-      cm.summary(entry, { force: !!force, localOnly: !force }).then(function (res) {
+      cm.summary(entry, { force: !!force, localOnly: !force, current:function(){return tok===st.sumTok&&!!$('#cmSum');} }).then(function (res) {
         if (tok !== st.sumTok) return;
         var box = $('#cmSum'); if (!box) return;
         box.innerHTML = sumHtml(res);
@@ -371,7 +372,14 @@
       var flags={network:'网络访问',filesystem:'文件读写',shell:'执行命令',obfuscated:'压缩或混淆代码'};
       return (item.flags||[]).map(function(k){return flags[k];}).filter(Boolean).join('、');
     }
+    function panelMismatch(p){
+      var reviewed=p.name==='dsh-agent-team-playbook'?'1.52.15':p.name==='dsh-go-example-toolbox'?'0.1.0':'';
+      return reviewed&&p.bundle&&p.bundle.version!==reviewed?reviewed:'';
+    }
     function capability(p){
+      if(panelMismatch(p))return '会话面板版本未适配';
+      if(p.name==='dsh-agent-team-playbook')return '工作模式可检查冲突';
+      if(p.name==='dsh-go-example-toolbox')return !p.bundle?'离线安装':p.bundle.enabled?'工作模式可选模板':'启用后可选模板';
       if(p.actions.length)return '可直接运行';
       if(p.local)return p.bundle?'内置':'离线安装';
       if(p.bundle&&p.bundle.enabled)return '未提供可直接运行的动作';
@@ -384,9 +392,12 @@
       if(b && b.restartRequired)return '需要重启本机服务才能生效。请先结束正在进行的对话。';
       if(b && b.overridden)return '当前配置覆盖了这个插件的开关。';
       if(b && b.errorCode)return '加载异常，请检查版本和配置后刷新。';
+      if(panelMismatch(p))return '会话面板仅核验过 v'+panelMismatch(p)+'。请在更新后刷新列表，其他工具仍以主机返回为准。';
+      if(p.name==='dsh-agent-team-playbook')return '在「工作模式 → 插件」查看同名文件冲突，在「团队 → 规程」读取摘要和用法。文件检查为只读。';
+      if(p.name==='dsh-go-example-toolbox')return '在「工作模式 → 插件」选择模板、标记当前会话或查看标记数。';
       if(p.local)return b && b.enabled && !p.actions.length?'暂未读到动作，请稍后刷新。':'';
       if(p.actions.length)return '';
-      if(p.panel)return '灵搭不显示 DSH Go 专属面板。'+(p.shortcut?'启用后仅列出兼容动作。':'需要该面板的功能无法使用。');
+      if(p.panel)return '此插件的 DSH Go 面板尚未适配。'+(p.shortcut?'启用后仅列出兼容动作。':'需要该面板的功能无法使用。');
       if(p.shortcut)return '启用后会列出可运行的动作，部分功能需要额外配置。';
       return '在 DSH 中使用。部分功能需要单独配置，工坊没有直接运行入口。';
     }
@@ -415,9 +426,14 @@
         function btn(action,label){
           return '<button data-plugin-op="'+action+'" data-plugin-name="'+esc(p.name)+'" '+(inventory.busy?'disabled':'')+'>'+label+'</button>';
         }
-        var state=b?(b.enabled?'已启用':'已停用'):workCats[workCategory(p)];
+        var state=b?(b.errorCode?'加载错误':b.restartRequired?'待重启':b.overridden?'受其他配置覆盖':
+          b.runtimeOnly?'运行时管理':b.enabled?'已启用':'已停用'):workCats[workCategory(p)];
         var options=!bundled?'<small>当前安装包仅可浏览</small>':inventory.reading?'<small>读取中…</small>':b?(b.readOnly?'<small>系统管理</small>':btn(b.enabled?'disable':'enable',b.enabled?'停用':'启用')+
           (b.removable?btn('remove','卸载'):'')):btn(p.local?'local':'install',p.local?'安装并启用':'安装');
+        (p.configs||[]).forEach(function(entry){
+          options+='<button data-config-name="'+esc(p.name)+'" data-config-id="'+esc(entry.id)+'">'+
+            (entry.writable?'配置':'查看配置')+(p.configs.length>1?' · '+esc(entry.id):'')+'</button>';
+        });
         var actions=bundled?p.actions.map(function(a){
           return '<button type="button" class="ws-act" data-ws-run="'+esc(a.key)+'"><b>'+esc(a.label)+'</b><span>运行 ›</span></button>';
         }).join(''):'';
@@ -431,13 +447,51 @@
             '<small>'+esc(risk?'静态检查发现可能涉及'+risk:'第三方插件会在本机运行代码，请核对来源。')+'</small></details>')+'</section>';
       }).join('')+(list.length>st.limit?'<button type="button" class="ws-more" data-wmore>显示更多</button>':'');
     }
+    async function configurePlugin(name,id){
+      var snap;
+      try{snap=await bridgeReq('pluginConfigGet',{name:name,id:id});}
+      catch(e){toast(e.message||'读取配置失败');return;}
+      if(!page.isConnected || st.scope!=='work')return;
+      var fields=snap.fields||{},keys=Object.keys(fields);
+      if(!keys.length)return toast('未找到可编辑的普通字段，敏感及复合配置请用原插件管理。');
+      w.LayerStack.sheet({
+        title:'插件配置',
+        footer:'<button class="btn" data-config-close>完成</button>',
+        html:'<p class="wk-hint">'+esc(name)+' · '+esc(id)+'</p><p class="wk-hint">仅显示运行时允许的普通字段，逐项保存。'+
+          (snap.writable?'':'当前为只读。')+'</p>'+keys.map(function(k,i){
+            var v=fields[k],bool=typeof v==='boolean',number=typeof v==='number';
+            return '<div class="wk-line"><label class="fld">'+esc(k)+'<input data-config-index="'+i+'" '+
+              (bool?'type="checkbox" '+(v?'checked':''):'type="'+(number?'number':'text')+'" step="any" maxlength="1024" autocomplete="off" value="'+esc(String(v))+'"')+
+              (snap.writable?'':' disabled')+'></label>'+(snap.writable?'<button class="wk-link" data-config-save="'+i+'">保存</button>':'')+'</div>';
+          }).join('')+'<p class="wk-hint" role="status" data-config-msg></p>',
+        onMount:function(shell,handle){
+          var status=$('[data-config-msg]',shell);
+          $('[data-config-close]',shell).onclick=function(){handle.close();};
+          shell.querySelectorAll('[data-config-save]').forEach(function(btn){
+            btn.onclick=async function(){
+              if(shell.dataset.saving)return;
+              var i=Number(btn.dataset.configSave),k=keys[i],el=$('[data-config-index="'+i+'"]',shell);
+              var v=el.type==='checkbox'?el.checked:el.type==='number'?el.valueAsNumber:el.value;
+              if(typeof v==='number'&&!Number.isFinite(v)){status.textContent='请填写有效数字';return;}
+              shell.dataset.saving='1';status.textContent='等待运行时确认…';el.disabled=true;
+              try{
+                var result=await bridgeReq('pluginConfigSet',{id:id,name:name,field:k,value:v,revision:snap.revision});
+                if(!result || !result.fields || result.fields[k]!==v || !result.revision)throw Error('未确认修改，请重新打开核对');
+                snap=result;status.textContent=k+' 已保存';
+              }catch(err){status.textContent=err.message||'配置未确认，请重新读取';}
+              finally{el.disabled=false;delete shell.dataset.saving;}
+            };
+          });
+        }
+      });
+    }
     function workView(){
       var api=w.Workbench,loading=api.restoreInventory(),inv=api.inventory(),s=api.state();
       function starting(state){return !state.plugins && state.bundled && /本机 DSH 引擎|Linux 运行环境/.test(state.phase||'');}
       var waiting=starting(s),readFailed=false;
       if(!inv.running)st.workFilter='all';
       function statusText(){
-        return inv.running?'已安装 '+inv.count+' · 可用动作 '+inv.actions:s.bundled?'安装插件时自动启动':'当前版本仅可浏览';
+        return inv.running?'已安装 '+inv.count+' · 可用动作 '+inv.actions+(inv.configProblem?' · '+inv.configProblem:''):s.bundled?'安装插件时自动启动':'当前版本仅可浏览';
       }
       function serviceContent(){
         return '<div><b>本机插件服务</b><p>'+esc(statusText())+'</p></div>'+
@@ -449,6 +503,7 @@
           return '<button data-wfilter="'+x[0]+'" '+(!inv.running&&x[0]==='installed'&&!s.bundled?'disabled ':'')+'aria-pressed="'+(x[0]===st.workFilter)+'">'+x[1]+'</button>';
         }).join('')+(s.bundled?'<button data-wservice aria-expanded="false">管理</button>':'')+'</div>'+
         '<section class="ws-service" hidden></section>'+
+        (s.bundled?'<p class="wk-hint">智能体团队随引擎提供。请在聊天中点「工作模式」→「团队」。</p>':'')+
         '<div class="ws-categories" aria-label="功能分类">'+Object.keys(workCats).map(function(k){
           return '<button data-wcat="'+k+'" aria-pressed="'+(k===st.workCat)+'">'+workCats[k]+'</button>';
         }).join('')+'</div>'+
@@ -545,6 +600,8 @@
           var list=page.querySelector('.ws-list');list.innerHTML=workRows(inv,s.bundled);
           w.PageMotion.enter(list,0,true);return;
         }
+        var setting=e.target.closest('[data-config-id]');
+        if(setting){configurePlugin(setting.dataset.configName,setting.dataset.configId);return;}
         var b=e.target.closest('[data-plugin-op]');if(!b)return;
         if(!s.bundled)return toast('请使用含本机运行环境的版本');
         var key=b.dataset.pluginOp,name=b.dataset.pluginName||'',item=inv.items.find(function(p){return p.name===name;});
@@ -565,7 +622,7 @@
         }else await runAction();
         async function runAction(){
           if(!b.isConnected || b.disabled || st.scope!=='work')return;
-          signal.textContent='正在处理，请稍候…';b.disabled=true;
+          var failed='';signal.textContent='正在处理，请稍候…';b.disabled=true;
           if(name)b.textContent=key==='local'||key==='install'?'安装中…':'处理中…';
           var interval=setInterval(function(){if(signal.isConnected)signal.textContent=api.state().phase||'正在处理插件…';},800);
           try{
@@ -575,10 +632,22 @@
             var changed=api.inventory().items.find(function(x){return x.name===name;});
             if(changed&&changed.bundle&&(changed.bundle.restartRequired||changed.bundle.overridden||changed.bundle.errorCode))toast(usage(changed));
             else toast(key==='install'?'已安装，启用后才会运行':key==='local'&&changed&&changed.actions.length?'已安装，可点动作直接运行':key==='refresh'?'已刷新':'插件状态已更新');
-          }catch(err){toast(err && err.message || '操作失败，请检查本机服务后重试');}
+          }catch(err){
+            var msg=err && err.message || '操作失败，请检查本机服务后重试';
+            if(input.isConnected&&st.scope==='work')failed=msg;
+            toast(msg);
+          }
           finally{
             clearInterval(interval);
-            if(input.isConnected&&st.scope==='work')render();
+            if(input.isConnected&&st.scope==='work'){
+              render();
+              if(failed){
+                var note=document.createElement('p');
+                note.className='wk-hint';note.setAttribute('role','alert');note.textContent=failed;
+                var list=page.querySelector('.ws-list');
+                if(list)list.prepend(note);
+              }
+            }
           }
         }
       };
@@ -692,6 +761,7 @@
         if (e.target.closest('#dOn') && !w.Mods.compat(mm)) { toast(setActive(mm,true)?on1:'未能保存，请重试'); render(); return; }
         if (e.target.closest('#dOff')) { toast(setActive(mm,false)?off1:'未能保存，请重试'); render(); return; }
         if (e.target.closest('#dRm')) { removeMod(id); return; }
+        if (e.target.closest('#cmChoose') && w.Chat) { w.Chat.open({panel:'models'});return; }
         if (e.target.closest('#cmRe') && entry) {
           var box = $('#cmSum'); if (box) { box.classList.remove('cm-in'); box.innerHTML = sumLoadingHtml(); }
           loadSummary(entry, true);
@@ -764,15 +834,17 @@
       await ensurePluginService();
       try{
         var res=await bridgeReq('plugin_invoke',{key:a.key,rev:a.rev||'',text:text||''},150000);
-        if(typeof res==='string')return res;
+        if(!res || res.key!==a.key || !Array.isArray(res.effects) || !res.effects.length ||
+           typeof res.text!=='string' || !res.text.trim())throw Error('未收到有效的动作回执，未自动重试。');
         if(res&&Array.isArray(res.effects)){
           if(a.pkg==='local-lingda-text'&&res.effects.some(function(e){return e&&(e.type==='toast'||e.toast);}))
             throw new Error(res.text||'请检查输入内容');
           if(res.effects.length&&res.effects.every(function(e){return e&&(e.type==='open'||e.open);}))
-            throw new Error('这个动作需要 DSH Go 专属面板，灵搭暂不支持。');
+            throw new Error('该动作需要专属面板，请到「工作模式 → 插件」查看支持情况。');
         }
-        if(res&&typeof res.text==='string')return res.text;
-        return res?JSON.stringify(res,null,2):'';
+        if(!res.effects.some(function(e){return e && ['insert','toast','copy','modal','alert','sheet','patch'].includes(e.type);}))
+          throw Error('插件返回了当前界面不支持的操作。');
+        return res.text;
       }catch(err){
         // A plugin may have already run before returning an unsupported effect.
         // Do not replay it or silently move user input to a different revision.
@@ -790,6 +862,7 @@
       var bundled=a.pkg==='local-lingda-text';
       var sample=a.sample||(bundled?(a.id==='json'?'{"name":"Lingda","items":[1,2]}':'# 项目进度\n\n## 本周任务\n\n## 下周计划'):'');
       var hint=a.hint||(bundled?'在本机运行，输入不会发送给模型。':'仅向该插件提供下方文字，请勿粘贴密码或配对信息。');
+      if(!quick && a.acceptsText===false){hint='该动作不接收文字，不会附带聊天记录。';sample='';}
       w.LayerStack.sheet({
         title:a.label||a.key,cls:'ws-run-sheet',
         footer:'<button type="button" class="btn" data-ws-run-cancel>关闭</button><button type="button" class="btn main" data-ws-run-go>运行</button>',
@@ -807,6 +880,7 @@
             box.hidden=true;pre.textContent='';status.textContent='';status.classList.remove('is-error');
             goBtn.textContent='运行';if(example)example.hidden=!!input.value;
           }
+          if(!quick && a.acceptsText===false)input.parentElement.hidden=true;
           input.oninput=clearResult;
           if(example)example.onclick=function(){input.value=sample;clearResult();};
           shell.querySelector('[data-ws-run-cancel]').onclick=function(){handle.close({reason:'cancel'});};
@@ -820,7 +894,7 @@
               var out=quick?a.run(input.value):await invokeAction(a,input.value);
               if(!shell.isConnected)return;
               pre.textContent=String(out==null?'':out);
-              status.textContent=pre.textContent?'运行完成':'已执行，没有文本输出';
+              status.textContent=quick?'本机处理完成':a.staticEffects&&a.staticEffects.length?'已读取插件静态内容':'已收到运行时回执';
               box.hidden=!pre.textContent;
               if(!box.hidden)box.scrollIntoView({block:'nearest'});
               goBtn.textContent='再次运行';

@@ -146,8 +146,33 @@
   function readMeta(item) {
     var url = item.isApi ? item.url : item.url + '?t=' + Math.floor(Date.now() / 60000);
     var headers = {Accept:item.isApi ? 'application/vnd.github+json' : 'application/json', 'User-Agent':'ModelHub-Android'};
-    var task = Promise.resolve().then(function () {
-      return C.net(url, {headers:headers, timeoutMs:7000});
+    var official = !!item.isApi || item.url===RAW_LATEST;
+    // Only idempotent, public metadata reads get a second chance. Keep the first
+    // response eligible if its native callback is just late. Never retry a 4xx
+    // denial, a parse failure, or a rejected manifest.
+    var retryTimer, finished=false;
+    var task = new Promise(function (resolve) {
+      var retried=false, failures=0;
+      function retry() {
+        if (finished || retried) return;
+        retried=true;
+        send(url+(item.isApi?'?':'&')+'retry=1&t2='+Date.now());
+      }
+      function unavailable() {
+        if (finished) return;
+        if (!official || ++failures===2) resolve(null);
+        else retry();
+      }
+      function send(target) {
+        Promise.resolve().then(function () {
+          return C.net(target, {headers:headers, timeoutMs:target===url?7000:3800});
+        }).then(function (r) {
+          if (!r || !r.status || r.status===408 || r.status>=500) unavailable();
+          else resolve(r);
+        },unavailable);
+      }
+      if (official) retryTimer=setTimeout(retry,4000);
+      send(url);
     }).then(function (r) {
       if (!r || r.status !== 200) return null;
       var j = JSON.parse(r.body);
@@ -164,12 +189,12 @@
       if (order < 0 || (here.versionCode && info.versionCode < Number(here.versionCode)) ||
           (order > 0 && info.versionCode === Number(here.versionCode))) return null;
       if (info.signerSha256 && here.updateSigner && String(info.signerSha256).toLowerCase() !== here.updateSigner) return null;
-      return {info:info, official:!!item.isApi || item.url===RAW_LATEST};
+      return {info:info, official:official, release:!!item.isApi};
     }).catch(function () { return null; });
     // Bound the whole check even if a queued native callback never arrives.
     var timer;
     var deadline = new Promise(function (resolve) { timer=setTimeout(function(){resolve(null);},8500); });
-    return Promise.race([task,deadline]).then(function (v) { clearTimeout(timer); return v; });
+    return Promise.race([task,deadline]).then(function (v) { finished=true; clearTimeout(timer); clearTimeout(retryTimer); return v; });
   }
 
   function chooseMeta(results) {
@@ -177,7 +202,7 @@
     if (!valid.length) throw Error('未能获取有效的更新信息，请稍后重试');
     valid.sort(function(a,b){
       return cmp(b.info.tag,a.info.tag) || b.info.versionCode-a.info.versionCode ||
-        Number(b.official)-Number(a.official);
+        Number(b.official)-Number(a.official) || Number(b.release)-Number(a.release);
     });
     var best=valid[0];
     if (!best.info.newer && !best.official) throw Error('仅收到镜像缓存，暂时无法确认最新版');
@@ -185,10 +210,25 @@
     // graft mirror data onto a different build or digest from an origin.
     var same=valid.find(function(row){
       var x=row.info, y=best.info;
-      return x.tag===y.tag && x.versionCode===y.versionCode && x.sha256===y.sha256 &&
+      return x.rawTag===y.rawTag && x.versionCode===y.versionCode && x.sha256===y.sha256 &&
         (!y.apk.size || x.apk.size===y.apk.size) && x.patches && x.patches.length;
     });
+    if (same && best.release && best.info.at) same.info.at=best.info.at;
     return (same || best).info;
+  }
+
+  function checkSources() {
+    var order=metaOrder(), tasks=order.map(readMeta);
+    // The two origins can corroborate the exact signed artifact without waiting
+    // for an unreachable mirror. Disagreement still takes the full ranking path.
+    return Promise.all(tasks.filter(function (_,i) {
+      return order[i].isApi || order[i].url===RAW_LATEST;
+    })).then(function (rows) {
+      var a=rows[0] && rows[0].info, b=rows[1] && rows[1].info;
+      if (a && b && a.rawTag===b.rawTag && a.versionCode===b.versionCode &&
+          a.sha256===b.sha256 && a.apk.size===b.apk.size && (!a.newer || (a.patches && a.patches.length))) return rows;
+      return Promise.all(tasks);
+    }).then(chooseMeta);
   }
 
   U.check = function () {
@@ -196,7 +236,7 @@
     if (U.checking) return U.promise;
     U.checking = true; U.error = null;
     restore();
-    U.promise = Promise.all(metaOrder().map(readMeta)).then(chooseMeta).then(function (info) {
+    U.promise = checkSources().then(function (info) {
       U.lastAt = Date.now();
       U.error = null;
       if(U.latest&&U.latest.newer&&(cmp(U.latest.tag,info.tag)>0||
@@ -292,7 +332,7 @@
   U.copyUrl=function(a){var lines=U.sources(a);return lines.length?lines[0].url:'';};
   function nativeState(){try{return JSON.parse(w.Native.updateState())||{};}catch(e){return {};}}
   function reset(){
-    clearTimeout(timer);clearTimeout(waiting);
+    clearTimeout(timer);clearTimeout(waiting);waiting=0;
     U.dl=U.record=null;U.ready=false;U.problem=U.installPhase='';retryCount=0;
   }
   function paused(){try{return w.localStorage.getItem(PAUSE)===U.latest.sha256;}catch(e){return false;}}
@@ -352,7 +392,7 @@
   }
   function consider(){
     var l=U.latest;
-    if(!l||!l.newer||U.installing||U.dl||!docVisible())return;
+    if(!l||!l.newer||U.installing||U.dl||waiting||!docVisible())return;
     if(U.ready){
       if(syncReady(nativeState()))return;
       U.ready=false;U.installPhase='';
@@ -364,17 +404,40 @@
     begin(true,false,false,false);
   }
   function reconnectLater(d){
-    U.record=d;U.problem='网络中断，已保留增量进度。';C.emit('updl');
-    if(!docVisible()||d.needSource||paused()||retryCount>=3)return;
-    clearTimeout(waiting);
-    waiting=setTimeout(function(){if(U.record===d && U.latest && U.latest.sha256===d.sha)consider();},
-        [2500,12000,45000][retryCount++]);
+    U.record=d;
+    if (retryCount>=3) {
+      hold(true);
+      d.recoverable=false;
+      U.problem='自动重试已停止，进度已保留。检查网络后点继续增量更新。';
+      C.emit('updl');return;
+    }
+    U.problem='网络中断，已保留增量进度。';
+    if(docVisible()&&!d.needSource&&!paused()){
+      clearTimeout(waiting);
+      waiting=setTimeout(function(){
+        waiting=0;
+        if(U.record===d && U.latest && U.latest.sha256===d.sha)consider();
+      },[2500,12000,45000][retryCount++]);
+      U.problem='进度已保留，稍后自动重试。也可立即继续。';
+    }
+    C.emit('updl');
   }
+  U.retryPending=function(){return !!(waiting && U.record && !U.dl && !U.ready);};
+  U.pauseRetry=function(){
+    if(!U.retryPending())return;
+    clearTimeout(waiting);waiting=0;
+    hold(true);
+    U.record.recoverable=false;
+    U.record.phase='paused';
+    U.problem='自动重试已暂停，进度已保留。';
+    C.emit('updl');
+  };
   function restore(){
     if(restored||U.privateOnly)return;restored=true;
     var l=C.store.get(CACHE,null);
     if(!l||l.trial||!l.apk||l.apk.name!=='modelhub.apk'||l.apk.url!=='https://github.com/'+REPO+'/releases/download/'+l.rawTag+'/modelhub.apk'||
-      !/^[a-f0-9]{64}$/.test(l.sha256)||!(cmp(l.tag,U.current())>0||isPatchNewer(l.tag,l.versionCode))){
+      !/^[a-f0-9]{64}$/.test(l.sha256)||!Number.isSafeInteger(l.versionCode)||
+      l.versionCode<=Number((C.info||{}).versionCode||0)||cmp(l.tag,U.current())<0){
       if(l)C.store.del(CACHE);return;
     }
     if(l.patches && (l.packageName!=='app.modelhub'||String(l.signerSha256||'').toLowerCase()!==(C.info||{}).updateSigner)){
@@ -397,7 +460,7 @@
     if(!l||!l.newer||!l.apk||U.dl||U.installing||U.privateOnly!==!!l.trial)return;
     var delta=!full&&U.hasDelta();
     if(!cacheOnly&&!delta&&(auto||!full||U.privateOnly&&!l.testFull))return;
-    clearTimeout(waiting);clearTimeout(timer);
+    clearTimeout(waiting);waiting=0;clearTimeout(timer);
     sources=U.privateOnly?[{name:l.via}]:U.sources(l.apk);
     var req={auto:auto,wifiOnly:!delta&&!!lockWifi,cacheOnly:cacheOnly,sha:l.sha256,tag:l.tag,
       packageName:l.packageName,signerSha256:l.signerSha256,
@@ -560,6 +623,9 @@
 
   /** 每次打开应用都静默检查一次（30 分钟内不重复），仅在安装包校验完成后提示。 */
   U.autoCheck = function (force) {
+    // A foreground/network change may spend the already scheduled attempt
+    // immediately. A view refresh alone must not generate another transfer.
+    if (force && waiting) { clearTimeout(waiting);waiting=0; }
     U.resume();
     if (U.privateOnly) { U.restorePrivate(); return null; }
     restore();

@@ -52,6 +52,9 @@ def driver(cp, work, port, cert=None):
             if op=='poolUrl':
                 assert not (set(value)-{'ok','saved','base','error'})
                 return value
+            if op=='poolModels':
+                assert not (set(value)-{'ok','saved','models','error'})
+                return value
             assert not (set(value)-{'ok','saved','account','nickname','expiresAt','error','expired','localOnly','openRegistration','access','text','calls','reasoning','phone','phoneBinding','sent'})
             return value
         try:
@@ -98,12 +101,24 @@ def upstream(vault,tls):
     calls=[]
     secret=secrets.token_urlsafe(32)
     class Local(BaseHTTPRequestHandler):
+        # A TLS gateway may forget an idle HTTP/1.1 connection without a FIN.
+        # Simulate the first write disappearing after the gateway has read it.
+        protocol_version='HTTP/1.1'
+        last_response=None
         def log_message(self,*args): pass
+        def do_GET(self):
+            ok=self.path=='/v1/models' and self.headers.get('Authorization')=='Bearer '+secret
+            body=json.dumps(dict(data=[{'id':'pool-alt'},'pool-chat',secret,'sk-hidden','pool-alt'])).encode()
+            self.send_response(200 if ok else 403)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         def do_POST(self):
             req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             calls.append((self.path,self.headers.get('Authorization')=='Bearer '+secret,req))
             user=next(m['content'] for m in req['messages'] if m['role']=='user')
-            if 'DROP_AFTER_RECEIPT' in user:
+            if 'DROP_AFTER_RECEIPT' in user or (self.last_response and time.monotonic()-self.last_response >= 5):
                 self.close_connection=True
                 return
             status,reply=assigned_reply(req)
@@ -111,7 +126,7 @@ def upstream(vault,tls):
             self.send_response(status)
             if 'RETRY_ZERO' in user:
                 self.send_header('Retry-After','0')
-            self.send_header('Connection','close')
+            self.last_response=time.monotonic()
             self.send_header('Content-Type','application/json')
             self.send_header('Content-Length',str(len(body)))
             self.end_headers()
@@ -170,6 +185,65 @@ def assigned_reply(req):
     return 200,dict(choices=[dict(message=msg,finish_reason='tool_calls' if 'tool_calls' in msg else 'stop')])
 
 
+def verify_cross_scope(page, calls, pool, out):
+    "Exercise a restricted grant with a distinct, fully configured personal route present."
+    count=len(calls)
+    page.evaluate('''()=>{
+        const old=Native.http,id='svc_personal_001',model='private-test',base='https://api.openai.com/v1';
+        window.personalCalls=0;
+        Native.hasSecret=key=>key===id;
+        Native.http=(n,raw)=>{
+            if(JSON.parse(raw).headers.Authorization)personalCalls++;
+            old(n,raw);
+        };
+        Native.studio=()=>{personalCalls++};
+        Object.assign(Chat._internal.cfg,{directId:id,model,baseUrl:base,provider:'custom',
+          apiServices:[{id,model,base,address:base,models:[model],provider:'custom'}],
+          mediaRoutes:{image:{id,base,model:'paint-1'},video:{id,base,model:'film-1'}},
+          capabilities:{[JSON.stringify([id,base,model])]:{tools:true,vision:true}}});
+    }''')
+    assert page.evaluate('Chat.state().hasKey && AccountRoutes.active() && !Chat.capturePersonal()')
+    page.tap('#chMode')
+    assert page.evaluate("Chat._internal.dshHost.cur().engine!=='dsh' && AccountRoutes.active()")
+    for prompt in ['请画一只猫','生成一段海上日出的视频']+(['读屏并点击一次'] if pool else []):
+        page.fill('.ch-input textarea',prompt)
+        page.tap('.ch-action')
+        assert page.input_value('.ch-input textarea')==prompt
+        if '读屏' not in prompt:
+            assert page.is_visible('#wsNote [data-chact=model]')
+        page.fill('.ch-input textarea','')
+    page.evaluate('''Viewer.openArticle({title:'Research update',url:'https://example.org/read'},
+        {html:'<html><title>Update</title><article><p>New research on software engineering describes a series of useful improvements.</p><p>Read the complete study for further details about this method.</p></article></html>'})''')
+    page.tap('.nw-story .nt-action')
+    page.wait_for_selector('.nw-story .nt-pick')
+    assert '未开通' in page.inner_text('.nw-story')
+    if out:page.screenshot(path=out/('pool-blocked.png' if pool else 'assigned-blocked.png'))
+    page.evaluate('Viewer.close({all:true})')
+    if pool:
+        # A saved DSH conversation must not bypass the normal work-mode check.
+        page.evaluate('''()=>{
+          Chat._internal.sessions().push({id:'older_dsh',title:'旧工作记录',at:1693612345678,
+            engine:'dsh',dshSessionId:'fixture-old',msgs:[{role:'user',content:'保留历史'}]});
+        }''')
+        before=page.evaluate('Chat.threadId()')
+        page.tap('[data-chact=side]')
+        page.tap('[data-chside=open][data-chsv=older_dsh]')
+        page.tap('[data-chpick=assigned][data-chpv=pool]')
+        assert page.evaluate('Chat.threadId()')==before
+        assert page.evaluate("Chat._internal.sessions().find(s=>s.id==='older_dsh').msgs[0].content==='保留历史'")
+        page.tap('.ch-launch [data-worktab=plugins]')
+        page.tap('[data-scope=app]')
+        page.tap('[data-seg=community]')
+        page.tap('[data-cdetail=cm-brass-rank]')
+        page.tap('#cmRe')
+        page.wait_for_selector('#cmChoose')
+        assert '未开通' in page.inner_text('#cmSum')
+        page.tap('#cmChoose')
+        page.tap('[data-chpick=assigned][data-chpv=pool]')
+    assert page.evaluate('!personalCalls && AccountRoutes.active()') and len(calls)==count
+    print('PASS', 'pool' if pool else 'assigned', 'blocked unsupported features with personal API present, no fallback')
+
+
 def check_features(page, vault, calls, url, secret, client, probe, out):
     def send(goal):
         page.fill('.ch-input textarea',goal)
@@ -198,6 +272,7 @@ def check_features(page, vault, calls, url, secret, client, probe, out):
     phone=dict(probe,tool='phone',tools=['screen'],messages=[dict(role='system',content='test'),dict(role='user',content='test')])
     assert client('assignedText',json.dumps(phone))['error']=='unsupported_feature'
     assert len(calls)==1
+    page.wait_for_timeout(6200)
     page.evaluate("Viewer.openArticle({title:'Research update',url:'https://example.org/read'},"
                   "{html:'<html><title>Research update</title><article><h1>Research update</h1><p>News about the latest generation of language models and new use cases in translation.</p><p>Read the latest research and implementation details here.</p><pre>HIDDEN_TEST_ONLY</pre></article></html>'})")
     page.tap('.nw-story .nt-action')
@@ -207,15 +282,19 @@ def check_features(page, vault, calls, url, secret, client, probe, out):
     page.tap('.nw-story .nt-action')
     page.wait_for_function('document.querySelector(".nw-story .nt-action").textContent!=="停止"')
     assert '新闻译文' in page.inner_text('.nw-story'),(len(calls),page.inner_text('.nw-story')[:260],page.evaluate('trace.slice(-5)'))
+    assert calls[-1][:2]==('/v1/chat/completions',True)
+    assert calls[-1][2]['model']=='sample/locked-1' and calls[-1][2]['max_tokens']==4096 and calls[-1][2]['stream'] is False
     assert len(calls)==2 and len(calls[-1][2]['messages'])==1 and 'tools' not in calls[-1][2]
     assert all(x not in str(calls[-1]) for x in ['hello from test','example.org','HIDDEN_TEST_ONLY'])
     if out:page.screenshot(path=out/'assigned-news.png')
     page.evaluate("Viewer.close({all:true})")
+    print('PASS fresh dedicated connection after provider idle timeout')
     print('PASS explicit assigned news translation with no personal API, no hidden history, tool or URL')
     vault.configure(url,'sample/locked-1',secret,1,phone_tools=True,news_translation=False)
     select()
     assert '未开通' in page.evaluate('AccountRoutes.news().then(x=>x.error)')
     assert page.evaluate('!!AccountRoutes.phone().current()')
+    verify_cross_scope(page,calls,False,out)
     before=len(calls)
     assert not page.evaluate("PhoneAgent.start('打开测试按钮')")
     assert len(calls)==before and not page.evaluate('actions.length')
@@ -291,6 +370,7 @@ def check_features(page, vault, calls, url, secret, client, probe, out):
     decide('allow')
     assert page.evaluate('actions.filter(a=>a.name==="task").length')==3
     assert not page.evaluate('AccountRoutes.capture()')
+    assert page.evaluate("!personalCalls && !ops.includes('poolApply')")
     print('PASS real assigned HTTPS chain, app and phone-panel entry, read/tap/result, refusal, disconnected, late callback, rotation')
 
 

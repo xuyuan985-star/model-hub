@@ -1010,7 +1010,6 @@ body.ch-open #page { overflow: hidden; }
 }
 .ch-filters b { font:600 11px var(--num,var(--sans)); }
 .ch-filters [aria-pressed=true] { background:var(--c-brand-soft,var(--zhu-soft)); color:var(--c-brand,var(--zhu)); font-weight:650; }
-#chResults button { font-size:13px; }
 .ch-offer-preview {
   margin:12px 0; padding:12px; border-radius:12px; background:var(--paper); color:var(--ink);
   font:400 13px/1.6 var(--sans); white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto;
@@ -1136,3 +1135,55 @@ body.ch-open #page { overflow: hidden; }
 .ch .ch-composer .ch-cbar-mic[aria-label="取消语音输入"] { color: var(--c-brand-solid, var(--zhu)); }
 .ch .ch-composer[data-state="idle"] .ch-cbar-mic[aria-label="取消语音输入"] { background: var(--c-brand-solid, var(--zhu)); color: var(--c-on-brand, #fff); }
 
+
+.ch-modes { display:flex; align-items:stretch; justify-content:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line2); }
+.ch-modes button { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:3px; min-height:40px; padding:5px 9px; font-size:13px; font-weight:600; border-radius:12px; background:var(--surface); color:var(--ink); border:1px solid var(--line2); }
+.ch-modes small { font-size:11px; font-weight:400; color:var(--muted); }
+.ch-modes button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.ch-modes button:active { opacity:.7; }
+.ch-pin-row { display:flex; align-items:center; border-bottom:1px solid var(--line2); }
+.ch-pin-row label { flex:1; display:flex; gap:9px; align-items:center; min-height:44px; overflow-wrap:anywhere; font-size:14px; }
+.ch-pin-row input { flex:none; width:18px; height:18px; }
+.ch-pin-row button { min-height:42px; min-width:37px; font-size:17px; }
+.ch-pin-row button:disabled { opacity:.3; }
+.ch-suggestions { margin:10px 0; padding:10px; border:1px solid var(--line2); border-radius:14px; }
+.ch-suggestions .wk-option small { display:block; }
+
+/* A session-owned team sheet. On narrow screens the permission state wraps under its action. */
+#chTeamEntry[hidden]{display:none}
+#chTeamEntry{color:var(--link,#145999)}
+.ch-modes.has-team button{min-width:0;flex:1 1 auto;padding-inline:5px}
+.ch-modes.has-team #chVisionEntry{flex-direction:column}
+.ch-modes.has-team #chMode{white-space:nowrap}
+.dt-sheet{font-size:14px;overflow-wrap:anywhere}
+.dt-sheet header,.dt-line,.dt-sheet article,.dt-sheet nav{display:flex;align-items:center;gap:8px}
+.dt-sheet header{margin-bottom:10px}
+.dt-sheet header h2{margin:0;flex:1}
+.dt-sheet .dt-line{justify-content:space-between;margin-block:9px;flex-wrap:wrap}
+.dt-sheet .dt-line:first-child{justify-content:flex-start}
+.dt-sheet button{font-size:13px;line-height:1.35;padding:9px 11px;min-height:40px;color:var(--ink);border-radius:11px;border:1px solid var(--line2);background:var(--paper);overflow-wrap:anywhere}
+.dt-sheet nav{padding:4px;border-radius:13px;background:var(--paper);margin:12px 0}
+.dt-sheet nav button{flex:1;min-width:0;white-space:nowrap;padding-inline:3px;border:0}
+.dt-sheet .dt-selected{background:var(--ink);color:var(--paper);font-weight:600}
+.dt-sheet .dt-go{background:var(--zhu);color:white}
+.dt-sheet .dt-warn,.dt-bad{color:var(--zhu)}
+.dt-sheet button:disabled{opacity:.55}
+.dt-sheet p{line-height:1.6;margin:5px 0;white-space:pre-wrap}
+.dt-sheet h3{margin:15px 0 3px;font-size:13px;font-weight:600}
+.dt-sheet small,.dt-note{color:var(--ink2);font-size:12px;line-height:1.6}
+.dt-sheet article,.dt-sheet .dt-msg,.dt-sheet details{border-bottom:1px solid var(--line2);padding:10px 0}
+.dt-sheet article div{flex:1;min-width:0}
+.dt-sheet article small,.dt-sheet details small{display:block;margin-top:4px}
+.dt-sheet textarea{box-sizing:border-box;width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:10px;border-radius:12px;font:inherit;resize:vertical}
+
+#chPanels:not([hidden]){flex:none;padding:0 9px;min-height:38px;color:var(--link,#145999);background:transparent;border:1px solid var(--line2);border-radius:12px;font-size:13px}
+.dp-sheet section{border-top:1px solid var(--line2);padding:14px 0}
+.dp-sheet header h2{font-size:17px}
+.dp-sheet .dp-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}
+.dp-sheet .dp-row:empty{display:none}
+.dp-sheet .dp-row small{width:100%}
+.dp-sheet .dp-receipt{color:var(--link,#145999)}
+.dp-sheet dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 16px;font-size:13px;line-height:1.6;padding:12px;background:var(--paper);border:1px solid var(--line2);border-radius:12px}
+.dp-sheet dt{color:var(--ink2)}
+.dp-sheet dd{margin:0}
+.dp-sheet strong{font-size:22px}

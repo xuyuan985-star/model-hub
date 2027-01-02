@@ -12,19 +12,28 @@ function api(m) {
   return {tag_name:m.tag,body:'versionCode '+m.versionCode,assets:[{name:m.apkName,size:m.size,
     digest:'sha256:'+m.sha256,browser_download_url:m.apkUrl}]};
 }
-function client(code,reply,file=script,trial=false) {
-  const calls=[], requests=[];
+function client(code,reply,file=script,trial=false,info={}) {
+  const calls=[], requests=[], queue=new Map(), local=new Map();
+  let state={}, pending=null, deadlines=0;
   const Core={info:{packageName:'app.modelhub'+(trial?'.trial':''),version:code===10110?'1.1.7':code<10113?'1.1.8':'1.1.9',
-    versionCode:code,updateSigner:signer},store:{get(){},set(){},del(){}},settings:{},emit(){},
+    versionCode:code,updateSigner:signer,...info},store:{get(){return pending;},set(_,obj){pending=obj;},del(){pending=null;}},settings:{},emit(){},
     async net(url) {
       const host=new URL(url).hostname;calls.push(host);
-      const data=await reply(host);
+      const data=await reply(host,url);
+      if(data && data.httpStatus!==undefined)return {status:data.httpStatus};
       return {status:data?200:404,body:typeof data==='string'?data:JSON.stringify(data)};
     }};
-  const window={Core,document:{addEventListener(){}},Native:{updateRequest(j){requests.push(JSON.parse(j));return true;}}};
+  const window={Core,document:{addEventListener(){}},
+    localStorage:{setItem:(k,v)=>local.set(k,v),getItem:k=>local.get(k),removeItem:k=>local.delete(k)},
+    Native:{updateRequest(j){requests.push(JSON.parse(j));return true;},updateState(){return JSON.stringify(state);}}};
   // Compress only the independent probe deadline. Do not start real Android polling.
-  vm.runInNewContext(fs.readFileSync(file,'utf8'),{window,clearTimeout,setTimeout:(fn,t)=>t===8500?setTimeout(fn,80):0});
-  return {u:window.Update,calls,requests};
+  vm.runInNewContext(fs.readFileSync(file,'utf8'),{window,
+    clearTimeout(id){if(queue.has(id))queue.delete(id);else clearTimeout(id);},
+    setTimeout(fn,t){
+      if([2500,12000,45000].includes(t)){queue.set(t,fn);return t;}
+      return t===8500?setTimeout(()=>{deadlines++;fn();},140):t===4000?setTimeout(fn,50):0;
+    }});
+  return {u:window.Update,calls,requests,queue,local,deadlines:()=>deadlines,setState(v){state=v;},cache(v){pending=v;}};
 }
 const before=manifest('1.1.7',10110), initial=manifest('1.1.8',10111);
 const hot=manifest('1.1.8',10112,'1.1.8');
@@ -50,7 +59,7 @@ const gh='api.github.com',raw='raw.githubusercontent.com',cf='testingcf.jsdelivr
     const first=check.u.check();
     assert.equal(first,check.u.check());
     const selected=await first;
-    assert.equal(new Set(check.calls).size,6);assert.equal(check.calls.length,6);
+    assert.equal(new Set(check.calls).size,6);assert.equal(check.calls.length,7);assert.equal(check.calls.filter(h=>h===raw).length,2);
     assert(selected.newer && selected.versionCode===best.versionCode);
     assert.equal(check.requests.length,0);
   }
@@ -66,6 +75,78 @@ const gh='api.github.com',raw='raw.githubusercontent.com',cf='testingcf.jsdelivr
   assert.equal((await delta.u.check()).isPatch,true);
   assert.equal(delta.requests.length,1);assert.equal(delta.requests[0].mode,'delta');
   assert.equal(delta.requests[0].patches[0].urls.at(-1),repo+hot.tag+'/'+patch.name);
+  const transient=client(10111,(host,url)=>{
+    if(host===gh)return api(hot);
+    if(host===raw)return url.includes('retry=1')?{...hot,patches:[patch]}:{httpStatus:0};
+    return null;
+  });
+  assert.equal((await transient.u.check()).versionCode,10112);
+  assert.equal(transient.calls.filter(h=>h===raw).length,2);
+  assert.equal(transient.requests.length,1);
+  assert.equal(transient.requests[0].mode,'delta');
+  const stalled=client(10111,(host,url)=>{
+    if(host===gh)return api(hot);
+    if(host===raw && url.includes('retry=1'))return {...hot,patches:[patch]};
+    return new Promise(()=>{});
+  });
+  const fast=await stalled.u.check();
+  assert.equal(stalled.deadlines(),0);
+  assert(fast && fast.newer && stalled.requests.length===1);
+  assert.equal(stalled.requests[0].mode,'delta');
+  const confirmed=client(10111,h=>h===gh?api(hot):h===raw?{...hot,patches:[patch]}:higher);
+  assert.equal((await confirmed.u.check()).versionCode,hot.versionCode);
+  assert.equal(confirmed.requests.length,1);
+  const rejected=client(10111,()=>({httpStatus:429}));
+  assert.equal(await rejected.u.check(),null);
+  assert.equal(rejected.calls.length,6);
+  const down=client(10111,()=>({httpStatus:503}));
+  assert.equal(await down.u.check(),null);
+  assert.equal(down.calls.length,8);
+  const stale={...hot,patches:[patch]};
+  const release=api({...hot,sha256:'e'.repeat(64)});
+  const mismatch=client(10111,h=>h===gh?release:stale);
+  assert.equal((await mismatch.u.check()).sha256,'e'.repeat(64));
+  assert.equal(mismatch.requests.length,0);
+  console.log('PASS one read retry for timeout/503, hung mirrors, 429, no patch on conflicting release digest');
+  const recoverable=client(10111,h=>h===gh?api(hot):{...hot,patches:[patch]});
+  recoverable.setState({sha:hash,state:'failed',downloaded:231,delta:true,recoverable:true});
+  await recoverable.u.check();
+  let attempts=1;
+  for (const delay of [2500,12000,45000]){
+    recoverable.u.resume();
+    assert.equal(recoverable.requests.length,attempts);
+    assert.deepEqual([...recoverable.queue.keys()],[delay]);
+    const fire=recoverable.queue.get(delay);
+    recoverable.queue.delete(delay);
+    fire();attempts++;
+  }
+  recoverable.u.resume();
+  assert.equal(recoverable.requests.length,4);
+  assert.equal(recoverable.queue.size,0);
+  assert.match(recoverable.u.problem,/自动重试已停止/);
+  assert.equal(recoverable.u.record.downloaded,231);
+  recoverable.setState({sha:hash,state:'downloading',downloaded:231,delta:true});
+  recoverable.u.start();
+  assert.equal(recoverable.requests.length,5);
+  assert(recoverable.requests.every(r=>r.mode==='delta'&&!r.urls));
+  const controlled=client(10111,h=>h===gh?api(hot):{...hot,patches:[patch]});
+  controlled.setState({sha:hash,state:'failed',downloaded:231,delta:true,recoverable:true});
+  await controlled.u.check();
+  assert(controlled.u.retryPending());
+  controlled.u.pauseRetry();
+  controlled.u.autoCheck(true);
+  controlled.u.resume();
+  assert.equal(controlled.queue.size,0);
+  assert.equal(controlled.requests.length,1);
+  assert.equal(controlled.u.record.downloaded,231);
+  assert.equal(controlled.local.get('update.pause'),hash);
+  assert(!controlled.u.retryPending());
+  const sameCache=client(10111,()=>null);
+  sameCache.cache({...initial,tag:'1.1.9',rawTag:'v1.1.9',newer:true,apk:{name:'modelhub.apk',url:repo+'v1.1.9/modelhub.apk'}});
+  sameCache.u.restorePending();
+  assert.equal(sameCache.requests.length,0);
+  assert.equal(sameCache.u.latest,null);
+  console.log('PASS bounded 2.5s/12s/45s patch retries, resume and progress retention, same-code cache rejected');
   const off=client(10111,h=>h===gh?new Promise(()=>{}):h===cf?initial:null);
   assert.equal(await off.u.check(),null);assert(off.u.error);
   assert.equal(await client(10111,()=>before).u.check(),null);

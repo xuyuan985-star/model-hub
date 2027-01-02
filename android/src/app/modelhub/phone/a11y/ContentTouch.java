@@ -206,7 +206,7 @@ final class ContentTouch {
     }
 
     enum Outcome {
-        SENT(""), INVALID("手势参数无效"), LOST("触摸窗口已变化"), STOPPED("触摸授权中断或出现遮挡"),
+        SENT(""), NO_TARGET("未锁定可跟随目标，未触摸"), INVALID("手势参数无效"), LOST("触摸窗口已变化"), STOPPED("触摸授权中断或出现遮挡"),
         LATE("触摸线程掉帧"), STALE_FRAME("视觉采样超时"), CHECK_TIMEOUT("窗口复核超时"),
         REFUSED("页面未接收触摸"), TIMEOUT("手势回执超时"), ERROR("手势派发中断");
         final String reason;

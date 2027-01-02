@@ -823,8 +823,8 @@ public class MainActivity extends Activity {
             final AccountClient client = accountClient;
             if (client == null || webDead || id <= 0 || raw == null ||
                     raw.length() > ("assignedText".equals(op) ? 65536 : 2048) ||
-                    op == null || !op.matches("status|register|login|logout|redeem|phoneLink|assignedText|rooms|poolApply|poolUrl|poolCopy") ||
-                    ("poolCopy".equals(op) && (!accountForeground || !touchWithin(2500))) ||
+                    op == null || !op.matches("status|register|login|logout|redeem|phoneLink|assignedText|rooms|poolApply|poolUrl|poolCopy|poolModels") ||
+                    (("poolCopy".equals(op)||"poolModels".equals(op)) && (!accountForeground || !touchWithin(2500))) ||
                     ("phoneLink".equals(op) && !accountForeground) ||
                     !accountBusy.compareAndSet(false,true)) return false;
             if ("assignedText".equals(op)) client.prepareText();
@@ -854,6 +854,20 @@ public class MainActivity extends Activity {
                 } catch (java.io.IOException ignored) { /* absent optional pack */ }
             }
             return names.toString();
+        }
+
+        @JavascriptInterface public boolean openOfflineContent(String id) {
+            if (webDead || !accountForeground || !OfflineContent.supports(id)) return false;
+            runOnUiThread(() -> {
+                if (!webAlive() || !accountForeground || !hasWindowFocus()) return;
+                try {
+                    startActivity(new Intent(MainActivity.this, WebGameActivity.class)
+                            .putExtra(OfflineContent.EXTRA, id));
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, AppLanguage.text("无法打开独立内容页", "Cannot open offline content"), Toast.LENGTH_SHORT).show();
+                }
+            });
+            return true;
         }
 
         @JavascriptInterface public boolean openNeonTide() {
@@ -977,6 +991,18 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void workOp(String id, String op, String args) {
+            if ("dsh_panel_act".equals(op) && (!accountForeground || !touchWithin(2500))) {
+                runtime.reply(id,null,"请在前台确认插件操作");
+                return;
+            }
+            if ("dsh_team_write".equals(op) && (!accountForeground || !touchWithin(2500))) {
+                runtime.reply(id,null,"请在前台确认团队操作");
+                return;
+            }
+            if ("pluginConfigSet".equals(op) && (!accountForeground || !touchWithin(2500))) {
+                runtime.reply(id,null,"请在前台确认插件配置");
+                return;
+            }
             runtime.request(id, op, args);
         }
 

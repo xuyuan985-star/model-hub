@@ -90,6 +90,26 @@ public final class PhoneContentWindowTest {
         check(ContentTouch.Stroke.prepare(first,visual(c,0),action,500,1000)==null,"missing owner");
     }
     public static void main(String[] args) {
+        Capture checked=canvas();
+        VisionWindow.MaskIndex matched=new VisionWindow.MaskIndex(41);
+        java.util.List<Box> overlays=Collections.singletonList(OVERLAY);
+        UiNode node=checked.windows.get(0).root;
+        node.text="Status";
+        VisionWindow before=VisionWindow.from(checked,overlays,true,41,matched);
+        check(before!=null && before.sameCapture(visual(checked,41)),"initial page equivalence");
+        node.password=true;
+        check(!before.sameCapture(VisionWindow.from(checked,overlays,true,41,matched)),"password flag invalidates");
+        node.password=false;node.editable=true;
+        check(!before.sameCapture(VisionWindow.from(checked,overlays,true,41,matched)),"editable flag invalidates");
+        node.editable=false;node.text="确认支付";
+        check(!before.sameCapture(VisionWindow.from(checked,overlays,true,41,matched)),"new sensitive action");
+        node.text="Status";node.hint="密码";
+        check(!before.sameCapture(VisionWindow.from(checked,overlays,true,41,matched)),"new sensitive hint");
+        node.hint=null;
+        check(before.sameCapture(VisionWindow.from(checked,overlays,true,41,matched)),"original text reread");
+        check(!before.sameCapture(VisionWindow.from(checked,Collections.emptyList(),true,41,matched)),"overlay gone");
+        check(VisionWindow.from(checked,overlays,false,41,matched)==null,"partial fresh capture");
+
         Capture c = canvas();
         externalPaths();
         UiWindow win = c.windows.get(0);

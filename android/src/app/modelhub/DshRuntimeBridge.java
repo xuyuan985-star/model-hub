@@ -79,6 +79,9 @@ public class DshRuntimeBridge {
     }
 
     private final class BridgeHostAccess implements DshAgentBridge.HostAccess {
+        @Override public JSONObject panels(String sid,JSONObject args,boolean act)throws Exception{
+            return host.ensureLocalPeer(lingda).panels(sid,args,act);
+        }
         @Override public Object rpc(String method, JSONObject args) throws Exception {
             WorkHost.Peer p = host.ensureLocalPeer(lingda);
             try {

@@ -16,6 +16,8 @@
   function randInt(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
   function fmt(n) {
     var v = Number(n) || 0, abs = Math.abs(v), sg = v < 0 ? '-' : '';
+    if (abs >= 1e20) return sg + (abs / 1e20).toFixed(2) + '垓';
+    if (abs >= 1e16) return sg + (abs / 1e16).toFixed(2) + '京';
     if (abs >= 1e12) return sg + (abs / 1e12).toFixed(2) + '万亿';
     if (abs >= 1e8) return sg + (abs / 1e8).toFixed(2) + '亿';
     if (abs >= 1e4) return sg + (abs / 1e4).toFixed(2) + '万';
@@ -474,16 +476,20 @@
       shakeScreen(false);
       spawnConfetti(w.innerWidth * 0.5, w.innerHeight * 0.45, 30);
 
-      // Step 3: 奇物卡翻转升星展示
+      // Step 3: 奇物卡翻转升星展示（支持 Lv.1~10 满阶突破）
+      var maxRLv = relicMaxLv();
+      var lvColor = newLv >= maxRLv ? '#9333ea' : newLv > 5 ? '#7c3aed' : '#d97706';
+      var starsStr = '★'.repeat(Math.min(5, newLv)) + (newLv > 5 ? (' ' + '✦'.repeat(newLv - 5)) : '');
       mask.innerHTML =
         '<div class="ty-burst-rays"></div>' +
         '<div class="ty-burst-card ty-relic-flip">' +
           '<div class="ty-burst-badge">' + pickR.icon + '</div>' +
-          '<div class="ty-burst-title">' + (oldLv === 0 ? '🆕 新奇物解锁！' : '🌟 镇店奇物升星！') + '</div>' +
+          '<div class="ty-burst-title">' + (oldLv === 0 ? '🆕 新奇物解锁！' : newLv >= maxRLv ? '👑 镇店奇物满级大圆满！' : '🌟 镇店奇物升级！') + '</div>' +
           '<div style="font-size:16px;font-weight:900;color:#b45309;">【' + esc(pickR.name) + '】</div>' +
-          '<div style="font-size:18px;font-weight:900;color:#d97706;letter-spacing:2px;">' +
-            (oldLv > 0 ? ('★'.repeat(oldLv) + ' → ') : '') + '★'.repeat(newLv) +
+          '<div style="font-size:15px;font-weight:900;color:' + lvColor + ';">' +
+            (oldLv > 0 ? ('Lv.' + oldLv + ' → ') : '') + 'Lv.' + newLv + ' / ' + maxRLv +
           '</div>' +
+          '<div style="font-size:16px;font-weight:900;color:' + lvColor + ';letter-spacing:1.5px;">' + starsStr + '</div>' +
           '<div class="ty-subbox amber" style="width:100%;font-weight:700;">' + esc(pickR.desc) + '</div>' +
           '<button class="ty-btn gold" style="width:100%;min-height:44px;font-size:14px;" data-burst-ok="1">🏺 收入陈列馆！</button>' +
         '</div>';
@@ -590,8 +596,8 @@
       feverUntil: 0,
 
       currentDistrict: 'sakura',
-      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, citadel: false },
-      wonders: { sakura: 0, akiba: 0, harajuku: 0, skyline: 0 },
+      unlockedDist: { sakura: true, akiba: false, harajuku: false, skyline: false, citadel: false, cosmos: false },
+      wonders: { sakura: 0, akiba: 0, harajuku: 0, skyline: 0, cosmos: 0 },
       citadel: { invested: 0, vault: 0, totalHarvested: 0, ornaments: {} },
       diaGoldEx: { day: '', used: 0 },
       lanternTickets: 3,
@@ -646,13 +652,14 @@
       // 远征、奇物与祭典
       activeExps: {}, // expId -> { teamKeys, startAt, endAt }
       expDoneCount: 0,
-      relics: {},     // relicId -> starLv (1~5)
+      relics: {},     // relicId -> starLv (1~10)
       activeFestival: null, // { id, endAt, clicks, goalDone }
       festCdUntil: {},
       festWinCount: 0,
 
       // 委托与突发事件
       claimedQuests: {},
+      claimedQuestGold: {},  // Older saves only know the claim flag. Never infer past payouts from today's rate.
       streetEvent: null,
       nextEventAt: now + 30000,
       ftueDone: false,
@@ -673,6 +680,15 @@
         return n === undefined || (typeof n === 'number' && isFinite(n) && n >= 0);
       });
     }
+    function validMap(value) {
+      return value === undefined || (!!value && typeof value === 'object' && !Array.isArray(value));
+    }
+    function validAccess(access) {
+      if (!access) return true;
+      function flag(value) { return value === true || value === 1; }
+      function known(value) { return value == null || value === 0 || value === false || flag(value); }
+      return known(access.citadel) && known(access.cosmos) && (!flag(access.cosmos) || flag(access.citadel));
+    }
     try {
       var text = w.Native.readFile(STORE);
       if (text == null || text === '') return f;
@@ -680,6 +696,12 @@
     } catch (err) { saveBlocked = true; return f; }
     if (!raw || raw.ver !== 3 || typeof raw.gold !== 'number' || !isFinite(raw.gold) ||
         !raw.shops || typeof raw.shops !== 'object' || Array.isArray(raw.shops) ||
+        ![raw.claimedQuests, raw.claimedQuestGold, raw.relics, raw.unlockedDist, raw.wonders, raw.gifts].every(validMap) ||
+        !validAccess(raw.unlockedDist) ||
+        (raw.relics && !D.RELICS.every(function (r) {
+          var lv = raw.relics[r.id];
+          return lv === undefined || (Number.isInteger(lv) && lv >= 0 && lv <= relicMaxLv());
+        })) ||
         !validProgress(raw.citadel, ['invested', 'vault', 'totalHarvested']) ||
         !validProgress(raw.diaGoldEx, ['used']) ||
         (raw.citadel && !validProgress(raw.citadel.ornaments, D.CITADEL_CFG.ornaments.map(function (o) { return o.id; }))) ||
@@ -704,6 +726,10 @@
     if (typeof raw.nextSecPatAt !== 'number' || !isFinite(raw.nextSecPatAt)) raw.nextSecPatAt = Date.now() + 900000;
     if (typeof raw.lastSecPatAt !== 'number' || !isFinite(raw.lastSecPatAt)) raw.lastSecPatAt = 0;
     if (!D.DISTRICTS.some(function (d) { return d.id === raw.currentDistrict; })) raw.currentDistrict = 'sakura';
+    // A locked preview saved by an earlier build must not become the active map.
+    if (raw.currentDistrict === 'cosmos' && !raw.unlockedDist.cosmos) {
+      raw.currentDistrict = raw.unlockedDist.citadel ? 'citadel' : raw.unlockedDist.skyline ? 'skyline' : 'sakura';
+    }
     for (var i = 0; i < D.SHOPS.length; i++) {
       var sh = D.SHOPS[i], st = raw.shops[sh.id];
       if (!st || !Array.isArray(st.staffIds) || st.staffIds.length !== sh.slots) {
@@ -737,6 +763,18 @@
     saveFailed = !ok;
     if (ok && w.RewardCenter) w.RewardCenter.sync('tycoon');
     return !!ok;
+  }
+
+  // Do not show a success animation or leave a half-unlocked district on a failed write.
+  function unlockDistrict(id, cost) {
+    var previous = { currentDistrict: S.currentDistrict, gold: S.gold, unlockedDist: S.unlockedDist };
+    S.unlockedDist = Object.assign({}, S.unlockedDist);
+    S.unlockedDist[id] = true;
+    S.gold -= cost;
+    S.currentDistrict = id;
+    if (save()) return true;
+    Object.assign(S, previous);
+    return false;
   }
 
   // ==================== 与 model-hub 抽卡系统 (Game) 数据桥接 ====================
@@ -808,7 +846,11 @@
     for (i = 0; i < D.RELICS.length; i++) {
       r = D.RELICS[i];
       lv = S.relics[r.id] || 0;
-      if (lv > 0 && r.effectType === effectType) tot += lv * r.valPerLv;
+      if (lv > 0 && r.effectType === effectType) {
+        // Preserve the exact Lv.1–5 contribution and apply the new cap only above it.
+        var oldMax = 5 * r.valPerLv;
+        tot += lv <= 5 ? lv * r.valPerLv : oldMax + (r.maxBonus - oldMax) * (lv - 5) / (relicMaxLv() - 5);
+      }
     }
     return tot;
   }
@@ -903,7 +945,7 @@
     if (S.activeFestival && S.activeFestival.endAt > now) {
       var fd = D.FESTIVALS.filter(function (f) { return f.id === S.activeFestival.id; })[0];
       if (fd && fd.district === shopDef.district && fd.targetCats.indexOf(shopDef.cat) >= 0) {
-        temp += Math.max(0.5, (fd.mult - 1) + relicBonus('fest_mult') * 0.5);
+        temp += Math.max(0.5, (fd.mult - 1) + relicBonus('fest_mult'));
       }
     }
 
@@ -968,10 +1010,10 @@
 
   // ==================== 经济与后台 Tick ====================
   function scratchRestockSec() {
-    return Math.max(14, D.SCRATCH_CFG.baseRestockSec - relicBonus('scratch_cd'));
+    return Math.max(12, D.SCRATCH_CFG.baseRestockSec - relicBonus('scratch_cd'));
   }
   function stockProfitThreshold() {
-    return Math.max(0.04, 0.08 - relicBonus('stock_threshold'));
+    return Math.max(0.035, 0.08 - relicBonus('stock_threshold'));
   }
 
   function fmtAway(sec) {
@@ -982,7 +1024,7 @@
     return h + ' 小时 ' + rm + ' 分';
   }
 
-  // 统一后台/切屏/锁屏/离线满速结算（支持最长 24 小时，奇物【女仆长的银怀表】每星再+12小时且提升效率！）
+  // 统一后台/切屏/锁屏/离线满速结算（支持最长 24 小时，奇物【女仆长的银怀表】前五级每级增加12小时，之后继续提升效率！）
   function settleBackgroundTime(now, showReport) {
     now = now || Date.now();
     var rawSec = Math.floor((now - (S.lastTickAt || now)) / 1000);
@@ -991,7 +1033,7 @@
       return null;
     }
     var watchLv = (S.relics && S.relics.r_watch) || 0;
-    var maxHours = 24 + watchLv * 12;
+    var maxHours = 24 + Math.min(5, watchLv) * 12;
     var awaySec = Math.min(maxHours * 3600, rawSec);
 
     var gps = getBaseGps();
@@ -1209,10 +1251,10 @@
       if (opened && activeDrawer === 'invest') renderBody();
     }
 
-    // 随机街区事件：14类丰富事件 + 防连重洗牌记忆 + 跨街区真随机，每次只发生在1条已解锁主街！
+    // 随机街区事件：16类丰富事件 + 防连重洗牌记忆 + 跨街区真随机，每次只发生在1条已解锁主街！
     var anyShop = D.SHOPS.some(function (x) { return S.shops[x.id] && S.shops[x.id].owned; });
     if (anyShop && !S.streetEvent && now >= S.nextEventAt) {
-      var mainDists = ['sakura', 'akiba', 'harajuku', 'skyline'].filter(function (did) { return !!S.unlockedDist[did]; });
+      var mainDists = ['sakura', 'akiba', 'harajuku', 'skyline', 'cosmos'].filter(function (did) { return !!S.unlockedDist[did]; });
       var distPool = mainDists.length > 1 ? mainDists.filter(function (did) { return did !== S.lastEventDist; }) : mainDists;
       var evDist = distPool.length ? distPool[Math.floor(Math.random() * distPool.length)] : 'sakura';
       var recent = Array.isArray(S.recentEvents) ? S.recentEvents : [];
@@ -1425,8 +1467,31 @@
   }
 
   function districtProgress(dist) {
-    var i = D.DISTRICTS.indexOf(dist), prev = D.DISTRICTS[i-1];
+    var i = D.DISTRICTS.indexOf(dist), prev = D.DISTRICTS[i - 1];
+    if (!prev) return 0;
     return D.SHOPS.filter(function (sh) { return sh.district === prev.id && S.shops[sh.id].owned; }).length;
+  }
+  function districtUnlockCheck(dist) {
+    if (!dist || dist.isCitadel || dist.isLantern) return { met: false, text: '', shortText: '', prog: 0 };
+    if (dist.reqDistrict) {
+      var reqD = D.DISTRICTS.filter(function (x) { return x.id === dist.reqDistrict; })[0];
+      var ok = !!reqD && !!S.unlockedDist[dist.reqDistrict];
+      var rName = reqD ? reqD.name : dist.reqDistrict;
+      return {
+        met: ok,
+        text: ok ? ('已满足前置【' + rName + '】') : ('需先开启第六街区【' + rName + '】'),
+        shortText: ok ? '已满足前置' : ('需先开启【' + rName + '】'),
+        prog: ok ? 1 : 0
+      };
+    }
+    var have = districtProgress(dist);
+    var dIdx = D.DISTRICTS.indexOf(dist), prevD = D.DISTRICTS[dIdx - 1];
+    return {
+      met: have >= dist.reqPrev,
+      text: '需在【' + (prevD ? prevD.name : '上一街区') + '】开业满 ' + dist.reqPrev + ' 家（当前 ' + have + ' 家）',
+      shortText: '上一街区开店 ' + have + '/' + dist.reqPrev,
+      prog: dist.reqPrev > 0 ? Math.min(1, have / dist.reqPrev) : 1
+    };
   }
 
   function patchGoal(now, gps) {
@@ -1482,11 +1547,11 @@
       }
       target = 'shops';
     } else if (!S.unlockedDist[dist.id]) {
-      var have = districtProgress(dist);
+      var chkD = districtUnlockCheck(dist);
       title = '开拓' + dist.name;
-      if (have < dist.reqPrev) {
-        detail = '上一街区开店 ' + have + '/' + dist.reqPrev;
-        progress = have / dist.reqPrev;
+      if (!chkD.met) {
+        detail = chkD.shortText;
+        progress = chkD.prog;
       } else cost = dist.unlockCost;
     } else if (S.combo > 1 && S.comboUntil > now) {
       title = '接待连击 ×' + S.combo;
@@ -1629,7 +1694,7 @@
     var unlock = box.querySelector('[data-ty="unlock-dist"]');
     if (unlock) {
       var dist = D.DISTRICTS.find(function (d) { return d.id === unlock.dataset.id; });
-      unlock.disabled = districtProgress(dist) < dist.reqPrev || S.gold < dist.unlockCost;
+      unlock.disabled = !districtUnlockCheck(dist).met || S.gold < dist.unlockCost;
     }
     var cash = box.querySelector('.ty-budget');
     if (cash) cash.textContent = '余额 ' + fmt(Math.floor(S.gold)) + ' 金　全街 +' + fmt(gps) + '/秒';
@@ -1697,12 +1762,13 @@
 
     if (layer) layer.setAttribute('data-dist', S.currentDistrict || 'sakura');
     var ownedN = countOwnedShops();
-    var shortNames = { sakura: '樱花', akiba: '秋叶', harajuku: '原宿', skyline: '星穹', lantern: '灯会', citadel: '秘境' };
-    // Keep direct access to the original districts, including the free festival.
-    // The endgame entrance appears with the fourth district or a restored citadel.
+    var shortNames = { sakura: '樱花', akiba: '秋叶', harajuku: '原宿', skyline: '星穹', lantern: '灯会', citadel: '秘境', cosmos: '银河' };
+    // Keep the original five shortcuts for newcomers. Show the next gate with the citadel.
     var visibleDistricts = D.DISTRICTS.filter(function (d) {
-      return !d.isCitadel || S.unlockedDist.skyline || S.unlockedDist.citadel || d.id === S.currentDistrict;
+      return (!d.isCitadel && !d.reqDistrict) || S.unlockedDist.skyline || S.unlockedDist.citadel ||
+        S.currentDistrict === 'citadel' || S.currentDistrict === 'cosmos';
     });
+    distBox.classList.toggle('has-cosmos', visibleDistricts.length === 7);
     var labels = visibleDistricts.map(function (d) {
       var locked = !d.isLantern && !S.unlockedDist[d.id];
       var selected = S.currentDistrict === d.id;
@@ -1723,7 +1789,7 @@
     }
     if (S.streetEvent) {
       var evDId = S.streetEvent.district || 'sakura';
-      var evShort = evDId === S.currentDistrict ? '突发' : (evDId === 'akiba' ? '秋叶突发' : evDId === 'harajuku' ? '原宿突发' : evDId === 'skyline' ? '星穹突发' : '樱花突发');
+      var evShort = evDId === S.currentDistrict ? '突发' : (evDId === 'akiba' ? '秋叶突发' : evDId === 'harajuku' ? '原宿突发' : evDId === 'skyline' ? '星穹突发' : evDId === 'cosmos' ? '银河突发' : '樱花突发');
       railHtml += '<button class="ty-rail-btn event-chip" data-ty="event-modal"><i>' + esc(S.streetEvent.icon) + '</i><span>' + evShort + '</span><em class="ty-ev-dot"></em></button>';
     }
     railHtml += '<button class="ty-rail-btn" data-ty="toggle-zoom"><i>' + (fitAllMode ? '🔍' : '🗺️') + '</i><span>' + (fitAllMode ? '近景' : '全景') + '</span></button>';
@@ -1753,19 +1819,33 @@
       if (!fd || (S.activeFestival.district || fd.district || 'sakura') !== S.currentDistrict) return;
       S.activeFestival.clicks += 1;
       if (fd && S.activeFestival.clicks >= fd.goalClicks) {
+        var prior = { gold: S.gold, relicBoxes: S.relicBoxes, vouchers: S.vouchers, intelCards: S.intelCards,
+          gifts: S.gifts, festWinCount: S.festWinCount };
+        S.gifts = Object.assign({}, S.gifts);
         S.activeFestival.goalDone = true;
         S.festWinCount = (S.festWinCount || 0) + 1;
-        var boxCnt = fd.id === 'f_cyber' ? 2 : 1;
+        var boxCnt = fd.id === 'f_cosmos' ? 3 : fd.id === 'f_cyber' ? 2 : 1;
         S.relicBoxes += boxCnt;
         S.gifts.g_daifuku = (S.gifts.g_daifuku || 0) + 1;
         var fItems = [
           { kind: 'item', icon: '🏺', val: '×' + boxCnt, label: '奇物盲盒' },
           { kind: 'item', icon: '🍡', val: '×1', label: '秘书伴手礼' }
         ];
-        if (fd.id === 'f_acg' || fd.id === 'f_harajuku') { S.vouchers += 1; fItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '免费刮卡券' }); }
+        if (fd.rewardGoldSec > 0) {
+          var fGold = Math.max(500, Math.round(Math.max(10, getBaseGps()) * fd.rewardGoldSec));
+          S.gold += fGold;
+          fItems.unshift({ kind: 'gold', icon: '🪙', val: '+' + fmt(fGold), num: fGold, fmt: 'gold', label: '祭典评委金赏' });
+        }
+        if (fd.id === 'f_acg' || fd.id === 'f_harajuku' || fd.id === 'f_cosmos') { S.vouchers += 1; fItems.push({ kind: 'item', icon: '🎟️', val: '×1', label: '免费刮卡券' }); }
         if (fd.id === 'f_harajuku') { S.gifts.g_ribbon = (S.gifts.g_ribbon || 0) + 1; fItems.push({ kind: 'item', icon: '🎀', val: '×1', label: '哥特丝绒发带' }); }
-        if (fd.id === 'f_cyber') { S.intelCards += 1; fItems.push({ kind: 'item', icon: '🕵️', val: '×1', label: '尽调情报卡' }); }
-        save();
+        if (fd.id === 'f_cyber' || fd.id === 'f_cosmos') { S.intelCards += 1; fItems.push({ kind: 'item', icon: '🕵️', val: '×1', label: '尽调情报卡' }); }
+        if (!save()) {
+          Object.assign(S, prior);
+          S.activeFestival.goalDone = false;
+          S.activeFestival.clicks--;
+          renderHeader();
+          return;
+        }
         showBanner('🏆 祭典评委考核达成！', '荣获【' + fd.judge + '】最高嘉奖', 'prismatic');
         showRewardBurst({
           badge: '🎪',
@@ -1787,7 +1867,7 @@
     if (hLeft > 0) { toast('📣 揽客准备中，还剩 ' + hLeft + ' 秒'); return; }
     S.hawkCd[hId] = hNow + 12000;
     var summoned = stage.summonCustomers ? stage.summonCustomers(3) : 0;
-    var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
+    var tipRelic = 1 + relicBonus('tip_mult');
     var hGain = Math.max(3, Math.round(Math.max(2, getBaseGps()) * 1.25 * tipRelic));
     S.gold += hGain;
     var fevOnH = addFever(7);
@@ -1812,7 +1892,7 @@
       return;
     }
     var baseGps = Math.max(2, getBaseGps());
-    var tipRelic = 1 + Math.min(1.5, relicBonus('tip_mult') * 0.5);
+    var tipRelic = 1 + relicBonus('tip_mult');
 
     // 1) 命中逛街顾客的点单心愿气泡（有节奏连击与声效，告别无脑狂点建筑）
     if (hit.type === 'wish') {
@@ -1843,16 +1923,65 @@
       return;
     }
 
-    // 1.3) 命中街道祭典横幅：打开祭典面板；命中广场祭典互动屋台/舞台/花亭/礼台：触发应援喝彩、推进进度并掉金！
-    if (hit.type === 'fest_prop' && S.activeFestival && S.activeFestival.endAt > now) {
-      var fBonus = Math.max(5, Math.round(baseGps * 2.2 * tipRelic));
+    // 1.3) 五大街区独属祭典交互 + 舞台应援（樱花樱灯撒大福 / 秋叶PERFECT音游环 / 原宿3连爆气球 / 星穹VIP头条抓拍 / 银河三星星座共振！）
+    if ((hit.type === 'fest_prop' || hit.type === 'fest_orb') && S.activeFestival && S.activeFestival.endAt > now) {
+      var afC = S.activeFestival;
+      afC.combo = (afC.comboUntil && afC.comboUntil > now) ? Math.min(12, (afC.combo || 0) + 1) : 1;
+      afC.comboUntil = now + 4800;
+      afC.stageTaps = (afC.stageTaps || 0) + 1;
+      var isEncBurst = (afC.stageTaps % 5 === 0) || !!hit.constellationDone;
+      var fComboMult = 1 + (afC.combo - 1) * 0.08;
+      var mechMult = 1.0;
+      if (hit.type === 'fest_orb') {
+        if (hit.kind === 'rhythm') mechMult = hit.grade === 'perfect' ? 2.2 : 1.25;
+        else if (hit.kind === 'balloon_cluster') mechMult = 1.85;
+        else if (hit.kind === 'spotlight') mechMult = 1.95;
+        else if (hit.kind === 'comet') mechMult = hit.constellationDone ? 2.8 : 1.55;
+        else mechMult = 1.55; // sakura lantern
+      }
+      var encMult = (afC.stageTaps % 5 === 0 && !hit.constellationDone) ? 2.5 : 1.0;
+      var fBonus = Math.max(12, Math.round(baseGps * 4.5 * mechMult * fComboMult * encMult * tipRelic));
       S.gold += fBonus;
-      var fevF = addFever(6);
-      playSfx('fav', (S.activeFestival.clicks || 0) + 1);
-      flyResource('gold', e.clientX, e.clientY, 5);
-      flyResource('fever', e.clientX, e.clientY, 2);
-      var fCheers = { sakura: '🍡 祭典大卖!', akiba: '🎤 应援打Call!', harajuku: '🎀 游园打卡!', skyline: '🏆 盛典喝彩!' };
-      stage.spawnFloater(hit.x, hit.y - 36, (fCheers[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙', '#c15068');
+      var fevF = addFever(isEncBurst ? 12 : (hit.grade === 'perfect' ? 10 : (hit.type === 'fest_orb' ? 8 : 6)));
+      if (isEncBurst || hit.grade === 'perfect') {
+        playChord(3);
+        spawnConfetti(e.clientX, e.clientY, isEncBurst ? 26 : 16);
+      } else if (hit.kind === 'balloon_cluster') {
+        playSfx('claim', 2);
+        setTimeout(function () { playSfx('fav', 4); }, 90);
+        setTimeout(function () { playSfx('fav', 6); }, 180);
+      } else {
+        playSfx(hit.type === 'fest_orb' ? 'claim' : 'fav', Math.min(8, afC.combo));
+      }
+      if (hit.type === 'fest_prop' && stage.triggerFestCheer) {
+        stage.triggerFestCheer(S.currentDistrict, isEncBurst, afC.combo);
+      }
+      flyResource('gold', e.clientX, e.clientY, isEncBurst ? 9 : 5);
+      flyResource('fever', e.clientX, e.clientY, isEncBurst ? 4 : 2);
+      var fStageMsgs = { sakura: '🍡 屋台撒大福!', akiba: '⚡ 电音浪潮!', harajuku: '🎈 放飞气球束!', skyline: '🥂 香槟金泉!', cosmos: '🌌 召唤流星阵!' };
+      var flMsg;
+      var flCol = '#ec4899';
+      if (hit.constellationDone) {
+        flMsg = '✨ 三星星座大共振! +' + fmt(fBonus) + '🪙'; flCol = '#fde047';
+      } else if (afC.stageTaps % 5 === 0) {
+        flMsg = '🎆 ENCORE 全街狂欢! +' + fmt(fBonus) + '🪙'; flCol = '#f59e0b';
+      } else if (hit.type === 'fest_orb') {
+        if (hit.kind === 'rhythm') {
+          flMsg = (hit.grade === 'perfect' ? '★ PERFECT 打Call! ' : '♪ GOOD 应援! ') + '+' + fmt(fBonus) + '🪙';
+          flCol = hit.grade === 'perfect' ? '#f59e0b' : '#22d3ee';
+        } else if (hit.kind === 'balloon_cluster') {
+          flMsg = '🎈 3连爆气球派对! +' + fmt(fBonus) + '🪙'; flCol = '#ec4899';
+        } else if (hit.kind === 'spotlight') {
+          flMsg = '📸 咔嚓·头版头条! +' + fmt(fBonus) + '🪙'; flCol = '#d97706';
+        } else if (hit.kind === 'comet') {
+          flMsg = '🌠 捕获星愿(' + (hit.starIdx || 1) + '/3)! +' + fmt(fBonus) + '🪙'; flCol = '#c084fc';
+        } else {
+          flMsg = '🏮 放飞樱灯投喂! +' + fmt(fBonus) + '🪙'; flCol = '#ff5c8d';
+        }
+      } else {
+        flMsg = (afC.combo > 1 ? ('🔥' + afC.combo + '连击 ') : '') + (fStageMsgs[S.currentDistrict] || '🎪 祭典喝彩!') + ' +' + fmt(fBonus) + '🪙';
+      }
+      stage.spawnFloater(hit.x, hit.y - 36, flMsg, flCol);
       bumpFestProgress(now);
       if (fevF) {
         playChord(3);
@@ -1902,7 +2031,10 @@
     openDrawer('shop:' + sh.id);
   }
 
-  function openDrawer(name) {
+  // The locked street is a read-only offer, never the selected or persisted map.
+  var previewDistrict = null;
+  function openDrawer(name, preview) {
+    previewDistrict = preview || null;
     stopCookRaf();
     cookGame = null;
     subStack.length = 0;
@@ -2095,7 +2227,7 @@
     var cards = getOwnedCards(), cmap = {}, i;
     for (i = 0; i < cards.length; i++) cmap[cards[i].key] = cards[i];
     var bb = activeFamilyBondBonus(cards).bonus;
-    var dist = D.DISTRICTS.filter(function (d) { return d.id === S.currentDistrict; })[0] || D.DISTRICTS[0];
+    var dist = previewDistrict || D.DISTRICTS.filter(function (d) { return d.id === S.currentDistrict; })[0] || D.DISTRICTS[0];
     if (dist.isLantern) return htmlLanternHub();
     if (dist.isCitadel) return htmlCitadelHub();
     var ul = S.unlockedDist[dist.id];
@@ -2112,13 +2244,11 @@
       '</div></div>';
 
     if (!ul) {
-      var dIdx = D.DISTRICTS.indexOf(dist);
-      var prevD = D.DISTRICTS[dIdx - 1];
-      var prevCnt = districtProgress(dist);
-      var canUl = prevCnt >= dist.reqPrev && S.gold >= dist.unlockCost;
+      var chkUl = districtUnlockCheck(dist);
+      var canUl = chkUl.met && S.gold >= dist.unlockCost;
       h += '<div class="ty-card" style="text-align:center;border-color:#ff85a2;padding:18px 14px;">' +
         '<b style="font-size:15px;">🔒 ' + esc(dist.name) + ' 尚未解锁</b>' +
-        '<div class="ty-muted">需在【' + esc(prevD.name) + '】开业满 ' + dist.reqPrev + ' 家（当前 ' + prevCnt + ' 家）并投入 ' + fmt(dist.unlockCost) + ' 金币开发许可费</div>' +
+        '<div class="ty-muted">' + esc(chkUl.text) + '，并投入 ' + fmt(dist.unlockCost) + ' 金币开发许可费</div>' +
         '<button class="ty-btn pink" data-ty="unlock-dist" data-id="' + dist.id + '"' + (canUl ? '' : ' disabled') + '>🎊 开拓新街区 · ' + fmt(dist.unlockCost) + '金</button></div>';
     }
 
@@ -2128,11 +2258,12 @@
     if (ul && wdHere && (ownedHere >= 2 || ((S.wonders && S.wonders[dist.id]) || 0) > 0)) {
       var wLvH = (S.wonders && S.wonders[dist.id]) || 0;
       var wPctH = wLvH > 0 ? Math.round((wdHere.bonuses[Math.min(wLvH, wdHere.bonuses.length) - 1] || 0) * 100) : 0;
+      var wMaxPctH = Math.round((wdHere.bonuses[wdHere.bonuses.length - 1] || 0) * 100);
       h += '<div class="ty-card" style="flex-direction:row;align-items:center;gap:10px;background:linear-gradient(135deg,#fffbeb,#fdf2f8);border:2px solid #f59e0b;">' +
         '<span aria-hidden="true" class="ty-landmark ty-landmark-' + wdHere.tile + '"></span>' +
         '<div style="flex:1;min-width:0;">' +
           '<b style="font-size:13.5px;color:#78350f;">👑 ' + esc(wdHere.name) + (wLvH > 0 ? (' · Lv.' + wLvH + '/5') : '') + '</b>' +
-          '<div class="ty-muted" style="font-size:11px;">' + (wLvH > 0 ? ('本街营收 <b style="color:#d97706;">+' + wPctH + '%</b>') : ('本街奇观 · 最高 +90% 营收')) + '</div>' +
+          '<div class="ty-muted" style="font-size:11px;">' + (wLvH > 0 ? ('本街营收 <b style="color:#d97706;">+' + wPctH + '%</b>') : ('本街奇观 · 最高 +' + wMaxPctH + '% 营收')) + '</div>' +
         '</div>' +
         '<button class="ty-btn sm gold" data-ty="open-wonder" data-id="' + dist.id + '">' + (wLvH >= 5 ? '满阶' : (wLvH > 0 ? '扩建 ›' : '兴建 ›')) + '</button>' +
       '</div>';
@@ -2217,7 +2348,7 @@
 
   function htmlFest() {
     var now = Date.now(), baseG = Math.max(5, getBaseGps()), i;
-    var h = '<div class="ty-sec-title"><span>🎪 四大街区专属祭典</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
+    var h = '<div class="ty-sec-title"><span>🎪 五大商铺街区专属祭典</span><button class="ty-btn sm tonal" data-ty="m-close">✕</button></div>' +
       '<div class="ty-muted">每个街区拥有各自专属的主题祭典，开办后将前往该街区点亮专属庆典氛围！</div>';
     for (i = 0; i < D.FESTIVALS.length; i++) {
       var f = D.FESTIVALS[i];
@@ -2324,7 +2455,7 @@
     var mst = S.stocks[sdef.id];
     var costB = mst.shares * mst.avgCost, mVal = mst.shares * mst.price;
     var pnl = mVal - costB, pct = costB > 0 ? (pnl / costB) * 100 : 0;
-    var thPct = Math.round(stockProfitThreshold() * 100);
+    var thPct = Math.round(stockProfitThreshold() * 1000) / 10;
     var p = S.pitch, act = S.activePitch, now = Date.now();
     var pitchRdy = !!(act && now >= act.endAt);
     var subI = drawerSub.invest === 'pitch' ? 'pitch' : 'stock';
@@ -2405,25 +2536,31 @@
     return s + '秒';
   }
 
+  function relicMaxLv() {
+    return (D && D.RELIC_MAX_LV) || 10;
+  }
+
   function allRelicsMaxed() {
+    var maxL = relicMaxLv();
     for (var ri = 0; ri < D.RELICS.length; ri++) {
-      if ((S.relics[D.RELICS[ri].id] || 0) < 5) return false;
+      if ((S.relics[D.RELICS[ri].id] || 0) < maxL) return false;
     }
     return D.RELICS.length > 0;
   }
 
-  // 智能奇物开箱：优先从未满 5★ 奇物中抽取；全部 12 件满 5★ 后自动转化为 🎟️礼券 + 🪙金币（+概率情报卡）
+  // 智能奇物开箱：优先从未满 Lv.10 奇物中抽取；全部 12 件满 Lv.10 后自动转化为 🎟️礼券 + 🪙150秒金币（+45%概率情报卡）
   function rollOneRelicBox() {
-    var pool = D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) < 5; });
+    var maxL = relicMaxLv();
+    var pool = D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) < maxL; });
     if (pool.length > 0) {
       var pick = pool[Math.floor(Math.random() * pool.length)];
       var oldLv = S.relics[pick.id] || 0;
-      S.relics[pick.id] = Math.min(5, oldLv + 1);
+      S.relics[pick.id] = Math.min(maxL, oldLv + 1);
       return { overflow: false, relic: pick, oldLv: oldLv, newLv: S.relics[pick.id] };
     }
-    // 全部满 5★ 溢星转化
-    var goldAdd = Math.max(600, Math.round(Math.max(10, getBaseGps()) * 90));
-    var intelAdd = Math.random() < 0.35 ? 1 : 0;
+    // 全部满 Lv.10 溢级转化
+    var goldAdd = Math.max(1200, Math.round(Math.max(10, getBaseGps()) * 150));
+    var intelAdd = Math.random() < 0.45 ? 1 : 0;
     S.vouchers = (S.vouchers || 0) + 1;
     S.gold += goldAdd;
     if (intelAdd) S.intelCards = (S.intelCards || 0) + intelAdd;
@@ -2489,26 +2626,35 @@
       return h;
     }
 
+    var maxRL = relicMaxLv();
     var allMax = allRelicsMaxed();
     var ownedRelicCnt = Object.keys(S.relics).length;
-    var maxedRelicCnt = D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) >= 5; }).length;
-    h += '<div class="ty-sec-title"><span>🏺 镇店奇物 (' + ownedRelicCnt + '/12 · 满星 ' + maxedRelicCnt + ')</span><span class="ty-tag">盲盒 ×' + S.relicBoxes + '</span></div>';
+    var maxedRelicCnt = D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) >= maxRL; }).length;
+    h += '<div class="ty-sec-title"><span>🏺 镇店奇物 (' + ownedRelicCnt + '/12 · 满级 ' + maxedRelicCnt + ' · 上限Lv.' + maxRL + ')</span><span class="ty-tag">盲盒 ×' + S.relicBoxes + '</span></div>';
     h += '<div style="display:flex;gap:7px;">' +
       '<button class="ty-btn pink' + pulseRelic + '" style="flex:1;" data-ty="open-relic"' + (S.relicBoxes > 0 ? '' : ' disabled') + '>🎁 开 1 个盲盒</button>' +
       (S.relicBoxes >= 2 ? '<button class="ty-btn purple" style="flex:1.25;" data-ty="open-relic-all">⚡ 一键全开 (×' + Math.min(50, S.relicBoxes) + ')</button>' : '') +
     '</div>';
     h += '<div class="ty-subbox ' + (allMax ? 'mint' : 'amber') + '" style="font-size:11px;">' +
       (allMax
-        ? '👑 全部 12 件奇物已满 5★！现在开盲盒自动转化为 <b>🎟️刮卡礼券×1 + 🪙90秒金币</b>（35% 额外送 🕵️情报卡）！'
-        : '✨ 智能防重复：优先抽取未满 5★ 奇物；全部满星后开箱自动转化为 🎟️礼券 与 🪙金币。') +
+        ? '👑 全部 12 件奇物已满 Lv.' + maxRL + '！现在开盲盒自动转化为 <b>🎟️刮卡礼券×1 + 🪙150秒金币</b>（45% 额外送 🕵️情报卡）！'
+        : '✨ 奇物上限已开放至 Lv.' + maxRL + '！智能防重复优先升级未满级奇物；全部满级后自动转化为 🎟️礼券 与 🪙金币。') +
     '</div>';
     h += '<div class="ty-relic-grid">';
     for (i = 0; i < D.RELICS.length; i++) {
       var rl = D.RELICS[i], lv = S.relics[rl.id] || 0;
-      h += '<div class="ty-card" style="padding:10px;' + (lv >= 5 ? 'border-color:#f59e0b;background:linear-gradient(180deg,#fffef5,#fef3c7);' : lv > 0 ? 'border-color:#fbbf24;background:linear-gradient(180deg,#fff,#fffbeb);' : 'opacity:0.65;') + '">' +
+      var rCardStyle = lv >= maxRL
+        ? 'border-color:#a855f7;background:linear-gradient(180deg,#faf5ff,#fef3c7);'
+        : lv > 5
+          ? 'border-color:#c084fc;background:linear-gradient(180deg,#fff,#f5f3ff);'
+          : lv > 0
+            ? 'border-color:#fbbf24;background:linear-gradient(180deg,#fff,#fffbeb);'
+            : 'opacity:0.65;';
+      var rBadgeStyle = lv >= maxRL ? 'color:#9333ea;font-weight:900;' : lv > 5 ? 'color:#7c3aed;font-weight:900;' : '';
+      h += '<div class="ty-card" style="padding:10px;' + rCardStyle + '">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;">' +
           '<b style="font-size:12.5px;">' + rl.icon + ' ' + esc(rl.name) + '</b>' +
-          '<span class="ty-amber" style="font-size:11px;">' + (lv >= 5 ? '5★满' : lv > 0 ? lv + '★' : '未鉴定') + '</span>' +
+          '<span class="ty-amber" style="font-size:11px;' + rBadgeStyle + '">' + (lv >= maxRL ? ('Lv.' + maxRL + '满') : lv > 0 ? ('Lv.' + lv + '/' + maxRL) : '未鉴定') + '</span>' +
         '</div>' +
         '<div class="ty-muted" style="font-size:10.5px;">' + esc(rl.desc) + '</div></div>';
     }
@@ -2678,7 +2824,7 @@
     }
     if (q.type === 'max_lv') {
       var ml = 0;
-      D.SHOPS.forEach(function (s) { if (S.shops[s.id].level > ml) ml = S.shops[s.id].level; });
+      D.SHOPS.forEach(function (s) { if (S.shops[s.id].owned && S.shops[s.id].level > ml) ml = S.shops[s.id].level; });
       return ml;
     }
     if (q.type === 'shop_lv') {
@@ -2693,32 +2839,65 @@
     if (q.type === 'exp_done') return S.expDoneCount || 0;
     if (q.type === 'fest_win') return S.festWinCount || 0;
     if (q.type === 'sec_lv') return S.secLv || 1;
+    if (q.type === 'citadel_done') return getCitadelStats().done ? 1 : 0;
+    if (q.type === 'dist_ul') return (q.distId && S.unlockedDist && S.unlockedDist[q.distId]) ? 1 : 0;
+    if (q.type === 'wonder_lv') return (q.distId && S.wonders) ? (S.wonders[q.distId] || 0) : 0;
+    if (q.type === 'relic_max') return D.RELICS.filter(function (r) { return (S.relics[r.id] || 0) >= relicMaxLv(); }).length;
     return 0;
   }
-  function questGold(q) {
+  function questGold(q, baseGps) {
     if (!q) return 0;
     var base = q.gold || 0;
     if (q.goldSec > 0) {
-      var dyn = Math.round(Math.max(10, getBaseGps()) * q.goldSec);
+      var dyn = Math.round(Math.max(10, baseGps == null ? getBaseGps() : baseGps) * q.goldSec);
       return Math.max(base, dyn);
     }
     return base;
   }
 
+  function creditQuest(q, gold) {
+    var before = {
+      gold: S.gold, vouchers: S.vouchers, intelCards: S.intelCards, relicBoxes: S.relicBoxes,
+      fever: S.fever, feverUntil: S.feverUntil, gifts: S.gifts,
+      claimedQuests: S.claimedQuests, claimedQuestGold: S.claimedQuestGold
+    };
+    S.claimedQuests = Object.assign({}, S.claimedQuests);
+    S.claimedQuestGold = Object.assign({}, S.claimedQuestGold);
+    S.claimedQuests[q.id] = 1;
+    S.claimedQuestGold[q.id] = gold;
+    S.gold += gold;
+    S.vouchers += q.voucher || 0;
+    S.intelCards += q.intel || 0;
+    S.relicBoxes += q.relicBox || 0;
+    if (q.giftId) {
+      S.gifts = Object.assign({}, S.gifts);
+      S.gifts[q.giftId] = (S.gifts[q.giftId] || 0) + 1;
+    }
+    addFever(q.fever || 25);
+    if (save()) return true;
+    Object.assign(S, before);
+    return false;
+  }
+
   function htmlQuests() {
+    // One consistent snapshot for all displayed offers instead of recomputing every shop per quest.
+    var baseGps = getBaseGps();
     var h = '<div class="ty-sec-title"><span>📋 星樱商会经营委托</span><span class="ty-tag">送金币/礼券/奇物盒</span></div>';
     for (var i = 0; i < D.QUESTS.length; i++) {
       var q = D.QUESTS[i], cl = !!S.claimedQuests[q.id];
       var pg = questProg(q), rdy = !cl && pg >= q.need;
-      var qg = questGold(q);
-      h += '<div class="ty-card" style="' + (rdy ? 'border-color:#34d399;background:linear-gradient(180deg,#fff,#ecfdf5);' : cl ? 'opacity:0.6;' : '') + '">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;"><b>' + (cl ? '✅ ' : '📌 ') + esc(q.title) + '</b><span class="ty-tag">' + Math.min(pg, q.need) + '/' + q.need + '</span></div>' +
-        '<div class="ty-muted">' + esc(q.desc) + '</div>' +
-        '<div class="ty-amber" style="font-size:11.5px;">奖励：+' + fmt(qg) + '金' +
+      var qg = cl ? S.claimedQuestGold[q.id] : questGold(q, baseGps);
+      var rewardText = cl
+        ? (typeof qg === 'number' ? '已入账 +' + fmt(qg) + '金' : '奖励已入账')
+        : '奖励：+' + fmt(qg) + '金' +
           (q.voucher ? ' · 🎟️礼券×' + q.voucher : '') +
           (q.intel ? ' · 🕵️尽调卡×' + q.intel : '') +
           (q.relicBox ? ' · 🏺奇物盲盒×' + q.relicBox : '') +
-          (q.giftId ? ' · 🎁伴手礼×1' : '') + '</div>' +
+          (q.giftId ? ' · 🎁伴手礼×1' : '');
+      h += '<div class="ty-card" style="' + (rdy ? 'border-color:#34d399;background:linear-gradient(180deg,#fff,#ecfdf5);' : cl ? 'opacity:0.6;' : '') + '">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;"><b>' + (cl ? '✅ ' : '📌 ') + esc(q.title) + '</b><span class="ty-tag">' + Math.min(pg, q.need) + '/' + q.need + '</span></div>' +
+        '<div class="ty-muted">' + esc(q.desc) + '</div>' +
+        '<div class="ty-amber" style="font-size:11.5px;">' + rewardText + '</div>' +
         '<button class="ty-btn sm ' + (rdy ? 'green' : 'tonal') + (rdy && q.id === 'q1' && !S.ftueDone ? ' ty-guide-pulse' : '') + '" data-ty="claim-q" data-id="' + q.id + '"' + (rdy ? '' : ' disabled') + '>' +
           (cl ? '已领取' : rdy ? '🎁 领取商会赏金' : '进行中') + '</button></div>';
     }
@@ -2942,7 +3121,7 @@
       '<div class="ty-subbox amber" style="text-align:center;font-weight:800;">' +
         (lv > 0
           ? ('✨ 当前生效：【' + esc(dist.name) + '】全部 7 家商铺营收永久 <b style="color:#d97706;font-size:15px;">+' + curPct + '%</b>')
-          : ('🏗️ 兴建后立刻为【' + esc(dist.name) + '】全部 7 家商铺提供 <b style="color:#d97706;">+15%</b> 营收加成，满阶高达 <b>+90%</b>！')) +
+          : ('🏗️ 兴建后立刻为【' + esc(dist.name) + '】全部 7 家商铺提供 <b style="color:#d97706;">+' + Math.round((wd.bonuses[0] || 0) * 100) + '%</b> 营收加成，满阶高达 <b>+' + Math.round((wd.bonuses[maxLv - 1] || 0) * 100) + '%</b>！')) +
       '</div>' +
       '<div style="display:flex;gap:5px;">' + tiersHtml + '</div>' +
       (!ul
@@ -3419,6 +3598,7 @@
     cookGame = null;
     subStack.length = 0;
     activeDrawer = null;
+    previewDistrict = null;
     rootScroll = 0;
     restoreRoot = false;
     pageAnimKey = '';
@@ -3957,20 +4137,20 @@
       var reqC = citadelUnlockStatus();
       if (S.unlockedDist.citadel) return;
       if (!reqC.ready) { toast('需先将双子塔升至 Lv.' + reqC.reqTowerLv + '、4 座伟大建筑全部满级并通关困难夜巡第 12 层！'); return; }
-      S.unlockedDist.citadel = true;
-      S.currentDistrict = 'citadel';
+      if (!unlockDistrict('citadel', 0)) return;
       playChord(3);
       if (stage && stage.triggerShopFx) stage.triggerShopFx('citadel_spire', 'milestone');
-      save(); renderHeader(); renderBody();
-      showBanner('💎 【星钻秘境】正式开启！', '现可注资建造「星核星钻圣塔」与周边 6 处晶脉配饰', 'prismatic');
+      renderHeader(); renderBody();
+      showBanner('💎 【星钻秘境】正式开启！', '现可建造「星核星钻圣塔」并前往开拓第七街区【银河幻梦回廊】！', 'prismatic');
       showRewardBurst({
         badge: '💎',
         title: '开启【星钻秘境】！',
-        sub: '星核星钻圣塔与周边 6 处晶脉配饰已开放建设',
+        sub: '星核星钻圣塔与周边 6 处配饰已开放，第七街区【银河幻梦回廊】前置已解锁！',
         tier: 3,
         items: [
           { kind: 'dia', icon: '💎', val: '星核圣塔', label: '5阶段累进建造' },
-          { kind: 'item', icon: '🏔️', val: '6 处配饰', label: '周边加成地形' }
+          { kind: 'item', icon: '🏔️', val: '6 处配饰', label: '周边加成地形' },
+          { kind: 'item', icon: '🌌', val: '银河回廊', label: '第七街区开放开拓' }
         ]
       });
       return;
@@ -4074,20 +4254,22 @@
       var wDid = b.getAttribute('data-id');
       var wDefB = D.WONDERS && D.WONDERS[wDid];
       if (!wDefB || !S.unlockedDist[wDid]) return;
-      S.wonders = S.wonders || { sakura: 0, akiba: 0, harajuku: 0, skyline: 0 };
+      S.wonders = S.wonders || { sakura: 0, akiba: 0, harajuku: 0, skyline: 0, cosmos: 0 };
       var curWLv = S.wonders[wDid] || 0;
       if (curWLv >= wDefB.costs.length) return;
       var ownedW = D.SHOPS.filter(function (sh) { return sh.district === wDid && S.shops[sh.id] && S.shops[sh.id].owned; }).length;
       if (ownedW < wDefB.reqShops) { toast('需先在本街开业满 ' + wDefB.reqShops + ' 家商铺！'); return; }
       var wCost = wDefB.costs[curWLv];
       if (S.gold < wCost) { toast('金币不足！'); return; }
+      var priorGold = S.gold;
       S.gold -= wCost;
       S.wonders[wDid] = curWLv + 1;
+      if (!save()) { S.gold = priorGold; S.wonders[wDid] = curWLv; return; }
       var newWPct = Math.round(wDefB.bonuses[curWLv] * 100);
       var distObjW = D.DISTRICTS.filter(function (d) { return d.id === wDid; })[0];
       if (stage && stage.triggerShopFx) stage.triggerShopFx('wonder_' + wDid, 'milestone');
       playChord(3);
-      save(); renderHeader(); openWonderModal(wDid);
+      renderHeader(); openWonderModal(wDid);
       showBanner('👑 传世伟大建筑' + (curWLv === 0 ? '盛大落成！' : ('升阶 Lv.' + (curWLv + 1) + '！')), wDefB.name + ' · 本街营收 +' + newWPct + '%', 'prismatic');
       showRewardBurst({
         badge: wDefB.icon,
@@ -4259,8 +4441,13 @@
     }
 
     if (act === 'sel-dist') {
-      S.currentDistrict = b.dataset.id;
-      var dObj = D.DISTRICTS.filter(function (x) { return x.id === S.currentDistrict; })[0];
+      var dObj = D.DISTRICTS.filter(function (x) { return x.id === b.dataset.id; })[0];
+      if (!dObj) return;
+      if (dObj.reqDistrict && !S.unlockedDist[dObj.id]) {
+        openDrawer('shops', dObj);
+        return;
+      }
+      S.currentDistrict = dObj.id;
       var isUl = (dObj && dObj.isLantern) || S.unlockedDist[S.currentDistrict];
       playSfx('tick', isUl ? 1 : 0);
       renderHeader(); renderBody(); focusBridge(); save();
@@ -4429,14 +4616,15 @@
     if (act === 'unlock-dist') {
       var did = b.getAttribute('data-id');
       var dd = D.DISTRICTS.filter(function (x) { return x.id === did; })[0];
-      if (dd && !S.unlockedDist[did] && districtProgress(dd) >= dd.reqPrev && S.gold >= dd.unlockCost) {
-        S.gold -= dd.unlockCost; S.unlockedDist[did] = true; S.currentDistrict = did;
-        save(); renderHeader(); renderBody();
+      if (dd && !S.unlockedDist[did] && districtUnlockCheck(dd).met && S.gold >= dd.unlockCost) {
+        if (!unlockDistrict(did, dd.unlockCost)) return;
+        previewDistrict = null;
+        renderHeader(); renderBody();
         showBanner('🎊 新街区版图开拓成功！', '欢迎来到【' + dd.name + '】', 'prismatic');
         showRewardBurst({
-          badge: '🏙️',
+          badge: did === 'cosmos' ? '🌌' : '🏙️',
           title: '成功开拓【' + dd.name + '】！',
-          sub: '全新 7 家特色二次元商铺现已开放招商！',
+          sub: did === 'cosmos' ? '银河浮空 7 大终极神殿商铺与大圣堂现已开放招商！' : '全新 7 家特色二次元商铺现已开放招商！',
           tier: 3,
           items: [{ kind: 'item', icon: '🗝️', val: '7 间新铺', label: '街区版图解锁' }]
         });
@@ -4586,16 +4774,28 @@
       var fdDist = fd.district || 'sakura';
       if (S.unlockedDist[fdDist] && S.gold >= fCost && !(S.festCdUntil[fd.id] > now) &&
           !(S.activeFestival && S.activeFestival.endAt > now)) {
+        var priorFest = { gold: S.gold, currentDistrict: S.currentDistrict,
+          activeFestival: S.activeFestival, festCdUntil: S.festCdUntil };
+        S.festCdUntil = Object.assign({}, S.festCdUntil);
         S.gold -= fCost;
         S.currentDistrict = fdDist;
-        S.activeFestival = { id: fd.id, district: fdDist, endAt: now + fd.durSec * 1000, clicks: 0, goalDone: false };
+        S.activeFestival = { id: fd.id, district: fdDist, endAt: now + fd.durSec * 1000, clicks: 0, stageTaps: 0, combo: 0, comboUntil: 0, goalDone: false };
         S.festCdUntil[fd.id] = now + (fd.durSec + fd.cdSec) * 1000;
+        if (!save()) { Object.assign(S, priorFest); return; }
         if (stage.summonCustomers) stage.summonCustomers(4);
+        if (stage.triggerFestStart) stage.triggerFestStart(fdDist);
         playChord(3);
         closeAllPages();
         focusEvent(true);
-        showBanner('🎪 ' + fd.name + ' 开幕！', '快点本街心愿顾客完成评委考核！', 'pink');
-        save(); renderHeader();
+        var fStartSubs = {
+          sakura: '点升空祈愿樱灯 & 屋台撒大福，全街店铺与行人齐欢庆！',
+          akiba: '抓准收缩应援圈 PERFECT 打Call，音浪震爆全街霓虹！',
+          harajuku: '戳爆马卡龙气球花束触发 3 连爆，全街放飞童话气球雨！',
+          skyline: '抓拍移动 VIP 星光镜头登头条，共赏香槟金泉与高空礼花！',
+          cosmos: '捕获划空祈愿流星连亮三星星座，触发全街极光大共振！'
+        };
+        showBanner('🎪 ' + fd.name + ' 开幕！', fStartSubs[fdDist] || '体验本街专属庆典互动，赢取评委金奖！', 'pink');
+        renderHeader();
         toast(fd.icon + ' 【' + fd.name + '】开幕！', 2);
       }
       return;
@@ -4944,8 +5144,8 @@
         if (rOne.intel) ovItems.push({ kind: 'item', icon: '🕵️', val: '×' + rOne.intel, label: '额外尽调卡' });
         showRewardBurst({
           badge: '👑',
-          title: '全奇物满星 · 自动溢星转化！',
-          sub: '全部 12 件奇物均已 5★，盲盒自动转化为高价值补给',
+          title: '全奇物满级 · 自动溢级转化！',
+          sub: '全部 12 件奇物均已 Lv.' + relicMaxLv() + '，盲盒自动转化为高价值补给',
           tier: 3,
           items: ovItems
         });
@@ -4973,21 +5173,22 @@
       }
       var bItems = [];
       var uKeys = Object.keys(upMap);
+      var maxRL2 = relicMaxLv();
       for (var ui0 = 0; ui0 < uKeys.length && bItems.length < 4; ui0++) {
         var uo = upMap[uKeys[ui0]];
-        bItems.push({ kind: 'item', icon: uo.r.icon, val: uo.lv + '★ (+' + uo.add + ')', label: uo.r.name });
+        bItems.push({ kind: 'item', icon: uo.r.icon, val: 'Lv.' + uo.lv + '/' + maxRL2 + ' (+' + uo.add + ')', label: uo.r.name });
       }
       if (uKeys.length > 4) {
-        bItems.push({ kind: 'item', icon: '🏺', val: '共 ' + starUpCnt + ' 星', label: '其余 ' + (uKeys.length - 4) + ' 件奇物升星' });
+        bItems.push({ kind: 'item', icon: '🏺', val: '共 +' + starUpCnt + ' 级', label: '其余 ' + (uKeys.length - 4) + ' 件奇物升级' });
       }
-      if (ovV > 0) bItems.push({ kind: 'item', icon: '🎟️', val: '×' + ovV, label: '满星转化礼券' });
-      if (ovI > 0) bItems.push({ kind: 'item', icon: '🕵️', val: '×' + ovI, label: '满星转化情报卡' });
-      if (ovG > 0) bItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(ovG), num: ovG, fmt: 'gold', label: '满星折算金币' });
+      if (ovV > 0) bItems.push({ kind: 'item', icon: '🎟️', val: '×' + ovV, label: '满级转化礼券' });
+      if (ovI > 0) bItems.push({ kind: 'item', icon: '🕵️', val: '×' + ovI, label: '满级转化情报卡' });
+      if (ovG > 0) bItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(ovG), num: ovG, fmt: 'gold', label: '满级折算金币' });
       save(); renderHeader(); renderBody();
       showRewardBurst({
         badge: '🏺',
         title: '一键开启 ' + cntBatch + ' 个奇物盲盒！',
-        sub: (newUnlockCnt ? ('新解锁 ' + newUnlockCnt + ' 件 · ') : '') + (starUpCnt ? ('奇物共升 ' + starUpCnt + ' ★') : '') + (ovV ? ((starUpCnt ? ' · ' : '') + '满星溢星转化 ' + ovV + ' 份') : ''),
+        sub: (newUnlockCnt ? ('新解锁 ' + newUnlockCnt + ' 件 · ') : '') + (starUpCnt ? ('奇物共升 ' + starUpCnt + ' 级') : '') + (ovV ? ((starUpCnt ? ' · ' : '') + '满级转化 ' + ovV + ' 份') : ''),
         tier: 3,
         items: bItems
       });
@@ -5030,13 +5231,7 @@
       var q = D.QUESTS.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
       if (q && !S.claimedQuests[q.id] && questProg(q) >= q.need) {
         var qgVal = questGold(q);
-        S.claimedQuests[q.id] = 1;
-        S.gold += qgVal;
-        S.vouchers += q.voucher || 0;
-        S.intelCards += q.intel || 0;
-        S.relicBoxes += q.relicBox || 0;
-        if (q.giftId) S.gifts[q.giftId] = (S.gifts[q.giftId] || 0) + 1;
-        addFever(q.fever || 25);
+        if (!creditQuest(q, qgVal)) return;
         var qItems = [];
         if (qgVal) qItems.push({ kind: 'gold', icon: '🪙', val: '+' + fmt(qgVal), num: qgVal, fmt: 'gold', label: '商会赏金' });
         if (q.voucher) qItems.push({ kind: 'item', icon: '🎟️', val: '×' + q.voucher, label: '刮卡礼券' });
@@ -5044,7 +5239,7 @@
         if (q.relicBox) qItems.push({ kind: 'item', icon: '🏺', val: '×' + q.relicBox, label: '奇物盲盒' });
         if (q.giftId) qItems.push({ kind: 'item', icon: '🎁', val: '×1', label: '秘书伴手礼' });
         qItems.push({ kind: 'fever', icon: '🔥', val: '+' + (q.fever || 25) + '%', label: '街区热力' });
-        save(); renderHeader(); renderBody();
+        renderHeader(); renderBody();
         showRewardBurst({
           badge: '📋',
           title: '商会委托完成！',
@@ -5058,6 +5253,7 @@
     // 需求 ⑩：街区突发互动改成子页（原来直接覆盖当前抽屉内容）
     if (act === 'event-modal' && S.streetEvent) {
       var evJumpD = S.streetEvent.district || 'sakura';
+      if (evJumpD === 'cosmos' && !S.unlockedDist.cosmos) return;
       if (S.currentDistrict !== evJumpD) {
         S.currentDistrict = evJumpD;
         renderHeader();

@@ -83,6 +83,7 @@
     if (c && usable(def, c.data)) {
       s.data = c.data; s.meta = c.meta || {}; s.fetchedAt = c.fetchedAt || 0;
       s.checkedAt = origin === 'cache' ? (c.checkedAt || c.fetchedAt || 0) : 0; s.origin = origin; s.version = 1;
+      if (def.onLoad) def.onLoad(s);
     }
     return s;
   }

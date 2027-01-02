@@ -48,7 +48,7 @@ public final class PhoneSettingsTest implements PhoneDriver, SystemApi {
     public String shell(String command, long timeout) { throw new AssertionError(); }
     public ActionResult perform(Action a) { throw new AssertionError(); }
     public TargetInfo target(String screen, int id) { throw new AssertionError(); }
-    public CollectResult collect(String screen, int list, int max, String until) { throw new AssertionError(); }
+    public CollectResult collect(String screen, int list, int max, String until, Action.Live live) { throw new AssertionError(); }
 
     private static void check(boolean ok) { if (!ok) throw new AssertionError(); }
     private static Map<String, Object> data(Map<String, Object> result) {

@@ -152,14 +152,17 @@ final class LingdaRuntime {
                         if(!ready()) ensureInstalled();
                         value=run("version",""); break;
                     case "linux_text": value=run(data.getString("mode"),data.optString("text")); break;
-                    case "textPlugin": value=installTextPlugin();break;
+                    case "textPlugin": value=installBundled(false);break;
+                    case "toolboxPlugin": value=installBundled(true);break;
                     case "pluginsStart": value=host.start(this);break;
                     case "pluginsStop": host.stop();value="已停止";break;
                     default: value=host.handle(op,data,app);
                 }
                 reply(id,value,null);
             } catch(Exception e) {
-                String err=e instanceof WorkError?e.getMessage():"操作未完成，请检查工作环境或连接";
+                String err=e instanceof WorkError?e.getMessage():
+                        ("toolboxPlugin".equals(op)||"textPlugin".equals(op))?"无法准备内置插件（"+e.getClass().getSimpleName()+"）":
+                        "操作未完成，请检查工作环境或连接";
                 android.util.Log.w("Lingda",op+" "+e.getClass().getSimpleName()+" "+e.getStackTrace()[0]);
                 reply(id,null,err);
             } finally {phase="";}
@@ -348,6 +351,9 @@ final class LingdaRuntime {
     File guestRecord(){return new File(root,"tmp/dsh-web.pid");}
     Process spawn(int port,String... command)throws Exception {
         if(!ready())throw new WorkError("请先在工具中准备 Linux");
+        if(port>0)try{
+            engine.completePluginResolver(name->app.getAssets().open("runtime/resolver/"+name));
+        }catch(IOException ignored){android.util.Log.w("Lingda","Plugin configuration unavailable");}
         tmp.mkdirs();
         JSONArray argv=config.getJSONArray("argv");
         List<String> args=new ArrayList<>();
@@ -397,35 +403,76 @@ final class LingdaRuntime {
             }finally{temp.delete();}
         }catch(Exception ignored){android.util.Log.w("Lingda","Skipped optional text plugin update");}
     }
-    /** Only the bundled, fixed-name plugin can be installed from an offline directory. */
-    private Object installTextPlugin()throws Exception{
+    // Offline sources are fixed in this signed APK. Never accept a path, a
+    // package manifest or arbitrary code from a web request. Install through
+    // the same web profile as the plugin manager and verify its live inventory.
+    private Object installBundled(boolean toolbox)throws Exception{
         if(!ready() || android.os.Build.VERSION.SDK_INT<26)throw new WorkError("请先准备 Linux");
-        if(host.active())host.stop();
-        String guest="/root/.dsh/dsh-go/plugins/local-lingda-text";
+        String name=toolbox?"dsh-go-example-toolbox":"local-lingda-text";
+        String title=toolbox?"会话工具箱":"灵搭文本";
+        String guest="/root/.dsh/dsh-go/plugins/"+name;
         File dir=root;
-        for(String segment:guest.substring(1).split("/")){
-            dir=new File(dir,segment);
-            if(!dir.exists()&&!dir.mkdir())throw new WorkError("无法创建插件目录");
-            if(!android.system.OsConstants.S_ISDIR(Os.lstat(dir.getPath()).st_mode))throw new WorkError("插件目录无效");
-        }
-        for(String file:new String[]{"index.js","package.json","cordis.patch.yml"}){
-            File temp=File.createTempFile("asset",".tmp",dir);
-            try(InputStream in=app.getAssets().open("web/seed/local-lingda-text/"+file);
-                OutputStream out=new FileOutputStream(temp)){
-                out.write(read(in,32768).getBytes(UTF_8));
+        for(String segment:guest.substring(1).split("/"))dir=pluginDir(dir,segment);
+        String[] files=toolbox?new String[]{"lib/index.js","LICENSE","package.json","cordis.patch.yml"}:
+                new String[]{"index.js","package.json","cordis.patch.yml"};
+        // Never overwrite an edited file, or follow a symlink in a user profile.
+        Map<File,byte[]> missing=new LinkedHashMap<>();
+        for(String file:files){
+            File parent=file.startsWith("lib/")?pluginDir(dir,"lib"):dir;
+            File dst=new File(parent,new File(file).getName());
+            String src;
+            try(InputStream in=app.getAssets().open("web/seed/"+name+"/"+file)){src=read(in,65536);}
+            int type=STORAGE.kind(dst);
+            if(type==RuntimeUpgrade.MISSING)missing.put(dst,src.getBytes(UTF_8));
+            else {
+                if(type!=RuntimeUpgrade.FILE||dst.length()>65536)throw new WorkError("插件目录存在同名文件，已保留");
+                try(InputStream in=new FileInputStream(dst)){
+                    if(!src.replace("\r\n","\n").equals(read(in,65536).replace("\r\n","\n")))
+                        throw new WorkError("同名插件已被修改，已保留原文件，未安装");
+                }
             }
-            Os.rename(temp.getPath(),new File(dir,file).getPath());
         }
-        phase="正在安装灵搭文本插件";
-        Process proc=spawn(0,"/usr/local/bin/dsh","plugin","--profile","web","add",guest);
-        proc.getOutputStream().close();
-        if(!proc.waitFor(75,TimeUnit.SECONDS)){
-            proc.destroyForcibly();
-            throw new WorkError("插件安装超时，请检查插件列表");
+        boolean running=host.active();
+        try{
+            phase="正在准备"+title;
+            // Create the signed files directly with CREATE_NEW instead of
+            // requiring link(2). Existing files were compared above.
+            for(Map.Entry<File,byte[]> e:missing.entrySet()){
+                java.nio.file.Files.write(e.getKey().toPath(),e.getValue(),
+                        java.nio.file.StandardOpenOption.CREATE_NEW,java.nio.file.StandardOpenOption.WRITE);
+            }
+            if(running){phase="正在切换插件服务";host.stop();}
+            phase="正在注册"+title;
+            Process proc=spawn(0,"/usr/local/bin/dsh","plugin","--profile","web","add",guest);
+            try{proc.getOutputStream().close();}catch(IOException ignored){}
+            // Drain process output without exposing package logs or blocking the child.
+            Thread drain=new Thread(()->{
+                try(InputStream in=proc.getInputStream()){
+                    byte[] buffer=new byte[2048];
+                    while(in.read(buffer)!=-1){}
+                }catch(IOException ignored){}
+            },"PluginInstallOutput");
+            drain.setDaemon(true);drain.start();
+            if(!proc.waitFor(75,TimeUnit.SECONDS)){
+                proc.destroyForcibly();
+                throw new WorkError("插件安装超时，请检查插件列表");
+            }
+            if(proc.exitValue()!=0)throw new WorkError(title+"注册失败（"+proc.exitValue()+"），请刷新查看");
+            phase="正在启动插件服务";
+            return host.start(this);
+        }catch(Exception e){
+            String message=e instanceof WorkError?e.getMessage():phase+"失败（"+e.getClass().getSimpleName()+"）";
+            if(running&&!host.active())try{host.start(this);}catch(Exception ignored){
+                message+="。服务未恢复，请在管理中重新启动";
+            }
+            throw new WorkError(message);
         }
-        if(proc.exitValue()!=0)throw new WorkError("灵搭文本安装失败，请检查已安装插件");
-        phase="正在启动插件服务";
-        return host.start(this);
+    }
+    private static File pluginDir(File parent,String child)throws Exception{
+        File dir=new File(parent,child);
+        if(STORAGE.kind(dir)==RuntimeUpgrade.MISSING&&!dir.mkdir())throw new WorkError("无法创建插件目录");
+        if(STORAGE.kind(dir)!=RuntimeUpgrade.DIR)throw new WorkError("插件目录无效");
+        return dir;
     }
     private String run(String mode,String input)throws Exception {
         if(input.length()>8192) throw new WorkError("每次最多处理 8192 字");

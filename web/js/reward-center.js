@@ -16,7 +16,7 @@
       ['start','初代店长','开设第一家店铺','seed','shops',1],
       ['lane','街角掌柜','同时经营 3 家店铺','flag','shops',3],
       ['voyage','远行商人','完成 3 次远征','rocket','expDoneCount',3],
-      ['city','四方领主','解锁全部 4 个经营街区','globe','districts',4],
+      ['city','四方领主','解锁樱花至星穹的 4 个经营街区','globe','districts',4],
       ['capital','星樱大亨']
     ],
     brawl:[

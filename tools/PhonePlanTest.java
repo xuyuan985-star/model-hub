@@ -43,7 +43,7 @@ public final class PhonePlanTest implements SystemApi, PhoneDriver {
     public String shell(String command, long timeout) { throw new AssertionError(); }
     public ActionResult perform(Action a) { throw new AssertionError(); }
     public TargetInfo target(String screen, int id) { throw new AssertionError(); }
-    public CollectResult collect(String screen, int list, int max, String until) { throw new AssertionError(); }
+    public CollectResult collect(String screen, int list, int max, String until, Action.Live live) { throw new AssertionError(); }
 
     private Map<String,Object> call(String name, String args, boolean ok) {
         Map<String,Object> result = PhoneJson.parseObject(core.runTool(name, args));

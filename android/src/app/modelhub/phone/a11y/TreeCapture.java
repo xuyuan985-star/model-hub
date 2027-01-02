@@ -42,6 +42,10 @@ public final class TreeCapture {
         public Boolean keyboardShown;
         /** 所有在屏的内容窗口都扫过了。 */
         public boolean targetComplete;
+        public boolean deadlineHit;
+        long foregroundEpoch;
+        long windowsMs, rootMs, tokenMs, treeMs, maxChildMs;
+        int siblingReads;
         /** Native registration identity only. Never derived from a title, text or view id. */
         long contentToken;
         /** 访问过的节点数（含元数据根与不可见节点）。 */
@@ -85,6 +89,9 @@ public final class TreeCapture {
 
     private static final class State {
         final long deadline;
+        boolean checking;
+        int siblingReads;
+        long maxChildMs;
         final List<AccessibilityNodeInfo> natives = new ArrayList<AccessibilityNodeInfo>(256);
         final Rect rect = new Rect();
         int count;
@@ -102,7 +109,17 @@ public final class TreeCapture {
      * @param budgetMs    抓屏时间预算，超时标 truncated
      */
     public static Result capture(AccessibilityService service, PhoneContracts.Box screen, String ownPackage, long budgetMs) {
+        return capture(service,screen,ownPackage,budgetMs,-1);
+    }
+
+    // Reuse the original window id solely to start a concurrent *new* token query.
+    // The same full mask/interaction tree must still be read on every check.
+    static Result capture(AccessibilityService service, PhoneContracts.Box screen, String ownPackage,
+                          long budgetMs, int expectedWindow) {
         State st = new State(SystemClock.uptimeMillis() + budgetMs);
+        st.checking = expectedWindow>=0;
+        java.util.concurrent.FutureTask<Long> token = st.checking
+                ? app.modelhub.PhoneContentSurface.requestToken(ownPackage,expectedWindow,screen.width(),screen.height()) : null;
         Result result = new Result();
         PhoneContracts.Capture cap = result.capture;
         cap.screen = screen;
@@ -115,6 +132,7 @@ public final class TreeCapture {
             all = null;
         }
 
+        result.windowsMs = SystemClock.uptimeMillis()-cap.takenAt;
         List<AccessibilityWindowInfo> sorted;
         if (all == null) {
             sorted = new ArrayList<AccessibilityWindowInfo>();
@@ -177,6 +195,13 @@ public final class TreeCapture {
                     break;
                 }
 
+                if (st.checking && (st.contentWindows!=1 || !Boolean.FALSE.equals(result.keyboardShown) ||
+                        type!=AccessibilityWindowInfo.TYPE_APPLICATION || w.getId()!=expectedWindow ||
+                        !w.isFocused() || share<0.8 || SystemClock.uptimeMillis()>=st.deadline)) {
+                    st.partial=true;
+                    break;
+                }
+                long rootAt = SystemClock.uptimeMillis();
                 AccessibilityNodeInfo root = null;
                 try {
                     root = w.getRoot();
@@ -186,6 +211,7 @@ public final class TreeCapture {
                 if (root == null && (w.isActive() || w.isFocused())) {
                     root = activeRoot(service, w.getId());
                 }
+                result.rootMs += SystemClock.uptimeMillis()-rootAt;
                 if (root == null) {
                     // 对话框、分屏窗格、被输入法挤过的应用窗口也会读不到。
                     if (type == AccessibilityWindowInfo.TYPE_APPLICATION) {
@@ -208,12 +234,27 @@ public final class TreeCapture {
                     if (ownFront && !systemFront && w.isFocused() && w.getId() >= 0
                             && root.getWindowId() == w.getId()
                             && (Build.VERSION.SDK_INT < 30 || w.getDisplayId() == android.view.Display.DEFAULT_DISPLAY)) {
-                        result.contentToken = app.modelhub.PhoneContentSurface.token(
-                                pkg, w.getId(), screen.width(), screen.height());
+                        if (!st.checking) {
+                            result.contentToken = app.modelhub.PhoneContentSurface.token(
+                                    pkg, w.getId(), screen.width(), screen.height());
+                        } else if (expectedWindow == w.getId()) {
+                            long tokenAt = SystemClock.uptimeMillis();
+                            result.contentToken = app.modelhub.PhoneContentSurface.awaitToken(
+                                    token,st.deadline-SystemClock.uptimeMillis());
+                            result.tokenMs += SystemClock.uptimeMillis()-tokenAt;
+                        }
                     }
                 }
+                if (st.checking && (!ownFront || result.contentToken<=0 ||
+                        SystemClock.uptimeMillis()>=st.deadline)) {
+                    release(root);
+                    st.partial=true;
+                    break;
+                }
                 String title = titleOf(w);
+                long treeAt=SystemClock.uptimeMillis();
                 PhoneContracts.UiNode node = convert(root, 0, st);
+                result.treeMs += SystemClock.uptimeMillis()-treeAt;
                 // 看整棵子树，不只是根的子节点数：一串空布局仍然是读不到；没有标签的画布不算被过滤。
                 boolean emptyFront = chosen.isEmpty()
                         && type == AccessibilityWindowInfo.TYPE_APPLICATION
@@ -232,6 +273,7 @@ public final class TreeCapture {
                 if (emptyFront || share >= 0.8) break; // 不透过读不到的前台窗口往下读
             }
         } finally {
+            if (token!=null && !token.isDone()) token.cancel(false);
             if (Build.VERSION.SDK_INT < 33 && all != null) {
                 for (int i = 0; i < all.size(); i++) {
                     try {
@@ -249,6 +291,7 @@ public final class TreeCapture {
         cap.ownAppInFront = ownFront;
         cap.systemInFront = systemFront;
         cap.truncated = st.truncated;
+        result.deadlineHit = (st.checking || st.truncated) && SystemClock.uptimeMillis() >= st.deadline;
         cap.partial = st.partial;
         cap.keyboardShown = result.keyboardShown != null && result.keyboardShown.booleanValue();
         cap.hiddenWindowTitle = hidden != null;
@@ -256,9 +299,11 @@ public final class TreeCapture {
 
         result.natives.addAll(st.natives);
         result.visitedNodes = st.visitedNodes;
+        result.siblingReads=st.siblingReads;
+        result.maxChildMs=st.maxChildMs;
         result.hiddenTitle = hidden;
         result.unreadableTitle = unreadable;
-        result.targetComplete = allTargetWindowsRead && !st.truncated && !st.partial
+        result.targetComplete = allTargetWindowsRead && !st.truncated && !st.partial && !result.deadlineHit
                 && hidden == null && unreadable == null;
         if (!result.targetComplete || cap.keyboardShown || chosen.size() != 1) result.contentToken = 0;
         return result;
@@ -356,6 +401,23 @@ public final class TreeCapture {
         return value == null ? null : value.toString();
     }
 
+    @SuppressWarnings("deprecation")
+    private static SiblingRead<AccessibilityNodeInfo> readSibling(AccessibilityNodeInfo parent,int index,State st) {
+        // Only the read-only, registered-surface verifier may overlap two
+        // sibling lookups. The parent, child and deadline all belong to this
+        // exact capture. No cached nodes, no input or active-window lookup.
+        final AccessibilityNodeInfo copy;
+        try {copy=AccessibilityNodeInfo.obtain(parent);}
+        catch (RuntimeException gone) {return null;}
+        if (copy==null) return null;
+        long deadline=st.deadline;
+        SiblingRead<AccessibilityNodeInfo> pending=SiblingRead.start(
+                ()->SystemClock.uptimeMillis()<deadline?copy.getChild(index):null,
+                ()->release(copy),TreeCapture::release);
+        if (pending!=null) st.siblingReads++;
+        return pending;
+    }
+
     private static PhoneContracts.UiNode convert(AccessibilityNodeInfo node, int depth, State st) {
         st.visitedNodes++;
         if (!node.isVisibleToUser()) {
@@ -373,26 +435,44 @@ public final class TreeCapture {
         int rawChildren = node.getChildCount();
         boolean subtreeComplete = true;
         if (depth < MAX_DEPTH) {
-            for (int i = 0; i < rawChildren; i++) {
-                if (st.count >= MAX_NODES || SystemClock.uptimeMillis() > st.deadline) {
-                    st.truncated = true;
-                    subtreeComplete = false;
-                    break;
+            SiblingRead<AccessibilityNodeInfo> pending=null;
+            try {
+                for (int i=0;i<rawChildren;i++) {
+                    long start=SystemClock.uptimeMillis();
+                    if (st.count>=MAX_NODES || start>st.deadline ||
+                            st.checking && Thread.currentThread().isInterrupted()) {
+                        st.truncated=true;
+                        subtreeComplete=false;
+                        break;
+                    }
+                    AccessibilityNodeInfo child;
+                    if (pending!=null) {
+                        child=pending.take(st.deadline-start);
+                        pending.close();
+                        pending=null;
+                    } else {
+                        if (st.checking && i+1<rawChildren && st.count+1<MAX_NODES && start+8<st.deadline)
+                            pending=readSibling(node,i+1,st);
+                        try {child=node.getChild(i);}
+                        catch (Throwable e) {child=null;}
+                    }
+                    if (st.checking) st.maxChildMs=Math.max(st.maxChildMs,SystemClock.uptimeMillis()-start);
+                    if (child==null || st.checking && child.getWindowId()!=node.getWindowId()) {
+                        release(child);
+                        st.partial=true;
+                        subtreeComplete=false;
+                        if (st.checking) break;
+                        continue;
+                    }
+                    // Consume results in the same order as the sequential scan.
+                    PhoneContracts.UiNode converted=convert(child,depth+1,st);
+                    if (converted!=null) out.children.add(converted);
+                    if (st.checking && (st.partial || st.truncated)) {
+                        subtreeComplete=false;
+                        break;
+                    }
                 }
-                AccessibilityNodeInfo child;
-                try {
-                    child = node.getChild(i);
-                } catch (Throwable e) {
-                    child = null;
-                }
-                if (child == null) {
-                    st.partial = true;
-                    subtreeComplete = false;
-                    continue;
-                }
-                PhoneContracts.UiNode converted = convert(child, depth + 1, st);
-                if (converted != null) out.children.add(converted);
-            }
+            } finally { if (pending!=null) pending.close(); }
         } else if (rawChildren > 0) {
             st.truncated = true;
             subtreeComplete = false;
@@ -418,7 +498,7 @@ public final class TreeCapture {
         }
 
         String roleHint = null;
-        try {
+        if (!st.checking) try {
             Bundle extras = node.getExtras();
             if (extras != null) {
                 CharSequence role = extras.getCharSequence(EXTRA_ROLE_DESCRIPTION);
@@ -453,6 +533,14 @@ public final class TreeCapture {
         out.roleHint = roleHint;
         out.stateDesc = Build.VERSION.SDK_INT >= 30 ? textOf(node.getStateDescription()) : null;
 
+        if (st.checking) {
+            // Only available to VisionWindow. No text formatter, range,
+            // locale preferences or actuator is constructed on this path.
+            out.rawChildCount=rawChildren;
+            out.actionClick=actionClick;
+            out.subtreeReadComplete=subtreeComplete;
+            return out;
+        }
         AccessibilityNodeInfo.RangeInfo range = null;
         try {
             range = node.getRangeInfo();

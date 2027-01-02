@@ -225,7 +225,40 @@ public final class RuntimeUpgradeTest {
             f.verify("user");
         }
     }
+    private static void resolver() throws Exception {
+        try(Fixture f=new Fixture()){
+            RuntimeUpgrade engine=f.runtime();
+            Path scope=f.root.resolve("opt/dsh/node_modules/@deepseek-ai"),module=scope.resolve("dsh-cua-macos");
+            Files.createDirectories(scope);
+            write(f.root.resolve(READY),NEW);
+            RuntimeUpgrade.ResolverAssets assets=name->Files.newInputStream(Paths.get("tools/dsh-resolver",name));
+            try{
+                engine.completePluginResolver(name->{if(name.equals("package.json"))throw new IOException("interrupted");return assets.open(name);});
+                throw new AssertionError("missing asset was accepted");
+            }catch(IOException expected){}
+            check(!Files.exists(module),"partial module exposed");
+            engine.completePluginResolver(assets);
+            check(read(module.resolve("package.json")).contains("0.3.0-rc.2"),"missing module");
+            write(module.resolve("lib/index.js"),"existing");
+            engine.completePluginResolver(assets);
+            check("existing".equals(read(module.resolve("lib/index.js"))),"existing module overwritten");
+        }
+        try(Fixture f=new Fixture()){
+            Path opt=f.root.resolve("opt");
+            Files.createDirectories(f.root);
+            write(f.root.resolve(READY),NEW);
+            if(!Files.exists(opt,NOFOLLOW_LINKS)){
+                Files.createSymbolicLink(opt,f.base);
+                try{
+                    f.runtime().completePluginResolver(name->{throw new AssertionError("followed link");});
+                    throw new AssertionError("unexpected parent accepted");
+                }catch(IOException expected){}
+            }
+        }
+        System.out.println("PASS r17 resolver, partial write recovery and existing module retained");
+    }
     public static void main(String[] args) throws Exception {
+        resolver();
         corruptJournal();
         install();
         for (int i : new int[]{0, 3, 7, 13, 14}) {

@@ -3,7 +3,18 @@
   'use strict';
   var view={phase:'idle'}, panel,context, call, busy='', error='', timer, videoStream, tick=0, observing, decoder, generation=0;
   var esc=w.Core.esc;
-  var clock, actionId=0;
+  var clock, actionId=0, attempt=null;
+  // A pending pairing belongs to this panel in this thread, never to the
+  // global desktop connection. A remount must not reuse a late reply.
+  function beginPair(){
+    var bytes=w.crypto.getRandomValues(new Uint8Array(16));
+    return {thread:context.thread,attempt:Array.from(bytes,function(b){return ('0'+b.toString(16)).slice(-2);}).join('')};
+  }
+  function discardPair(){
+    var old=attempt;
+    attempt=null;
+    if(old)call('relay',Object.assign({action:'cancel'},old)).catch(function(){});
+  }
   // Only these public setup strings can be copied. Never copy a ticket, fingerprint or code.
   var setup={
     site:'https://deepseek.com/harness/',
@@ -16,7 +27,16 @@
     videoStream=null;
   }
   function leave(){
-    stopCamera();clearTimeout(clock);panel=null;
+    stopCamera();clearTimeout(clock);
+    if(attempt){
+      ++actionId;clearTimeout(timer);busy='';error='';view={phase:'idle'};
+      discardPair();
+    }
+    if(panel){
+      panel.onclick=panel.onchange=panel.onkeydown=null;
+      panel.textContent='';
+    }
+    panel=null;context=null;
     if(observing){observing.disconnect();observing=null;}
   }
   function shown(){return panel && panel.isConnected;}
@@ -67,6 +87,7 @@
   function paint(){
     if(!shown())return;
     var p=view.phase,h='',s=w.Workbench.state(), issue=error||view.error;
+    var en=d.documentElement.lang==='en';
     if(busy){
       h='<div class="pc-busy" role="status"><i></i>'+esc(s.phase||busy)+'</div>';
     }else if(s.remote&&(!view.saved||!s.relayAuto)){
@@ -80,7 +101,14 @@
         '<button class="wk-link" data-work="pcStop">停止本轮任务</button></div><small data-pc-info></small>';
       }
       h+='<div class="wk-actions">'+(p==='disconnected'||p==='failed'?button('connect','重新连接',true):button('disconnect','断开连接'))+button('forget','移除本机配对')+'</div>';
+      if(p==='failed'&&view.auto)h+=button('disconnect',en?'Turn off auto-reconnect':'关闭自动重连');
       if(p==='disconnected')h+=webForm();
+    }else if(p==='saving'){
+      h='<div role="status">'+(en?'Saving on your phone…':'正在手机上保存配对…')+'</div>';
+    }else if(p==='unsaved'&&attempt){
+      h='<b>'+(en?'Computer confirmed':'电脑已确认')+'</b><p class="wk-hint">'+
+        (en?'Retry saving here without another code. Leaving may require a new scan.':'留在此页重试保存，无需再次输入验证码。离开后可能需要重新扫码。')+
+        '</p><div class="wk-actions">'+button('cancel','取消')+button('retrySave',en?'Retry save':'重试保存',true)+'</div>';
     }else if(expired() || (p==='offer'||p==='server')&&/配对码已失效/.test(issue)){
       h='<b>本次配对已过期</b><p class="wk-hint">请在电脑上重新生成配对二维码，旧码不能继续使用。</p>'+
         button('cancel','返回重新配对',true);
@@ -105,6 +133,8 @@
         '<small>二维码在手机上识别，链接和验证码不会发给聊天模型。</small>'+webForm();
       if(s.relaySaved)h+=button('forget','移除本机配对');
     }
+    if(attempt&&!busy&&['server','offer','code'].includes(p))
+      h+='<small>'+(d.documentElement.lang==='en'?'Leaving this panel cancels unfinished pairing.':'离开此页将取消未完成的配对。')+'</small>';
     panel.innerHTML='<p class="wk-warn pc-error" role="alert"></p>'+h;
     panel.querySelector('.pc-error').textContent=busy?'':problem(issue);
     remaining();
@@ -124,6 +154,8 @@
     var old=view.phase;
     view=next||{phase:'idle'};
     if(!view.phase)view.phase='idle';
+    if(view.saved||view.phase==='idle')attempt=null;
+    else if(view.phase==='failed'&&attempt)discardPair();
     if(view.phase==='connected'&&old!=='connected')w.Core.emit('computerConnected');
     if(view.phase==='connected'&&old!=='connected'&&context){
       context.toast('已连接电脑');
@@ -132,15 +164,15 @@
   }
   function poll(){
     clearTimeout(timer);
-    if(!['code','connecting','reconnecting'].includes(view.phase)&&!(shown()&&view.phase==='connected'))return;
+    if(!['code','saving','connecting','reconnecting'].includes(view.phase)&&!(shown()&&view.phase==='connected'))return;
     timer=setTimeout(async function(){
       if(busy||d.hidden){poll();return;}
       var seq=actionId;
       try{
-        var v=await call('relay',{action:'status'});
+        var v=await call('relay',Object.assign({action:'status'},attempt));
         if(seq!==actionId)return;
         if(!busy && JSON.stringify(v)!==JSON.stringify(view)){sync(v);paint();}
-      }catch(e){if(seq!==actionId)return;error=e.message;view=view.saved?Object.assign({},view,{phase:'failed'}):{phase:'failed'};paint();}
+      }catch(e){if(seq!==actionId)return;if(attempt)discardPair();error=e.message;view=view.saved?Object.assign({},view,{phase:'failed'}):{phase:'failed'};paint();}
       poll();
     },view.phase==='connected'?4500:1200);
   }
@@ -148,18 +180,27 @@
     if(busy)return;
     if(key==='claim'&&expired()){paint();return;}
     if(key==='forget'){
+      var original=panel, originalId=actionId;
       var okFg=await w.LayerStack.confirm({title:'移除电脑配对',text:'移除此手机保存的电脑配对和任务关联？如需撤销授权，请同时在电脑 Remote 插件中移除此设备。',okText:'移除配对',cancelText:'取消',danger:true}).catch(function(){return false;});
-      if(!okFg)return;
+      if(!okFg||panel!==original||!shown()||originalId!==actionId)return;
     }
-    actionId++;stopCamera();clearTimeout(timer);error='';
-    busy=({inspect:'正在识别配对信息…',resolve:'正在查询电脑…',claim:'正在申请配对…',connect:'正在连接电脑…',restore:'正在恢复连接…'})[key]||'正在更新…';
+    if(key==='inspect')attempt=beginPair();
+    if(['resolve','claim','retrySave','cancel'].includes(key)&&(!attempt||attempt.thread!==context.thread))return;
+    var seq=++actionId;
+    stopCamera();clearTimeout(timer);error='';
+    busy=({inspect:'正在识别配对信息…',resolve:'正在查询电脑…',claim:'正在申请配对…',retrySave:d.documentElement.lang==='en'?'Saving…':'正在保存配对…',connect:'正在连接电脑…',restore:'正在恢复连接…'})[key]||'正在更新…';
     paint();
     try{
-      var v=await call('relay',{action:key,text:text});
+      var v=await call('relay',Object.assign({action:key,text:text},attempt));
+      if(seq!==actionId)return;
       sync(v);
       if(['disconnect','forget'].includes(key)&&shown())context.refresh();
-    }catch(e){error=e.message;}
-    busy='';paint();poll();
+    }catch(e){
+      if(seq!==actionId)return;
+      if(key==='inspect'||key==='cancel'){discardPair();view={phase:'idle'};}
+      error=e.message;
+    }
+    if(seq===actionId){busy='';paint();poll();}
   }
   function loadDecoder(){
     if(w.jsQR)return Promise.resolve(w.jsQR);
@@ -218,7 +259,7 @@
     text=String(text||'').trim();
     if(!shown()||!call||busy)return;
     var state=w.Workbench.state();
-    if(view.saved||state.relaySaved||state.remote||['server','offer','code'].includes(view.phase)){
+    if(view.saved||state.relaySaved||state.remote||['server','offer','code','saving','unsaved'].includes(view.phase)){
       error=state.remote?'请先断开当前电脑连接，再配对其他电脑。':view.saved||state.relaySaved?
         '请先移除本机保存的配对，再连接其他电脑。':'配对进行中。要更换二维码，请先取消本次配对。';
       paint();return;
@@ -239,7 +280,13 @@
     act('inspect',text);
   }
   function mount(el,ctx,op){
-    leave();context=ctx;call=op;panel=el;
+    // Workbench can redraw the same panel without the user leaving it.
+    if(el&&attempt&&context&&context.thread===ctx.thread){
+      stopCamera();clearTimeout(clock);
+      if(observing)observing.disconnect();
+      if(panel&&panel!==el){panel.onclick=panel.onchange=panel.onkeydown=null;panel.textContent='';}
+    }else leave();
+    context=ctx;call=op;panel=el;
     if(!el)return;
     error='';
     observing=new MutationObserver(function(){if(!shown())leave();});
@@ -262,7 +309,7 @@
         }catch(e){out.textContent=e.message;}
         return;
       }
-      if(['cancel','resolve','claim','connect','disconnect','forget'].includes(k))await act(k);
+      if(['cancel','resolve','claim','retrySave','connect','disconnect','forget'].includes(k))await act(k);
     };
     el.onchange=function(e){if(e.target.id==='pcPhoto'){stopCamera();photo(e.target.files[0]);}};
     el.onkeydown=function(e){

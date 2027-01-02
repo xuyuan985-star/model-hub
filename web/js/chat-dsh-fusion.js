@@ -15,7 +15,6 @@
   var questionTimers = {};
   var cardTimer = null, cardsDirty = false;
   var catalogCache = null, catalogAt = 0, catalogReq = null;
-  var autoImportTried = false;
   var activeTerm = null;           // {id, outEl, statusEl, sheetHandle}
   var activeFiles = null;
   // 本机 DSH 执行权限预设（PRoot 无沙箱后端）：dshSessionId -> 'read-only' | 'workspace-write' | 'danger-full-access'
@@ -59,22 +58,10 @@
     return null;
   }
   function importedBaseDefault() {
-    var raw = lsGet('lingda.dsh.imported');
-    if (!raw) return null;
-    try {
-      var m = JSON.parse(raw);
-      if (!m || typeof m !== 'object') return null;
-      var pick = (m.chat_api && m.chat_api.route && m.chat_api.defaultModel) ? m.chat_api : null;
-      if (!pick) {
-        var keys = Object.keys(m);
-        for (var i = 0; i < keys.length; i++) {
-          var ent = m[keys[i]];
-          if (ent && ent.route && ent.defaultModel) { pick = ent; break; }
-        }
-      }
-      if (pick) return { provider: String(pick.route), model: String(pick.defaultModel) };
-    } catch (e) {}
-    return null;
+    // Imports are a catalogue, never permission to use the first credential.
+    var api=sharedApi(), saved=api && importedServices()[api.id];
+    return saved && saved.route===api.provider && api.available && api.model ?
+      {provider:api.provider,model:api.model} : null;
   }
   function captureBaseDefault(cat) {
     if (lsGet(DEFAULT_MODEL_KEY)) return;
@@ -215,7 +202,9 @@
     conn.wanted = true;
     conn.lastError = '';
     conn.connecting = req('dsh_state', {}, 8000).then(function (st) {
-      if (st && st.connected) return st;
+      // Transport open can precede the ready handshake. Legacy bridges
+      // omitted ready, but an explicit false must block session RPCs.
+      if (st && st.connected && st.ready !== false) return st;
       apiReady=null;
       conn.phaseText = '正在启动本机 DSH 引擎';
       startProgPoll();
@@ -230,7 +219,7 @@
       conn.lastError = '';
       stopProgPoll();
       renderCards();
-      maybeAutoImport();
+
       warmCatalog(false);
       refreshToolbox();
       return r;
@@ -322,21 +311,6 @@
     function clear() { delete importTasks[key]; }
     task.then(clear, clear);
     return task;
-  }
-  function maybeAutoImport() {
-    if (autoImportTried || sharedApi()) return;
-    autoImportTried = true;
-    loadCatalog(true).then(function (cat) {
-      if (cat && ((cat.routableProviders && cat.routableProviders.length) ||
-          (cat.groups && cat.groups.some(function(g){return g && g.id && g.models && g.models.length;})))) return;
-      if (sharedApi()) return;
-      var cands = candidateServices();
-      var svc = cands.find(function (it) { return it.active; });
-      if (!svc) return;
-      doImportService(svc).then(function (r) {
-        H() && H().toast(r.updated ? '已自动接入灵搭模型接口（' + r.modelCount + ' 个模型）' : '接口已导入，请刷新模型列表');
-      }).catch(function () {});
-    }).catch(function () {});
   }
   function openImportSheet() {
     if (!w.LayerStack || !w.LayerStack.sheet || !H()) return;
@@ -840,6 +814,7 @@
   function selectDshModel(provider, model) {
     var h = H();
     if (!h) return;
+    if(w.AccountRoutes&&w.AccountRoutes.active())return h.toast('请先切回个人设置，未切换工作模型。');
     var s = h.prepareDsh ? h.prepareDsh() : h.ensureCur(), loc = localOf(s.id);
     var target = provider && model ? { provider: provider, model: model } : null;
     var ticket = { failed: false };
@@ -1315,13 +1290,16 @@
     if (!dshId || hasOwn(removedSids, dshId)) return;
     var rt = getRt(dshId);
     if (rt.following || rt.followPending) return;
-    rt.followPending = true;
+    if (rt.followTimer) { w.clearTimeout(rt.followTimer); rt.followTimer = null; }
+    var ticket = rt.followPending = {};
     return req('dsh_follow', { sessionId: dshId, maxMessages: 80 }, 40000).then(function () {
-      rt.followPending = false;
+      if (rts[dshId] !== rt || rt.followPending !== ticket) return;
+      rt.followPending = null;
       rt.following = true;
       rt.followTries = 0;
     }, function () {
-      rt.followPending = false;
+      if (rts[dshId] !== rt || rt.followPending !== ticket) return;
+      rt.followPending = null;
       scheduleRefollow(dshId);
     });
   }
@@ -1349,9 +1327,14 @@
       h.toast('请先移除待发送的图片');
       return Promise.resolve(null);
     }
+    if (w.AccountRoutes && w.AccountRoutes.active()) {
+      h.toast('请先选择自己的 API 或离线模型，账号授权不会转给工作工具');
+      return Promise.resolve(null);
+    }
     return enable(s, silent).catch(function () { return null; });
   }
   function enable(s, silent) {
+    if(w.AccountRoutes&&w.AccountRoutes.active())return Promise.reject(Error('工作模式需要个人授权'));
     var h = H();
     if (!h) return Promise.reject(new Error('对话未就绪'));
     if (typeof w.workRequest !== 'function') {
@@ -1792,7 +1775,7 @@
       }
       out.splice(insAt, 0, pm);
       if (pd.failure) out.splice(insAt + 1, 0, { role: 'assistant', content: '', at: pd.at,
-        model: '本机 DSH', dshMirror: true, err: '发送未完成：' + pd.failure.err, dshErrRaw: pd.failure.rawFull });
+        model: '', dshMirror: true, err: '发送未完成：' + pd.failure.err, dshErrRaw: pd.failure.rawFull });
     }
 
     // 实时打字机草稿合并进当前轮（仅剩仍在流式输出、尚未在 turn/end 物化定稿的草稿）
@@ -2028,6 +2011,7 @@
   function submit(s, text, source, picture) {
     var h = H();
     if (!h || !s) return;
+    if(w.AccountRoutes&&w.AccountRoutes.active()){h.toast('工作模式需要个人授权，未发送。');return;}
     text = String(text || '').trim();
     if (!text) return;
     if (typeof w.workRequest !== 'function') { h.toast('当前安装包未包含本机 DSH 引擎'); return; }
@@ -2041,6 +2025,11 @@
     // The Android DSH bridge accepts at most 2 MiB of JSON characters.
     if (JSON.stringify(text).length + (picture ? picture.src.length : 0) > 2090000) {
       h.toast('内容过长，请缩短后再发送'); return;
+    }
+    // /atp is never a model prompt. Show the approved read-only commands in the team sheet.
+    if (/^\/atp(?:\s|$)/i.test(text)) {
+      h.toast('请从「团队 → 规程」查看摘要和用法。未执行命令，也未转发给模型。');
+      return;
     }
     // 斜杠命令透传给 DSH 命令系统（仅白名单）
     if (/^\/compact(\s|$)/i.test(text)) { compact(s, text, h); return; }
@@ -2772,7 +2761,7 @@
     }
     if (k === 'follow-end') {
       var rt2 = rts[ev.sessionId];
-      if (rt2) { rt2.following = false; scheduleRefollow(ev.sessionId); }
+      if (rt2) { rt2.following = false; rt2.followPending = null; scheduleRefollow(ev.sessionId); }
       return;
     }
     if (k === 'emit') {
@@ -2892,7 +2881,14 @@
       return;
     }
     if (k === 'mux-closed') {
-      for (var rk in rts) if (hasOwn(rts, rk)) rts[rk].following = false;
+      // Pending subscriptions belong to the retired mux. Reattach to the
+      // new one without waiting 40s for a stale reply or resending prompts.
+      for (var rk in rts) if (hasOwn(rts, rk) && rts[rk]) {
+        var old = rts[rk];
+        old.following = false;
+        old.followPending = null;
+        if (old.followTimer) { w.clearTimeout(old.followTimer); old.followTimer = null; }
+      }
       if (conn.wanted && H()) {
         conn.phaseText = '连接已断开，正在自动重连…';
         renderCards();
@@ -3445,9 +3441,23 @@
     isDsh: function (s) { return !!(s && s.engine === 'dsh'); },
     enable: enable,
     resume: function (s) {
+      if (w.AccountRoutes&&w.AccountRoutes.active())return;
       if (!s || s.engine !== 'dsh' || !s.dshSessionId || switching(s)) return;
       var rt = getRt(s.dshSessionId);
       if (!rt.following && !rt.followPending) ensureSessionDsh(s).catch(function () {});
+    },
+    teamSession:function(s){
+      if(!H() || H().cur()!==s || s.engine!=='dsh' || removedSids[s.dshSessionId])
+        return Promise.reject(Error('请选择当前工作对话'));
+      return ensureSessionDsh(s,true);
+    },
+    teamTarget:function(s){
+      const h=H(),api=sharedApi();
+      if(!h || h.cur()!==s || switching(s) || s.engine!=='dsh'|| (w.AccountRoutes&&w.AccountRoutes.active()))return null;
+      if(api && (!api.available || !api.model || apiReady!==api.stamp || h.secretProblem()))return null;
+      const pick=phoneSelection(s);
+      if(!api && /^lingda-/.test(pick.provider))return null;
+      return pick;
     },
     enableForCurrent: enableForCurrent,
     leave: leave,

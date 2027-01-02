@@ -186,8 +186,15 @@ public final class PhoneTasks {
         lifecycle++;
     }
 
+    // In-flight reads and inputs must not revive if Pause was pressed and
+    // released while Android was processing a window request.
+    private long inputEpoch;
+    public synchronized long inputEpoch() { return inputEpoch; }
     public synchronized void setPaused(boolean value) {
-        if (value && !paused) pausedAt = clock.now();
+        if (value && !paused) {
+            pausedAt = clock.now();
+            inputEpoch++;
+        }
         paused = value;
         if (!value) { pausedAt = 0L; lastCallAt = clock.now(); }
     }
@@ -202,6 +209,7 @@ public final class PhoneTasks {
         String next = (steering.isEmpty() ? "" : steering + "\n") + text.trim();
         if (next.length() > 2000) return false;
         steering = next;
+        inputEpoch++;
         lastCallAt = clock.now();
         return true;
     }
@@ -311,6 +319,8 @@ public final class PhoneTasks {
         m.put("app", app == null ? "" : app);
         m.put("goal", goal == null ? "" : goal);
         m.put("taskId", Long.valueOf(active ? taskId : 0L));
+        m.put("inputEpoch", Long.valueOf(inputEpoch));
+        m.put("steeringPending", Boolean.valueOf(!steering.isEmpty()));
         m.put("interrupted", Boolean.valueOf(interrupted));
         m.put("approval", isConversation() ? approval : "ask");
         m.put("waived", Boolean.valueOf(isConversation() ? allowOrdinaryWrites() : waived));

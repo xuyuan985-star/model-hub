@@ -131,17 +131,21 @@ public final class PhoneContracts {
         public String appLabel, packageName;
         public boolean secure, poorTree, hidden, unreadable, detail;
         public boolean keyboardShown, captureComplete;
+        // A complete changed native observation made after a confirmed scroll.
+        public boolean scrollObserved;
         public int screenWidth, screenHeight;
         public int imageWidth, imageHeight;
         /** Local-only motion counters, never unapproved images. */
         public int visualSamples, visualChanges;
+        public boolean followAllowed, afterTap, localFollowOnly;
         public int remainingFrames=-1;
         // Opaque binding verified only in native code. Not part of the model protocol.
         public int visionWindowId=-1;
         public long visionWindowEpoch;
         public boolean appVision;
-        public String visualEffect;
-        public transient int[] visualCells; // Native comparison only. Do not serialize.
+        public String visualEffect, visualRegion, visualIssue;
+        public transient boolean treeTimedOut;
+        public transient volatile int[] visualCells; // Native comparison only. Do not serialize.
         public long frameMs;
         public GestureStats gestureStats;
         public byte[] image;           // image:true 且允许时才有
@@ -166,6 +170,20 @@ public final class PhoneContracts {
     /** Ephemeral diagnostics. No coordinates, screen contents, or other app information. */
     public static final class GestureStats {
         public long checkMs, inputMs;
+        public int controlFrames, controlFirst, controlLast;
+        public volatile int controlMoves;
+        public long controlSpan, controlMaxGap, controlStart;
+        public int controlChecks, controlDroppedChecks, controlGaps;
+        public long controlMaxCheck, controlPendingMs, controlMaxSample, controlMaxDecision;
+        public long controlHeldCycleMs, controlReserveMs, controlReleaseMs;
+        public volatile int controlNodes, controlSiblingReads;
+        public volatile long controlChildMs;
+        public volatile long controlWindowsMs, controlRootMs, controlTokenMs, controlTreeMs, controlMaskMs;
+        // Only a confirmed DOWN and its final UP/CANCEL delimit contact.
+        public volatile long contactMs = -1;
+        public volatile String controlCheckIssue, controlInterruption;
+        public volatile boolean contactAttempted, upAccepted, accepted;
+        public String controlEnd;
     }
     public static final class Action {
         public long contentToken;
@@ -174,6 +192,8 @@ public final class PhoneContracts {
         public long owner;
         public String confirmedLocaleLabel;
         public interface Live { boolean allowed(); }
+        // Local, ephemeral acknowledgements only. No targets, text or absolute points.
+        public interface Feedback { void accepted(long owner,String kind,int count,int dx,int dy); }
         public Live live;
         public String kind;
         public String screenId;
@@ -191,6 +211,8 @@ public final class PhoneContracts {
         public int[] path;             // Optional intermediate screenshot coordinates x,y,… for one continuous swipe.
         public String gesture = "tap"; // tap|long|swipe
         public final GestureStats stats = new GestureStats();
+        // Only for one locally adjusted drag on a registered content surface.
+        public String followColour;
         public long durationMs = 400;
         public String openTarget;      // open：包名/应用名/网址
         public boolean background;
@@ -219,6 +241,9 @@ public final class PhoneContracts {
     // ================= 工具输出 =================
     public static final class ToolOutput {
         public boolean ok;
+        // Acknowledged OS events only. These are not claims about their effects.
+        public int acceptedTaps, acceptedLongPresses, acceptedScrolls;
+        public long overlayWaitMs;
         public String text;             // 给模型看的文本
         public String dataJson;         // 结构化数据（可选，JSON 字符串）
         public String error;
@@ -239,16 +264,18 @@ public final class PhoneContracts {
         ScreenSnapshot snapshot(boolean detail, boolean image);
         /** Only after the native content-window grant, never for external windows. */
         default ScreenSnapshot snapshotContent(long token, boolean image) { return null; }
+        /** New masked pixels for one locally planned follow. Never an uploadable image. */
+        default ScreenSnapshot snapshotLocalContent(long token) { return null; }
         /** Fail closed if a scoped foreground window changed before capture. */
         default ScreenSnapshot snapshotApp(ScreenSnapshot window, boolean image) { return null; }
         default void watchContent(ScreenSnapshot observation, Action.Live allowed) {}
         default int[] awaitContentFeedback(ScreenSnapshot observation, long budgetMs) { return null; }
         /** A task-scoped local readout, available only after native opt-in. */
-        default boolean enableNumericDisplay(String pkg, Action.Live valid) { return false; }
+        default boolean enableNumericDisplay(ScreenSnapshot screen, Action.Live valid) { return false; }
         /** 按编号/文字执行一个动作。 */
         ActionResult perform(Action a);
         /** 翻页收集列表文字。 */
-        CollectResult collect(String screenId, int listId, int maxPages, String until);
+        CollectResult collect(String screenId, int listId, int maxPages, String until, Action.Live live);
         /** 解析编号 → 目标信息（确认卡要显示它）。找不到返回 null。 */
         TargetInfo target(String screenId, int elementId);
         /** 屏幕是否熄灭 / 锁屏。 */
@@ -271,9 +298,7 @@ public final class PhoneContracts {
         void say(String status, String thought);
         /** 任务状态变化：active 时显示胶囊/小球与边缘光带。 */
         void onTask(boolean active, String status, boolean paused);
-        /** 注入手势期间让悬浮层不拦截触摸。 */
-        void setPassThrough(boolean on);
-        /** 截图前临时隐藏自身。 */
+        /** 截图时隐藏非交互装饰。控制栏保持可点击且由截图掩码排除。 */
         void hideForCapture(boolean hide);
         void destroy();
     }

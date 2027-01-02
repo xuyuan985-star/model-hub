@@ -183,17 +183,18 @@
     { id: 'fb_ur1', name: '🌈 神谕降临商业帝国', minUR: 1, bonusPct: 0.40, desc: '图鉴拥有至少 1 张 UR 传说角色：全街营收 +40%' }
   ];
 
-  // ==================== 3. 四大街区 × 28 家二次元商铺 + 每街一座「传世伟大建筑」 ====================
+  // ==================== 3. 五个经营街区，共 35 家二次元商铺 + 每街一座「传世伟大建筑」 ====================
   var DISTRICTS = [
     { id: 'sakura', name: '樱花通学街', sub: '学园烟火与治愈日常', unlockCost: 0, reqPrev: 0, accent: '#ff5c8d', particle: 'sakura' },
     { id: 'akiba', name: '秋叶霓虹街', sub: '二次元圣地与偶像狂欢', unlockCost: 11510, reqPrev: 5, accent: '#38bdf8', particle: 'neon' },
     { id: 'harajuku', name: '原宿潮玩大道', sub: '洛丽塔甜点与街头时尚', unlockCost: 364948, reqPrev: 5, accent: '#a855f7', particle: 'sakura' },
     { id: 'skyline', name: '星穹中央CBD', sub: '云端摩天旗舰与财阀核心', unlockCost: 13234657, reqPrev: 5, accent: '#f59e0b', particle: 'star' },
     { id: 'lantern', name: '星海灯会水街', sub: '免造店互动街区：祈愿放天灯 · 炼金配方图鉴 · 秘宝竞拍与夜巡入口', unlockCost: 0, reqPrev: 0, isLantern: true, accent: '#f59e0b', particle: 'lantern' },
-    { id: 'citadel', name: '星钻秘境', sub: '星核星钻圣塔 · 周边晶脉共鸣', unlockCost: 0, reqPrev: 0, isCitadel: true, accent: '#38bdf8', particle: 'citadel' }
+    { id: 'citadel', name: '星钻秘境', sub: '星核星钻圣塔 · 周边晶脉共鸣', unlockCost: 0, reqPrev: 0, isCitadel: true, accent: '#38bdf8', particle: 'citadel' },
+    { id: 'cosmos', name: '银河幻梦回廊', sub: '浮空极光星穹 · 终极神殿商业大道', unlockCost: 540000000000, reqPrev: 0, reqDistrict: 'citadel', accent: '#c084fc', particle: 'cosmos' }
   ];
 
-  // 四大商业街专属「传世伟大建筑」（比普通店铺更宏伟华丽，仅加成所在街区的 7 家商铺，进入加算池杜绝膨胀）
+  // 五个经营街区专属「传世伟大建筑」（比普通店铺更宏伟华丽，仅加成所在街区的 7 家商铺，进入加算池杜绝膨胀）
   var WONDERS = {
     sakura: {
       id: 'w_sakura', district: 'sakura', icon: '🏯', name: '千年樱皇天守阁',
@@ -222,13 +223,20 @@
       desc: '悬浮于星穹中央 CBD 云巅的黄金浑天仪圣殿，执掌跨次元商业帝国的终极荣光！',
       tile: 'skyline', img: 'assets/tycoon/wonder_skyline.png', accent: '#f59e0b', glow: 'rgba(251, 191, 36, 0.44)',
       reqShops: 3, costs: [180000000, 680000000, 2600000000, 9800000000, 38000000000], bonuses: [0.15, 0.30, 0.45, 0.65, 0.90]
+    },
+    cosmos: {
+      id: 'w_cosmos', district: 'cosmos', icon: '🌌', name: '银河星穹大圣堂',
+      sub: '浮空极光星轨圣殿 · 幻梦回廊之冠',
+      desc: '矗立于银河幻梦回廊浮空圣岛的星轨彩窗大圣堂，巨型黄金星仪流转极光，为整条七街倾注星海盛世客流！',
+      tile: 'cosmos', img: 'assets/tycoon/wonder_cosmos.png', accent: '#c084fc', glow: 'rgba(192, 132, 252, 0.46)',
+      reqShops: 3, costs: [98000000000000, 350000000000000, 1270000000000000, 4580000000000000, 16500000000000000], bonuses: [0.35, 0.75, 1.25, 1.90, 2.80]
     }
   };
 
   // ==================== 3.5 第六街区「星钻秘境」唯一星钻圣塔 + 6处周边配饰地形 + 星钻换金 ====================
   var CITADEL_CFG = {
     reqTowerLv: 50,          // 解锁条件①：第四街区最后一家店铺「白金龙冕商业双子塔」升至 Lv.50
-    reqWonderLv: 5,          // 解锁条件②：四大街区全部 4 座伟大建筑均升至满级 Lv.5
+    reqWonderLv: 5,          // 解锁条件②：前四街区全部 4 座伟大建筑均升至满级 Lv.5
     reqHardNightClear: true, // 解锁条件③：通关「🔥 困难难度 · 星樱幽巷夜巡」第 12 层首领！
     building: {
       id: 'citadel_spire',
@@ -408,13 +416,34 @@
     { id: 's_arena', district: 'skyline', arch: 's_arena', prop: '🏆', cat: 'tech', catLabel: '科技旗舰', name: '翡翠天工全息电竞中心', sub: '世界赛总主场 · 悬浮巨幕', buyCost: 91646821, upgBase: 42848456, upgGrow: 1.1444, slots: 5, roof: '#10b981', wall: '#ecfdf5', sign: '#022c22', showcasePx: 'ref-gpt',
       products: [{ id: 'p1', name: '冠军战队联名神经外设', lv: 5, cost: 587023847, mult: 0.82 }, { id: 'p2', name: '全球总决赛独家转播席', lv: 15, cost: 7864834099, mult: 1.32 }] },
     { id: 's_tower', district: 'skyline', arch: 's_tower', prop: '✦', cat: 'tech', catLabel: '科技旗舰', name: '白金龙冕商业双子塔', sub: '跨次元商业帝国最高中枢', buyCost: 154306486, upgBase: 69831444, upgGrow: 1.1444, slots: 5, roof: '#f59e0b', wall: '#fffbeb', sign: '#451a03', showcasePx: 'ref-gpt',
-      products: [{ id: 'p1', name: '空中浮岛免税名品长廊', lv: 5, cost: 956690783, mult: 0.86 }, { id: 'p2', name: '次元商业联合交易所总部', lv: 15, cost: 12817561546, mult: 1.4 }] }
+      products: [{ id: 'p1', name: '空中浮岛免税名品长廊', lv: 5, cost: 956690783, mult: 0.86 }, { id: 'p2', name: '次元商业联合交易所总部', lv: 15, cost: 12817561546, mult: 1.4 }] },
+    // 第七街区：银河幻梦回廊（开启第六街区「星钻秘境」后解锁 · 7家终极高收益浮空星穹神殿商铺！）
+    { id: 's_star_tea', district: 'cosmos', arch: 's_star_tea', prop: '🌙', cat: 'maid', catLabel: '女仆茶饮', name: '月影星露茶会阁', sub: '月光结晶花茶 · 悬浮星尘玛德琳', buyCost: 1210000000000, upgBase: 581000000000, upgGrow: 1.132, slots: 5, roof: '#c084fc', wall: '#faf5ff', sign: '#4c1d95', showcasePx: 'ref-deepseek',
+      products: [{ id: 'p1', name: '新月银露冰萃花茶', lv: 5, cost: 3780000000000, mult: 0.95 }, { id: 'p2', name: '银河浮空三层星尘下午茶', lv: 15, cost: 19800000000000, mult: 1.55 }] },
+    { id: 's_aurora_bake', district: 'cosmos', arch: 's_aurora_bake', prop: '🥐', cat: 'food', catLabel: '美食料理', name: '极光云朵烘焙工坊', sub: '流星焦糖可颂 · 银河冰晶慕斯', buyCost: 2780000000000, upgBase: 1330000000000, upgGrow: 1.132, slots: 5, roof: '#f472b6', wall: '#fdf2f8', sign: '#831843', showcasePx: 'ref-doubao',
+      products: [{ id: 'p1', name: '流金星陨酥皮可颂', lv: 5, cost: 8650000000000, mult: 1.00 }, { id: 'p2', name: '极光幻彩流心星空蛋糕', lv: 15, cost: 45200000000000, mult: 1.62 }] },
+    { id: 's_astral_lib', district: 'cosmos', arch: 's_astral_lib', prop: '📖', cat: 'culture', catLabel: '文创书咖', name: '星海幻想魔导书馆', sub: '浮空光绘原画集 · 星轨占卜塔罗', buyCost: 6390000000000, upgBase: 3070000000000, upgGrow: 1.132, slots: 5, roof: '#6366f1', wall: '#eef2ff', sign: '#312e81', showcasePx: 'ref-claude',
+      products: [{ id: 'p1', name: '全息金箔星海原画典藏', lv: 5, cost: 20000000000000, mult: 1.05 }, { id: 'p2', name: '十二星宫浮空魔导塔罗匣', lv: 15, cost: 104000000000000, mult: 1.70 }] },
+    { id: 's_nebula_silk', district: 'cosmos', arch: 's_nebula_silk', prop: '🦋', cat: 'fashion', catLabel: '音像高定', name: '星云霓羽高定沙龙', sub: '极光星纱礼裙 · 水晶蝶翼头饰', buyCost: 14700000000000, upgBase: 7060000000000, upgGrow: 1.132, slots: 5, roof: '#e879f9', wall: '#fdf4ff', sign: '#701a75', showcasePx: 'ref-qwen',
+      products: [{ id: 'p1', name: '星云流光幻彩星纱长裙', lv: 5, cost: 45900000000000, mult: 1.10 }, { id: 'p2', name: '银河女王高定星钻冠冕', lv: 15, cost: 240000000000000, mult: 1.78 }] },
+    { id: 's_celest_opera', district: 'cosmos', arch: 's_celest_opera', prop: '🎼', cat: 'idol', catLabel: '潮玩演艺', name: '天穹星籁全息歌剧院', sub: '穹顶交响歌姬 · 万人星河应援', buyCost: 33800000000000, upgBase: 16200000000000, upgGrow: 1.132, slots: 5, roof: '#38bdf8', wall: '#f0f9ff', sign: '#0c4a6e', showcasePx: 'ref-gemini',
+      products: [{ id: 'p1', name: '星穹交响全息独奏包厢', lv: 5, cost: 105000000000000, mult: 1.15 }, { id: 'p2', name: '跨星系歌姬巡回盛典季票', lv: 15, cost: 551000000000000, mult: 1.85 }] },
+    { id: 's_chrono_lab', district: 'cosmos', arch: 's_chrono_lab', prop: '⏳', cat: 'tech', catLabel: '科技旗舰', name: '时空齿轮星象工坊', sub: '黄金星仪机芯 · 次元跃迁怀表', buyCost: 77700000000000, upgBase: 37300000000000, upgGrow: 1.132, slots: 5, roof: '#fbbf24', wall: '#fffbeb', sign: '#78350f', showcasePx: 'ref-gpt',
+      products: [{ id: 'p1', name: '微型悬浮黄金浑天星仪', lv: 5, cost: 242000000000000, mult: 1.20 }, { id: 'p2', name: '时空折跃限量星辰怀表', lv: 15, cost: 1270000000000000, mult: 1.92 }] },
+    { id: 's_dream_palace', district: 'cosmos', arch: 's_dream_palace', prop: '🌌', cat: 'tech', catLabel: '科技旗舰', name: '幻梦星渊万象穹顶', sub: '银河商业终极圣殿 · 群星冠冕中心', buyCost: 179000000000000, upgBase: 85900000000000, upgGrow: 1.132, slots: 5, roof: '#a855f7', wall: '#faf5ff', sign: '#3b0764', showcasePx: 'ref-gpt',
+      products: [{ id: 'p1', name: '星渊浮岛云端免税星廊', lv: 5, cost: 558000000000000, mult: 1.28 }, { id: 'p2', name: '银河万象商业联盟最高议厅', lv: 15, cost: 2920000000000000, mult: 2.10 }] }
   ];
 
   // 已有 v3 存档沿用原先的经营节奏。两组数值共享店铺、商品和职员 ID。
   var PAYBACK_BASE_SEC = 320.9, PAYBACK_GROW = 1.3416;
   function priceShops() {
     SHOPS.forEach(function (s, i) {
+      // Keep both existing price curves intact. Only new shops use the capped Cosmos curve.
+      if (s.district === 'cosmos') {
+        var payback = Math.min(42000, 160 * Math.pow(1.21, i));
+        s.baseGps = Math.max(0.8, Math.round(s.buyCost / payback * 100) / 100);
+        return;
+      }
       s.baseGps = Math.max(0.5, Math.round(s.buyCost / (PAYBACK_BASE_SEC * Math.pow(PAYBACK_GROW, i)) * 100) / 100);
     });
   }
@@ -543,27 +572,29 @@
   ];
 
   // ==================== 7. 新增玩法：12件镇店奇物陈列馆（收集与升星改变全局机制！） ====================
+  var RELIC_MAX_LV = 10;
   var RELICS = [
-    { id: 'r_neko', icon: '🐱', name: '鎏金招财三花猫', effectType: 'global_gps', valPerLv: 0.15, desc: '每星使全商业街总营收 +15%' },
-    { id: 'r_crt', icon: '🕹️', name: '初代CRT音游街机', effectType: 'fever_dur', valPerLv: 5, desc: '每星使 FEVER 狂欢持续时间延长 +5 秒' },
-    { id: 'r_tea', icon: '🍵', name: '紫砂流云茶海', effectType: 'upg_discount', valPerLv: 0.04, desc: '每星使所有商铺升级费用降低 -4%（最高-20%）' },
-    { id: 'r_radar', icon: '📡', name: '星象水晶探宝仪', effectType: 'scratch_cd', valPerLv: 3, desc: '每星使九宫格刮刮乐补货时间缩短 -3 秒' },
-    { id: 'r_ticker', icon: '📟', name: '翡翠高频行情机', effectType: 'stock_threshold', valPerLv: 0.008, desc: '每星使股票止盈产钻门槛降低 -0.8%（更容易拿星钻！）' },
-    { id: 'r_watch', icon: '⏱️', name: '女仆长的银怀表', effectType: 'offline_cap', valPerLv: 0.20, desc: '每星使离线挂机收益结算效率提升 +20%' },
-    { id: 'r_pen', icon: '🖋️', name: '漫画家亲签金笔', effectType: 'tip_mult', valPerLv: 0.35, desc: '每星使点击巡店小费收益提升 +35%' },
-    { id: 'r_music', icon: '🎼', name: '全息歌姬八音盒', effectType: 'fest_mult', valPerLv: 0.30, desc: '每星使商业祭典期间的爆发倍率额外 +0.3x' },
-    { id: 'r_ladle', icon: '🍜', name: '百年豚骨秘传汤杓', effectType: 'cat_food', valPerLv: 0.22, desc: '每星使【美食料理】业态商铺营收 +22%' },
-    { id: 'r_ribbon', icon: '🎀', name: '心跳蕾丝女仆头饰', effectType: 'cat_maid', valPerLv: 0.22, desc: '每星使【女仆茶饮】业态商铺营收 +22%' },
-    { id: 'r_glow', icon: '🪄', name: '超新星荧光应援棒', effectType: 'cat_idol', valPerLv: 0.22, desc: '每星使【潮玩演艺】业态商铺营收 +22%' },
-    { id: 'r_core', icon: '💠', name: '白金龙脉算力棱镜', effectType: 'cat_tech', valPerLv: 0.22, desc: '每星使【科技旗舰】业态商铺营收 +22%' }
+    { id: 'r_neko', icon: '🐱', name: '鎏金招财三花猫', effectType: 'global_gps', valPerLv: 0.15, maxBonus: 1.2, desc: 'Lv.5 → 10 · 全街营收 +75% → +120%' },
+    { id: 'r_crt', icon: '🕹️', name: '初代CRT音游街机', effectType: 'fever_dur', valPerLv: 5, maxBonus: 35, desc: 'Lv.5 → 10 · 狂欢时长 +25 秒 → +35 秒' },
+    { id: 'r_tea', icon: '🍵', name: '紫砂流云茶海', effectType: 'upg_discount', valPerLv: 0.04, maxBonus: 0.28, desc: 'Lv.5 → 10 · 升级费用 -20% → -28%' },
+    { id: 'r_radar', icon: '📡', name: '星象水晶探宝仪', effectType: 'scratch_cd', valPerLv: 3, maxBonus: 20, desc: 'Lv.5 → 10 · 刮刮乐补货时间 -15 秒 → -20 秒' },
+    { id: 'r_ticker', icon: '📟', name: '翡翠高频行情机', effectType: 'stock_threshold', valPerLv: 0.008, maxBonus: 0.045, desc: 'Lv.5 → 10 · 股票止盈产钻门槛 4% → 3.5%' },
+    { id: 'r_watch', icon: '⏱️', name: '女仆长的银怀表', effectType: 'offline_cap', valPerLv: 0.20, maxBonus: 1.2, desc: 'Lv.5 → 10 · 离线结算效率 200% → 220%，最长 84 小时' },
+    { id: 'r_pen', icon: '🖋️', name: '漫画家亲签金笔', effectType: 'tip_mult', valPerLv: 0.175, maxBonus: 2.5, desc: 'Lv.5 → 10 · 巡店小费 +87.5% → +250%' },
+    { id: 'r_music', icon: '🎼', name: '全息歌姬八音盒', effectType: 'fest_mult', valPerLv: 0.15, maxBonus: 2.2, desc: 'Lv.5 → 10 · 祭典倍率 +0.75 → +2.2' },
+    { id: 'r_ladle', icon: '🍜', name: '百年豚骨秘传汤杓', effectType: 'cat_food', valPerLv: 0.22, maxBonus: 1.8, desc: 'Lv.5 → 10 · 美食料理营收 +110% → +180%' },
+    { id: 'r_ribbon', icon: '🎀', name: '心跳蕾丝女仆头饰', effectType: 'cat_maid', valPerLv: 0.22, maxBonus: 1.8, desc: 'Lv.5 → 10 · 女仆茶饮营收 +110% → +180%' },
+    { id: 'r_glow', icon: '🪄', name: '超新星荧光应援棒', effectType: 'cat_idol', valPerLv: 0.22, maxBonus: 1.8, desc: 'Lv.5 → 10 · 潮玩演艺营收 +110% → +180%' },
+    { id: 'r_core', icon: '💠', name: '白金龙脉算力棱镜', effectType: 'cat_tech', valPerLv: 0.22, maxBonus: 1.8, desc: 'Lv.5 → 10 · 科技旗舰营收 +110% → +180%' }
   ];
 
-  // ==================== 8. 新增玩法：四大街区专属主题祭典 & 秘书好感礼物 ====================
+  // ==================== 8. 新增玩法：五大街区专属主题祭典 & 秘书好感礼物 ====================
   var FESTIVALS = [
     { id: 'f_sweet',    district: 'sakura',   icon: '🌸', name: '春日樱花甜品美食祭', targetCats: ['food', 'maid'],    mult: 2.2, durSec: 45, cdSec: 90,  costGpsSec: 25, judge: '大胃王偶像·小春',   goalClicks: 8,  desc: '【樱花通学街专属】45秒内美食/女仆茶饮营收 +120%！接待满8次赢评委金奖（奇物盲盒×1 + 好感礼物×1）！' },
     { id: 'f_acg',      district: 'akiba',    icon: '⚡', name: '仲夏秋叶原同人狂欢展', targetCats: ['culture', 'idol'], mult: 2.3, durSec: 45, cdSec: 95,  costGpsSec: 30, judge: '知名同人画师·月咏', goalClicks: 10, desc: '【秋叶霓虹街专属】45秒内文创/潮玩演艺营收 +130%！接待满10次赢评委金奖（奇物盲盒×1 + 刮刮乐礼券×1）！' },
     { id: 'f_harajuku', district: 'harajuku', icon: '🎀', name: '原宿洛丽塔游园嘉年华', targetCats: ['fashion', 'maid'], mult: 2.4, durSec: 45, cdSec: 95,  costGpsSec: 32, judge: '甜心主理人·露娜',   goalClicks: 10, desc: '【原宿潮玩大道专属】45秒内音像高定/女仆茶饮营收 +140%！接待满10次赢评委金奖（奇物盲盒×1 + 礼券×1 + 伴手礼×1）！' },
-    { id: 'f_cyber',    district: 'skyline',  icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜',   goalClicks: 12, desc: '【星穹中央CBD专属】45秒内科技/音像高定营收 +150%！接待满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' }
+    { id: 'f_cyber',    district: 'skyline',  icon: '👑', name: '星夜云端高定科技峰会', targetCats: ['tech', 'fashion'], mult: 2.5, durSec: 45, cdSec: 100, costGpsSec: 35, judge: '财阀大小姐·辉夜',   goalClicks: 12, desc: '【星穹中央CBD专属】45秒内科技/音像高定营收 +150%！接待满12次赢评委金奖（奇物盲盒×2 + 尽调情报卡×1）！' },
+    { id: 'f_cosmos',   district: 'cosmos',   icon: '🌌', name: '银河极光星梦大典',   targetCats: ['tech', 'fashion', 'idol'], mult: 2.8, durSec: 50, cdSec: 95,  costGpsSec: 32, rewardGoldSec: 180, judge: '星渊女皇·塞勒涅',   goalClicks: 12, desc: '【银河幻梦回廊专属】50秒内科技/高定/演艺营收 +180%！接待满12次赢评委金奖（180秒金币 + 奇物盲盒×3 + 礼券×1 + 情报卡×1）！' }
   ];
 
   var GIFTS = [
@@ -578,43 +609,50 @@
   //   2) 中后期等级类：改用 shop_lv（指定街区末店旗舰）与 count_lv（全街达标家数），赏金严控在实际升级成本 20%~32%；
   //   3) 活动/编队类（assigned/exp_done/fest_win/sec_lv）与超高阶里程碑：采用 goldSec（按当前全街基准秒产动态折算 N 秒）+ 温和保底。
   var QUESTS = [
-    { id: 'q1',  title: '星樱商店街开张！', desc: '盘下并开业第 1 家商铺', type: 'shops', need: 1, gold: 80, voucher: 1, relicBox: 1, fever: 30 },
-    { id: 'q2',  title: '看板娘上岗执勤', desc: '指派至少 1 位抽卡角色入驻商铺打工', type: 'assigned', need: 1, gold: 200, goldSec: 45, voucher: 1, giftId: 'g_daifuku', fever: 35 },
-    { id: 'q3',  title: '首款招牌爆品出炉', desc: '任意商铺升至 Lv.5 并研发招牌品', type: 'max_lv', need: 5, gold: 350, intel: 1, relicBox: 1, fever: 40 },
-    { id: 'q4',  title: '萌系店面扩建突破', desc: '任意商铺达到 Lv.10（激活第 1 档里程碑）', type: 'max_lv', need: 10, gold: 1200, voucher: 2, giftId: 'g_ribbon', fever: 50 },
-    { id: 'q5',  title: '首次次元远征归来', desc: '派遣闲置看板娘完成 1 次远征探索', type: 'exp_done', need: 1, gold: 600, goldSec: 90, relicBox: 1, voucher: 1, fever: 50 },
-    { id: 'q6',  title: '樱花通学街制霸', desc: '累计开业满 4 家商铺，筹备进军秋叶霓虹街', type: 'shops', need: 4, gold: 350, voucher: 2, intel: 1, fever: 60 },
-    { id: 'q7',  title: '祭典企划主理人', desc: '成功举办并拿下 1 次主题商业祭典评委金奖', type: 'fest_win', need: 1, gold: 1500, goldSec: 120, relicBox: 2, giftId: 'g_vinyl', fever: 75 },
-    { id: 'q8',  title: '秘书心动羁绊', desc: '将首席秘书娘好感度提升至 Lv.3', type: 'sec_lv', need: 3, gold: 2500, goldSec: 150, voucher: 2, relicBox: 1, fever: 80 },
-    { id: 'q9',  title: '秋叶原霓虹大亨', desc: '累计开业满 8 家二次元商铺', type: 'shops', need: 8, gold: 4500, voucher: 2, intel: 2, relicBox: 2, fever: 85 },
-    { id: 'q10', title: '圣地巡礼网红名店', desc: '任意商铺达到 Lv.25（激活第 2 档里程碑）', type: 'max_lv', need: 25, gold: 12000, voucher: 3, relicBox: 2, giftId: 'g_vinyl', fever: 90 },
-    { id: 'q11', title: '看板娘扩编令', desc: '累计指派 10 位抽卡角色入驻商铺打工', type: 'assigned', need: 10, gold: 6000, goldSec: 180, voucher: 2, relicBox: 1, fever: 90 },
-    { id: 'q12', title: '樱花末店名匠', desc: '将一街末店【和风抹茶枯山水茶寮】升至 Lv.25', type: 'shop_lv', shopId: 's_matcha', need: 25, gold: 150000, voucher: 2, relicBox: 1, giftId: 'g_daifuku', fever: 95 },
-    { id: 'q13', title: '秋叶原全街贯通', desc: '累计开业满 12 家二次元商铺', type: 'shops', need: 12, gold: 18000, voucher: 3, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q14', title: '远征团常备化', desc: '累计完成 5 次次元远征探索', type: 'exp_done', need: 5, gold: 12000, goldSec: 210, voucher: 3, intel: 1, relicBox: 2, fever: 100 },
-    { id: 'q15', title: '祭典常客主理人', desc: '累计拿下 3 次主题商业祭典评委金奖', type: 'fest_win', need: 3, gold: 25000, goldSec: 240, voucher: 3, intel: 2, relicBox: 2, giftId: 'g_ribbon', fever: 100 },
-    { id: 'q16', title: '秘书默契升温', desc: '将首席秘书娘好感度提升至 Lv.5', type: 'sec_lv', need: 5, gold: 40000, goldSec: 270, voucher: 3, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q17', title: '秋叶原旗舰传奇', desc: '将二街末店【极光全息音游电玩城】升至 Lv.25', type: 'shop_lv', shopId: 's_arcade', need: 25, gold: 4000000, voucher: 4, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q18', title: '原宿潮玩大道制霸', desc: '累计开业满 16 家二次元商铺', type: 'shops', need: 16, gold: 150000, voucher: 4, intel: 2, relicBox: 2, fever: 100 },
-    { id: 'q19', title: '王牌店员满编', desc: '累计指派 30 位抽卡角色入驻商铺打工', type: 'assigned', need: 30, gold: 150000, goldSec: 360, voucher: 4, intel: 2, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q20', title: '原宿潮流地标', desc: '将三街末店【星空手作香薰博物馆】升至 Lv.25', type: 'shop_lv', shopId: 's_aroma', need: 25, gold: 110000000, voucher: 4, intel: 3, relicBox: 3, fever: 100 },
-    { id: 'q21', title: '远征老手', desc: '累计完成 15 次次元远征探索', type: 'exp_done', need: 15, gold: 300000, goldSec: 420, voucher: 4, intel: 3, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q22', title: '星穹 CBD 半数入驻', desc: '累计开业满 20 家二次元商铺', type: 'shops', need: 20, gold: 1200000, voucher: 4, intel: 3, relicBox: 3, fever: 100 },
-    { id: 'q23', title: '祭典金牌操盘手', desc: '累计拿下 10 次主题商业祭典评委金奖', type: 'fest_win', need: 10, gold: 600000, goldSec: 480, voucher: 5, intel: 3, relicBox: 3, fever: 100 },
-    { id: 'q24', title: '秘书知己羁绊', desc: '将首席秘书娘好感度提升至 Lv.8', type: 'sec_lv', need: 8, gold: 1000000, goldSec: 540, voucher: 5, intel: 3, relicBox: 3, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q25', title: '星穹双子初成', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.25', type: 'shop_lv', shopId: 's_tower', need: 25, gold: 3200000000, voucher: 5, intel: 4, relicBox: 4, fever: 100 },
-    { id: 'q26', title: '百席阵容', desc: '累计指派 60 位抽卡角色入驻商铺打工', type: 'assigned', need: 60, gold: 3000000, goldSec: 660, voucher: 5, intel: 4, relicBox: 4, fever: 100 },
-    { id: 'q27', title: '二十八店大满贯前夜', desc: '累计开业满 24 家二次元商铺', type: 'shops', need: 24, gold: 9000000, voucher: 5, intel: 4, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q28', title: '双子塔云巅扩建', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.50', type: 'shop_lv', shopId: 's_tower', need: 50, gold: 85000000000, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
-    { id: 'q29', title: '远征传奇', desc: '累计完成 40 次次元远征探索', type: 'exp_done', need: 40, gold: 8000000, goldSec: 780, voucher: 6, intel: 5, relicBox: 5, fever: 100 },
-    { id: 'q30', title: '半街精锐达标', desc: '全商业街至少 14 家商铺均达到 Lv.75', type: 'count_lv', targetLv: 75, need: 14, gold: 150000000000, goldSec: 1800, voucher: 7, intel: 5, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q31', title: '秘书满级羁绊', desc: '将首席秘书娘好感度提升至 Lv.10（满级）', type: 'sec_lv', need: 10, gold: 15000000, goldSec: 900, voucher: 7, intel: 5, relicBox: 5, fever: 100 },
-    { id: 'q32', title: '二十八店全街开业', desc: '累计开业满 28 家二次元商铺（四大街区全开）', type: 'shops', need: 28, gold: 75000000, voucher: 7, intel: 5, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q33', title: '祭典传奇主理人', desc: '累计拿下 30 次主题商业祭典评委金奖', type: 'fest_win', need: 30, gold: 30000000, goldSec: 1080, voucher: 7, intel: 6, relicBox: 6, fever: 100 },
-    { id: 'q34', title: '百席全员上岗', desc: '累计指派 103 位抽卡角色入驻商铺打工（全部工位满编）', type: 'assigned', need: 103, gold: 50000000, goldSec: 1200, voucher: 8, intel: 6, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q35', title: '星穹百年双子塔', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.100', type: 'shop_lv', shopId: 's_tower', need: 100, gold: 5000000000000, goldSec: 2700, voucher: 8, intel: 7, relicBox: 7, fever: 100 },
-    { id: 'q36', title: '次元经济共同体', desc: '全商业街全部 28 家商铺均达到 Lv.100', type: 'count_lv', targetLv: 100, need: 28, gold: 8000000000000, goldSec: 3600, voucher: 9, intel: 8, relicBox: 8, giftId: 'g_vinyl', fever: 100 },
-    { id: 'q37', title: '白金龙冕之巅', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.150（终极巅峰）', type: 'shop_lv', shopId: 's_tower', need: 150, gold: 30000000000000, goldSec: 5400, voucher: 10, intel: 8, relicBox: 8, giftId: 'g_vinyl', fever: 100 }
+    { id: 'q1',  title: '星樱商店街开张！', desc: '盘下并开业第 1 家商铺', type: 'shops', need: 1, gold: 120, voucher: 1, relicBox: 1, fever: 35 },
+    { id: 'q2',  title: '看板娘上岗执勤', desc: '指派至少 1 位抽卡角色入驻商铺打工', type: 'assigned', need: 1, gold: 240, goldSec: 60, voucher: 1, giftId: 'g_daifuku', fever: 40 },
+    { id: 'q3',  title: '招牌研发解锁', desc: '任意已开业商铺升至 Lv.5，解锁招牌研发', type: 'max_lv', need: 5, gold: 450, goldSec: 75, intel: 1, relicBox: 1, fever: 45 },
+    { id: 'q4',  title: '萌系店面扩建突破', desc: '任意商铺达到 Lv.10（激活第 1 档里程碑）', type: 'max_lv', need: 10, gold: 1500, goldSec: 90, voucher: 2, giftId: 'g_ribbon', fever: 50 },
+    { id: 'q5',  title: '首次次元远征归来', desc: '派遣闲置看板娘完成 1 次远征探索', type: 'exp_done', need: 1, gold: 800, goldSec: 120, relicBox: 2, voucher: 1, fever: 50 },
+    { id: 'q6',  title: '樱花通学街制霸', desc: '累计开业满 4 家商铺，筹备进军秋叶霓虹街', type: 'shops', need: 4, gold: 680, goldSec: 90, voucher: 2, intel: 1, fever: 60 },
+    { id: 'q7',  title: '祭典企划主理人', desc: '成功举办并拿下 1 次主题商业祭典评委金奖', type: 'fest_win', need: 1, gold: 2000, goldSec: 150, relicBox: 2, giftId: 'g_vinyl', fever: 75 },
+    { id: 'q8',  title: '秘书心动羁绊', desc: '将首席秘书娘好感度提升至 Lv.3', type: 'sec_lv', need: 3, gold: 3200, goldSec: 180, voucher: 2, relicBox: 2, fever: 80 },
+    { id: 'q9',  title: '秋叶原霓虹大亨', desc: '累计开业满 8 家二次元商铺', type: 'shops', need: 8, gold: 9500, goldSec: 120, voucher: 2, intel: 2, relicBox: 2, fever: 85 },
+    { id: 'q10', title: '圣地巡礼网红名店', desc: '任意商铺达到 Lv.25（激活第 2 档里程碑）', type: 'max_lv', need: 25, gold: 18000, goldSec: 150, voucher: 3, relicBox: 2, giftId: 'g_vinyl', fever: 90 },
+    { id: 'q11', title: '看板娘扩编令', desc: '累计指派 10 位抽卡角色入驻商铺打工', type: 'assigned', need: 10, gold: 12000, goldSec: 210, voucher: 2, relicBox: 2, fever: 90 },
+    { id: 'q12', title: '樱花末店名匠', desc: '将一街末店【和风抹茶枯山水茶寮】升至 Lv.25', type: 'shop_lv', shopId: 's_matcha', need: 25, gold: 220000, goldSec: 180, voucher: 2, relicBox: 2, giftId: 'g_daifuku', fever: 95 },
+    { id: 'q13', title: '秋叶原全街贯通', desc: '累计开业满 12 家二次元商铺', type: 'shops', need: 12, gold: 140000, goldSec: 180, voucher: 3, intel: 2, relicBox: 2, fever: 100 },
+    { id: 'q14', title: '远征团常备化', desc: '累计完成 5 次次元远征探索', type: 'exp_done', need: 5, gold: 25000, goldSec: 270, voucher: 3, intel: 1, relicBox: 3, fever: 100 },
+    { id: 'q15', title: '祭典常客主理人', desc: '累计拿下 3 次主题商业祭典评委金奖', type: 'fest_win', need: 3, gold: 45000, goldSec: 300, voucher: 3, intel: 2, relicBox: 3, giftId: 'g_ribbon', fever: 100 },
+    { id: 'q16', title: '秘书默契升温', desc: '将首席秘书娘好感度提升至 Lv.5', type: 'sec_lv', need: 5, gold: 75000, goldSec: 330, voucher: 3, intel: 2, relicBox: 3, fever: 100 },
+    { id: 'q17', title: '秋叶原旗舰传奇', desc: '将二街末店【极光全息音游电玩城】升至 Lv.25', type: 'shop_lv', shopId: 's_arcade', need: 25, gold: 26000000, goldSec: 240, voucher: 4, intel: 2, relicBox: 3, fever: 100 },
+    { id: 'q18', title: '原宿潮玩大道制霸', desc: '累计开业满 16 家二次元商铺', type: 'shops', need: 16, gold: 2200000, goldSec: 240, voucher: 4, intel: 2, relicBox: 3, fever: 100 },
+    { id: 'q19', title: '王牌店员满编', desc: '累计指派 30 位抽卡角色入驻商铺打工', type: 'assigned', need: 30, gold: 500000, goldSec: 420, voucher: 4, intel: 2, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q20', title: '原宿潮流地标', desc: '将三街末店【星空手作香薰博物馆】升至 Lv.25', type: 'shop_lv', shopId: 's_aroma', need: 25, gold: 3200000000, goldSec: 300, voucher: 4, intel: 3, relicBox: 4, fever: 100 },
+    { id: 'q21', title: '远征老手', desc: '累计完成 15 次次元远征探索', type: 'exp_done', need: 15, gold: 1000000, goldSec: 540, voucher: 4, intel: 3, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q22', title: '星穹 CBD 半数入驻', desc: '累计开业满 20 家二次元商铺', type: 'shops', need: 20, gold: 35000000, goldSec: 300, voucher: 4, intel: 3, relicBox: 4, fever: 100 },
+    { id: 'q23', title: '祭典金牌操盘手', desc: '累计拿下 10 次主题商业祭典评委金奖', type: 'fest_win', need: 10, gold: 2000000, goldSec: 600, voucher: 5, intel: 3, relicBox: 4, fever: 100 },
+    { id: 'q24', title: '秘书知己羁绊', desc: '将首席秘书娘好感度提升至 Lv.8', type: 'sec_lv', need: 8, gold: 3500000, goldSec: 660, voucher: 5, intel: 3, relicBox: 4, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q25', title: '星穹双子初成', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.25', type: 'shop_lv', shopId: 's_tower', need: 25, gold: 400000000000, goldSec: 420, voucher: 5, intel: 4, relicBox: 5, fever: 100 },
+    { id: 'q26', title: '百席阵容', desc: '累计指派 60 位抽卡角色入驻商铺打工', type: 'assigned', need: 60, gold: 8000000, goldSec: 780, voucher: 5, intel: 4, relicBox: 5, fever: 100 },
+    { id: 'q27', title: '二十八店大满贯前夜', desc: '累计开业满 24 家二次元商铺', type: 'shops', need: 24, gold: 600000000, goldSec: 420, voucher: 5, intel: 4, relicBox: 5, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q28', title: '双子塔云巅扩建', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.50', type: 'shop_lv', shopId: 's_tower', need: 50, gold: 8500000000000, goldSec: 600, voucher: 6, intel: 5, relicBox: 6, fever: 100 },
+    { id: 'q29', title: '远征传奇', desc: '累计完成 40 次次元远征探索', type: 'exp_done', need: 40, gold: 20000000, goldSec: 960, voucher: 6, intel: 5, relicBox: 6, fever: 100 },
+    { id: 'q30', title: '半街精锐达标', desc: '全商业街至少 14 家商铺均达到 Lv.75', type: 'count_lv', targetLv: 75, need: 14, gold: 15000000000000, goldSec: 1800, voucher: 7, intel: 5, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q31', title: '秘书满级羁绊', desc: '将首席秘书娘好感度提升至 Lv.10（满级）', type: 'sec_lv', need: 10, gold: 50000000, goldSec: 1200, voucher: 7, intel: 5, relicBox: 6, fever: 100 },
+    { id: 'q32', title: '二十八店开业', desc: '累计开业满 28 家二次元商铺', type: 'shops', need: 28, gold: 6500000000, goldSec: 600, voucher: 7, intel: 5, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q33', title: '祭典传奇主理人', desc: '累计拿下 30 次主题商业祭典评委金奖', type: 'fest_win', need: 30, gold: 80000000, goldSec: 1200, voucher: 7, intel: 6, relicBox: 7, fever: 100 },
+    { id: 'q34', title: '百席全员上岗', desc: '累计指派 103 位抽卡角色入驻商铺打工', type: 'assigned', need: 103, gold: 150000000, goldSec: 1500, voucher: 8, intel: 6, relicBox: 7, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q35', title: '星穹百年双子塔', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.100', type: 'shop_lv', shopId: 's_tower', need: 100, gold: 120000000000000, goldSec: 2400, voucher: 8, intel: 7, relicBox: 8, fever: 100 },
+    { id: 'q36', title: '次元经济共同体', desc: '全商业街至少 28 家商铺均达到 Lv.100', type: 'count_lv', targetLv: 100, need: 28, gold: 240000000000000, goldSec: 3600, voucher: 9, intel: 8, relicBox: 9, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q37', title: '白金龙冕之巅', desc: '将四街末店【白金龙冕商业双子塔】升至 Lv.150', type: 'shop_lv', shopId: 's_tower', need: 150, gold: 800000000000000, goldSec: 4200, voucher: 10, intel: 8, relicBox: 9, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q38', title: '星钻圣塔落成', desc: '完成第六街区【星核星钻圣塔】全部 5 阶段建造', type: 'citadel_done', need: 1, gold: 60000000000000, goldSec: 1800, voucher: 8, intel: 6, relicBox: 8, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q39', title: '踏入银河幻梦回廊', desc: '解锁并开拓第七街区【银河幻梦回廊】', type: 'dist_ul', distId: 'cosmos', need: 1, gold: 400000000000, goldSec: 1200, voucher: 6, intel: 5, relicBox: 6, fever: 100 },
+    { id: 'q40', title: '镇店奇物十级大圆满', desc: '将任意 3 件镇店奇物升至满级 Lv.10', type: 'relic_max', need: 3, gold: 500000000, goldSec: 1800, voucher: 8, intel: 6, relicBox: 6, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q41', title: '三十五店银河大满贯', desc: '累计开业满 35 家二次元商铺（含银河幻梦回廊全开）', type: 'shops', need: 35, gold: 80000000000000, goldSec: 2400, voucher: 10, intel: 8, relicBox: 10, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q42', title: '银河星穹大圣堂满阶', desc: '将第七街区伟大建筑【银河星穹大圣堂】升至 Lv.5', type: 'wonder_lv', distId: 'cosmos', need: 5, gold: 4500000000000000, goldSec: 3600, voucher: 10, intel: 8, relicBox: 10, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q43', title: '万象穹顶星渊初成', desc: '将七街末店【幻梦星渊万象穹顶】升至 Lv.50', type: 'shop_lv', shopId: 's_dream_palace', need: 50, gold: 25000000000000000, goldSec: 4500, voucher: 12, intel: 9, relicBox: 12, giftId: 'g_vinyl', fever: 100 },
+    { id: 'q44', title: '星渊万象终极传奇', desc: '将七街末店【幻梦星渊万象穹顶】升至 Lv.100（银河之巅）', type: 'shop_lv', shopId: 's_dream_palace', need: 100, gold: 200000000000000000, goldSec: 6000, voucher: 15, intel: 10, relicBox: 15, giftId: 'g_vinyl', fever: 100 }
   ];
 
   var STREET_EVENTS = [
@@ -693,6 +731,7 @@
     EXPEDITIONS: EXPEDITIONS,
     EXP_EVENTS: EXP_EVENTS,
     RELICS: RELICS,
+    RELIC_MAX_LV: RELIC_MAX_LV,
     FESTIVALS: FESTIVALS,
     GIFTS: GIFTS,
     QUESTS: QUESTS,

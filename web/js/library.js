@@ -199,6 +199,13 @@
       var i=games.findIndex(function(g){return g.id===id;});
       if(i>=0)center(i,true);
       if(id==='neon-tide')return openNeonTide(toast);
+      // Only an explicit user launch while a phone task is waiting can enter
+      // the isolated player. Never expose the main application WebView.
+      if(i>=0 && w.PhoneAgent && w.PhoneAgent.waitingForContent && w.PhoneAgent.waitingForContent()
+          && w.Native && typeof w.Native.openOfflineContent==='function' && w.Native.openOfflineContent(id)===true){
+        e.stopPropagation();
+        return;
+      }
       if(w.GameSound&&['pack','reward','book','ach'].includes(id))w.GameSound.sfx(id==='pack'?'enter':'sheet');
       launch(id);
     };

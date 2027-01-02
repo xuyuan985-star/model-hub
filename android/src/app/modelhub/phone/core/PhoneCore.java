@@ -49,7 +49,6 @@ public final class PhoneCore implements ToolHost {
 
     public static final long HANDOFF_MS = 600_000L;
     public static final long CONFIRM_MS = 30_000L;
-    public static final long IMAGE_AGE_TREE_MS = 90_000L;
     public static final long IMAGE_AGE_MS = 30_000L;
     public static final int MAX_APPS = 150;
     public static final int MAX_COLLECT_CHARS = 16_000;
@@ -103,18 +102,36 @@ public final class PhoneCore implements ToolHost {
 
     private volatile ScreenSnapshot lastScreen;
     private long screenOwner = -1;
+    private long screenInputEpoch = -1;
+    // Set at submission, never at the moment a delayed approval returns.
+    // The worker serializes tool runs and pending continuations.
+    private volatile long commandEpoch = -1;
+    // Owned by the serialized tool worker. Includes overlay placement and dismissal.
+    private long overlayWaitMs;
+
+    private boolean staleCommand() {
+        return commandEpoch != tasks.inputEpoch() || tasks.needsReplan();
+    }
+
+    private boolean sameCommand(Map<String,Object> args) {
+        if (!args.containsKey("_ld_task") && !args.containsKey("_ld_input")) return true;
+        Object id = args.remove("_ld_task"), epoch = args.remove("_ld_input");
+        return id instanceof Number && epoch instanceof Number && tasks.isActive()
+                && ((Number)id).doubleValue() == tasks.taskId()
+                && ((Number)epoch).doubleValue() == commandEpoch;
+    }
     private volatile String lastImageScreenId;
     private volatile long lastImageAt;
-    private volatile boolean lastImageHadTree;
     private static final int APP_FRAMES=12, CONTENT_FRAMES=32;
     private static final List<String> IMAGE_GESTURE_FIELDS = Arrays.asList(
-            "observation","action","x","y","x2","y2","target","path","duration_ms","vision_host");
+            "observation","action","x","y","x2","y2","target","path","duration_ms","vision_host","colour");
     // Never persisted. This grant covers one view generation, one task and one image destination.
     private static final class ContentGrant {
         long owner, token, epoch, started;
         String host;
         volatile int frames;
         int refreshes;
+        boolean follow, afterTap, transitionRead;
     }
     private volatile ContentGrant contentGrant;
 
@@ -215,8 +232,12 @@ public final class PhoneCore implements ToolHost {
     public String runTool(String name, String argsJson) {
         final String toolName = name;
         final String toolArgs = argsJson;
+        final long epoch = tasks.inputEpoch();
         return submit(new Callable<String>() {
-            public String call() { return runToolOnWorker(toolName, toolArgs); }
+            public String call() {
+                commandEpoch = epoch;
+                return runToolOnWorker(toolName, toolArgs);
+            }
         });
     }
 
@@ -245,6 +266,7 @@ public final class PhoneCore implements ToolHost {
     }
 
     private String runToolOnWorker(String name, String argsJson) {
+        overlayWaitMs=0;
         long now = clock.now();
         tasks.expireIdle();
         // 独立查询没有对应的任务结束回调，不能让 begin() 创建悬浮岛。
@@ -266,15 +288,19 @@ public final class PhoneCore implements ToolHost {
                             ? "工具 " + name + " 的入参是空的，需要形如 {\"key\":value} 的 JSON 对象；这条没有执行。请把参数写完整后重试。"
                             : "工具 " + name + " 的入参不是 JSON 对象，需要形如 {\"key\":value} 的 JSON 对象；这条没有执行。请把参数写完整后重试。",
                             "bad_args");
+                } else if (!sameCommand(args) || commandEpoch != tasks.inputEpoch()) {
+                    res = interruptedPlan();
                 } else if (idleApps) {
                     res = toolApps(args);
                 } else {
                     String blocked = admit();
                     if (blocked != null) res = stopped(blocked);
                     else {
-                        if (screenOwner != tasks.lifecycle()) {
+                        if (screenOwner != tasks.lifecycle() || screenInputEpoch != commandEpoch) {
+                            screenInputEpoch = commandEpoch;
                             contentGrant = null;
                             appGrant = null;
+                            forgetCells(lastScreen);
                             lastScreen = null;
                             lastImageScreenId = null;
                             screenOwner = tasks.lifecycle();
@@ -296,13 +322,17 @@ public final class PhoneCore implements ToolHost {
             if (!idleApps) tasks.endCall();
         }
         long end = clock.now();
+        res.out.overlayWaitMs=overlayWaitMs;
         String json = toolJson(res.out);
         trace.endCall(call, end, res.outcome, json.length(),
                 res.out.snapshot != null && res.out.snapshot.image != null, 0L);
         if (idleApps) trace.endTask(end, res.out.ok);
         // The driver and core keep the observation for hit testing, never the JPEG.
         discardImage(res.out.snapshot);
-        if (res.out.snapshot!=null && !res.out.snapshot.appVision && res.out.snapshot.contentToken==0)
+        // Keep only the masked, short-lived comparison grid for one possible
+        // coordinate action. A discarded/filtered picture is never actionable.
+        if (res.out.snapshot!=null && !res.out.snapshot.appVision && res.out.snapshot.contentToken==0
+                && (res.out.snapshot != lastScreen || lastImageScreenId == null || !res.out.ok))
             forgetCells(res.out.snapshot);
         if ("error".equals(res.outcome) || "denied".equals(res.outcome)) {
             // R4-N15：最近一次失败只留 outcome + 规则名 / 错误码，不留 res.out.error / text 原文。
@@ -311,9 +341,36 @@ public final class PhoneCore implements ToolHost {
         return json;
     }
 
+    // The overlay can stop the task before the asynchronous tool callback.
+    // Preserve only numeric contact evidence for that command, not the Action,
+    // the view, the coordinates or the image.
+    private static final class ContactEvidence {
+        final long owner, ticket;
+        final app.modelhub.PhoneContracts.GestureStats stats;
+        ContactEvidence(long owner,long ticket,Action action) {
+            this.owner=owner;
+            this.ticket=ticket;
+            this.stats=action.stats;
+        }
+    }
+    private volatile ContactEvidence recentContact;
+
     public synchronized String taskState() {
         tasks.expireIdle();
-        return PhoneJson.write(tasks.stateMap());
+        Map<String,Object> state=tasks.stateMap();
+        ContactEvidence gesture=recentContact;
+        if (gesture!=null && gesture.owner==tasks.taskId() && (gesture.stats.contactAttempted || gesture.stats.accepted)) {
+            Map<String,Object> receipt=new LinkedHashMap<String,Object>();
+            receipt.put("owner",gesture.owner);
+            receipt.put("ticket",gesture.ticket);
+            receipt.put("contactAttempted",gesture.stats.contactAttempted);
+            receipt.put("accepted",gesture.stats.accepted);
+            receipt.put("released",gesture.stats.upAccepted);
+            receipt.put("controlMoves",gesture.stats.controlMoves);
+            if (gesture.stats.contactMs>=0) receipt.put("contactMs",gesture.stats.contactMs);
+            state.put("contact",receipt);
+        }
+        return PhoneJson.write(state);
     }
 
     /** 任务状态机访问器（a11y 侧改用这个，不再反射读私有字段）。 */
@@ -377,6 +434,7 @@ public final class PhoneCore implements ToolHost {
     }
 
     private String confirmOnWorker(String confirmId, String decision) {
+        overlayWaitMs=0;
         long now = clock.now();
         // SEC-07：先 remove 再判，confirmId 用过一次就作废，不能重放。
         Pending p;
@@ -388,6 +446,9 @@ public final class PhoneCore implements ToolHost {
         if (p.lifecycle != tasks.lifecycle()) {
             return confirmReply(false, "这条确认不属于当前任务，已作废，没有执行任何动作。", null);
         }
+        commandEpoch = p.inputEpoch;
+        if (commandEpoch != tasks.inputEpoch())
+            return confirmReply(false, "暂停或补充要求前的确认已作废，未执行。请重新看屏。", null);
         if (now - p.createdMs > p.ttlMs) {
             return confirmReply(false, "确认等待已超时，这条手机动作没有执行。", null);
         }
@@ -406,7 +467,7 @@ public final class PhoneCore implements ToolHost {
         if (!d.equals("once") && (p.verdict == null || !p.verdict.canAllowRound() || !tasks.isConversation())) {
             return confirmReply(false, "此步只能单独确认。", null);
         }
-        if (tasks.needsReplan()) return confirmReply(false, interruptedPlan().out.error, null);
+        if (staleCommand()) return confirmReply(false, interruptedPlan().out.error, null);
         // 只在同一轮普通操作的有效确认卡上接受「本轮允许」。不修改全局策略。
         if ("task".equals(d)) {
             tasks.allowRound(p.lifecycle);
@@ -425,6 +486,7 @@ public final class PhoneCore implements ToolHost {
             warn("confirm", t);
             res = err(msg);
         }
+        res.out.overlayWaitMs=overlayWaitMs;
         String json = toolJson(res.out);
         trace.endCall(call, clock.now(), res.outcome, json.length(),
                 res.out.snapshot != null && res.out.snapshot.image != null, now - p.createdMs);
@@ -564,10 +626,10 @@ public final class PhoneCore implements ToolHost {
             String missing = requireDriver();
             if (missing != null) return stopped(missing);
         }
-        if (tasks.needsReplan()) return interruptedPlan();
+        if (staleCommand()) return interruptedPlan();
         if (name.equals(PhoneToolCatalog.APPS)) return toolApps(a);
         if (name.equals(PhoneToolCatalog.OPEN)) return toolOpen(a);
-        if (name.equals(PhoneToolCatalog.INTENT)) return toolIntent(a, argsJson);
+        if (name.equals(PhoneToolCatalog.INTENT)) return toolIntent(a, PhoneJson.write(a));
         if (name.equals(PhoneToolCatalog.CALENDAR_LIST)) return toolCalendar(a);
         if (name.equals(PhoneToolCatalog.NOTIFY)) return toolNotify(a);
         if (name.equals(PhoneToolCatalog.CLIPBOARD)) return toolClipboard(a);
@@ -642,7 +704,7 @@ public final class PhoneCore implements ToolHost {
             if (entry == null || (entry.length > 2 && entry[2] != null)) return unresolvedApp(app, entry);
             PhoneSafetyGate.Verdict v = PhoneSafetyGate.checkOpen(source, entry[1], entry[0]);
             if (v.isRefuse()) return failed(v.message);
-            if (tasks.needsReplan()) return interruptedPlan();
+            if (staleCommand()) return interruptedPlan();
             boolean started = sys.openApp(entry[1], background);
             if (!started) return err("打不开「" + entry[0] + "」（" + entry[1] + "）。");
             message = "已打开「" + entry[0] + "」。启动回话不表示目标业务已经完成。";
@@ -660,7 +722,7 @@ public final class PhoneCore implements ToolHost {
         } else {
             String problem = urlProblem(url);
             if (problem != null) return err(problem);
-            if (tasks.needsReplan()) return interruptedPlan();
+            if (staleCommand()) return interruptedPlan();
             boolean started = sys.openUrl(url, background);
             if (!started) return err("打不开这个链接：" + url);
             message = "已打开链接。启动回话不表示目标业务已经完成。";
@@ -673,18 +735,24 @@ public final class PhoneCore implements ToolHost {
         ScreenSnapshot s = opened.out.snapshot;
         final long owner = tasks.lifecycle();
         final PhoneDriver d = driver();
-        if (d == null || !imageAllowed(s) || !visionLive(owner)) return failed("无法核对计算器窗口，没有继续操作。");
+        final long input = tasks.inputEpoch();
+        final Action.Live consent=() -> input==tasks.inputEpoch() && visionLive(owner) && d==driver();
+        if (d == null || s.visionWindowId<0 || !imageAllowed(s) || !consent.allowed())
+            return failed("无法核对计算器窗口，没有继续操作。");
         String decision = askOverlay("允许本轮在本机识别计算器读数？",
                 "仅用于核对系统计算器的算式和结果。当前和后续读数会作为文字发给本轮模型。",
                 "只在本次任务中截屏识别，不保存或上传截图。拒绝会停止计算。", false);
-        if (!"once".equals(decision) || !visionLive(owner) || d != driver())
+        if (!"once".equals(decision) || !consent.allowed())
             return failed("未授权本机核对计算器读数，已停止。");
-        if (!d.enableNumericDisplay(s.packageName, () -> visionLive(owner) && d == driver()))
-            return failed("当前设备不支持本机读数，已停止。");
+        java.util.concurrent.atomic.AtomicBoolean valid=new java.util.concurrent.atomic.AtomicBoolean(true);
+        if (!d.enableNumericDisplay(s, () -> valid.get() && consent.allowed()))
+            return failed("窗口已变或当前设备无法在本机读数，未按键。");
         ScreenSnapshot verified = readScreen(false, false);
-        if (!visionLive(owner) || verified == null || !s.packageName.equals(verified.packageName)
-                || verified.numericDisplay == null || !imageAllowed(verified))
+        if (!consent.allowed() || verified == null || !checkScope(s,verified)
+                || verified.numericDisplay == null || !imageAllowed(verified)) {
+            valid.set(false);
             return failed("无法识别计算器显示区，未按键。");
+        }
         opened.out.snapshot = verified;
         return opened;
     }
@@ -707,7 +775,7 @@ public final class PhoneCore implements ToolHost {
         // 不走工具层的 app 参数。这里先按会落到的目标包过一遍 checkOpen，命中「不碰」名单整条拒掉。
         String navigate = navigateProblem(kind, a);
         if (navigate != null) return failed(navigate);
-        if (tasks.needsReplan()) return interruptedPlan();
+        if (staleCommand()) return interruptedPlan();
         if (kind.equals("settings")) return openSettings(system(), PhoneArgs.str(a, "page"), app);
         String text = system().intent(kind, argsJson == null ? "{}" : argsJson);
         if (text == null || text.trim().isEmpty()) {
@@ -758,6 +826,7 @@ public final class PhoneCore implements ToolHost {
 
     private Res verifyUsageSettings(String expected) {
         // Usage history is private. Do not obtain a snapshot, even while waiting for navigation.
+        forgetCells(lastScreen);
         lastScreen = null;
         lastImageScreenId = null;
         PhoneDriver d = driver();
@@ -766,10 +835,10 @@ public final class PhoneCore implements ToolHost {
         while (d != null && System.nanoTime() < deadline) {
             try { Thread.sleep(200L); }
             catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); break; }
-            if (stopRequested || tasks.lifecycle() != owner || tasks.needsReplan() || d != driver()
+            if (stopRequested || tasks.lifecycle() != owner || staleCommand() || d != driver()
                     || !d.available() || d.screenOff()) break;
             if (expected.equals(d.foregroundPackage())) {
-                if (stopRequested || tasks.lifecycle() != owner || tasks.needsReplan()) break;
+                if (stopRequested || tasks.lifecycle() != owner || staleCommand()) break;
                 ToolOutput o = new ToolOutput();
                 o.ok = true;
                 o.text = "仅打开了使用时间管理入口，未读取使用记录，未设置任何应用限制。请交还用户选择应用和时长并确认，勿继续读屏或代为操作。";
@@ -960,6 +1029,7 @@ public final class PhoneCore implements ToolHost {
             String id = PhoneArgs.str(a, "continue_observation");
             String host = PhoneArgs.str(a, "vision_host");
             ScreenSnapshot prior = lastScreen;
+            if (prior!=null && prior.localFollowOnly) return failed("本机观察不能用于请求图片。");
             if (prior!=null && prior.appVision) {
                 if (!image || id==null || !id.equals(prior.id) || !id.equals(lastImageScreenId)
                         || clock.now()-lastImageAt<0 || clock.now()-lastImageAt>30000L)
@@ -977,9 +1047,17 @@ public final class PhoneCore implements ToolHost {
         appGrant=null;
         ScreenSnapshot s = readScreen(detail, false);
         if (s == null) return err("读屏失败：驱动没有返回屏幕。");
+        String readScope = PhoneArgs.str(a,"expected_app");
+        if (staleCommand()) return interruptedPlan();
+        if (!image && readScope != null && !readScope.equals(s.packageName))
+            return failed("前台应用已变，未返回页面。");
         if (image) {
             String host = PhoneArgs.str(a, "vision_host");
             boolean waitContent = PhoneArgs.bool(a, "wait_content", false);
+            String expectedApp=PhoneArgs.str(a,"expected_app");
+            if (expectedApp!=null && (!expectedApp.equals(s.packageName) || waitContent || s.contentToken!=0
+                    || ownPackage.equals(expectedApp) || !PhoneArgs.bool(a,"live",false)))
+                return failed("已离开请求看屏的应用，未取图。");
             if (waitContent) {
                 // Never forward the interim screen (often the conversation itself).
                 long waitStarted = clock.now();
@@ -991,6 +1069,23 @@ public final class PhoneCore implements ToolHost {
                 }
                 if (s == null || s.contentToken <= 0) return failed("没有等到支持视觉操作的独立内容页。");
             }
+            // Busy accessibility trees can be incomplete while a page loads.
+            // Retry only a read-only preflight, never the image or an input.
+            // A new package, protected view or window cannot inherit this request.
+            if (!waitContent && s.contentToken==0 && s.packageName!=null &&
+                    !ownPackage.equals(s.packageName) && !PhonePolicies.deniedNow(s.packageName)
+                    && !PhonePolicies.isSystemPackage(s.packageName)) {
+                for (int attempt=0;attempt<2 && !s.treeTimedOut && !s.captureComplete && !s.secure && !s.hidden
+                        && s.visionWindowId>=0 && !s.unreadable && !s.keyboardShown;attempt++) {
+                    if (!visionLive(screenOwner)) return interruptedPlan();
+                    try { Thread.sleep(130L+attempt*120L); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt();return interruptedPlan(); }
+                    ScreenSnapshot check=readScreen(detail,false);
+                    if (check==null || !checkScope(s,check) || !visionLive(screenOwner))
+                        return failed("读屏期间窗口已变化，未请求截图。");
+                    s=check;
+                }
+            }
             // Web messages, the model and general Full grants cannot authorize screenshots.
             if (host != null && host.length() <= 253 && host.matches("[a-zA-Z0-9.-]+(:[0-9]{1,5})?")
                     && imageAllowed(s) && visionLive(screenOwner)) {
@@ -999,8 +1094,12 @@ public final class PhoneCore implements ToolHost {
                     if (!contentLive(s.contentToken, host)) {
                         contentGrant = null;
                         long epoch = tasks.approvalEpoch();
+                        boolean follow=Boolean.TRUE.equals(a.get("allow_follow"));
+                        boolean afterTap=follow && Boolean.TRUE.equals(a.get("after_tap"));
                         String choice = askOverlay("允许本次实时看屏和触摸？",
                                 "仅当前内容窗口，本机连续检测变化。4 分钟内最多发送 32 张图到 " + host,
+                                afterTap ? "允许点按、长按与连续拖动。点按后本机可直接在新画面寻找标记并按住跟随，单次最长 6 秒。丢失标记即停。离开窗口或手动触摸即失效，可随时停止。" :
+                                follow ? "允许点按、长按与连续拖动。每次最多一个手势。本机可在一次拖动中按颜色跟随目标，最长 6 秒，丢失目标即停。离开窗口或手动触摸即失效，可随时停止。" :
                                 "允许点按、长按与连续拖动。每次最多一个手势，操作后看新图再决定。离开窗口或手动触摸即失效，可随时停止。", false);
                         if (!"once".equals(choice) || !visionLive(owner) || epoch != tasks.approvalEpoch())
                             return failed("未授权本次内容识别和手势操作。", "cancel");
@@ -1008,6 +1107,8 @@ public final class PhoneCore implements ToolHost {
                         grant.owner = owner;
                         grant.epoch = epoch;
                         grant.token = s.contentToken;
+                        grant.follow = follow;
+                        grant.afterTap = afterTap;
                         grant.host = host;
                         grant.started = clock.now();
                         contentGrant = grant;
@@ -1026,27 +1127,46 @@ public final class PhoneCore implements ToolHost {
                     appGrant=new AppGrant(s,host,owner,epoch,clock.now(),original);
                     return appFrame(s,host);
                 }
+                if (expectedApp!=null) return failed("无法核实当前应用的连续看屏窗口，未取图。");
+                final PhoneDriver original = driver();
+                final long requestEpoch = tasks.inputEpoch();
                 String choice = askOverlay("允许上传一张截图？",
                         "发送到 " + host + "\n当前应用：" + s.packageName,
-                        "仅供本次模型识别。已知敏感字段会遮挡，图片和聊天内容仍可能含隐私。取消则只用文字。", false);
-                if (!visionLive(owner)) return interruptedPlan();
+                        "仅上传一张。若随后确认坐标操作，手机会在 30 秒内本地复查目标，不上传复查图。已遮挡已知敏感字段，画面仍可能含隐私。取消则只用文字。", false);
+                if (!visionLive(owner) || original!=driver() || requestEpoch!=tasks.inputEpoch()) return interruptedPlan();
                 if ("once".equals(choice)) {
-                    ScreenSnapshot approved = readScreen(detail, true);
+                    // A one-shot grant has the same foreground boundary as live viewing.
+                    // It never authorizes a new app while the picker or the capture is in flight.
+                    ScreenSnapshot approved;
+                    try {
+                        if (gate()!=null) gate().hideForCapture(true);
+                        approved = original.snapshotApp(s,true);
+                    } finally {
+                        if (gate()!=null) gate().hideForCapture(false);
+                    }
                     if (approved == null) return err("无法核对当前窗口，未返回截图。");
-                    if (!visionLive(owner) || approved.contentToken != 0 || !s.packageName.equals(approved.packageName)
+                    if (!visionLive(owner) || original!=driver() || requestEpoch!=tasks.inputEpoch()
+                            || approved.contentToken != 0 || !s.packageName.equals(approved.packageName)
+                            || approved.visionWindowEpoch != s.visionWindowEpoch || approved.visionWindowId != s.visionWindowId
                             || s.screenWidth != approved.screenWidth || s.screenHeight != approved.screenHeight) {
                         discardImage(approved);
+                        forgetCells(approved);
                         lastImageScreenId = null;
                         return err("屏幕已变化或任务已中断，未返回截图。");
                     }
                     if (!imageAllowed(approved)) {
                         discardImage(approved);
+                        forgetCells(approved);
                         lastImageScreenId = null;
                     }
-                    s = approved;
+                    s = keep(approved,true);
                 }
             }
-            if (s.image == null) s.text += "\n本次未提供截图，请只使用当前控件文字或交还用户。";
+            if (s.image == null) {
+                s.visualIssue=s.secure || s.hidden || s.unreadable ? "protected" :
+                        s.keyboardShown ? "keyboard" : s.treeTimedOut ? "timeout" : !s.captureComplete ? "partial" : "unavailable";
+                s.text += "\n本次未提供截图，请只使用当前控件文字或交还用户。";
+            }
         }
         ToolOutput o = new ToolOutput();
         o.ok = true;
@@ -1058,8 +1178,15 @@ public final class PhoneCore implements ToolHost {
     private boolean visionLive(long owner) {
         PhoneDriver d = driver();
         return owner == tasks.lifecycle() && tasks.isActive() && !tasks.isPaused() && !stopRequested
-                && !tasks.isStopped() && !tasks.isInterrupted() && !tasks.needsReplan()
+                && !tasks.isStopped() && !tasks.isInterrupted() && !staleCommand()
                 && d != null && d.available() && !d.screenOff();
+    }
+
+    private static boolean checkScope(ScreenSnapshot a, ScreenSnapshot b) {
+        return a.packageName.equals(b.packageName) && b.contentToken==0 &&
+                a.screenWidth==b.screenWidth && a.screenHeight==b.screenHeight &&
+                a.visionWindowEpoch==b.visionWindowEpoch && a.visionWindowId>=0 &&
+                a.visionWindowId==b.visionWindowId;
     }
 
     private boolean imageAllowed(ScreenSnapshot s) {
@@ -1145,6 +1272,15 @@ public final class PhoneCore implements ToolHost {
     }
 
     private Res contentFrame(ScreenSnapshot before, String host) {
+        return contentFrame(before,host,false);
+    }
+
+    private static boolean localObservation(ScreenSnapshot frame) {
+        return frame!=null && frame.localFollowOnly && frame.contentToken>0 && !frame.appVision &&
+                frame.visualCells!=null && frame.image==null && frame.imageWidth>0 && frame.imageHeight>0;
+    }
+
+    private Res contentFrame(ScreenSnapshot before, String host,boolean local) {
         long requestedAt = clock.now();
         if (!contentLive(before.contentToken, host) || !imageAllowed(before))
             return failed("当前内容窗口的视觉授权已结束。");
@@ -1160,15 +1296,15 @@ public final class PhoneCore implements ToolHost {
                 if (check == null || check.contentToken != before.contentToken || !imageAllowed(check)
                         || !ownPackage.equals(check.packageName) || !contentLive(before.contentToken, host)) break;
             }
-            after = readContent(before.contentToken, true);
-            if (after == null || after.image != null || !ownPackage.equals(after.packageName)
+            after = readContent(before.contentToken, true,local);
+            if (after == null || after.image != null || localObservation(after) || !ownPackage.equals(after.packageName)
                     || after.secure || after.keyboardShown || after.hidden || after.unreadable
                     || (after.contentToken != 0 && after.contentToken != before.contentToken)) break;
         }
         if (after == null || after.contentToken != before.contentToken || !contentLive(before.contentToken, host)
                 || !ownPackage.equals(after.packageName) || after.screenWidth != before.screenWidth
                 || after.screenHeight != before.screenHeight || after.id == null || after.id.equals(before.id)
-                || !imageAllowed(after) || after.image == null || after.image.length == 0) {
+                || !imageAllowed(after) || (local ? !localObservation(after) : after.image==null || after.image.length==0)) {
             discardImage(after);
             lastImageScreenId = null;
             contentGrant = null;
@@ -1181,14 +1317,15 @@ public final class PhoneCore implements ToolHost {
         after.frameMs = Math.max(0,clock.now()-requestedAt);
         final ContentGrant grant = contentGrant;
         after.remainingFrames=CONTENT_FRAMES-(++grant.frames);
+        after.followAllowed=grant.follow && after.remainingFrames>0;
         PhoneDriver sampler = driver();
-        if (sampler != null && grant.frames < CONTENT_FRAMES) {
+        if (!local && sampler != null && grant.frames < CONTENT_FRAMES) {
             sampler.watchContent(after, () -> contentGrant == grant && sampler == driver()
                     && contentLive(grant.token,host) && !PhonePolicies.deniedNow(ownPackage));
         }
         ToolOutput o = new ToolOutput();
         o.ok = true;
-        o.text = "已取得当前内容页截图，请基于新画面判断。";
+        o.text = local ? "已在本机核对新画面。" : "已取得当前内容页截图，请基于新画面判断。";
         // No control tree or page-supplied text leaves a canvas-only interaction.
         after.text = o.text;
         after.elements = new ArrayList<Element>();
@@ -1204,9 +1341,12 @@ public final class PhoneCore implements ToolHost {
         if (old!=null) Arrays.fill(old,0);
     }
 
-    private static void compareFrames(ScreenSnapshot before,ScreenSnapshot after) {
+    private static void compareFrames(ScreenSnapshot before,ScreenSnapshot after,Action action) {
         if (before==null || after==null || before==after) return;
         after.visualEffect=VisualComparison.effect(before.visualCells,after.visualCells);
+        if (action!=null && before.imageWidth==after.imageWidth && before.imageHeight==after.imageHeight)
+            after.visualRegion=VisualComparison.feedback(before.visualCells,after.visualCells,
+                    before.imageWidth,before.imageHeight,action.x,action.y);
         forgetCells(before);
     }
 
@@ -1218,6 +1358,14 @@ public final class PhoneCore implements ToolHost {
     }
 
     private Res toolCollect(Map<String, Object> a) {
+        final long generation = tasks.lifecycle(), owner = tasks.taskId(), epoch = tasks.approvalEpoch();
+        final PhoneDriver reader = driver();
+        final long inputEpoch = commandEpoch;
+        Action.Live valid = () -> reader != null && reader == driver() && inputEpoch == tasks.inputEpoch() && generation == tasks.lifecycle()
+                && owner == tasks.taskId() && !stopRequested && epoch == tasks.approvalEpoch()
+                && tasks.isActive() && !tasks.isPaused() && !tasks.isStopped()
+                && !tasks.isInterrupted() && !staleCommand();
+        if (!valid.allowed()) return interruptedPlan();
         String screen = PhoneArgs.str(a, "screen");
         Integer list = PhoneArgs.integer(a, "list");
         if (screen == null || list == null) return err("collect 需要 screen（屏幕号）和 list（列表编号）。");
@@ -1246,12 +1394,14 @@ public final class PhoneCore implements ToolHost {
         }
         CollectResult r;
         try {
-            r = driver().collect(screen, list.intValue(), maxPages, until);
+            r = reader.collect(screen, list.intValue(), maxPages, until, valid);
+            if (!valid.allowed()) return interruptedPlan();
         } catch (Throwable t) {
             warn("collect", t);
             return err("收集失败：" + t.getClass().getSimpleName());
         }
         if (r == null) return err("收集失败：驱动没有返回结果。");
+        if (!r.ok && r.screen == null) return failed(r.message == null ? "已停止采集，本轮未回传。" : r.message);
         // R4c-N04：收尾屏复核。翻页途中切到别的应用时，items 是已经抽出来的原文，不经过 filterScreen，
         // 所以这里按收尾屏的包再过一次闸；命中就整轮丢弃，一条都不给模型。
         ScreenSnapshot tail = r.screen;
@@ -1283,7 +1433,9 @@ public final class PhoneCore implements ToolHost {
         o.ok = r.ok;
         o.text = sb.toString().trim();
         if (!r.ok) o.error = r.message == null ? "收集失败" : r.message;
+        if (!valid.allowed()) return interruptedPlan();
         if (r.screen != null) o.snapshot = keep(r.screen, false);
+        if (!valid.allowed()) return interruptedPlan();
         return new Res(o, r.ok ? "success" : "error");
     }
 
@@ -1374,6 +1526,54 @@ public final class PhoneCore implements ToolHost {
         return n >= 0 && n <= Integer.MAX_VALUE && n == Math.rint(n) ? Integer.valueOf((int)n) : null;
     }
 
+    private static void controlMetrics(Map<String,Object> m, app.modelhub.PhoneContracts.GestureStats f) {
+        m.put("checkMs",f.checkMs);
+        m.put("inputMs",f.inputMs);
+        if (f.contactMs>=0) m.put("contactMs",f.contactMs);
+        m.put("controlNodes",f.controlNodes);
+        m.put("controlSiblingReads",f.controlSiblingReads);
+        m.put("controlChildMs",f.controlChildMs);
+        m.put("controlWindowsMs",f.controlWindowsMs);
+        m.put("controlRootMs",f.controlRootMs);
+        m.put("controlTokenMs",f.controlTokenMs);
+        m.put("controlTreeMs",f.controlTreeMs);
+        m.put("controlMaskMs",f.controlMaskMs);
+        m.put("controlFrames",f.controlFrames);
+        m.put("controlMoves",f.controlMoves);
+        m.put("contactAttempted",f.contactAttempted || f.controlMoves>0);
+        if (f.controlInterruption!=null) m.put("controlInterruption",f.controlInterruption);
+        m.put("controlStart",f.controlStart);
+        m.put("controlSpan",f.controlSpan);
+        m.put("controlMaxGap",f.controlMaxGap);
+        m.put("controlChecks",f.controlChecks);
+        m.put("controlGaps",f.controlGaps);
+        m.put("controlDroppedChecks",f.controlDroppedChecks);
+        m.put("controlMaxDecision",f.controlMaxDecision);
+        m.put("controlMaxCheck",f.controlMaxCheck);
+        if (f.controlPendingMs>0) m.put("controlPendingMs",f.controlPendingMs);
+        m.put("controlMaxSample",f.controlMaxSample);
+        m.put("controlHeldCycleMs",f.controlHeldCycleMs);
+        m.put("controlReserveMs",f.controlReserveMs);
+        m.put("controlReleaseMs",f.controlReleaseMs);
+        if (f.controlCheckIssue!=null) m.put("controlCheckIssue",f.controlCheckIssue);
+        m.put("controlFirst",f.controlFirst);
+        m.put("controlLast",f.controlLast);
+        m.put("controlEnd",f.controlEnd);
+    }
+
+    // A cancelled contact may already have moved the view. Do not describe
+    // this as either a completed drag or a zero-input result.
+    private static Res withControlReceipt(Res result,Action a,boolean complete) {
+        if (a.followColour==null || a.stats.controlEnd==null) return result;
+        Map<String,Object> receipt=new LinkedHashMap<>();
+        boolean attempted=a.stats.contactAttempted || a.stats.controlMoves>0;
+        receipt.put("dispatched",attempted);
+        receipt.put("partial",!complete && attempted);
+        controlMetrics(receipt,a.stats);
+        result.out.dataJson=PhoneJson.write(receipt);
+        return result;
+    }
+
     private Res toolTapXY(Map<String, Object> a) {
         boolean hasPath = a.containsKey("path");
         String observation = PhoneArgs.str(a, "observation");
@@ -1384,9 +1584,16 @@ public final class PhoneCore implements ToolHost {
         String gesture = PhoneArgs.str(a, "action");
         if (gesture == null) gesture = "tap";
         gesture = gesture.toLowerCase(Locale.ROOT);
-        if (!IMAGE_GESTURE_FIELDS.containsAll(a.keySet())
-                || !("tap".equals(gesture) || "long".equals(gesture) || "swipe".equals(gesture)))
-            return err("仅支持独立的 tap、long、swipe 手势。");
+        boolean follow="follow".equals(gesture);
+        Integer ticket=PhoneArgs.integer(a,"_ld_move");
+        a.remove("_ld_move");
+        boolean immediate=Boolean.TRUE.equals(a.remove("local_follow_only"));
+        if (!IMAGE_GESTURE_FIELDS.containsAll(a.keySet()) || !follow && a.containsKey("colour")
+                || !("tap".equals(gesture) || "long".equals(gesture) || "swipe".equals(gesture) || follow))
+            return err("手势格式无效。");
+        if (follow && (hasPath || !(a.get("colour") instanceof String) ||
+                !((String)a.get("colour")).matches("auto|red|orange|yellow|lime|green|mint|cyan|azure|blue|violet|magenta|pink")))
+            return err("本机跟随需要可识别的目标颜色，不可指定固定路径。");
         Integer x2 = pathNumber(a, "x2"), y2 = pathNumber(a, "y2");
         boolean hasEnd = a.containsKey("x2") || a.containsKey("y2") || a.containsKey("duration_ms");
         if (a.containsKey("duration_ms") && pathNumber(a, "duration_ms") == null)
@@ -1404,7 +1611,10 @@ public final class PhoneCore implements ToolHost {
             return err("屏幕 " + observation + " 不是本任务最近一次实际返回截图的屏幕。请先读屏（image:true）再按坐标操作。");
         }
         long age = clock.now() - lastImageAt;
-        long limit = lastImageHadTree ? IMAGE_AGE_TREE_MS : IMAGE_AGE_MS;
+        if (lastScreen.localFollowOnly && (!follow || !localObservation(lastScreen) || !lastScreen.afterTap ||
+                x!=lastScreen.imageWidth/2 || y!=lastScreen.imageHeight/2 || age<0 || age>350))
+            return failed("本机观察仅限即时居中跟随，已过期或目标不匹配，未触摸。");
+        long limit = IMAGE_AGE_MS;
         if (age < 0 || age > limit) {
             return err("这张截图已经过了 " + (age / 1000) + " 秒（上限 " + (limit / 1000)
                     + " 秒）。请重新读屏（带截图）核对后再按坐标操作。");
@@ -1415,6 +1625,16 @@ public final class PhoneCore implements ToolHost {
         act.x = x.intValue();
         act.y = y.intValue();
         act.gesture = gesture;
+        if (follow) {
+            if (!lastScreen.followAllowed || lastScreen.appVision || lastScreen.contentToken<=0
+                    || !ownPackage.equals(lastScreen.packageName) || contentGrant==null || !contentGrant.follow)
+                return failed("此窗口没有授权本机跟随，未触摸。");
+            act.followColour=(String)a.get("colour");
+            if ("auto".equals(act.followColour) && !lastScreen.afterTap)
+                return failed("本次未允许直接跟随，未触摸。");
+            act.gesture="swipe";
+            act.x2=act.x;act.y2=act.y;
+        }
         if (hasPath) {
             if (!gesture.equals("swipe")) return err("path 仅用于 swipe。");
             List<Object> points = PhoneArgs.list(a, "path");
@@ -1439,7 +1659,8 @@ public final class PhoneCore implements ToolHost {
             act.durationMs = duration;
         }
         String coordinate;
-        if (gesture.equals("long")) coordinate = "长按截图位置 (" + x + ", " + y + ")";
+        if (follow) coordinate="本机跟随拖动（"+act.followColour+"）";
+        else if (gesture.equals("long")) coordinate = "长按截图位置 (" + x + ", " + y + ")";
         else if (gesture.equals("swipe")) coordinate = "从 (" + x + "," + y + ") "
                 + (act.path == null ? "" : "经 " + (act.path.length/2) + " 个中途点 ")
                 + "滑动到 (" + x2 + "," + y2 + ")，" + duration + " 毫秒";
@@ -1453,6 +1674,7 @@ public final class PhoneCore implements ToolHost {
         coordinateTarget.screenId = observation;
         coordinateTarget.label = coordinate;
         ScreenSnapshot image = lastScreen;
+        recentContact=ticket==null || ticket<=0 ? null : new ContactEvidence(tasks.taskId(),ticket,act);
         if (image != null && image.id != null && image.id.equals(observation)) {
             coordinateTarget.packageName = image.packageName;
             coordinateTarget.appLabel = image.appLabel;
@@ -1468,9 +1690,9 @@ public final class PhoneCore implements ToolHost {
                 boolean changed="content-changed".equals(sent.code);
                 if (!changed && (!sent.out.ok || sent.out.confirmId!=null)) return sent;
                 Res feedback=appFrame(changed?image:sent.out.snapshot,host);
-                if (!feedback.out.ok) return failed((changed?"未派发手势。":"手势已发出，不要重复执行。")+feedback.out.text);
+                if (!feedback.out.ok) return changed?failed("未派发手势。"+feedback.out.text):missingFeedback(feedback);
                 feedback.out.snapshot.gestureStats=act.stats;
-                compareFrames(image,feedback.out.snapshot);
+                compareFrames(image,feedback.out.snapshot,changed?null:act);
                 if (changed) {
                     feedback.out.dataJson="{\"dispatched\":false,\"refreshed\":true}";
                     feedback.out.text="画面已变化，未派发手势。请依据新画面重新决定。";
@@ -1490,31 +1712,51 @@ public final class PhoneCore implements ToolHost {
                 if ("content-changed".equals(sent.code) && contentLive(image.contentToken,host)
                         && contentGrant.refreshes < 3) {
                     contentGrant.refreshes++;
-                    Res update = contentFrame(image,host);
+                    // A target may move during the post-tap transition. A single
+                    // pre-contact miss can take a new masked local observation.
+                    // No rearming on a partial touch, timeout or lost marker.
+                    long ageOfFrame=clock.now()-image.takenAt;
+                    boolean transition=follow && image.afterTap && act.stats.controlEnd==null &&
+                            !act.stats.contactAttempted && !contentGrant.transitionRead &&
+                            ageOfFrame>=0 && ageOfFrame<2500 && contentGrant.frames+1<CONTENT_FRAMES;
+                    boolean localRefresh=transition && localObservation(image);
+                    Res update = contentFrame(image,host,localRefresh);
                     if (update.out.ok) {
-                        update.out.text = "画面已变化，旧手势未执行。已重新取图，请按新图决定下一步。";
+                        if (follow && act.stats.controlEnd!=null) update.out.snapshot.gestureStats=act.stats;
+                        if (transition) {
+                            contentGrant.transitionRead=true;
+                            update.out.snapshot.afterTap=true;
+                        }
+                        update.out.text = localRefresh?"画面已切换，未触摸，已在本机重新核对。":follow?"未锁定可跟随目标，未触摸。已重新取图，请按新图决定下一步。":"画面已变化，旧手势未执行。已重新取图，请按新图决定下一步。";
                         update.out.dataJson = "{\"dispatched\":false,\"refreshed\":true}";
                     }
                     return update;
                 }
-                if (!sent.out.ok || sent.out.confirmId != null) return sent;
+                if (!sent.out.ok || sent.out.confirmId != null) return withControlReceipt(sent,act,false);
                 // Recheck the view as soon as a new visual sample changes after release.
                 // Samples are never themselves used as an approved observation.
                 PhoneDriver observer = driver();
-                int[] counts = observer == null ? null : observer.awaitContentFeedback(image, "tap".equals(gesture) ? 260L : 145L);
+                boolean local="tap".equals(gesture) && contentGrant!=null && contentGrant.afterTap &&
+                        immediate && contentGrant.frames+1<CONTENT_FRAMES;
+                int[] counts = observer == null ? null : observer.awaitContentFeedback(image,local ? 150L : "tap".equals(gesture) ? 260L : 145L);
                 if (counts == null) {
                     try { Thread.sleep("tap".equals(gesture) ? 185L : 75L); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); return interruptedPlan(); }
                 }
-                Res feedback = contentFrame(image, host);
-                if (!feedback.out.ok) return failed("手势已发出，但未取得新画面，不要重试。" + feedback.out.text);
+                Res feedback = contentFrame(image, host,local);
+                if (!feedback.out.ok) return withControlReceipt(missingFeedback(feedback),act,true);
+                if ("tap".equals(gesture) && contentGrant!=null && contentGrant.afterTap) {
+                    feedback.out.snapshot.afterTap=true;
+                    contentGrant.afterTap=false;
+                }
                 feedback.out.snapshot.gestureStats = act.stats;
-                compareFrames(image,feedback.out.snapshot);
+                compareFrames(image,feedback.out.snapshot,act);
                 if (counts != null) {
                     feedback.out.snapshot.visualSamples = counts[0];
                     feedback.out.snapshot.visualChanges = counts[1];
                 }
-                feedback.out.text = coordinate + "。已派发，请根据新截图核实实际效果。";
+                feedback.out.text = local ? "已派发点按，本机已核对画面，实际效果待确认。" :
+                        coordinate + "。已派发，请根据新截图核实实际效果。";
                 return feedback;
             }
         }
@@ -1564,7 +1806,7 @@ public final class PhoneCore implements ToolHost {
         long ttlMs;
         boolean handoff;
         /** SEC-07：发起这条确认时所处的任务轮次，用来校验归属。 */
-        long lifecycle;
+        long lifecycle, inputEpoch;
         PhoneSafetyGate.Verdict verdict;
         Cont cont;
     }
@@ -1580,6 +1822,7 @@ public final class PhoneCore implements ToolHost {
         }
         p.id = id.toString();
         p.lifecycle = tasks.lifecycle();
+        p.inputEpoch = commandEpoch;
         synchronized (pendingLock) {
             pending.put(p.id, p);
             while (pending.size() > 8) {
@@ -1598,12 +1841,15 @@ public final class PhoneCore implements ToolHost {
         if (!PhoneRegistry.overlayReady) return null;
         UserGate g = gate();
         if (g == null) return null;
+        long start=System.nanoTime();
         try {
             String decision = g.ask(title, body, detail, CONFIRM_MS, canAllowRound);
             return decision == null ? null : decision.trim().toLowerCase(Locale.ROOT);
         } catch (Throwable t) {
             warn("askOverlay", t);
             return null;
+        } finally {
+            overlayWaitMs+=Math.max(0L,(System.nanoTime()-start)/1_000_000L);
         }
     }
 
@@ -1653,6 +1899,7 @@ public final class PhoneCore implements ToolHost {
 
     private Res write(final Action act, final PhoneSafetyGate.WriteKind kind, final TargetInfo target,
                       final String typed, final boolean submit, final String coordinate, final String tool) {
+        if (staleCommand()) return interruptedPlan();
         String pkg = actPkg(act, target);
         String appLabel = actLabel(act, target);
         final long approvalEpoch=tasks.approvalEpoch();
@@ -1684,7 +1931,7 @@ public final class PhoneCore implements ToolHost {
             boolean canAllowRound = v.canAllowRound() && tasks.isConversation();
             String decision = askOverlay(v.title, v.body, v.detail, canAllowRound);
             if (owner != tasks.lifecycle() || stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE);
-            if (!"cancel".equals(decision) && tasks.needsReplan()) return interruptedPlan();
+            if (!"cancel".equals(decision) && staleCommand()) return interruptedPlan();
             if ("approved".equals(decision))
                 return resumeOrdinary(act, kind, tool, v, owner, approvalEpoch);
             if ("full".equals(decision)) {
@@ -1744,34 +1991,32 @@ public final class PhoneCore implements ToolHost {
         if (act.confirmedLocaleLabel != null && (!confirmed || !policies.unlocks.systemPages))
             return failed("更改系统语言需要单次确认，未执行。");
         if (!confirmed && approvalEpoch != tasks.approvalEpoch()) return failed("审批已变更，本步未执行。");
-        if (stopRequested || tasks.needsReplan()) return interruptedPlan();
+        if (stopRequested || staleCommand()) return interruptedPlan();
         final long owner=tasks.taskId();
         final long generation=tasks.lifecycle();
         act.owner=owner;
+        final long inputEpoch=commandEpoch;
+        final PhoneDriver executor=driver();
         final ContentGrant viewGrant = act.contentToken <= 0 ? null : contentGrant;
         final AppGrant observation=act.appVision ? appGrant : null;
-        act.live=()->!stopRequested && (confirmed || approvalEpoch==tasks.approvalEpoch()) && generation==tasks.lifecycle()
+        act.live=()->!stopRequested && inputEpoch==tasks.inputEpoch() && executor!=null && executor==driver()
+                && (confirmed || approvalEpoch==tasks.approvalEpoch()) && generation==tasks.lifecycle()
                 && (!act.appVision || observing(observation))
                 && (act.contentToken == 0 || viewGrant != null && viewGrant == contentGrant
                         && contentLive(act.contentToken, viewGrant.host))
-                && owner==tasks.taskId() && !tasks.needsReplan() && (act.contentToken == 0
-                || (tasks.isActive() && !tasks.isPaused() && !tasks.isStopped() && !tasks.isInterrupted()));
+                && owner==tasks.taskId() && !staleCommand()
+                && tasks.isActive() && !tasks.isPaused() && !tasks.isStopped() && !tasks.isInterrupted();
         ActionResult r;
-        // View-local touch does not go through the overlay. Keep Stop and Pause
-        // responsive, and retain their rectangles in the live exclusion masks.
-        boolean globalTouch = act.contentToken == 0 && "tapXY".equals(act.kind);
         try {
-            if (gate() != null && globalTouch) gate().setPassThrough(true);
-            r = driver().perform(act);
+            if (!act.live.allowed()) return interruptedPlan();
+            r = executor.perform(act);
         } catch (Throwable t) {
             warn("perform", t);
             return errWithCode("动作执行失败：" + t.getClass().getSimpleName()
                     + (t.getMessage() == null ? "" : "：" + t.getMessage()), "perform");
-        } finally {
-            if (gate() != null && globalTouch) gate().setPassThrough(false);
         }
         if (r == null) return err("动作执行失败：驱动没有返回结果。");
-        if (r.contentChanged && !r.ok && (act.contentToken > 0 || act.appVision) && kind == PhoneSafetyGate.WriteKind.TAP_XY) {
+        if (r.contentChanged && !r.ok && kind == PhoneSafetyGate.WriteKind.TAP_XY) {
             tasks.log(tool, pkg, "画面已变化", "not-dispatched");
             return failed("画面已变化，未执行手势，请重新读屏。", "content-changed");
         }
@@ -1785,6 +2030,12 @@ public final class PhoneCore implements ToolHost {
         }
         ToolOutput o = new ToolOutput();
         o.ok = r.ok;
+        if (act.stats.accepted) {
+            if ("tap".equals(act.kind)) {
+                if (act.longPress) o.acceptedLongPresses=1;
+                else o.acceptedTaps=1;
+            } else if ("scroll".equals(act.kind)) o.acceptedScrolls=1;
+        }
         StringBuilder sb = new StringBuilder();
         if (r.message != null && !r.message.trim().isEmpty()) sb.append(r.message);
         else sb.append(r.ok ? "已执行。" : "动作没有成功。");
@@ -1849,8 +2100,19 @@ public final class PhoneCore implements ToolHost {
     private static final class RunState {
         ScreenSnapshot screen;
         ScreenSnapshot reference;
+        ScreenSnapshot panel;
         final StringBuilder text = new StringBuilder();
-        int executed;
+        int executed, taps, longs, scrolls;
+        void acknowledge(ToolOutput receipt) {
+            taps+=receipt.acceptedTaps;
+            longs+=receipt.acceptedLongPresses;
+            scrolls+=receipt.acceptedScrolls;
+        }
+        void report(ToolOutput out) {
+            out.acceptedTaps=taps;
+            out.acceptedLongPresses=longs;
+            out.acceptedScrolls=scrolls;
+        }
         boolean background;
         String skill;
     }
@@ -1898,13 +2160,38 @@ public final class PhoneCore implements ToolHost {
         return runPlan(plan, 0, st);
     }
 
+    // Reads can refresh the controls but cannot transfer permission to
+    // another window. Bind at the first tap even if a later control has not
+    // appeared yet. An explicit navigation or wait starts a new segment.
+    private static boolean moreTaps(PhonePlan.Plan plan,int index) {
+        for (int i=index+1;i<plan.steps.size();i++) {
+            String kind=plan.steps.get(i).action.kind;
+            if ("tap".equals(kind)) return true;
+            if (!"read".equals(kind)) break;
+        }
+        return false;
+    }
+
     private Res runPlan(final PhonePlan.Plan plan, final int from, final RunState st) {
         for (int i = from; i < plan.steps.size(); i++) {
             final PhonePlan.Step step = plan.steps.get(i);
             final int index = i;
             // R4-P0-1：每一步开跑前看一眼停止标记，用户叫停后不再发下一个动作。
             if (stopRequested) return stopped(PhoneTasks.STOPPED_MESSAGE + "。");
-            if (tasks.needsReplan()) return interruptedPlan();
+            if (staleCommand()) return interruptedPlan();
+            String kind=step.action.kind;
+            if (!"tap".equals(kind) && !"read".equals(kind)) st.panel=null;
+            if (!plan.background && "tap".equals(kind) && (st.panel!=null || moreTaps(plan,i))) {
+                if (st.panel==null) st.panel=st.screen;
+                if (st.screen==null || st.panel.packageName==null || !checkScope(st.panel,st.screen) ||
+                        !st.screen.captureComplete || st.screen.hidden || st.screen.unreadable ||
+                        st.screen.secure || st.screen.keyboardShown ||
+                        st.panel.numericDisplay!=null && st.screen.numericDisplay==null)
+                    return planStopped(st,stepFailed(st,"原窗口或读数已变化，未继续点按。"),step,index);
+            }
+            // Snapshot the entry screen before *any* step or confirmation.
+            // Immediate and delayed results must compare with the same baseline.
+            final ScreenSnapshot before=st.screen;
             Res res = execStep(plan, step, st);
             if (res == null) continue;
             if (res.out.confirmId != null && !res.out.confirmId.isEmpty()) {
@@ -1915,8 +2202,8 @@ public final class PhoneCore implements ToolHost {
                         p.cont = new Cont() {
                             public Res go(String decision) {
                                 Res first = inner.go(decision);
-                                if (!first.out.ok) return first;
-                                if (first.out.snapshot != null) { st.screen = first.out.snapshot; st.reference = first.out.snapshot; }
+                                first=verifyStep(st,step,first,before);
+                                if (!first.out.ok) return planStopped(st,first,step,index);
                                 st.executed++;
                                 appendStep(st, index, step, first);
                                 return runPlan(plan, index + 1, st);
@@ -1924,8 +2211,10 @@ public final class PhoneCore implements ToolHost {
                         };
                     }
                 }
+                st.report(res.out);
                 return res;
             }
+            res=verifyStep(st,step,res,before);
             if (!res.out.ok) {
                 if (st.skill != null) skills.recordUse(st.skill, false, clock.now());
                 return planStopped(st, res, step, index);
@@ -1940,6 +2229,7 @@ public final class PhoneCore implements ToolHost {
         }
         ToolOutput o = new ToolOutput();
         o.ok = true;
+        st.report(o);
         o.text = "计划完成（" + st.executed + " 步）。" + (st.text.length() == 0 ? "" : "\n" + st.text.toString().trim());
         o.snapshot = st.screen;
         return new Res(o, "success");
@@ -1954,7 +2244,6 @@ public final class PhoneCore implements ToolHost {
         }
         if (st.text.length() > 0) st.text.append('\n');
         st.text.append(line);
-        if (res.out.snapshot != null) { st.screen = res.out.snapshot; st.reference = res.out.snapshot; }
     }
 
     private Res planStopped(RunState st, Res res, PhonePlan.Step step, int index) {
@@ -1967,6 +2256,7 @@ public final class PhoneCore implements ToolHost {
         o.ok = false;
         o.isError = true;
         o.cancelled = res.out.cancelled;
+        st.report(o);
         o.text = sb.toString();
         o.error = res.out.error != null && !res.out.error.isEmpty() ? res.out.error : res.out.text;
         o.snapshot = st.screen;
@@ -1989,9 +2279,9 @@ public final class PhoneCore implements ToolHost {
         }
         if (a.kind.equals("wait")) {
             long timeout = step.timeoutMs == null ? DEFAULT_WAIT_MS : step.timeoutMs.longValue();
-            RuntimeConditions.Check c = waitFor(a.until, st, timeout);
+            RuntimeConditions.Check c = waitFor(a.until, st, timeout, st.screen);
             // R4-P0-1：waitFor 返回 null = 等待途中被叫停。
-            if (c == null) return tasks.needsReplan() ? interruptedPlan() : stopped(PhoneTasks.STOPPED_MESSAGE + "。");
+            if (c == null) return staleCommand() ? interruptedPlan() : stopped(PhoneTasks.STOPPED_MESSAGE + "。");
             ToolOutput o = new ToolOutput();
             o.snapshot = st.screen;
             if (c.isMet()) {
@@ -2031,7 +2321,6 @@ public final class PhoneCore implements ToolHost {
         if (a.on != null) {
             PhoneSelector.Resolved r = PhoneSelector.resolve(a.on, frame);
             if (r.isAmbiguous()) {
-                if (step.optional) return null;
                 return stepFailed(st, "目标不唯一：" + a.on.describe() + "。请读屏后用编号或更精确的选择器重试。");
             }
             if (r.isNotFound()) {
@@ -2078,14 +2367,26 @@ public final class PhoneCore implements ToolHost {
 
         TargetInfo info = target == null ? null : safeTarget(act.screenId, act.elementId);
         if (target != null && info == null) info = targetOf(st.screen, target);
-        Res res = write(act, kind, info, a.text, a.submit, null, "run:" + a.kind);
+        return write(act, kind, info, a.text, a.submit, null, "run:" + a.kind);
+    }
+
+    private Res verifyStep(RunState st,PhonePlan.Step step,Res res,ScreenSnapshot before) {
+        if (res.out.confirmId!=null) return res;
+        st.acknowledge(res.out);
         if (res.out.snapshot != null) { st.screen = res.out.snapshot; st.reference = res.out.snapshot; }
-        if (res.out.ok && res.out.confirmId == null && step.expect != null) {
+        if (res.out.ok && step.expect != null) {
+            if (st.screen==null || st.screen==before) {
+                ScreenSnapshot fresh=readScreen(false,false);
+                if (fresh==null) return stepFailed(st,"执行后无法取得新的画面，未核实结果。");
+                st.screen=st.reference=fresh;
+            }
             long timeout = step.timeoutMs == null ? DEFAULT_EXPECT_MS : step.timeoutMs.longValue();
-            RuntimeConditions.Check c = waitFor(step.expect, st, timeout);
-            if (c == null) return tasks.needsReplan() ? interruptedPlan() : stopped(PhoneTasks.STOPPED_MESSAGE + "。");
+            RuntimeConditions.Check c = waitFor(step.expect, st, timeout, before);
+            // waitFor may advance the screen beyond the action's original
+            // response. Preserve its final observation for the next selector.
+            res.out.snapshot=st.screen;
+            if (c == null) return staleCommand() ? interruptedPlan() : stopped(PhoneTasks.STOPPED_MESSAGE + "。");
             if (!c.isMet()) {
-                if (step.optional) return null;
                 return stepFailed(st, "这一步执行了，但期望没达成：" + c.describe(step.expect));
             }
         }
@@ -2102,16 +2403,15 @@ public final class PhoneCore implements ToolHost {
         return new Res(o, "error");
     }
 
-    private RuntimeConditions.Check waitFor(PhonePlan.Condition condition, RunState st, long timeoutMs) {
+    private RuntimeConditions.Check waitFor(PhonePlan.Condition condition, RunState st, long timeoutMs, ScreenSnapshot before) {
         long deadline = clock.now() + timeoutMs;
         RuntimeConditions.Check last;
-        // R4-RT-5：{changed:true} 的基准是「进来那一刻的屏」。以前每轮都把 before 刷成当前屏、
-        // nowKeys 又永远等于 beforeKeys，同一个应用里换了屏也永远判不出变化（只有换应用才算变）。
-        final ScreenSnapshot before = st.screen;
+        // Standalone wait starts from its entry screen. A step expectation
+        // starts from the pre-action screen, even if the action changed it at once.
         final Set<String> beforeKeys = RuntimeConditions.keys(before);
         while (true) {
             // R4-P0-1：等待每轮检查停止标记，停止后立刻返回 null（调用方转成 stopped）。
-            if (stopRequested || tasks.needsReplan()) return null;
+            if (stopRequested || staleCommand()) return null;
             RuntimeConditions.State state = new RuntimeConditions.State();
             PhoneSelector.Frame frame = new PhoneSelector.Frame();
             frame.snapshot = st.screen;
@@ -2157,10 +2457,14 @@ public final class PhoneCore implements ToolHost {
     // ================================================================== 读屏
 
     private ScreenSnapshot readContent(long token, boolean image) {
+        return readContent(token,image,false);
+    }
+
+    private ScreenSnapshot readContent(long token, boolean image,boolean local) {
         PhoneDriver d = driver();
         if (token <= 0 || d == null || !d.available()) return null;
         try {
-            ScreenSnapshot s = d.snapshotContent(token,image);
+            ScreenSnapshot s = local ? d.snapshotLocalContent(token) : d.snapshotContent(token,image);
             if (s == null) return null;
             if (s.contentToken != token || !ownPackage.equals(s.packageName)) {
                 discardImage(s);
@@ -2202,12 +2506,14 @@ public final class PhoneCore implements ToolHost {
             s.elements = new ArrayList<Element>();
             s.poorTree = true;
         }
+        ScreenSnapshot old = lastScreen;
+        if (old != s && old != null && !old.appVision && old.contentToken == 0) forgetCells(old);
+        if (s.image == null && !s.appVision && s.contentToken == 0) forgetCells(s);
         lastScreen = s;
         if (s.packageName != null) tasks.noteApp(s.packageName);
-        if (s.image != null && s.image.length > 0) {
+        if (s.image != null && s.image.length > 0 || requestedImage && localObservation(s) && imageAllowed(s)) {
             lastImageScreenId = s.id;
             lastImageAt = s.takenAt > 0 ? s.takenAt : clock.now();
-            lastImageHadTree = s.elements != null && !s.elements.isEmpty() && !s.poorTree;
         }
         return s;
     }
@@ -2223,13 +2529,13 @@ public final class PhoneCore implements ToolHost {
         PhoneDriver d = driver();
         long owner = tasks.lifecycle();
         if (d != null && d.available()) {
-            // OEM app-jump prompts (e.g. vivo) can outlive the old eight polls.
-            // Observe only. Never press the system prompt or repeat the launch.
-            long deadline = System.nanoTime() + 10_000_000_000L;
+            // Leave time for the user to read a system launch confirmation.
+            // Observe only. Never press the prompt or repeat the launch.
+            long deadline = System.nanoTime() + 30_000_000_000L;
             int emptyTargetReads = 0;
             for (int attempt = 0; attempt == 0 || System.nanoTime() < deadline; attempt++) {
                 if (expected != null) {
-                    try { Thread.sleep(attempt < 6 || emptyTargetReads > 0 ? 150L : 360L); }
+                    try { Thread.sleep(attempt < 6 || emptyTargetReads > 0 ? 150L : attempt < 25 ? 360L : 650L); }
                     catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                         return failed("已尝试打开应用，等待界面时被中断，请勿重复执行。");
@@ -2239,7 +2545,7 @@ public final class PhoneCore implements ToolHost {
                     return failed("等待新界面时任务已停止或暂停。");
                 s = readScreen(false, false);
                 if (expected == null) break;
-                if (stopRequested || tasks.lifecycle() != owner || tasks.needsReplan() || d != driver()
+                if (stopRequested || tasks.lifecycle() != owner || staleCommand() || d != driver()
                         || !d.available() || d.screenOff())
                     return failed("未能核对目标界面，请用户核对，不要重复打开。");
                 if (s != null && expected.equals(s.packageName)) {
@@ -2647,8 +2953,7 @@ public final class PhoneCore implements ToolHost {
                     .append(PhonePlanParser.MAX_DEPTH).append(" 层。\n");
             sb.append("确认卡最长 ").append(CONFIRM_MS / 1000).append(" 秒；交还最长 ")
                     .append(HANDOFF_MS / 60000).append(" 分钟。\n");
-            sb.append("截图图龄上限：有可读原生控件树 ").append(IMAGE_AGE_TREE_MS / 1000)
-                    .append(" 秒，否则 ").append(IMAGE_AGE_MS / 1000).append(" 秒。\n");
+            sb.append("截图图龄上限为 ").append(IMAGE_AGE_MS / 1000).append(" 秒。\n");
         } else if (section.equals("failure")) {
             sb.append("最近一次失败：").append(lastFailure == null ? "无" : lastFailure).append('\n');
             sb.append("停止状态：").append(tasks.isStopped() ? ("停止中（" + tasks.stopReason() + "）") : "无").append('\n');
@@ -2739,6 +3044,12 @@ public final class PhoneCore implements ToolHost {
         return new Res(o, "stopped", "stopped");
     }
 
+    private static Res missingFeedback(Res feedback) {
+        Res result=failed("手势已发出，但未取得新画面，不要重试。" + feedback.out.text);
+        result.out.dataJson="{\"dispatched\":true,\"refreshed\":false}";
+        return result;
+    }
+
     private static Res failed(String message) { return failed(message, null); }
 
     private static Res failed(String message, String code) {
@@ -2792,8 +3103,16 @@ public final class PhoneCore implements ToolHost {
         result.put("confirmRound", Boolean.valueOf(out != null && out.confirmRound));
         result.put("confirmDetail", out == null || out.confirmDetail == null ? "" : out.confirmDetail);
         root.put("confirmId", nextId);
+        if (out!=null) inputCounts(result,out);
         root.put("result", result);
         return PhoneJson.write(root);
+    }
+
+    private static void inputCounts(Map<String,Object> m,ToolOutput o) {
+        if (o.overlayWaitMs>0) m.put("overlayWaitMs",o.overlayWaitMs);
+        if (o.acceptedTaps>0) m.put("acceptedTaps",o.acceptedTaps);
+        if (o.acceptedLongPresses>0) m.put("acceptedLongPresses",o.acceptedLongPresses);
+        if (o.acceptedScrolls>0) m.put("acceptedScrolls",o.acceptedScrolls);
     }
 
     static String toolJson(ToolOutput o) {
@@ -2802,6 +3121,7 @@ public final class PhoneCore implements ToolHost {
         m.put("text", o.text == null ? "" : o.text);
         m.put("error", o.error == null ? "" : o.error);
         m.put("dataJson", o.dataJson == null ? "" : o.dataJson);
+        inputCounts(m,o);
         m.put("isError", Boolean.valueOf(o.isError));
         if (o.appUnresolved) m.put("appUnresolved", true);
         if (o.cancelled) m.put("cancelled", true);
@@ -2826,6 +3146,7 @@ public final class PhoneCore implements ToolHost {
         m.put("hidden", Boolean.valueOf(s.hidden));
         m.put("unreadable", Boolean.valueOf(s.unreadable));
         m.put("captureComplete", Boolean.valueOf(s.captureComplete));
+        if (s.scrollObserved && s.captureComplete) m.put("scrollObserved",Boolean.TRUE);
         m.put("keyboardShown", Boolean.valueOf(s.keyboardShown));
         // Only the task-authorized numeric reader can populate this field.
         // Never interpret text supplied by a screen element as a verified readout.
@@ -2835,11 +3156,20 @@ public final class PhoneCore implements ToolHost {
         m.put("screenWidth", Integer.valueOf(s.screenWidth));
         m.put("screenHeight", Integer.valueOf(s.screenHeight));
         m.put("image", s.image == null ? null : base64(s.image));
+        if (s.image==null && s.visualIssue!=null) m.put("visualIssue",s.visualIssue);
         if (s.image != null) m.put("imageApproved", Boolean.TRUE);
-        if (s.image != null && (s.contentToken > 0 || s.appVision)) {
+        if (localObservation(s)) m.put("localFollowOnly",Boolean.TRUE);
+        if (localObservation(s) || s.image != null && (s.contentToken > 0 || s.appVision)) {
             m.put(s.appVision ? "appVision" : "contentVision", Boolean.TRUE);
             if (s.remainingFrames>=0) m.put("remainingFrames",s.remainingFrames);
             if (s.visualEffect!=null) m.put("visualEffect",s.visualEffect);
+            if (s.visualRegion!=null) m.put("visualRegion",s.visualRegion);
+            if (s.contentToken>0) {
+                if (s.followAllowed) m.put("followAllowed",Boolean.TRUE);
+                if (s.afterTap && s.followAllowed) m.put("afterTap",Boolean.TRUE);
+                String boxes=VisualComparison.landmarks(s.visualCells,s.imageWidth,s.imageHeight);
+                if (boxes!=null) m.put("visualBoxes",boxes);
+            }
             if (s.imageWidth > 0 && s.imageHeight > 0) {
                 m.put("imageWidth", s.imageWidth);
                 m.put("imageHeight", s.imageHeight);
@@ -2850,6 +3180,9 @@ public final class PhoneCore implements ToolHost {
             if (s.gestureStats != null) {
                 m.put("checkMs", s.gestureStats.checkMs);
                 m.put("inputMs", s.gestureStats.inputMs);
+                if (s.contentToken>0 && s.gestureStats.controlEnd!=null) {
+                    controlMetrics(m,s.gestureStats);
+                }
             }
         }
         m.put("imageMime", s.imageMime == null ? "" : s.imageMime);

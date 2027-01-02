@@ -1445,13 +1445,13 @@ def test_l(browser):
     try:
         page.wait_for_selector("[data-dsh-view='guide']:not([hidden])", timeout=5000)
         page.evaluate("""(function () {
-          window.__mockDshExtra = {linuxReady: true, linuxBundled: true, installPhase: '正在启动本机 DSH 引擎'};
+          window.__mockDshExtra = {linuxReady: false, linuxBundled: true, installPhase: '正在启动本机 DSH 引擎', progress:1};
           window.__mockFns['op:dsh_connect'] = function () { return {delay: 2600, value: {ready: true, connected: true, clientId: 'mock-client', generation: 2}}; };
         })()""")
         page.locator("[data-dsh='connect']").click()
         page.wait_for_function("(function(){var e=document.querySelector('[data-dsh-view=guide] .dsh-progress-text');return e && e.textContent.indexOf('正在启动本机 DSH 引擎')>=0;})()", timeout=3000)
         txt = page.locator("[data-dsh-view='guide'] .dsh-progress-text").inner_text()
-        assert "正在启动本机 DSH 引擎" in txt, txt
+        assert "正在启动本机 DSH 引擎 1%" in txt and "100%" not in txt, txt
         expect(page.locator("[data-dsh-view='guide'] .dsh-guide-err")).to_be_hidden()
         assert page.locator("[data-dsh='connect']").is_disabled()
         page.evaluate("window.__mockDshExtra = {linuxReady: false, linuxBundled: true, installPhase: '正在展开 Linux 运行环境', progress: 42};")
@@ -1541,6 +1541,41 @@ def test_m(browser):
     print("  PASS M 发送回执与回合错误（accepted:false/缺 accepted 移除待确认并提示、accepted:true 投影确认、turn/end 错误显示与下一轮清除）")
 
 
+def test_n(browser):
+    # Force the last progress read to land after the connect reply.
+    ctx, page, errors, ext = new_page(browser)
+    try:
+        page.wait_for_selector("[data-dsh-view='guide']:not([hidden])")
+        page.evaluate("""() => {
+          __mockFns['op:dsh_state'] = (_, id) => {window.lateState=id; return {manual:true};};
+        }""")
+        page.locator("[data-dsh='connect']").click()
+        page.wait_for_selector("[data-dsh-view='home']:not([hidden])")
+        page.evaluate("() => __manualReplies[lateState]({value:{ready:false, connected:false, generation:1, progress:33}})")
+        st=page.evaluate("LingdaDsh._internal.controllers[0].state")
+        assert st['conn']['ready'] and st['conn']['connected'] and st['conn']['generation']==2, 'late progress overrode a connected engine'
+        assert st['guidePct'] is None
+        # An in-flight reconnect must not undo an explicit disconnect.
+        page.evaluate("""() => {
+          __mockFns['op:dsh_connect'] = (_, id) => {window.lateConnect=id; return {manual:true};};
+        }""")
+        push_events(page, {"kind":"mux-closed","reason":"test offline"})
+        page.wait_for_function('window.lateConnect',timeout=4000)
+        # The independent ready event can precede the connect RPC response.
+        push_events(page, {"kind":"ready","generation":2,"clientId":"mock-client"})
+        page.locator("[data-dsh='disconnect']").first.click()
+        page.wait_for_function("window.__mockState.calls.some(c=>c.op==='dsh_disconnect')")
+        page.evaluate("() => __manualReplies[lateConnect]({value:{ready:true,connected:true,generation:3}})")
+        st=page.evaluate("LingdaDsh._internal.controllers[0].state")
+        assert not st['wantConnected'] and not st['conn']['connected'] and not st['conn']['ready']
+        assert st['conn']['generation']!=3, 'reconnect result escaped manual disconnect'
+        expect(page.locator("[data-dsh-view='guide']")).to_be_visible()
+        assert_clean(errors,ext,'N-late-replies')
+    finally:
+        ctx.close()
+    print('  PASS N late progress and reconnect replies cannot undo the current user choice')
+
+
 def main():
     with sync_playwright() as p:
         launch_kw = {"headless": True}
@@ -1549,7 +1584,7 @@ def main():
         browser = p.chromium.launch(**launch_kw)
         tests = [
             ("A", test_a), ("B", test_b), ("C", test_c), ("D", test_d), ("E", test_e),
-            ("F", test_f), ("G", test_g), ("H", test_h), ("I", test_i), ("J", test_j), ("K", test_k), ("L", test_l), ("M", test_m),
+            ("F", test_f), ("G", test_g), ("H", test_h), ("I", test_i), ("J", test_j), ("K", test_k), ("L", test_l), ("M", test_m), ("N", test_n),
         ]
         passed = []
         try:

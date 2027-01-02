@@ -61,7 +61,7 @@ public class WorkHostPluginTest {
     }
 
     private static JSONObject action(String pkg, String id, String surface) throws Exception {
-        return new JSONObject().put("key", pkg + ":" + surface + ":" + id).put("pkg", pkg).put("id", id).put("surface", surface).put("rev", "1.2.0");
+        return new JSONObject().put("key", pkg + ":" + surface + ":" + id).put("pkg", pkg).put("id", id).put("surface", surface).put("acceptsText", true).put("rev", "1.2.0");
     }
 
     private static void testBuildInvokeRequest() throws Exception {
@@ -70,7 +70,7 @@ public class WorkHostPluginTest {
         eq(1, r.getInt("v"), "req.v");
         eq("zh-CN", r.getString("locale"), "req.locale");
         eq("你好", r.getJSONObject("context").getString("draft"), "composer draft context");
-        eq("thread-1", r.getJSONObject("scope").getString("sessionId"), "scope.sessionId");
+        check(!r.getJSONObject("scope").has("sessionId"),"local thread not a DSH session");
         eq("composer.actions", r.getString("surface"), "req.surface");
         eq("pkg.a", r.getString("pkg"), "req.pkg");
         eq("i1", r.getString("id"), "req.id");
@@ -79,8 +79,9 @@ public class WorkHostPluginTest {
         eq("你好", r.getJSONObject("context").getString("message"), "message context");
         check(!r.getJSONObject("context").has("draft"), "message context has no draft");
 
-        r = WorkHost.Peer.buildInvokeRequest(action("pkg.a", "i3", "session.actions"), d);
-        eq(0, r.getJSONObject("context").length(), "session context empty");
+        expectError(() -> WorkHost.Peer.buildInvokeRequest(action("pkg.a","i3","session.actions"),d),"真实的 DSH 会话");
+        r=WorkHost.Peer.buildInvokeRequest(action("pkg.a","no-text","composer.tools").put("acceptsText",false),d);
+        eq(0,r.getJSONObject("context").length(),"no wants, no content");
 
         r = WorkHost.Peer.buildInvokeRequest(action("pkg.a", "i4", "composer.tools"), new JSONObject().put("text", "x"));
         check(!r.getJSONObject("scope").has("sessionId"), "empty thread omits sessionId");
@@ -430,8 +431,9 @@ public class WorkHostPluginTest {
                     choices.put(new JSONObject().put("id", "http-409").put("label", "HTTP错误").put("ready", true));
                     choices.put(new JSONObject().put("id", "isError").put("label", "显式错误").put("ready", true));
                     choices.put(new JSONObject().put("id", "static").put("label", "静态").put("ready", true).put("effect", new JSONArray().put(new JSONObject().put("type", "toast").put("text", "静态提示"))));
-                    JSONObject contributes = new JSONObject().put("composer.actions", choices);
-                    JSONObject plugin = new JSONObject().put("pkg", "pkg.test").put("version", "1.2.0").put("state", "ok").put("contributes", contributes);
+                    JSONObject contributes = new JSONObject().put("composer.actions", choices)
+                        .put("session.actions",new JSONArray().put(new JSONObject().put("id","no-session").put("ready",true)));
+                    JSONObject plugin = new JSONObject().put("pkg", "pkg.test").put("version", "1.2.0").put("state", "ok").put("wants",new JSONArray().put("draft")).put("contributes", contributes);
                     JSONObject resp = new JSONObject().put("v", 1).put("plugins", new JSONArray().put(plugin));
                     sendJsonHttp(s, 200, resp);
                     s.close(); sockets.remove(s); return;

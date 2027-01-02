@@ -69,6 +69,13 @@ def check(b):
         pg.wait_for_function("!Chat._internal.isBusy()")
     try:
         pg.evaluate('enabled=false')
+        for question in ['你能看屏吗？','What can you do?','你有哪些工具？']:
+            send(question)
+            answer=pg.evaluate("Chat._internal.dshHost.cur().msgs.at(-1)")
+            assert answer.get('phoneLocal') and 'MiniSkydive' in answer['content'] and '(screen)' in answer['content']
+            assert '无障碍未连接' in answer['content'] and 'tap_xy' not in answer['content']
+        assert pg.evaluate("__dshPrompts.length===0 && mobileCalls.length===0 && !actions.length")
+        print('PASS device questions inspect active tools without starting an action or collecting screens')
         send('/手机 检查是否安装计算器')
         allow()
         idle()
@@ -221,6 +228,17 @@ def check(b):
             if mode=='tap':assert status!='已完成',status
         pg.evaluate('window.inspectDisplay=window.calcMode=null')
         print('PASS read-only screen values, no action tools, unverified answers never shown as completed')
+        pg.evaluate("window.inspectDisplay='ok'")
+        send('Open com.android.bbkcalculator, use screen to inspect the keypad, tap digit 8 once, then verify the display. Do not press equals.')
+        allow()
+        idle()
+        assert pg.evaluate("mobileCalls.at(-1).tools.some(t=>t.function.name==='tap')")
+        assert pg.evaluate("actions.at(-1).name==='open' && actions.at(-1).a.local_digits===true")
+        send('Open the calculator. Tap AC, then 8 and 4, delete just the last digit, then tap 2. Verify 82 is displayed and stop.')
+        allow()
+        idle()
+        assert pg.evaluate("actions.at(-1).name==='open' && actions.at(-1).a.local_digits===true")
+        print('PASS limited prohibition preserves requested action and separate local readout gate')
         pg.evaluate('window.noCall=true')
         send('/手机 在计算器里计算 12 + 34')
         idle()
@@ -242,27 +260,51 @@ def check(b):
     finally:
         pg.close()
 
-def check_visual_transition(b,single=False,handoff=''):
+def check_visual_transition(b,single=False,handoff='',entry=False,stop=False,gesture='tap'):
     """Exercise the real planner, its image adapter and the text-only continuation together."""
     pg=b.new_page(viewport={'width':360,'height':765},has_touch=True,is_mobile=True)
     pg.set_default_timeout(9000)
     pg.route('**/*',phone['T']['local_only'])
-    pg.add_init_script(phone['STUB'])
+    pg.add_init_script(phone['STUB'].replace('Native.trialBuild=()=>true','Native.trialBuild=()=>false') if entry else phone['STUB'])
     try:
         pg.goto('https://app.test/web/index.html',wait_until='networkidle',timeout=35000)
         pg.click('[data-tab=chat]')
-        pg.evaluate(r"""([single,handoff])=>{
+        if entry:
+            pg.evaluate(fusion['MOCK_JS'])
+            pg.evaluate('window.h=Chat._internal.dshHost')
+            pg.evaluate(runpy.run_path(str(here/'test-shared-api.py'))['MOCK'])
+            pg.click('#chMode')
+            pg.wait_for_function("h.cur().engine==='dsh' && !ChatDshFusion.switching(h.cur())")
+        pg.evaluate(r"""([single,handoff,entry,gesture])=>{
           const run=Native.phoneRun;
           const tools=JSON.parse(Native.phoneTools());
-          Native.phoneTools=()=>JSON.stringify(tools.concat({name:'handoff'}));
+          // The visual fixture must expose the same native tools as the APK.
+          Native.phoneTools=()=>JSON.stringify(tools.concat({name:'handoff'},{name:'tap_xy'}));
+          const snapshotTask=Native.phoneTaskState;
+          let retained=null,stopped=false;
+          if(gesture.startsWith('receipt')) Native.phoneTaskState=()=>JSON.stringify({
+            ...JSON.parse(snapshotTask()),inputEpoch:3,contact:retained,stopped});
           const image='/9j/AQID', answer='图上显示 8725';
           Native.phoneRun=(name,raw)=>{
             if(name==='task')return run(name,raw);
             const a=JSON.parse(raw);
             actions.push({name,a});
+            if (name==='tap_xy' && gesture.startsWith('receipt')) {
+              if (!a._ld_move || a._ld_task!==owner || a._ld_input!==3) throw Error('missing native receipt binding');
+              if (gesture==='receiptStop') {
+                stopped=true;
+                return JSON.stringify({ok:true,dataJson:JSON.stringify({dispatched:true})});
+              }
+              retained={owner,ticket:a._ld_move+(gesture==='receiptOther'?1:0),accepted:true};
+              return JSON.stringify({ok:false,noCallback:true});
+            }
             if(a.end_live||a.end_observation)return JSON.stringify({ok:true,text:'本窗口的看屏已结束'});
+            if(name==='screen' && gesture==='timeout')
+              return JSON.stringify({ok:true,text:'仅控件',snapshot:{id:'s3',packageName:'one.lab',text:'新文字',
+                screenWidth:500,screenHeight:990,captureComplete:false,visualIssue:'timeout',elements:[]}});
             const picture=name==='tap_xy'||a.image;
-            return JSON.stringify({ok:true,text:'已读取',snapshot:{
+            const skipped=name==='tap_xy' && gesture==='refresh';
+            return JSON.stringify({ok:true,text:'已读取',dataJson:skipped?'{"dispatched":false,"refreshed":true}':'',snapshot:{
               id:'s'+actions.length,packageName:a.app==='工具乙'?'two.lab':'one.lab',text:!single&&picture?'图形画布':'文字按钮',
               screenWidth:500,screenHeight:990,captureComplete:true,elements:[],
               ...(picture?{image,imageApproved:true,imageMime:'image/jpeg',appVision:!single}:{}),
@@ -273,6 +315,7 @@ def check_visual_transition(b,single=False,handoff=''):
             ['tap_xy',{observation:'s3',x:253,y:415,target:'画布图标'}],
             ['return_to_task',{result:answer}],['open',{app:'工具乙'}]
           ];
+          if(gesture==='swipe'||gesture==='refresh')Object.assign(calls[2][1],{action:'swipe',x2:250,y2:200});
           if(single)calls.splice(1,2,['screen',{}],['screen',{detail:true}],['screen',{image:true}]);
           if(handoff) {
             const reason=handoff==='secret'?'验证码 123456':'第一项不可见，第二项为圆形。';
@@ -284,20 +327,133 @@ def check_visual_transition(b,single=False,handoff=''):
             current:()=>true,recheck:async()=>true,stop(){},async completeMessages(messages,opt){
               queries.push({wire:JSON.stringify(messages),tools:opt.tools.map(t=>t.function.name),visual:!!opt.contentObservation});
               const c=calls.shift();
-              if(!c)return {ok:true,message:{role:'assistant',content:'已完成模拟检查'}};
+              if(!c)return {ok:true,message:{role:'assistant',content:gesture==='tap'&&!single?
+                '已完成模拟检查。没有触摸屏幕。':'已完成模拟检查'}};
               return {ok:true,trustedTool:true,message:{role:'assistant',content:'',tool_calls:[{
                 id:'test_'+queries.length,type:'function',function:{name:c[0],arguments:JSON.stringify(c[1])}
               }]}};
             }};
-          const goal='打开工具甲核对图上的结果，再打开工具乙查看按钮';
+          const goal=(gesture==='direct'||gesture==='timeout')?'Open one.lab and use a live screen image to inspect the result. Then open 工具乙.':
+            gesture==='decline'?'Open one.lab. Do not use a live screen image.':'打开工具甲核对图上的结果，再打开工具乙查看按钮';
+          if(gesture==='direct'||gesture==='decline'||gesture==='timeout'){
+            calls[0][1].app='one.lab';
+            if(gesture!=='decline')calls.splice(1,1);
+            else calls.splice(1);
+          }
+          if(entry){
+            window.goal=goal;
+            if(gesture==='denyFollow'||gesture==='allowFollow'){
+              window.goal='实时看屏，等我打开内容，点击一次按钮，'+(gesture==='allowFollow'?'然后':'禁止')+'持续纠偏';
+              calls[1][1]={image:true,wait_content:true};
+            }
+            Core.net=async(url,opt)=>{
+              if(url!==S.base+'/chat/completions'||!opt.headers.Authorization.includes('svc_two_002'))
+                throw Error('unexpected route');
+              const result=await route.completeMessages(opt.body.messages,{tools:opt.body.tools,
+                  contentObservation:JSON.stringify(opt.body.messages).includes('/9j/')});
+              return {status:200,body:JSON.stringify({choices:[{message:result.message,finish_reason:result.message.tool_calls?'tool_calls':'stop'}]})};
+            };
+            return;
+          }
           PhoneAgent.converse([{role:'user',content:goal}],{goal,route,current:()=>true,
             paint:()=>{},thread:Chat.threadId()}).then(r=>window.testReturn=r);
-        }""",[single,handoff])
+        }""",[single,handoff,entry,gesture])
+        if entry:
+            import os
+            def shot(tag):
+                if os.environ.get('SHOTS'):
+                    pg.wait_for_timeout(240)
+                    pg.screenshot(path=os.environ['SHOTS']+'/'+tag+'.png')
+            if stop:
+                pg.evaluate("""() => {
+                  enabled=false;window.__onResume();
+                  const send=Core.net,stop=Native.phoneStop;
+                  window.stops=[];window.nativeRequests=[];
+                  Native.phoneAsyncReady=()=>true;
+                  Native.phoneExec=(id,name,data)=>{
+                    nativeRequests.push(name);
+                    setTimeout(()=>__phoneResult(id,Native.phoneRun(name,data)),10);
+                  };
+                  Native.phoneStop=reason=>{stops.push(reason);stop(reason)};
+                  Core.net=async(...args)=>{
+                    const r=await send(...args);
+                    if(queries.length===3)await new Promise(resolve=>window.delayedTap=resolve);
+                    return r;
+                  };
+                }""")
+                assert pg.inner_text('#chVisionEntry small')=='需无障碍'
+                pg.evaluate('enabled=true;window.__onResume()')
+                assert pg.inner_text('#chVisionEntry small')=='无障碍已开'
+            pg.fill('.ch-input textarea',pg.evaluate('window.goal'))
+            pg.click('#chVisionEntry')
+            pg.wait_for_selector('[data-pa="example:screen"]')
+            shot('vision-permission')
+            pg.click('[data-pa="act:start"]')
+            pg.wait_for_selector('.wk-task [data-task=allow]')
+            assert not pg.evaluate('actions.length')
+            shot('vision-approval')
+            pg.click('.wk-task [data-task=allow]')
+            if stop:
+                pg.wait_for_function("window.delayedTap && active")
+                assert pg.evaluate("actions.map(a=>a.name)")==['task','open','screen']
+                if gesture in ('denyFollow','allowFollow'):
+                    args=pg.evaluate("actions[2].a")
+                    assert args.get('wait_content') and args.get('image'),list(args)
+                    for key in ('allow_follow','after_tap'):
+                        assert args.get(key)==(True if gesture=='allowFollow' else None),(key,gesture,list(args))
+                    print('PASS chat screen entry, native scope before stop (synthetic driver)',gesture)
+                shot('vision-stopping')
+                pg.click('.ch-action')
+                pg.wait_for_function("!active && !PhoneAgent.conversationActive()")
+                pg.evaluate("delayedTap()")
+                pg.wait_for_function("!Chat._internal.isBusy()")
+                pg.wait_for_timeout(350)
+                assert pg.evaluate("stops.length===1 && stops[0]==='user' && queries.length===3 && !actions.some(a=>a.name==='tap_xy') && !JSON.stringify(h.cur().msgs).includes('/9j/')")
+                assert pg.evaluate("nativeRequests.includes('screen') && h.cur().msgs.at(-1).phoneStopped")
+                card=pg.locator('.ch-a').last
+                assert '本轮已停止' in card.inner_text() and not card.locator('[data-chretry],.ch-errmsg,[data-chact=model]').count()
+                shot('vision-stopped')
+                print('PASS resume permission off/on, stop while vision result pending, async phoneExec, one native stop, neutral status, late tap discarded, no image in chat (synthetic driver)')
+                return
+            pg.wait_for_function('!Chat._internal.isBusy()', timeout=18000)
+            observed=pg.evaluate("actions.map(a=>a.name)")
+            assert observed==['task','open','screen','tap_xy','screen','open'],observed
+            assert pg.evaluate("actions[4].a.end_live && queries.length===6 && !JSON.stringify(h.cur().msgs).includes('/9j/')")
+            shot('vision-result')
+            print('PASS visible screen button, user-entered goal, explicit approval, synthetic driver, vision tap and re-observation, next app')
+            return
         pg.wait_for_function("PhoneAgent.conversationActive()||window.testReturn")
         pg.evaluate("PhoneAgent.respond('allow')")
         pg.wait_for_function("window.testReturn")
         r=pg.evaluate("({queries,actions,result:testReturn})")
         calls=r['actions']
+        if gesture=='timeout':
+            assert [c['name'] for c in calls]==['task','open','screen']
+            assert len(r['queries'])==1 and '读取控件超时，未取得截图' in r['result']['text']
+            assert '未触摸' in r['result']['text'] and '可见内容已变化' not in r['result']['text']
+            print('PASS partial read feedback, no image and no tap')
+            return
+        if gesture.startswith('receipt'):
+            assert [c['name'] for c in calls]==['task','open','screen','tap_xy'],calls
+            steps=r['result']['task']['steps']
+            touches=[s for s in steps if s.get('gesture')=='tap']
+            assert len(touches)==(0 if gesture=='receiptOther' else 1),r['result']
+            if touches:
+                assert not touches[0]['ok'] and touches[0]['dispatched'] and '未核实' in r['result']['text'],r['result']
+            assert r['result']['task']['status']!='已完成' and len(r['queries'])==3
+            print('PASS interrupted receipt and no replay (synthetic driver)',gesture)
+            return
+        if gesture in ('direct','decline'):
+            observed=[c['name'] for c in calls]
+            if gesture=='decline':
+                assert observed==['task','open'],observed
+            else:
+                assert observed==['task','open','screen','tap_xy','screen','open'],observed
+                assert calls[2]['a']['expected_app']=='one.lab' and calls[2]['a']['live']
+                assert len(r['queries'])==5 and r['queries'][1]['visual']
+                assert not any('local_view_' in q['wire'] or 'run' in q['tools'] for q in r['queries'])
+            print('PASS direct view',gesture)
+            return
         if handoff:
             expected=handoff=='plain'
             assert any(c['name']=='handoff' for c in calls)==expected,r
@@ -315,11 +471,20 @@ def check_visual_transition(b,single=False,handoff=''):
             assert [c['name'] for c in calls]==['task','open','screen','screen','screen','screen','open'],r
             assert calls[5]['a']=={'end_observation':'s5'}
             assert '单张截图' in str(r['result']) and '单次看屏' in str(r['result'])
+            assert '看屏手势记录' not in r['result']['text']
         else:
             assert [c['name'] for c in calls]==['task','open','screen','tap_xy','screen','open'],r
             assert calls[4]['a']=={'end_live':True}
+            receipt=r['result']['text'].splitlines()[0]
+            assert f"点按 {int(gesture=='tap')} 次" in receipt and f"拖动 {int(gesture=='swipe')} 次" in receipt,receipt
+            assert ('1 次未触摸，已复查' in receipt)==(gesture=='refresh'),receipt
+            assert '253' not in receipt and '415' not in receipt
         assert calls[-1]['a']=={'app':'工具乙'}
-        assert r['result']['task']['status']=='已结束',r
+        expected='未核实' if gesture=='tap' and not single else '已结束'
+        assert r['result']['task']['status']==expected,r['result']
+        if expected=='未核实':
+            assert '没有触摸屏幕' not in r['result']['text'] and '与本机记录不一致' in r['result']['text']
+            assert '已完成模拟检查' in r['result']['text']
         assert '8725' not in str(calls)+str(r['result']) and '/9j/' not in str(r['result'])
         req=r['queries']
         assert all(q['visual']==('/9j/' in q['wire']) for q in req),req
@@ -341,7 +506,18 @@ if __name__=='__main__':
         b=pw.chromium.launch()
         try:
             check(b)
+            check_visual_transition(b,entry=True)
+            check_visual_transition(b,entry=True,stop=True)
+            for scenario in ('denyFollow','allowFollow'):
+                check_visual_transition(b,entry=True,stop=True,gesture=scenario)
             check_visual_transition(b)
+            check_visual_transition(b,gesture='direct')
+            check_visual_transition(b,gesture='decline')
+            check_visual_transition(b,gesture='timeout')
+            for scenario in ('receiptStop','receiptTimeout','receiptOther'):
+                check_visual_transition(b,gesture=scenario)
+            check_visual_transition(b,gesture='refresh')
+            check_visual_transition(b,gesture='swipe')
             check_visual_transition(b,True)
             for mode in ('image','returned','secret','plain'):
                 check_visual_transition(b,True,mode)

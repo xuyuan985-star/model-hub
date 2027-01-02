@@ -40,7 +40,12 @@ final class AccountClient {
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(5, TimeUnit.SECONDS).callTimeout(9, TimeUnit.SECONDS).build();
     private final OkHttpClient reads = http.newBuilder().retryOnConnectionFailure(true).build();
-    private final OkHttpClient models = http.newBuilder().pingInterval(15, TimeUnit.SECONDS)
+    // A gateway can silently forget an idle connection before a model POST.
+    // Retire idle model sockets separately, keeping short tool bursts warm.
+    // The account pool, dispatcher and one-shot/no-replay policy stay intact.
+    private final OkHttpClient models = http.newBuilder()
+            .connectionPool(new okhttp3.ConnectionPool(2, 4, TimeUnit.SECONDS))
+            .pingInterval(15, TimeUnit.SECONDS)
             .callTimeout(80, TimeUnit.SECONDS).readTimeout(75, TimeUnit.SECONDS).build();
     private boolean checked;
     private boolean openRegistration;
@@ -77,6 +82,7 @@ final class AccountClient {
         cancelText();
         http.dispatcher().cancelAll();
         http.connectionPool().evictAll();
+        models.connectionPool().evictAll();
     }
 
     private synchronized boolean persist(String token) {
@@ -702,6 +708,33 @@ final class AccountClient {
         return grant;
     }
 
+    // Only the explicit pool picker can request a catalogue. A provider list
+    // describes candidate IDs, not quota. Revalidate on a non-default send:
+    // no cached credentials, new host, redirects, or alternate-API fallback.
+    private JSONArray poolModels(String saved, Direct route) throws Exception {
+        Request req=new Request.Builder().url(route.base+"/models")
+                .header("Authorization","Bearer "+route.key).header("Cache-Control","no-store").get().build();
+        try (Response response=reads.newCall(req).execute()) {
+            if (!response.isSuccessful()) throw new Failure(providerError(response,false));
+            if (response.body()==null) throw new Failure("provider_failed");
+            byte[] raw=response.peekBody(524289).bytes();
+            if (raw.length>524288) throw new Failure("provider_failed");
+            JSONArray rows=new JSONObject(new String(raw,StandardCharsets.UTF_8)).getJSONArray("data");
+            java.util.Set<String> ids=new java.util.LinkedHashSet<>();
+            for (int i=0;i<rows.length() && ids.size()<256;i++) {
+                Object row=rows.opt(i);
+                Object id=row instanceof JSONObject?((JSONObject)row).opt("id"):row;
+                if (id instanceof String && ((String)id).matches("[A-Za-z0-9][A-Za-z0-9_./:+@-]{0,127}")
+                        && !((String)id).matches("(?i)(sk-|ak-|bearer).*") && !((String)id).contains("..")
+                        && !((String)id).contains("://") && !containsSecret(id,route.key,saved)) ids.add((String)id);
+            }
+            if (ids.isEmpty()) throw new Failure("unsupported_feature");
+            if (closed || !saved.equals(token()) || System.nanoTime()-route.deadline>=0)
+                throw new Failure("assignment_expired");
+            return new JSONArray(ids);
+        }
+    }
+
     private JSONObject poolValue(String saved, JSONObject input, boolean copy) throws Exception {
         String scope=poolScope(saved,input);
         String field=copy ? input.getString("field") : "base";
@@ -751,8 +784,15 @@ final class AccountClient {
             }
         } else current(saved,null);
         Direct route=direct;
-        if (route==null || !route.binding.equals(input.opt("binding")) || !route.model.equals(input.opt("model")))
-            throw new Failure("assignment_expired");
+        if (route==null || !route.binding.equals(input.opt("binding"))) throw new Failure("assignment_expired");
+        String requested=input.getString("model");
+        if (!route.model.equals(requested)) {
+            if (!pool) throw new Failure("assignment_expired");
+            JSONArray models=poolModels(saved,route);
+            boolean found=false;
+            for (int i=0;i<models.length();i++) if (requested.equals(models.getString(i))) found=true;
+            if (!found) throw new Failure("provider_denied");
+        }
         if ((phone && !route.phoneTools) || (news && !route.newsTranslation))
             throw new Failure("unsupported_feature");
         JSONArray list=input.getJSONArray("messages");
@@ -771,7 +811,7 @@ final class AccountClient {
                 "你是安卓应用「灵搭」AI 工作里的助手。宿主应用与模型提供方可能不同。本轮仅文字对话，不能直接读屏或操作设备。"));
             for (int i=0;i<list.length();i++) messages.put(list.get(i));
         }
-        JSONObject body=new JSONObject().put("model",route.model).put("messages",messages).put("stream",false);
+        JSONObject body=new JSONObject().put("model",requested).put("messages",messages).put("stream",false);
         AssignedPhone tools=phone?new AssignedPhone(input.getJSONArray("tools")):null;
         if (phone) tools.prepare(body,list);
         if (news) body.put("max_tokens",4096);
@@ -885,6 +925,14 @@ final class AccountClient {
         if ("phoneLink".equals(op)) return linkPhone(saved,new JSONObject(raw));
         if ("rooms".equals(op)) return rooms(saved,new JSONObject(raw));
         if ("poolApply".equals(op)) return applyPool(saved,new JSONObject(raw));
+        if ("poolModels".equals(op)) {
+            JSONObject input=new JSONObject(raw);
+            String scope=poolScope(saved,input);
+            if (input.length()!=2) throw new Failure("incompatible");
+            JSONArray ids=poolModels(saved,poolGrant(saved,input.getString("binding")));
+            if (!scope.equals(roomSession())) throw new Failure("account_changed");
+            return ok.put("models",ids);
+        }
         if ("poolUrl".equals(op) || "poolCopy".equals(op))
             return poolValue(saved,new JSONObject(raw),"poolCopy".equals(op));
         if ("status".equals(op)) {

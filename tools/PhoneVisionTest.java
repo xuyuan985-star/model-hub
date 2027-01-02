@@ -15,10 +15,12 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
     private int reads, pictures, approvals, taps;
     private boolean keyboard, secure, switched, changedDuringCapture, waiting, moved;
     private int top=42;
+    private boolean interruptedDrag, returnDuringShot, returnedShot, onlyDown;
     private long generation=7;
     public ScreenSnapshot snapshotApp(ScreenSnapshot expected,boolean image) {
         if (!pkg.equals(expected.packageName) || top!=expected.visionWindowId
                 || generation!=expected.visionWindowEpoch) return null;
+        if (returnDuringShot && image) { returnedShot=true;generation+=2;return null; }
         return snapshot(true,image);
     }
     private ScreenSnapshot latest;
@@ -27,6 +29,15 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
 
     public boolean available() { return true; }
     public boolean screenOff() { return false; }
+    public ScreenSnapshot snapshotLocalContent(long granted) {
+        check(granted==token && granted>0,"unbound local request");
+        ScreenSnapshot s=snapshot(true,false);
+        s.localFollowOnly=true;
+        s.takenAt=now;
+        s.imageWidth=403;s.imageHeight=896;
+        s.visualCells=new int[72*96];
+        return s;
+    }
     public ScreenSnapshot snapshotContent(long granted, boolean image) {
         check(granted > 0, "missing native grant");
         return snapshot(true, image);
@@ -71,11 +82,20 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
         }
         taps++;
         ActionResult result = new ActionResult();
+        if (interruptedDrag && a.followColour!=null) {
+            a.stats.contactAttempted=true;
+            a.stats.controlMoves=onlyDown?0:4;
+            a.stats.controlFrames=9;
+            a.stats.controlEnd="cancel";
+            result.ok=false;
+            result.message="触摸已中断";
+            return result;
+        }
         result.ok = true;
         result.screen = snapshot(false, false);
         return result;
     }
-    public CollectResult collect(String id, int n, int max, String until) { throw new AssertionError(); }
+    public CollectResult collect(String id, int n, int max, String until, Action.Live live) { throw new AssertionError(); }
     public String ask(String title, String body, String detail, long ms) { throw new AssertionError(); }
     public String ask(String title, String body, String detail, long ms, boolean ordinary) {
         approvals++;
@@ -89,7 +109,6 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
     }
     public void say(String status, String thought) {}
     public void onTask(boolean active, String status, boolean paused) {}
-    public void setPassThrough(boolean on) {}
     public void hideForCapture(boolean hide) {}
     public void destroy() {}
     private static void check(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
@@ -165,6 +184,98 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
                 + "\"action\":\"swipe\",\"x2\":360,\"y2\":330,\"duration_ms\":640,"
                 + "\"target\":\"画布\",\"vision_host\":\"model.example\",\"path\":" + path + "}");
     }
+    private void followContent(boolean allow) {
+        begin();
+        pkg="test.host";token=671289453L;
+        String request=allow?PHOTO.replace("{","{\"allow_follow\":true,\"after_tap\":true,"):PHOTO;
+        String first=core.runTool("screen",request);
+        checkFrame(first);
+        check(first.contains("\"followAllowed\":true")==allow,"follow consent");
+        String action="{\"observation\":\"ID\",\"action\":\"follow\",\"x\":140,\"y\":352,"
+                +"\"colour\":\"auto\",\"target\":\"可见标记\",\"vision_host\":\"model.example\"}";
+        check(!core.runTool("tap_xy",action.replace("ID",latest.id)).contains("\"ok\":true"),
+                "auto before approved contact");
+        String next=contentTap(latest.id,recipient,"启动");
+        checkFrame(next);
+        check(next.contains("\"afterTap\":true")==allow,"scope post-tap");
+        String current=action.replace("ID",latest.id);
+        check(!core.runTool("tap_xy",current.replace("auto","arbitrary")).contains("\"ok\":true"),
+                "unknown hue");
+        String response=core.runTool("tap_xy",current);
+        check(response.contains("\"ok\":true")==allow && taps==(allow?2:1),"scope follow");
+        if (allow) {
+            checkFrame(response);
+            check("auto".equals(lastAction.followColour) && lastAction.x2==lastAction.x && lastAction.path==null,
+                    "wrong follow action");
+            check(!response.contains("\"afterTap\":true"),"reused post-tap permission");
+            check(!core.runTool("tap_xy",current).contains("\"ok\":true") && taps==2,"follow replay");
+        }
+        check(approvals==1,"unexpected prompt");
+    }
+
+    private void localFollow(boolean late) {
+        begin();pkg="test.host";token=853721L;
+        String request=PHOTO.replace("{","{\"allow_follow\":true,\"after_tap\":true,\"local_follow_only\":true,");
+        checkFrame(core.runTool("screen",request));
+        int before=pictures;
+        String held=core.runTool("tap_xy","{\"observation\":\""+latest.id+"\",\"x\":130,\"y\":230,"
+                +"\"target\":\"启动\",\"vision_host\":\""+recipient+"\",\"local_follow_only\":true}");
+        check(held.contains("\"localFollowOnly\":true") && !held.contains("\"imageApproved\":true") &&
+                !held.contains("visualCells") && held.contains("\"image\":null") && pictures==before,
+                "local-only post-tap feedback should not serialize or encode a picture");
+        String action="{\"observation\":\""+latest.id+"\",\"action\":\"follow\",\"x\":201,\"y\":448,"
+                +"\"colour\":\"auto\",\"_ld_move\":42,\"target\":\"可见标记\",\"vision_host\":\"model.example\"}";
+        check(!core.runTool("tap_xy",action.replace(":201,",":240,")).contains("\"ok\":true") && taps==1,"noncenter");
+        if(late) now+=351;
+        String result=core.runTool("tap_xy",action);
+        check(late?!result.contains("\"ok\":true") && taps==1:result.contains("\"ok\":true") && taps==2,"350ms local limit");
+        check(!core.runTool("tap_xy",action).contains("\"ok\":true"),"replay local feedback");
+    }
+
+    private void localTransition() {
+        begin();pkg="test.host";token=853721L;
+        checkFrame(core.runTool("screen",PHOTO.replace("{","{\"allow_follow\":true,\"after_tap\":true,")));
+        int before=pictures;
+        String first=core.runTool("tap_xy","{\"observation\":\""+latest.id+"\",\"x\":130,\"y\":230,"
+                +"\"target\":\"启动\",\"vision_host\":\""+recipient+"\",\"local_follow_only\":true}");
+        check(first.contains("\"localFollowOnly\":true"),"local follow did not arm");
+        moved=true;
+        String action="{\"observation\":\"ID\",\"action\":\"follow\",\"x\":201,\"y\":448,"
+                +"\"colour\":\"auto\",\"target\":\"可见标记\",\"vision_host\":\"model.example\"}";
+        String old=latest.id;
+        String refresh=core.runTool("tap_xy",action.replace("ID",old));
+        check(refresh.contains("\"localFollowOnly\":true") && refresh.contains("\"afterTap\":true") &&
+                refresh.contains("\"image\":null") && !old.equals(latest.id) && pictures==before && taps==1,
+                "pre-touch transition requires a new local observation only: "+refresh);
+        String twice=core.runTool("tap_xy",action.replace("ID",latest.id));
+        check(!twice.contains("\"localFollowOnly\":true") && !twice.contains("\"afterTap\":true")
+                && taps==1 && approvals==1,"second transition cannot rearm local control");
+    }
+
+    private void partialFollow(boolean downOnly) {
+        onlyDown=downOnly;
+        begin();
+        pkg="test.host";token=671289453L;
+        checkFrame(core.runTool("screen",PHOTO.replace("{","{\"allow_follow\":true,")));
+        interruptedDrag=true;
+        String args="{\"observation\":\""+latest.id+"\",\"action\":\"follow\",\"x\":120,\"y\":370,"
+                +"\"colour\":\"green\",\"target\":\"标记\",\"vision_host\":\"model.example\"}";
+        args=args.replace("{","{\"_ld_move\":44,");
+        java.util.Map<String,Object> out=PhoneJson.parseObject(core.runTool("tap_xy",args));
+        java.util.Map<String,Object> details=PhoneJson.parseObject(String.valueOf(out.get("dataJson")));
+        check(!Boolean.TRUE.equals(out.get("ok")) && Boolean.TRUE.equals(details.get("dispatched")) &&
+              Boolean.TRUE.equals(details.get("partial")) && Boolean.TRUE.equals(details.get("contactAttempted")) &&
+              (downOnly?"0":"4").equals(String.valueOf(details.get("controlMoves"))),
+              "lost interrupted move evidence");
+        core.pauseTask(true);core.pauseTask(false);
+        String receipt=core.taskState();
+        check(receipt.contains("\"ticket\":44") && receipt.contains("\"controlMoves\":"+(downOnly?"0":"4")),
+                "interrupted task state dropped live counts");
+        core.stopTask("user");
+        check(core.taskState().contains("\"ticket\":44"),"state may stop before the callback");
+        check(!core.runTool("tap_xy",args).contains("\"ok\":true") && taps==1,"replayed interrupted gesture");
+    }
+
     private void refreshContent() {
         begin();
         pkg = "test.host";
@@ -339,6 +450,16 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
         check(reads==n && taps==0 && approvals==1 && pictures==1,"release triggered a read, request or touch");
         System.out.println("PASS single picture handback, no reread, no replay");
     }
+    private void temporarySwitch() {
+        begin();
+        returnDuringShot=true;
+        String result=core.runTool("screen",PHOTO);
+        check(returnedShot && !result.contains("/9j/") && !result.contains("\"imageApproved\":true")
+                && pictures==0 && approvals==1 && taps==0, "unscoped one-shot read");
+        check(!tap(latest.id) && taps==0, "a failed read still allowed a touch");
+        System.out.println("PASS transient active-window switch during single observation, no image and no input");
+    }
+
     private void externalMotion() {
         begin();
         String live="{\"image\":true,\"vision_host\":\"model.example\",\"live\":true}";
@@ -431,6 +552,13 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
             new PhoneVisionTest().exercise();
             new PhoneVisionTest().registeredContent();
             new PhoneVisionTest().refreshContent();
+            new PhoneVisionTest().followContent(false);
+            new PhoneVisionTest().followContent(true);
+            new PhoneVisionTest().localFollow(false);
+            new PhoneVisionTest().localFollow(true);
+            new PhoneVisionTest().localTransition();
+            new PhoneVisionTest().partialFollow(false);
+            new PhoneVisionTest().partialFollow(true);
             new PhoneVisionTest().appFrames();
             new PhoneVisionTest().paths();
             System.out.println("PASS single-use content paths, invalid coordinates, approval and expiry.");
@@ -438,6 +566,7 @@ public final class PhoneVisionTest implements PhoneDriver, UserGate {
             new PhoneVisionTest().waitForContent();
             new PhoneVisionTest().reobserveOnly();
             new PhoneVisionTest().externalMotion();
+            new PhoneVisionTest().temporarySwitch();
             new PhoneVisionTest().endObservation();
             System.out.println("PASS single-use native screenshot and tap approvals, protected screens, masking and replay.");
             System.out.println("PASS registered content consent, window binding, feedback, recipient, expiry and frame limits.");

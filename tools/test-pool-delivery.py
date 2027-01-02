@@ -23,13 +23,14 @@ from server import tls_context
 def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     errors = []
     def bridge(op, raw):
-        assert op in ('status','poolApply','poolUrl','poolCopy','assignedText')
+        assert op in ('status','poolApply','poolUrl','poolCopy','assignedText','poolModels')
         result = rpc(op, raw)
         assert secret not in str(result) and 'credential' not in str(result)
         return result
     page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True,
                             reduced_motion='reduce')
     page.set_default_timeout(7000)
+    page.set_default_navigation_timeout(35000)
     page.on('pageerror', lambda e:errors.append(str(e)))
     page.route('**/*', login['offline']['local_only'])
     page.expose_function('accountRpc', bridge)
@@ -76,10 +77,16 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
         })''')
     if invite:
         sheet()
+        page.locator('#ldPoolApplyXp').wait_for()
+        assert page.evaluate("!ops.includes('poolApply') && !AccountRoutes.active()")
+        page.tap('#ldPoolApplyXp')
         status('暂时没有可发放')
         assert not page.locator('#ldPoolCopykey').count()
         vault.stock_pool(url,'pool-chat',secret,1)
         page.tap('#ldPoolRefresh')
+        page.locator('#ldPoolApplyXp').wait_for()
+        assert page.evaluate("ops.filter(x=>x==='poolApply').length") == 1
+        page.tap('#ldPoolApplyXp')
         ready()
         assert page.evaluate('RewardCenter.claimedXp()')==15 and not vault.pool_pending()
     else:
@@ -132,7 +139,8 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     page.tap('[data-tab=chat]')
     page.tap('.ch-ttl')
     pool = page.locator('[data-chpick=assigned][data-chpv=pool]')
-    assert '公益 API' in pool.inner_text() and 'pool-chat' in pool.inner_text()
+    assert '公益 API' in pool.locator('..').inner_text()
+    assert pool.inner_text().startswith('pool-chat') and '公益 API' not in pool.inner_text()
     regular=page.locator('[data-chpick=assigned][data-chpv=text]')
     if invite:
         assert 'invite-chat' in regular.inner_text()
@@ -142,6 +150,8 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     pool.tap()
     assert page.evaluate("AccountRoutes.route('text').model") == 'pool-chat'
     assert page.evaluate("!!AccountRoutes.phone().error && !AccountRoutes.route('image')")
+    grants=page.evaluate("ops.filter(x=>x==='poolApply').length")
+    login['verify_cross_scope'](page,calls,True,out)
     def chat(text):
         page.fill('.ch-input textarea',text)
         page.tap('.ch-action')
@@ -162,11 +172,33 @@ def exercise(browser, rpc, vault, calls, secret, url, invite, cert, out):
     assert page.input_value('.ch-input textarea')=='Hello from public pool'
     assert len(calls)==1 and not page.evaluate('Chat._internal.isBusy()')
     page.fill('.ch-input textarea','')
+    page.wait_for_timeout(6200)
+    chat('First message after provider idle timeout')
+    assert 'TEST_LOCK_OK' in page.locator('.ch-msg.ch-a').last.inner_text()
+    assert len(calls)==2 and calls[-1][1] and calls[-1][2]['model']=='pool-chat'
+    assert calls[-1][2]['messages'][-1]['content']=='First message after provider idle timeout'
+    print('PASS',route,'fresh pool connection after idle timeout, one POST')
+    page.tap('.ch-ttl')
+    page.locator('[data-chpick=poolModels]').tap()
+    page.locator('[data-pool-model="pool-alt"]').wait_for()
+    assert page.locator('[data-pool-model]').count()==2
+    assert page.evaluate("AccountRoutes.route('text').model")=='pool-chat'
+    assert 'sk-hidden' not in page.inner_text('body')
+    page.tap('[data-pool-model="pool-alt"]')
+    assert page.evaluate("AccountRoutes.label()")=='pool-alt'
+    chat('Try the listed alternative')
+    assert calls[-1][2]['model']=='pool-alt' and len(calls)==3
+    assert [m['role'] for m in calls[-1][2]['messages']]==['system','user']
+    denied=rpc('assignedText',json.dumps(dict(binding=binding,kind='text',requestId='ineligible-123',
+        model='not-granted',tool='',pool=True,messages=[dict(role='user',content='blocked')])))
+    assert denied.get('error')=='provider_denied' and len(calls)==3
+    print('PASS explicit authenticated /models, no key in web, no context carry-over, denied unlisted model')
     vault.revoke_pool(name)
     assert rpc('poolCopy',json.dumps(copy))['error']=='assignment_expired'
     assert rpc('testPaste')['text']==url
     chat('Stop on revoke')
-    assert len(calls)==1 and page.evaluate('!AccountRoutes.capture()')
+    assert len(calls)==3 and page.evaluate('!AccountRoutes.capture()')
+    assert not page.evaluate("personalCalls") and page.evaluate("ops.filter(x=>x==='poolApply').length")==grants
     assert not page.locator('.ch-msg.ch-a [data-chretry]').count()
     print('PASS edit assigned text only on same grant, preserve draft, no replay, blocked on revoke')
     sheet()

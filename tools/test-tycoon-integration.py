@@ -143,7 +143,7 @@ def city(browser, size, theme, reduced):
         h.launch()
         h.hittable('.ty-dist-chip', 5)
         initial = h.game()
-        assert h.js("TycoonData.SHOPS.length === 28 && TycoonData.MILESTONES.length === 11")
+        assert h.js("TycoonData.SHOPS.length === 35 && TycoonData.MILESTONES.length === 11")
         assert h.js("TycoonData.PAYBACK_BASE_SEC === 320.9 && Tycoon.state().balance === 'festival-v1'")
         h.shot('01-shops')
         h.water()
@@ -280,7 +280,11 @@ def upgrade(browser):
 
 
 def unknown(browser):
-    for raw in ['{"ver":9,"keep":1}', '{"ver":3,"shops":null}', '{"ver":3,',
+    for raw in ['{"ver":3,"shops":{},"gold":100,"claimedQuests":[]}',
+                '{"ver":3,"shops":{},"gold":100,"relics":{"r_tea":11}}',
+                '{"ver":3,"shops":{},"gold":100,"unlockedDist":{"citadel":false,"cosmos":true}}',
+                '{"ver":3,"shops":{},"gold":100,"unlockedDist":{"citadel":"false"}}',
+                '{"ver":9,"keep":1}', '{"ver":3,"shops":null}', '{"ver":3,',
                 '{"ver":3,"shops":{},"gold":100,"citadel":{"invested":"broken"}}',
                 '{"ver":3,"shops":{},"gold":100,"diaGoldEx":{"used":-200}}']:
         h = Handset(browser, 340, 688, files={'tycoon.json': raw})
@@ -326,6 +330,9 @@ def batch(browser):
         assert opened['opens'] == 10 and opened['packs']['basic'] == 4
         assert not any(opened['packs'][k] for k in ['ur', 'ssr', 'sr'])
         assert h.find('#tyModalBox .ty-gcard').count() >= 10
+        h.pg.emulate_media(reduced_motion='reduce')
+        assert h.find('#tyModalBox .ty-gcard').evaluate_all("els=>els.every(el=>getComputedStyle(el).opacity==='1')")
+        h.shot('reduced-cards')
         assert h.js("""[...document.querySelectorAll('#tyModalBox .ty-gcard img')]
                        .every(i=>i.getAttribute('src').startsWith('assets/px/'))""")
         h.back()

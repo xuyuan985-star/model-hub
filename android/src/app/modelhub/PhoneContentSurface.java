@@ -84,7 +84,12 @@ public final class PhoneContentSurface {
     }
 
     public static long token(String pkg, int windowId, int width, int height) {
-        if (pkg == null || windowId < 0) return 0;
+        return awaitToken(requestToken(pkg, windowId, width, height),500L);
+    }
+
+    /** A foreground recheck can start this before walking the accessibility tree. */
+    public static FutureTask<Long> requestToken(String pkg, int windowId, int width, int height) {
+        if (pkg == null || windowId < 0) return null;
         FutureTask<Long> query = new FutureTask<>(() -> {
             View v = checked();
             if (v == null || !pkg.equals(v.getContext().getPackageName())) return 0L;
@@ -97,10 +102,16 @@ public final class PhoneContentSurface {
             finally { info.recycle(); }
         });
         if (Looper.myLooper() == Looper.getMainLooper()) query.run();
-        else main.post(query);
-        try { return query.get(500, TimeUnit.MILLISECONDS); }
+        else if (!main.post(query)) return null;
+        return query;
+    }
+
+    public static long awaitToken(FutureTask<Long> query, long budgetMs) {
+        if (query == null) return 0;
+        try { return query.get(Math.max(0,budgetMs), TimeUnit.MILLISECONDS); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        catch (Exception unavailable) { query.cancel(false); }
+        catch (Exception unavailable) { /* unavailable */ }
+        finally { if (!query.isDone()) query.cancel(false); }
         return 0;
     }
 }

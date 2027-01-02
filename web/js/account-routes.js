@@ -28,7 +28,7 @@
   function valid(){return !!session&&!expired();}
   function active(){return !!selected||invalid;}
   function label(){
-    return active()?(valid()&&selected?(assignment.pool?'公益 API · ':'专属 · ')+assignment.models[selected]:'重新选择模型'):'';
+    return active()?(valid()&&selected?(assignment.pool?'':'专属 · ')+assignment.models[selected]:'重新选择模型'):'';
   }
   function discard(block){
     clearTimeout(timer);choiceTurn++;fetchSeq++;
@@ -95,8 +95,19 @@
       Object.keys(labels).forEach(function(kind){
         var name=item.models[kind],on=assignment===item&&selected===kind;
         if(!name)return;
+        if(item.pool){
+          html+='<div class="wk-line"><b>公益 API</b><button type="button" class="wk-link" data-chpick="poolModels">获取可选模型</button></div>';
+          (item.available||[name]).forEach(function(id){
+            var current=on && id===name;
+            html+='<button type="button" data-chpick="assigned" data-chpv="pool" data-pool-model="'+esc(id)+'" aria-pressed="'+current+
+              '" class="wk-option'+(current?' selected':'')+'"><span data-no-i18n>'+esc(id)+'<small>'+esc(item.host)+
+              '</small></span>'+(current?'<b class="wk-checked">✓</b>':'')+'</button>';
+          });
+          return;
+        }
+        if(!name)return;
         html+='<button type="button" data-chpick="assigned" data-chpv="'+(item.pool?'pool':kind)+'" aria-pressed="'+on+
-          '" class="wk-option'+(on?' selected':'')+'"><span>'+(item.pool?'公益 API · ':'')+esc(name)+'<small>'+labels[kind]+
+          '" class="wk-option'+(on?' selected':'')+'"><span>'+esc(name)+'<small>'+labels[kind]+
           (liveAccount?' · 已锁定 · '+esc(item.host)+(item.phone?' · 手机助手':''):' · 仅本次登录')+'</small></span>'+(on?'<b class="wk-checked">✓</b>':'')+'</button>';
       });
     });
@@ -111,7 +122,7 @@
             return !Object.prototype.hasOwnProperty.call(labels,k)||!(liveAccount?/^[a-zA-Z0-9][a-zA-Z0-9_.\/:-]{0,127}$/:/^[a-zA-Z0-9_.-]{1,100}$/).test(r.models[k]);
           }))throw Error();
       if(publicApi&&(!r.models.text||Object.keys(r.models).length!==1))throw Error();
-      return {binding:r.binding,models:r.models,host:r.host||'',until:wall+span,tick:t+span,pool:publicApi,
+      return {binding:r.binding,models:Object.assign({},r.models),original:r.models.text,host:r.host||'',until:wall+span,tick:t+span,pool:publicApi,
         phone:!publicApi&&liveAccount&&r.phoneTools===true,
         news:!publicApi&&liveAccount&&(r.newsTranslation===undefined||r.newsTranslation===true)};
   }
@@ -125,6 +136,10 @@
   function update(owner,r,t,wall,slot){
     owner.state=r.state;
     var first=option(owner,r,t,wall,false), second=liveAccount?option(owner,r.pool,t,wall,true):null;
+    if(pool && second && !stale(pool) && pool.binding===second.binding && pool.host===second.host && pool.original===second.original){
+      second.available=pool.available;
+      second.models.text=pool.models.text;
+    }
     var next=assignment&&assignment.pool?second:first;
     if(assignment&&(!next||assignment.binding!==next.binding||assignment.phone!==next.phone||assignment.news!==next.news)){
       invalidate();
@@ -152,10 +167,32 @@
       paint(slot,'暂时无法读取，请检查连接后刷新。');
     }
   }
-  function pick(kind){
+  async function discover(button){
+    var item=pool,slot=button.closest('[data-account-models]');
+    if(button.disabled||!session||stale(item))return;
+    button.disabled=true;button.textContent='读取中…';
+    try{
+      var ids=await run('poolModels',{binding:item.binding,scope:w.Native.roomSession()});
+      if(pool!==item||!slot.isConnected||stale(item))return;
+      if(!Array.isArray(ids)||!ids.length||!ids.every(w.WorkServices.safeModel))throw Error();
+      item.available=Array.from(new Set([item.original].concat(ids)));
+      if(!item.available.includes(item.models.text)){
+        if(assignment===item&&selected){selected='';invalid=true;choiceTurn++;notify();}
+        item.models.text=item.original;
+      }
+      paint(slot);
+    }catch(e){
+      if(item===pool&&slot.isConnected)paint(slot,'未获取到可选模型，已保留原选择。请检查授权或稍后重试。');
+    }
+  }
+  function pick(kind,model){
     var item=kind==='pool'?pool:standard;
     if(kind==='pool')kind='text';
     if(!session||stale(item)||!Object.prototype.hasOwnProperty.call(labels,kind)||!item.models[kind])return false;
+    if(item.pool && model){
+      if(!(item.available||[item.original]).includes(model))return false;
+      item.models.text=model;
+    }
     activate(item);
     choiceTurn++;selected=kind;invalid=false;return true;
   }
@@ -186,6 +223,7 @@
   // Feature calls never use the chat context, fetch a different service, or retry.
   function feature(kind){
     if(!liveAccount||!valid())return {error:unavailable()};
+    if(assignment.pool)return {error:kind==='phone'?'公益线路未开通手机工具，请选择支持工具调用的模型。':'公益线路未开通快讯翻译，请选择其他模型。'};
     if(!assignment.models.text||!assignment[kind]||selected&&selected!=='text')
       return {error:kind==='phone'?'当前专属模型未开通手机工具，请选择支持工具调用的模型。':'当前专属模型未开通快讯翻译。'};
     var owner=session,binding=assignment.binding,turn=choiceTurn,model=assignment.models.text,request;
@@ -240,13 +278,13 @@
   var context=new WeakMap();
   function remember(message,choice){
     message.accountDirect=true;
-    if(choice.current())context.set(message,{owner:session,id:choice.id});
+    if(choice.current())context.set(message,{owner:session,id:choice.id,model:choice.model});
   }
   // Only plain chat from this live account and grant can be restored for editing.
   // Device actions and persisted history have no entry in this in-memory map.
   function canEdit(message){
     var tag=context.get(message), activeRoute=selected==='text'&&route('text');
-    return !!(activeRoute&&tag&&tag.owner===session&&tag.id===activeRoute.id);
+    return !!(activeRoute&&tag&&tag.owner===session&&tag.id===activeRoute.id&&tag.model===activeRoute.model);
   }
   async function converse(choice,thread,question,ticket,isCurrent){
     var start=performance.now();
@@ -256,7 +294,7 @@
       var messages=[],size=0;
       for(var i=thread.msgs.length-1;i>=0&&messages.length<20;i--){
         var m=thread.msgs[i],tag=context.get(m);
-        if(!tag||tag.owner!==session||tag.id!==choice.id||m.err||m.untrusted||!m.content||m.studio)break;
+        if(!tag||tag.owner!==session||tag.id!==choice.id||tag.model!==choice.model||m.err||m.untrusted||!m.content||m.studio)break;
         size+=new TextEncoder().encode(m.content).length;
         if(size>44000)break;
         messages.unshift({role:m.role,content:m.content});
@@ -298,7 +336,7 @@
   }
   if(liveAccount && auth.saved())connect(auth.direct,Number.MAX_SAFE_INTEGER,reset);
   w.AccountRoutes={connect:connect,reset:reset,slot:slot,refresh:refresh,pick:pick,own:own,
-    sync:sync,liveAccount:liveAccount,phone:phone,news:news,connected:function(){return liveAccount&&!!session;},
-    active:active,label:label,route:route,capture:capture,same:same,remember:remember,canEdit:canEdit,converse:converse,
+    sync:sync,discover:discover,liveAccount:liveAccount,phone:phone,news:news,connected:function(){return liveAccount&&!!session;},
+    active:active,revision:function(){return choiceTurn;},label:label,route:route,capture:capture,same:same,remember:remember,canEdit:canEdit,converse:converse,
     media:media,stop:function(){if(textCall&&textCall.cancel)textCall.cancel();},watch:function(f){notify=f;}};
 })(window);

@@ -159,7 +159,7 @@
 
   // ----- 汇率 -----
   C.defSource({
-    id: 'fx', title: '汇率', ttlMin: 720, url: 'https://open.er-api.com',
+    id: 'fx', title: '汇率', defer: true, ttlMin: 720, url: 'https://open.er-api.com',
     valid: function (d) { return Number.isFinite(d.CNY) && d.CNY > 0; },
     fetch: function () {
       // 仓库里有 web/seed/fx.json 快照，但旧版直连失败就直接抛错，

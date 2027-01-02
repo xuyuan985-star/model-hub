@@ -67,7 +67,6 @@ public final class ControlOverlay {
     private static final int CONFIRM_W_DP = 472;
     private static final int STEP_CAPACITY = 3;
 
-    private static final long IDLE_FOLD_MS = 6000L;
     private static final long CARD_IDLE_MS = 8000L;
     private static final long ARM_MS = 600L;
     private static final long TICK_MS = 1000L;
@@ -104,7 +103,6 @@ public final class ControlOverlay {
     private volatile boolean destroyed;
     private volatile boolean paused;
     private volatile boolean editing;
-    private volatile boolean passThrough;
     private volatile boolean captureHidden;
     private volatile boolean active;
     private volatile boolean waived;
@@ -118,6 +116,14 @@ public final class ControlOverlay {
 
     private Form form = Form.CAPSULE;
     private long lastTouchAt;
+    // Moving a control creates real window events. Never let the idle timer
+    // move Stop during input or just as the action receipt is shown.
+    private volatile boolean inputActive;
+    private volatile long inputFinished;
+    void inputActive(boolean active) {
+        if (!active) inputFinished = SystemClock.uptimeMillis();
+        inputActive = active;
+    }
     private boolean stopped;
 
     private LinearLayout capsule;
@@ -125,6 +131,13 @@ public final class ControlOverlay {
     private Glyph capsuleIcon;
     private TextView statusView;
     private TextView subView;
+    private String receipt;
+    private long receiptAt;
+    private final Runnable clearReceipt = () -> {
+        receipt=null;
+        if (active && !destroyed && !paused && this.pendingConfirm==null && subView!=null)
+            subView.setText(secondaryLine());
+    };
     private Glyph pauseKey;
     private Glyph stopKey;
 
@@ -146,10 +159,13 @@ public final class ControlOverlay {
         @Override public void run() {
             if (destroyed || !active) return;
             long now = SystemClock.uptimeMillis();
-            if (form == Form.CAPSULE && !paused && pendingConfirm == null && !editing
-                    && now - lastTouchAt >= IDLE_FOLD_MS) {
-                foldToBall();
-            } else if (form == Form.CARD && !editing && pendingConfirm == null
+            if (inputActive || now - inputFinished < 1500L) {
+                main.postDelayed(this, FOLD_TICK_MS);
+                return;
+            }
+            // Keep the Stop button and the last receipt visible even while
+            // the model takes a long time. Only a user gesture tucks the pill.
+            if (form == Form.CARD && !editing && pendingConfirm == null
                     && now - lastTouchAt >= CARD_IDLE_MS) {
                 collapseToCapsule();
             }
@@ -190,6 +206,11 @@ public final class ControlOverlay {
     public void setProgress(long owner, int step, int stage, String action, boolean calculator) {
         if (destroyed || !active) return;
         ballDock.setCalculator(calculator);
+        if (owner!=taskOwner || stage==3) {
+            main.removeCallbacks(clearReceipt);
+            receipt=null;
+            receiptAt=0;
+        }
         taskOwner = owner;
         subText = step > 0 ? "灵搭  ·  第 " + step + AppLanguage.text(" 步", "") : AppLanguage.text("灵搭  ·  手机助手", "Lingda  ·  Phone assistant");
         if (stage == 2 && action != null && !action.isEmpty()) {
@@ -201,12 +222,42 @@ public final class ControlOverlay {
         renderCapsule();
     }
 
+    // Only accepted OS or view events reach this line. Keep the existing
+    // non-capturing text slot and never move the overlay during a gesture.
+    void onAccepted(long owner,String kind,int count,int dx,int dy) {
+        if (owner<=0 || count<=0) return;
+        final long at=SystemClock.uptimeMillis();
+        final boolean move="move".equals(kind);
+        final String arrow=Math.abs(dx)>=Math.abs(dy)?(dx>0?"→":"←"):(dy>0?"↓":"↑");
+        post(() -> {
+            if (destroyed || !active || owner!=taskOwner || paused || stopped || pendingConfirm!=null ||
+                    SystemClock.uptimeMillis()-at>350 || subView==null || at<receiptAt) return;
+            String text=move?AppLanguage.text("已移动 ","Moves ")+count+" · "+arrow:
+                    "release".equals(kind)?AppLanguage.text("已松开 · 移动 "+count+" 次","Released · "+count+" moves"):
+                    "scroll".equals(kind)?AppLanguage.text("已提交滚动","Scroll sent"):
+                    "swipe".equals(kind)?AppLanguage.text("已派发滑动","Swipe sent"):
+                    "long".equals(kind)?AppLanguage.text("已派发长按","Long press sent"):
+                    AppLanguage.text("已提交点按","Tap sent");
+            receiptAt=at;
+            receipt=text;
+            subView.setText(text);
+            main.removeCallbacks(clearReceipt);
+            main.postDelayed(clearReceipt,1250);
+        });
+    }
+
+    private String secondaryLine() {
+        if (paused) return AppLanguage.text("继续后再核对界面", "Resume to check the screen");
+        if (receipt!=null && pendingConfirm==null) return receipt;
+        return subText.isEmpty() ? AppLanguage.text("点左侧收起 · 点文字看详情", "Tap left to collapse or tap for details") : subText;
+    }
+
     /** 免确认状态（卡片头部显示）。 */
     public void setWaived(boolean waived) {
         if (this.waived == waived) return;
         this.waived = waived;
         Pending pending = pendingConfirm;
-        if (waived && pending != null && pending.ordinary && pending.resolve("approved")) {
+        if (waived && !paused && pending != null && pending.ordinary && pending.resolve("approved")) {
             post(() -> closeConfirm(pending));
         }
         post(this::renderCapsule);
@@ -216,7 +267,8 @@ public final class ControlOverlay {
 
     /** "approved" 仅请求重新核验刚刚修改的普通步骤授权。无法显示悬浮卡时返回 null。 */
     public String ask(String title, String body, String detail, long timeoutMs, boolean canAllowRound) {
-        // R3-P1-3：截图隐藏期悬浮层不可用——确认卡会被拍进图里，也没法点；返回 null 让工具层回落网页 confirmId。
+        // 截图期间不在已采集的窗口遮罩之外新增确认卡。
+        if (paused) return "cancel";
         if (captureHidden) return null;
         if (!available()) return null;
         if (Looper.myLooper() == Looper.getMainLooper()) return null;
@@ -325,15 +377,14 @@ public final class ControlOverlay {
                     ballDock.setCalculator(false);
                     ballDock.touching = false;
                     taskOwner = 0;
+                    main.removeCallbacks(clearReceipt);
+                    receipt=null;
+                    receiptAt=0;
                     steps.clear();
                     actionText = subText = "";
                 }
+                if (!taskActive || taskPaused) invalidateConfirmation();
                 if (!taskActive) {
-                    Pending pending = pendingConfirm;
-                    if (pending != null) {
-                        pending.resolve("cancel");
-                        closeConfirm(pending);
-                    }
                     main.removeCallbacks(foldTick);
                     hideIsland();
                     beam.set(false, false);
@@ -352,47 +403,32 @@ public final class ControlOverlay {
         });
     }
 
-    public void setPassThrough(final boolean on) {
-        if (destroyed) return;
-        if (!on) {
-            main.post(new Runnable() {
-                @Override public void run() {
-                    applyPassThrough(false);
-                }
-            });
-            return;
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            applyPassThrough(true);
-            return;
-        }
-        boolean applied = onMain(500L, new Runnable() {
-            @Override public void run() {
-                applyPassThrough(true);
+    // OEM window lists can lag a dragged or newly attached capsule.
+    // Query the actual touchable roots as well as the system window list.
+    boolean pathClear(int[] points) {
+        final boolean[] clear = {false};
+        boolean ran = onMain(115L, () -> {
+            if (destroyed || pendingConfirm != null) return;
+            int[] location = new int[2];
+            for (View v : new View[]{capsule, card, ball, confirmRoot}) {
+                if (v == null || !v.isAttachedToWindow() || !v.isShown()) continue;
+                if (v.getWidth() <= 0 || v.getHeight() <= 0 || v.isLayoutRequested()) return;
+                v.getLocationOnScreen(location);
+                if (DispatchGuard.crosses(new app.modelhub.PhoneContracts.Box(
+                        location[0]-2, location[1]-2, location[0]+v.getWidth()+2,
+                        location[1]+v.getHeight()+2), points)) return;
             }
+            clear[0] = !destroyed;
         });
-        if (applied) SystemClock.sleep(80L);
+        return ran && clear[0];
     }
 
     public void hideForCapture(final boolean hide) {
         if (destroyed) return;
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            applyCaptureHidden(hide);
-            return;
-        }
-        final CountDownLatch latch = new CountDownLatch(1);
-        main.post(new Runnable() {
-            @Override public void run() {
-                applyCaptureHidden(hide);
-                latch.countDown();
-            }
-        });
-        try {
-            latch.await(500L, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        if (hide) SystemClock.sleep(120L);
+        // Stop stays visible and masked. The flag gates prompts synchronously.
+        // No overlay is moved here, so waiting for a layout pass just ages the frame.
+        captureHidden = hide;
+        if (beam.root() != null) beam.setHidden(hide);
     }
 
     /** 任务被叫停（屏幕关闭、用户按停止）：在等的确认卡按取消答。 */
@@ -488,11 +524,10 @@ public final class ControlOverlay {
         String title = paused ? AppLanguage.text("已暂停", "Paused") : pendingConfirm != null ? AppLanguage.text("等待你确认", "Awaiting approval")
                 : !actionText.isEmpty() ? actionText : statusText.isEmpty() ? AppLanguage.text("正在准备", "Preparing") : statusText;
         statusView.setText(title);
-        subView.setText(paused ? AppLanguage.text("继续后再核对界面", "Resume to check the screen") : subText.isEmpty() ? AppLanguage.text("点左侧收起 · 点文字看详情", "Tap left to collapse or tap for details") : subText);
+        subView.setText(secondaryLine());
         pauseKey.setContentDescription(paused ? AppLanguage.text("继续操作", "Resume") : AppLanguage.text("暂停操作", "Pause"));
         pauseKey.invalidate();
         capsuleIcon.invalidate();
-        applyHidden(capsule);
         placeCapsule();
         if (card != null) refreshCard();
     }
@@ -574,6 +609,14 @@ public final class ControlOverlay {
         update(capsule, capsuleParams);
     }
 
+    private void invalidateConfirmation() {
+        Pending pending=pendingConfirm;
+        if (pending!=null) {
+            pending.resolve("cancel");
+            closeConfirm(pending);
+        }
+    }
+
     private void togglePause() {
         lastTouchAt = SystemClock.uptimeMillis();
         if (editing && paused) endEditing();
@@ -583,6 +626,8 @@ public final class ControlOverlay {
         syncBeam();
         Listener l = listener;
         if (l != null) l.onPause(paused);
+        // The task epoch has changed. Never leave an old approval actionable.
+        if (paused) invalidateConfirmation();
     }
 
     private void backToApp() {
@@ -689,7 +734,6 @@ public final class ControlOverlay {
         card.setFocusableInTouchMode(true);
         card.requestFocus();
         refreshCard();
-        applyHidden(card);
         if (!add(card,cardParams)) { collapseToCapsule(); return; }
         card.setAlpha(0f);
         card.setTranslationY(-dp(6));
@@ -838,7 +882,6 @@ public final class ControlOverlay {
                 }
             }
         });
-        applyHidden(ball);
         add(ball, ballParams);
     }
 
@@ -900,7 +943,7 @@ public final class ControlOverlay {
 
     private void showConfirm(String title, String body, String detail, final Pending pending, long timeoutMs, boolean canAllowRound) {
         if (pending != pendingConfirm || pending.resolved || destroyed) return;
-        if (!active || stopped) {
+        if (!active || stopped || paused) {
             pending.resolve("cancel");
             return;
         }
@@ -996,7 +1039,6 @@ public final class ControlOverlay {
         confirmParams.x = area.left + (area.width - width) / 2;
         confirmParams.y = Math.max(area.top + dp(GAP_DP), area.bottom - dp(GAP_DP) - height);
         confirmTop = confirmParams.y;
-        applyHidden(confirmRoot);
         if (!add(confirmRoot, confirmParams)) {
             confirmRoot = null;
             confirmParams = null;
@@ -1042,6 +1084,7 @@ public final class ControlOverlay {
         button.setFilterTouchesWhenObscured(true);
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (pending!=pendingConfirm || pending.resolved || paused || stopped || !active) return;
                 if (SystemClock.uptimeMillis() < armedAt) return; // 防误触：刚弹出时点到
                 if (confirmRoot!=null && confirmRoot.isAttachedToWindow()) {
                     int[] p=new int[2];
@@ -1095,23 +1138,6 @@ public final class ControlOverlay {
         return top;
     }
 
-    private void applyPassThrough(boolean on) {
-        if (passThrough == on) return;
-        passThrough = on;
-        applyFlags(capsule, capsuleParams);
-        applyFlags(card, cardParams);
-        applyFlags(ball, ballParams);
-        applyFlags(confirmRoot, confirmParams);
-        beam.setHidden(captureHidden || passThrough);
-    }
-
-    private void applyFlags(View view, WindowManager.LayoutParams lp) {
-        if (view == null || lp == null) return;
-        if (passThrough) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        else lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        update(view, lp);
-    }
-
     private void applyFocusable(View view, WindowManager.LayoutParams lp, boolean focusable) {
         if (view == null || lp == null) return;
         if (focusable) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
@@ -1119,23 +1145,9 @@ public final class ControlOverlay {
         update(view, lp);
     }
 
-    private void applyCaptureHidden(boolean hide) {
-        captureHidden = hide;
-        applyHidden(capsule);
-        applyHidden(card);
-        applyHidden(ball);
-        applyHidden(confirmRoot);
-        beam.setHidden(hide || passThrough);
-    }
-
-    private void applyHidden(View view) {
-        if (view == null) return;
-        view.setVisibility(captureHidden ? View.INVISIBLE : View.VISIBLE);
-    }
-
     private void syncBeam() {
         beam.set(active && !stopped, paused);
-        beam.setHidden(captureHidden || passThrough);
+        beam.setHidden(captureHidden);
     }
 
     private void hideIsland() {
@@ -1165,7 +1177,6 @@ public final class ControlOverlay {
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
         if (!focusable) flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-        if (passThrough) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(width, height,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;

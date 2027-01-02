@@ -65,6 +65,11 @@ public final class RuntimeConditions {
         public Set<String> nowKeys;
     }
 
+    private static boolean comparable(ScreenSnapshot s) {
+        return s!=null && s.captureComplete && !s.hidden && !s.unreadable && !s.secure &&
+                s.packageName!=null && !s.packageName.isEmpty();
+    }
+
     public static Check evaluate(Condition c, State state) {
         if (c == null) return Check.met();
         if (c.kind == null) return Check.met();
@@ -88,12 +93,18 @@ public final class RuntimeConditions {
             return pkg != null && pkg.equals(c.packageName) ? Check.met() : Check.pending();
         }
         if (c.kind.equals("changed")) {
-            if (state.before == null) return Check.pending();
-            ScreenSnapshot now = state.frame == null ? null : state.frame.snapshot;
-            if (now == null) return Check.pending();
-            String beforePkg = state.before.packageName == null ? "" : state.before.packageName;
-            String nowPkg = now.packageName == null ? "" : now.packageName;
-            if (!beforePkg.equals(nowPkg)) return Check.met();
+            ScreenSnapshot before=state.before;
+            ScreenSnapshot now=state.frame==null?null:state.frame.snapshot;
+            if (!comparable(before) || !comparable(now)) return Check.pending();
+            if (!before.packageName.equals(now.packageName)) return Check.met();
+            // A missing authorization or a temporarily unreadable display is
+            // not proof of a change. Compare actual readings only in scope.
+            if (before.numericDisplay!=null || now.numericDisplay!=null) {
+                if (before.numericDisplay==null || now.numericDisplay==null || before.visionWindowId<0 ||
+                        before.visionWindowId!=now.visionWindowId || before.visionWindowEpoch!=now.visionWindowEpoch)
+                    return Check.pending();
+                if (!before.numericDisplay.equals(now.numericDisplay)) return Check.met();
+            }
             if (state.beforeKeys == null || state.nowKeys == null) return Check.pending();
             return state.beforeKeys.equals(state.nowKeys) ? Check.pending() : Check.met();
         }
@@ -134,13 +145,15 @@ public final class RuntimeConditions {
         if (snap == null || snap.elements == null) return out;
         for (int i = 0; i < snap.elements.size(); i++) {
             Element e = snap.elements.get(i);
-            if (e == null) continue;
+            if (e == null || e.secret || e.password) continue;
             StringBuilder sb = new StringBuilder();
             sb.append(e.kind == null ? "" : e.kind).append('|');
             sb.append(PhoneSelector.roleOf(e)).append('|');
             sb.append(e.viewId == null ? "" : e.viewId).append('|');
             sb.append(e.label == null ? "" : e.label).append('|');
-            sb.append(e.value == null ? "" : e.value);
+            sb.append(e.editable || e.value == null ? "" : e.value).append('|');
+            sb.append(e.checkable).append('|').append(e.checked).append('|').append(e.selected)
+                    .append('|').append(e.enabled).append('|').append(e.focused);
             out.add(sb.toString());
         }
         return out;

@@ -86,12 +86,40 @@
         cfg.apiServices.push(item);
       }
       if(!item||item.base!==url)return;
-      item.model=cfg.model;item.models=unique([cfg.model].concat(cfg.models||[]));
+      item.model=cfg.model;item.models=Array.from(new Set([cfg.model].concat(cfg.models||[]).filter(safeModel)));
       item.pendingFlags=cfg.model?null:cfg.pendingFlags||null;
-      item.rememberedModels=unique(cfg.rememberedModels);
+      item.rememberedModels=(cfg.rememberedModels||[]).filter(safeModel);
     }
     var before=cfg.apiServices.length;
-    remember();
+    // Preserve both older lists, including different keys on the same host.
+    // Import only model IDs linked to this exact service. Do not copy secrets,
+    // select an engine, or replace a stored session's model here.
+    if(!trial && !cfg.unifiedModelLists){
+      var linked={},last=null;
+      try{
+        linked=JSON.parse(w.localStorage.getItem('lingda.dsh.imported')||'{}')||{};
+        last=JSON.parse(w.localStorage.getItem('lingda.dsh.lastModel')||'null');
+      }catch(_){}
+      if(!cfg.activeAccountId && ctx.active()==='chat_api' && !direct('chat_api'))remember();
+      cfg.apiServices.forEach(function(item){
+        if(!item || typeof item.id!=='string' || root(item.base)!==item.base)return;
+        var active=!cfg.activeAccountId && ctx.active()===item.id && root(ctx.base())===item.base;
+        var link=linked[item.id], extra=[];
+        if(link && link.route==='lingda-'+item.id.replace(/_/g,'-')){
+          extra.push(link.defaultModel);
+          if(last && last.provider===link.route)extra.push(last.model);
+        }
+        function merge(a,b){return Array.from(new Set([].concat(a||[],b||[],extra.filter(safeModel))));}
+        item.models=merge(item.models,active?[cfg.model].concat(cfg.models||[]).filter(safeModel):[]);
+        item.rememberedModels=merge(item.rememberedModels,active?cfg.rememberedModels:[]);
+        if(active){
+          cfg.models=item.models.slice();
+          cfg.rememberedModels=item.rememberedModels.slice();
+        }
+      });
+      cfg.unifiedModelLists=1;
+      if(before || cfg.apiServices.length)ctx.save();
+    }else if(!direct(ctx.active()))remember();
     if(cfg.apiServices.length!==before)ctx.save();
     function all(){
       var map=Object.create(null);
@@ -239,7 +267,7 @@
           fill(rows);
           msg.textContent=selected==='missing'?'原地址或密钥已经改变，已停止此路由。':'';
           save.disabled=selected==='missing';
-          desc.textContent=!selected?'停用后，文字对话不会向模型提供该生成工具。':
+          desc.textContent=!selected?'可以直接选择已保存的接口，无需重复填写密钥。请确认服务支持'+labels[k]+'，再选择模型并保存。未启用时不会提交生成任务。':
             (builtin?'使用内测服务。':s&&s.base==='https://amr-link.open-design.ai/v1'?'使用 Open Design 媒体任务接口。':
             k==='image'?'兼容 images/generations。':'兼容 videos 创建与任务进度查询。')+
             '明确要求生成时，支持工具调用的文字模型可直接提交一次。可能消耗此服务的额度。读取列表不会生成作品。';
@@ -328,5 +356,5 @@
     return {resolve:resolve,same:same,add:add,discard:discard,remember:remember,all:all,direct:direct,name:name,
       html:html,mount:mount,validate:validate,root:root,safeModel:safeModel,problem:addressProblem};
   }
-  w.WorkServices={bind:bind,intent:authorizeInput,requestId:randomId};
+  w.WorkServices={safeModel:safeModel,bind:bind,intent:authorizeInput,requestId:randomId};
 })(window);

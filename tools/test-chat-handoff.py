@@ -18,7 +18,14 @@ def scene(browser, trial):
         Native.workOp=(id,key,raw)=>{
           if(key==='linux_text')return local.push(id);
           const entry={name:'demo',enabled:true};
-          __workResult(id,{value:key==='plugin_invoke'?{text:'处理完成 '+JSON.parse(raw).text}:key==='pluginActions'?
+          if(key==='pluginConfigList')return __workResult(id,{value:[]});
+          if(key==='plugin_invoke'){
+            const a=JSON.parse(raw),text='处理完成 '+a.text;
+            window.invocations=(window.invocations||0)+1;
+            return __workResult(id,{value:invocations===1?{text}:
+              {key:a.key,text,effects:[{type:'insert',text}],staticEffects:[],usedStatic:false}});
+          }
+          __workResult(id,{value:key==='pluginActions'?
             [{pkg:'demo',label:'整理文字',key:'demo:clean',rev:'1'}]:[entry]});
         };
         Core.net=async (url,options)=>{
@@ -74,6 +81,11 @@ def check_entries(browser):
         tap('.wk-shop [data-ws-run]')
         page.fill('#wsRunInput','示例')
         tap('[data-ws-run-go]')
+        if page.evaluate('invocations') == 1:
+            page.wait_for_selector('text=未收到有效的动作回执，未自动重试。')
+            assert not page.is_visible('[data-ws-run-insert]')
+            assert page.evaluate('invocations') == 1
+            tap('[data-ws-run-go]')
         tap('[data-ws-run-insert]')
     plugin_result()
     assert page.evaluate('Trial.active()') and page.input_value(field) == '雪山日出'

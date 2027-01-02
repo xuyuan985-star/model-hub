@@ -263,7 +263,12 @@
 
   // 注册 news 数据源：优先走国内免梯 CDN 读仓库 web/seed/news.json（内置 snapshots 秒开）
   C.defSource({
-    id: 'news', title: 'AI 快讯', ttlMin: 90,
+    id: 'news', title: 'AI 快讯', ttlMin: 90, defer: true,
+    // Normalize exactly once on first access, including a background refresh.
+    onLoad: function (initial) {
+      if (initial.origin === 'seed') bundled = initial.data.items.filter(visibleItem);
+      initial.data.items = mergeFeed(initial.data.items,[],initial.origin === 'cache' && oldFeed(initial.data));
+    },
     valid: function (d) { return Array.isArray(d.items) && d.items.length > 0; },
     fetch: function (source) {
       var baseP = C.fetchMirrorSeed ? C.fetchMirrorSeed('news') : Promise.reject(new Error('无镜像'));
@@ -284,12 +289,6 @@
       });
     }
   });
-
-  var initial = C.sources.news;
-  if (initial.data) {
-    if (initial.origin === 'seed') bundled = initial.data.items.filter(visibleItem);
-    initial.data.items = mergeFeed(initial.data.items,[],initial.origin === 'cache' && oldFeed(initial.data));
-  }
 
   /** 把本机监测到的调价/上新记录转成快讯卡片条目，融合进「模型与调价」分类。 */
   function localPriceItems() {

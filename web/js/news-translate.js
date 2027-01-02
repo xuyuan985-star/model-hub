@@ -39,7 +39,6 @@
     while(cache.size>=80)cache.delete(cache.keys().next().value);
     cache.set(key,value);return value;
   }
-  function modelKey(s){return JSON.stringify([s.provider,s.model,s.baseUrl]);}
   async function translate(batch,id,local,account,toEnglish){
     var source=JSON.stringify(batch.map(function(x){return x.text;})),key=(toEnglish?'en':'zh')+id+source;
     if(cache.has(key))return cache.get(key);
@@ -59,13 +58,25 @@
     if(!bar||!targets.length)return;
     var en=!!(w.I18n && w.I18n.lang()==='en'),body=targets.map(function(t){return t.textContent;}).join(' ');
     if(!options.always && !(en?/[\u3400-\u9fff]/.test(body):english(body))){bar.remove();return;}
-    var originals=targets.slice(),copies,showing=false,run=0,running=false,account,consent=false;
+    var originals=targets.slice(),copies,personal,showing=false,run=0,running=false,account,consent=false;
     bar.innerHTML='<button type="button" class="nt-action"></button><span role="status" aria-live="polite"></span>';
     var button=bar.querySelector('button'),label=bar.querySelector('span');
     var initial=en?(options.short?'Translate':options.post?'Translate to English':'Translate article'):
       options.short?'翻译':options.post?'翻译成中文':'翻译全文';
-    var stop=en?'Stop':'停止', changed=en?'The model changed. Translate again.':'当前模型已变化，请重新翻译';
+    var stop=en?'Stop':'停止', changed=en?'API or model changed. Translate again.':'接口或模型已变化，请重新翻译';
     button.textContent=initial;
+    function suggest(text){
+      label.textContent=text+' ';
+      var pick=d.createElement('button');
+      pick.type='button';pick.className='wk-link nt-pick';pick.textContent=en?'Choose model':'选择模型';
+      pick.onclick=function(e){
+        e.stopPropagation();
+        if(!e.isTrusted||!w.Chat)return;
+        if(w.Viewer&&w.Viewer.isOpen())w.Viewer.close({all:true});
+        w.Chat.open({panel:'models'});
+      };
+      label.appendChild(pick);
+    }
     function valid(n){return run===n&&bar.isConnected&&(!options.active||options.active());}
     function toggle(){
       var from=showing?copies:originals,to=showing?originals:copies;
@@ -78,25 +89,27 @@
       e.stopPropagation();
       if(!e.target.closest('.nt-action'))return;
       if(running){run++;running=false;if(account)account.stop();consent=false;button.textContent=initial;label.textContent=en?'Translation stopped':'已停止后续翻译';return;}
-      if(account&&!account.current()){
+      if((account&&!account.current())||(personal&&!personal.current())){
         if(showing)toggle();
-        account=null;consent=false;copies=null;button.textContent=initial;label.textContent=en?changed:'账号或模型已变化，请重新选择。';return;
+        account=null;personal=null;consent=false;copies=null;button.textContent=initial;suggest(changed);return;
       }
       if(copies){toggle();return;}
-      var state=w.Chat&&w.Chat.state(),routes=w.AccountRoutes,n=++run;
-      if(!e.isTrusted&&(account||routes&&routes.active()))return;
-      if(!account&&routes&&(routes.active()||(!state||!state.hasKey)&&routes.connected())){
+      var routes=w.AccountRoutes,n=++run;
+      if(!e.isTrusted)return;
+      personal=w.Chat&&w.Chat.capturePersonal();
+      if(!account&&!personal&&routes&&(routes.active()||routes.connected())){
         button.disabled=true;
         try{
           var choice=await routes.news();
           if(!valid(n))return;
-          if(choice.error){label.textContent=en?'News translation unavailable for this account':choice.error;return;}
+          if(choice.error){suggest(en?'News translation unavailable for this account':choice.error);return;}
           account=choice;
-        }catch(err){label.textContent=err.message;return;}
+        }catch(err){suggest(err.message);return;}
         finally{button.disabled=false;}
       }
-      if(!account&&(!state||!state.hasKey)){label.textContent=en?'Select an available model in AI Work first':'请先在 AI 工作选择可用模型';return;}
-      var id=account?account.id:modelKey(state), local=!account&&state.provider==='local';
+      if(!account&&!personal){suggest(en?'Select a model to translate.':'请先选择可用模型。');return;}
+      var source=account||personal,local=!!source.local;
+      var id=JSON.stringify([source.id,source.model,account&&routes.revision()]);
       var next=originals.map(function(el){return el.cloneNode(true);});
       var batches=collect(next,local?480:1650,en);
       if(!batches.length){label.textContent=en?'No Chinese text found':'未找到可翻译的英文';return;}
@@ -106,13 +119,13 @@
         button.textContent=en?'Use assigned model':'使用专属模型翻译';consent=true;return;
       }
       consent=false;
-      function same(){return account?account.current():!(routes&&routes.active())&&modelKey(w.Chat.state())===id;}
+      function same(){return source.current();}
       running=true;button.textContent=stop;
       try{
         for(var i=0;i<batches.length;i++){
           if(!valid(n))return;
           if(!same())throw new Error(changed);
-          label.textContent=(options.short?'':(account||state).model+' · ')+(en?'Translating ':'翻译中 ')+(i+1)+'/'+batches.length;
+          label.textContent=(options.short?'':source.model+' · ')+(en?'Translating ':'翻译中 ')+(i+1)+'/'+batches.length;
           var batch=batches[i],reply=await translate(batch,id,local,account,en);
           if(!valid(n))return;
           if(!same())throw new Error(changed);
@@ -123,7 +136,11 @@
         }
         copies=next;toggle();
       }catch(err){
-        if(valid(n)){label.textContent=err.message||(en?'Translation failed':'翻译未完成');button.textContent=en?'Try again':'重试翻译';}
+        if(valid(n)){
+          if(!same()){personal=account=null;consent=false;suggest(changed);}
+          else label.textContent=err.message||(en?'Translation failed':'翻译未完成');
+          button.textContent=en?'Try again':'重试翻译';
+        }
       }finally{
         if(run===n){running=false;if(!copies&&button.textContent===stop){button.textContent=initial;label.textContent='';}}
       }

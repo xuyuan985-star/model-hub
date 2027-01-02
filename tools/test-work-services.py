@@ -148,6 +148,7 @@ def run(browser, dest, native=None):
         p.uncheck('#chStream')
         p.click('[data-chpick=save]')
         p.click('[data-chpick=models]')
+        p.click("#chPinSave")
         p.click('[data-chpick=model][data-chpv=text-1]')
         assert p.evaluate('Chat.features().tools')
         settings()
@@ -312,7 +313,11 @@ def run(browser, dest, native=None):
         panel.locator('[data-route-source]').select_option('')
         panel.locator('[data-route-save]').click()
         leave()
+        before=p.evaluate('outbound.length')
         send('请画一幅画')
+        assert p.evaluate('outbound.length')==before and p.input_value('.ch-input textarea')=='请画一幅画'
+        assert p.is_visible('#wsNote [data-media-kind=image]')
+        p.fill('.ch-input textarea','')
         assert p.evaluate("data().cfg.mediaRoutes.image===null && !!data().cfg.mediaRoutes.video")
         # A supplied draft must never authorize a billable invocation.
         p.evaluate("Chat.open({prompt:'生成一段小狗视频'})")
@@ -344,6 +349,7 @@ def run(browser, dest, native=None):
         p.fill('#chKey','opaque-replacement')
         p.fill('#chModel','text-1')
         p.click('[data-chpick=save]')
+        p.click("#chPinSave")
         p.click('[data-chpick=model][data-chpv=text-1]')
         settings()
         p.click('[data-chpick=service][data-chpv=chat_api]')

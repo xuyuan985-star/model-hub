@@ -310,6 +310,8 @@ def test_startup(browser, errors):
     }""")
     pg.click(WORK)
     pg.wait_for_selector('#wkDshSub[data-state=idle]')
+    # A newly opened WebSocket still needs its mux ready handshake.
+    pg.evaluate("T.status={connected:true,ready:false,phase:'connecting',linuxReady:true}")
     pg.click(TERM)
     pg.wait_for_selector('.ch-dterm [data-dsh-startup]:has-text("1%")')
     assert pg.is_disabled('[data-dt-in]') and not pg.is_visible('[data-dt-out]')
@@ -330,6 +332,33 @@ def test_startup(browser, errors):
     assert not pg.is_visible('#chDshStatusText')
     close(pg)
     print("PASS slow startup, accurate progress, return, one connection, no orphan terminal and live status")
+
+
+def test_late_follow(browser, errors):
+    pg = scene(browser, errors)
+    pg.evaluate("""() => {
+        const normal=workRequest;
+        T.follows=[];
+        window.workRequest=(op,a,ms)=>{
+            if(op==='dsh_follow') return new Promise((resolve,reject)=>T.follows.push({resolve,reject,id:a.sessionId}));
+            return normal(op,a,ms);
+        };
+        T.drop=()=>ChatDshFusion.handlePayload({kind:'mux-closed'});
+        T.drop();
+    }""")
+    pg.wait_for_function('T.follows.length===1')
+    pg.evaluate("T.drop()")
+    pg.wait_for_function('T.follows.length===2',timeout=2400)
+    assert pg.evaluate('T.follows.every(x=>x.id===h.cur().dshSessionId)')
+    pg.evaluate("""() => {
+        T.follows[1].resolve({following:true});
+        T.follows[0].reject(new Error('retired transport'));
+    }""")
+    pg.wait_for_timeout(2150)
+    assert pg.evaluate('T.follows.length===2 && !T.prompts.length')
+    assert pg.evaluate('ChatDshFusion._internal.rts[h.cur().dshSessionId].following')
+    close(pg)
+    print("PASS late subscription response cannot swallow or replace a new subscription, no prompt replay")
 
 
 def test_groups(browser, errors):
@@ -1089,18 +1118,18 @@ def test_dsh_language(browser, errors):
         h.syncHeader();
     }""")
     pg.wait_for_function("""() => document.querySelector('.ch-ttl').getAttribute('aria-label') ===
-        'Switch model, Local DSH · sample-long-model-id-preview-2026'""")
+        'Switch model, sample-long-model-id-preview-2026'""")
     for width in [320,360,390]:
         pg.set_viewport_size({"width":width,"height":630})
         assert pg.eval_on_selector('.ch-ttl small', """el => {
             const tail=el.querySelector('.ch-dhead > span:last-child');
             return tail && tail.textContent==='-2026' &&
-                el.innerText==='Local DSH · sample-long-model-id-preview-2026' &&
+                el.innerText==='sample-long-model-id-preview-2026' &&
                 tail.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1;
         }""")
     pg.set_viewport_size({"width":320,"height":630})
     pg.evaluate("h.cur().dshModel.model='Sample M4';h.syncHeader()")
-    assert pg.inner_text('.ch-ttl small') == 'Local DSH · Sample M4'
+    assert pg.inner_text('.ch-ttl small') == 'Sample M4'
     pg.evaluate("h.cur().dshModel.model='id-probe-0';h.syncHeader()")
     def check_names():
         assert pg.inner_text('.ch-meta b') == '设置'
@@ -1114,6 +1143,9 @@ def test_dsh_language(browser, errors):
     pg.click('.ch-top [data-chact=model]')
     pg.click('[data-dsh-reload]')
     pg.wait_for_selector('#chDshCat .ch-dmodel:has-text("设置")')
+    pg.evaluate("h.syncHeader()")
+    pg.wait_for_function("document.querySelector('.ch-ttl').getAttribute('aria-label') === 'Switch model, 设置'")
+    assert pg.inner_text('.ch-ttl small') == '设置'
     assert pg.evaluate("I18n.t('本机 DSH · 设置')==='Local DSH · 设置'")
     pg.click('[data-chact=modelPicker]')
     pg.wait_for_selector('.ch-model-picker .lopt-label:has-text("设置")')
@@ -1225,7 +1257,7 @@ if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         errors = []
-        for test in (test_models, test_import, test_entry, test_startup, test_groups,
+        for test in (test_models, test_import, test_entry, test_startup, test_late_follow, test_groups,
                      test_files, test_workspace_landing, test_terminal, test_editor, test_commands, test_live_permission,
                      test_save_retry, test_dsh_history, test_long_history, test_usage_replay, test_dsh_language,
                      test_text_file, test_picture):

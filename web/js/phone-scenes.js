@@ -26,6 +26,15 @@
     m=s.match(/^打开([^，,。\n]{1,20})[，, ]+按(?:屏幕)?提示点(?:击)?数字[，, ]*(?:连续完成|完成|最多|共)?([1-9一二两三四五六七八九])(?:题|次)[。！!]?(?:只操作这个应用，不点重新开始。)?$/);
     if(m && m[1].trim() && !/[「」“”]/.test(m[1]))return {kind:'number',app:m[1].trim(),count:num(m[2]),title:m[1]+' · 按提示点数字 '+num(m[2])+' 次',
       note:'仅点与当前题目匹配的数字按钮。没有明确提示、按钮重名或题目没有变化时停止。'};
+    // Exact user-supplied label only. Never return arbitrary page text.
+    m=s.match(/^打开\s*([\u3400-\u9fffA-Za-z0-9_.+ -]{2,64}?)[，, ]+\s*(?:只|仅)?(?:看看|看一下|核对|确认|检查)(?:当前)?(?:屏幕|页面|界面)?(?:上)?(?:有没有|是否有|是否显示)\s*[「“"]([^「」“”"\n]{1,24})[」”"]\s*(按钮|文字|标签)?[。？！!?]?$/);
+    var en=!m && s.match(/^(?:please )?open ([\u3400-\u9fffA-Za-z0-9_.+ -]{2,64}?) (?:and )?check for (?:the )?(button|label|text) (?:["“]([^"“”\n]{1,24})["”]|([a-z0-9_+-]{1,24}))[.!?]?$/i);
+    if(en)m=[null,en[1],en[3]||en[4],en[2]];
+    if(m && m[1].trim() && m[2].trim()){
+      var app=m[1].trim(),label=m[2].trim(),button=/^(?:按钮|button)$/i.test(m[3]);
+      return {kind:'checkLabel',button:button,app:app,needle:label,title:app+' · 核对「'+label+'」'+(button?'按钮':'标签'),
+        note:'打开后只在本机读屏核对，不点击、不上传界面。'};
+    }
     m=s.match(/^打开([^，,。\n「」“”]{1,20})[，, ]+(?:最多)?向下滚动([1-9一二两三四五六七八九])次(?:，|,| )?查找「([^「」\n]{1,32})」([，, ]+找到后返回)?[。！!]?$/);
     if(m&&m[1].trim()&&m[3].trim())return {kind:'find',app:m[1].trim(),count:num(m[2]),needle:m[3].trim(),back:!!m[4],
       title:m[1].trim()+' · 最多向下滚动 '+num(m[2])+' 次',
@@ -66,7 +75,7 @@
       }
       if(!page||page.hidden||page.unreadable||page.secure||!page.id||!page.packageName||!Array.isArray(page.elements))
         stop('当前界面不可读，已停止。请确认目标应用已打开。');
-      if(!pkg && tool==='open' && page.appLabel===job.app)pkg=page.packageName;
+      if(!pkg && tool==='open' && (page.appLabel===job.app || job.kind==='checkLabel' && page.packageName===job.app))pkg=page.packageName;
       if(page.packageName!==pkg)stop('已离开指定应用，后续动作已停止。');
       s=page;
     }
@@ -86,6 +95,26 @@
       return act('type',Object.assign({screen:s.id,id:e.id,expected_app:pkg,submit:false,text:value},guard),label);
     }
     await act('open',{app:pkg||job.app},'打开'+(job.app||job.title.split(' · ')[0]));
+    if(job.kind==='checkLabel'){
+      // The launch snapshot can still describe the splash screen. Only
+      // use a fresh read from the same package, never a screenshot.
+      var initial=s.id;
+      for(var attempt=0;attempt<3;attempt++){
+        await wait(180+attempt*120);
+        await act('screen',{expected_app:pkg,image:false,detail:true},'核对当前页面');
+        if(s.id===initial || s.captureComplete!==true || s.keyboardShown || !s.elements.length)continue;
+        var matches=s.elements.filter(function(e){
+          return !e.password && !e.secret && !e.editable && typeof e.label==='string' && e.label.trim()===job.needle;
+        });
+        if(!matches.length)continue;
+        var label='「'+job.needle+'」';
+        if(!job.button)return {verified:true,text:'已核实当前页面有'+label+'标签。没有点击。'};
+        if(matches.some(function(e){return e.clickable===true && e.enabled===true;}))
+          return {verified:true,text:'已核实当前页面有标为可点击的'+label+'控件。没有点击。'};
+        return {verified:false,text:'读到了'+label+'标签，但未能确认是可用按钮。没有点击。'};
+      }
+      return {verified:false,text:'未能从当前页面的可读控件中核实目标。没有点击。'};
+    }
     if(job.kind==='find'){
       var pages=[];
       for(var pageNo=0;pageNo<=job.count;pageNo++){

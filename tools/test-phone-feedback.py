@@ -21,26 +21,34 @@ def check(browser):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.click('[data-tab=chat]')
     page.evaluate("""() => {
-      let active=false,owner=10,mode='ask';
+      let active=false,owner=10,mode='ask',paused=false,inputEpoch;
       Native.phoneAvailable=Native.phoneTaskBegin=Native.phoneTaskVisible=Native.phoneBindConversation=()=>true;
       Native.phoneApproval=()=>mode;
       Native.phoneAsyncReady=()=>false;
       Native.phoneTools=()=>JSON.stringify(['screen','tap','type','scroll','key','open'].map(name=>({name})));
-      Native.phoneTaskState=()=>JSON.stringify({taskId:owner,active,paused:false,approval:mode});
+      Native.phoneTaskState=()=>JSON.stringify({taskId:owner,active,paused,approval:mode,inputEpoch});
       Native.phoneStop=()=>active=false;
       Chat.features=()=>({tools:true});
-      window.run=async ({plan,replies,change})=>{
-        const ops=[],queries=[],goal='在演示中核对列表';
-        mode='ask';
+      window.run=async ({plan,replies,change,goal='在演示中核对列表'})=>{
+        const ops=[],queries=[];
+        mode='ask';paused=false;
+        inputEpoch=change.startsWith('epoch')?3:undefined;
         Native.phoneRun=(name,raw)=>{
           if(name==='task'){active=true;owner++;return '{"ok":true}'}
           ops.push([name,JSON.parse(raw)]);
+          if(change==='epochDuringResult' && ops.length===1)inputEpoch++;
           const response=replies.shift()||{ok:false,error:'unexpected action'};
+          if (change==='revoke' && name==='scroll') setTimeout(()=>{owner++;},30);
+          if (change==='pause' && name==='scroll') {
+            paused=true;
+            setTimeout(()=>{paused=false;},1070);
+          }
           if(change && response.error)setTimeout(()=>{if(change==='task')owner++;else mode='full'},30);
           return JSON.stringify(response);
         };
         Chat.completeMessages=async msgs=>{
           queries.push(JSON.parse(JSON.stringify(msgs)));
+          if(change==='epoch' && queries.length===2)inputEpoch++;
           const cmd=plan.shift();
           return {ok:true,trustedTool:true,message:cmd?{role:'assistant',content:'',tool_calls:[{
             type:'function',id:'qa'+queries.length,function:{name:cmd[0],arguments:JSON.stringify(cmd[1])}
@@ -56,15 +64,76 @@ def check(browser):
       };
     }""")
 
-    def run(plan, replies, expected, change=''):
-        result = page.evaluate('spec=>run(spec)', dict(plan=plan, replies=replies, change=change))
+    def run(plan, replies, expected, change='', goal='在演示中核对列表'):
+        result = page.evaluate('spec=>run(spec)', dict(plan=plan, replies=replies, change=change, goal=goal))
         assert [name for name, _ in result['ops']] == expected.split(), (result['ops'], result['result'])
         assert not errors, errors
         return result
 
     read = ['screen', {}]
+    scroll = ['scroll', {'direction':'down'}]
+    rapid='Open qa.demo. Swipe up twice in a row. Stop.'
+    snap=lambda i,name,**kwargs:screen(i,name,captureComplete=True,**kwargs)
+    delayed=run([read,scroll],[snap(1,'暂停前'),snap(2,'新页面')],'screen screen',change='epoch')
+    assert [op[1]['_ld_input'] for op in delayed['ops']]==[3,4] and len(delayed['queries'])==3,delayed
+    assert '新页面' in str(delayed['queries'][-1]) and delayed['ops'][1][1]['expected_app']=='qa.demo'
+    run([read,scroll],[snap(1,'暂停前'),snap(2,'其他页面',packageName='qa.other')],'screen screen',change='epoch')
+    blocked=run([read,scroll],[snap(1,'操作中')],'screen',change='epochDuringResult')
+    assert '作废' in blocked['result']['text'],blocked
+    live=run([read,scroll],[snap(1,'初始内容'),snap(2,'滑动中'),snap(3,'下一页'),
+                             snap(4,'停止中'),snap(5,'最终页')], 'screen scroll screen scroll screen',goal=rapid)
+    assert len(live['queries'])==2,live['queries']
+    assert live['ops'][3][1]=={'direction':'down','screen':'s3','expected_app':'qa.demo'}
+    assert '2 次滚动后可见内容均有变化' in live['result']['text'],live['result']
+    # A complete native post-action read can replace the extra screen call.
+    verified=lambda i,name:snap(i,name,scrollObserved=True)
+    fast=run([read,scroll],[snap(1,'初始内容'),verified(2,'第二段完整内容'),verified(3,'第三段其他内容')],
+             'screen scroll scroll',goal=rapid)
+    assert len(fast['queries'])==2 and fast['ops'][2][1]['screen']=='s2',fast
+    run([read,scroll],[snap(1,'初始内容'),verified(2,'第二段完整内容'),verified(3,'第三段其他内容')],
+        'screen scroll scroll',goal='往上滑两次')
+    run([read,scroll],[snap(1,'初始内容'),verified(2,'初始内容 12'),snap(3,'下一页内容'),verified(4,'第三页内容')],
+        'screen scroll screen scroll',goal=rapid)
+    counters=run([read,scroll],[snap(1,'同一视频 12赞'),verified(2,'同一视频 13赞'),snap(3,'同一视频 14赞')],
+                 'screen scroll screen',goal=rapid)
+    assert '未核实页面切换' in counters['result']['text'], counters
+    run([read,scroll],[snap(1,'初始内容'),snap(2,'暂时看不全')],'screen scroll',change='revoke',goal=rapid)
+    expired=run([read,scroll],[snap(1,'初始内容'),verified(2,'第二段完整内容')],'screen scroll',change='pause',goal=rapid)
+    assert '等待过久' in expired['result']['text'],expired['result']
+    for bad in (snap(3,'初始内容'),snap(3,'其他窗口',packageName='qa.second'),snap(3,'键盘',keyboardShown=True)):
+        limited=run([read,scroll],[snap(1,'初始内容'),snap(2,'滑动中'),bad],
+                    'screen scroll screen',goal='连续上滑两次，停下')
+        assert len(limited['queries'])==2,limited['queries']
+    boot=['open',{'app':'qa.demo'}]
+    local=run([boot],[screen(1,'加载'),snap(2,'初始内容'),screen(3,'转场'),screen(4,'未读完'),
+                    snap(5,'下一页'),snap(6,'转场'),snap(7,'最终页')],
+              'open screen scroll screen screen scroll screen',goal=rapid)
+    assert len(local['queries'])==1 and local['ops'][2][1]['screen']=='s2' and local['ops'][5][1]['screen']=='s5'
+    cold=run([boot],[screen(1,'加载'),screen(2,'仍在载入'),snap(3,'完整列表初始页'),
+                      verified(4,'已切换至新内容'),verified(5,'再下一页内容')],
+             'open screen screen scroll scroll',goal=rapid)
+    assert len(cold['queries'])==1 and cold['ops'][3][1]['screen']=='s3'
+    run([boot],[screen(1,'加载'),screen(2,'加载'),screen(3,'加载')],'open screen screen',goal=rapid)
+    run([boot],[screen(1,'加载'),screen(2,'载入'),snap(3,'其他应用',packageName='qa.other')],
+        'open screen screen',goal=rapid)
+    for extra in ('如果首条有文字，连续上滑两次','Swipe up twice in a row unless the title changes.'):
+        run([read,scroll],[snap(1,'初始内容'),snap(2,'已变化')],'screen scroll',goal=extra)
+    for instruction in ('在列表上滑两次，看看每条。', 'Swipe up to the next item twice. Verify each change.', 'Scroll down 2 times.'):
+        limited = run([read,scroll,read,scroll,scroll], [screen(1,'项目甲'),screen(2,'换页中'),screen(3,'项目乙'),screen(4,'项目丙')],
+                      'screen scroll screen scroll',goal=instruction)
+        assert '已派发滑动 2 次，上限 2 次' in limited['result']['text'],limited['result']
+        assert '未再滑动' in limited['result']['text']
+    same=run([read,scroll,read,scroll],[screen(1),screen(2),screen(3)],'screen scroll screen',goal='滚动两次')
+    assert '已拦截对同一界面的重复操作' in same['result']['text']
+    run([read,scroll,scroll],[screen(1,'上滑一次'),screen(2),screen(3)],'screen scroll scroll',goal='查看第 1 条和第 2 条记录')
+    run([read,scroll,scroll],[screen(1,'上滑十次'),screen(2)],'screen scroll',goal='只滚动 1 次')
     tap = lambda i: ['tap', {'screen': f's{i}', 'id': i}]
     stale = {'ok': False, 'error': '屏幕已更新，请重新读屏。'}
+    for why, safe in [('当前屏幕不完整，无法确定目标，没有执行；看新屏幕再选。','控件信息不完整'),
+                      ('原屏有 2 个相同的「临时标签」，当前没有精确匹配，无法确定原目标，没有执行；看新屏幕再选。','控件重名或已移动'),
+                      ('未识别的原生错误，临时标签','未确认控件是否响应')]:
+        feedback=run([read,tap(1),tap(2)], [screen(1),dict(stale,error=why)], 'screen tap')
+        assert safe in feedback['result']['text'] and '临时标签' not in str(feedback['result']), feedback['result']
     panel = screen(1, '二级页', packageName='test.app')
     back = ['key', {'key':'back'}]
     result = run([read, back], [panel, screen(2,'主页', packageName='test.app')], 'screen key')
@@ -133,6 +202,17 @@ def check(browser):
                   screen(3, ' [1] 按钮 1   [2] 按钮 2\n算式[1+1]')], 'screen tap tap')
     assert all('可见内容已变化' in s['label'] for s in result['result']['task']['steps'][1:])
     target = {'id':1,'label':'展开','enabled':True,'clickable':True}
+    container = dict(target,kind='list',clickable=False)
+    field = dict(target,id=3,kind='input',editable=True,focused=False)
+    listed = screen(1,elements=[container,field],captureComplete=True)
+    rejected = dict(stale,error='列表容器不可点击，未触摸。请核对列表内可操作的控件。')
+    result = run([read,tap(1),tap(2)],[listed,rejected,screen(2,detail=True,captureComplete=True),screen(3)],'screen tap screen tap')
+    assert result['ops'][2][1]=={'detail':True,'image':False}
+    assert '不可点按的列表容器编号 1' in result['queries'][1][-1]['content']
+    assert '未聚焦输入框编号 3' in result['queries'][1][-1]['content']
+    for bad in (dict(container,secret=True),dict(container,clickable=True),dict(container,label='发送')):
+        run([read,tap(1),tap(2)],[screen(1,elements=[bad],captureComplete=True),rejected],'screen tap')
+    run([read,tap(1),tap(2)],[listed,rejected,screen(2,detail=True,captureComplete=True,packageName='other.app')],'screen tap screen')
     by_name = ['tap', {'screen':'s2','text':'展开'}]
     run([read, tap(1), by_name], [screen(1,' [1] 按钮 展开',elements=[target]),
                                   screen(2,' [1] 按钮 展开',elements=[target])], 'screen tap')

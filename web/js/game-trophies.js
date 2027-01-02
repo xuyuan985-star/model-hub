@@ -29,7 +29,7 @@
       goal('festival','祭典之星','通过 1 次祭典考核','crown',1,s.festWinCount);
       goal('district','开疆拓土','解锁第 2 个经营街区','globe',1,count,2);
       goal('levels','百级街市','所有店铺等级之和达到 100','medal',2,levels.reduce(function(n,l){return n+l;},0),100);
-      goal('city','满城灯火','解锁全部 4 个经营街区','trophy',2,count,4);
+      goal('city','满城灯火','解锁樱花至星穹的 4 个经营街区','trophy',2,count,4);
       goal('citadel','星钻之巅','解锁星钻秘境','gem',2,s.unlockedDist&&s.unlockedDist.citadel);
     }else if(game==='duel'){
       var rounds=(s.win||0)+(s.lose||0)+(s.draw||0);

@@ -260,7 +260,7 @@
       '<h2>手机号</h2><p>可在个人资料中自愿绑定或解绑。账号服务保存号码的带密钥摘要、尾号、验证状态及变更时间。发送验证码时，短信服务商会收到手机号和验证码。手机号不能用于重置密码。</p>'+
       '<h2>登录与退出</h2><p>登录状态在本机加密保存，最长 7 天。退出只影响本机当前登录。离线退出会清除本机凭据，服务器会话可能持续至到期。</p>'+
       '<h2>好友房</h2><p>发送好友申请会向对方显示你的账号名。服务保存双方的好友关系。建房和加入时记录参与账号、游戏和房间状态，房间 15 分钟后失效。</p>'+
-      '<h2>公益 API</h2><p>打开公益 API 申请页时，本机已领取的成就达到 15 XP 即自动领取。只提交达标结果，不上传游戏存档。流量卡申请由管理员审核。密钥可复制到其他客户端，请妥善保管。使用时，对话会发给所示服务商。</p>'+
+      '<h2>公益 API</h2><p>本机已领取的成就达到 15 XP 后，可在申请页主动领取。登录或打开页面不会领取或启用。只提交达标结果，不上传游戏存档。流量卡申请由管理员审核。密钥可复制到其他客户端，请妥善保管。使用时，对话会发给所示服务商。</p>'+
       '<h2>隐私</h2><p>登录后，应用在前台定期确认会话在线状态，服务端只短时保留最近一次时间，用于汇总在线人数。游客不参与。不会上传聊天、模型密钥或游戏存档。不同账号在同一安装中共用本机内容。退出账号不会清除这些内容。</p>'+
       '<p>说明版本 · '+ACCOUNT_VERSION+'</p>';
   }
@@ -345,12 +345,13 @@
   function direct(action,raw) {
     var pending=false;
     var q=new Promise(function(resolve,reject){
-      if(!saved() || (action!=='assignedList'&&action!=='assignedText'))return reject(Error('session_expired'));
+      if(!saved() || !['assignedList','assignedText','poolModels'].includes(action))return reject(Error('session_expired'));
       pending=true;
       request(action==='assignedList'?'status':action,raw?JSON.parse(raw):{},function(r){
         pending=false;
         if(!r.ok)return reject(Error(r.error||'offline'));
         if(action==='assignedList'&&!r.account)return reject(Error('session_expired'));
+        if(action==='poolModels')return resolve(r.models);
         resolve(action==='assignedList'?(r.access||{active:false}):{text:r.text,calls:r.calls,reasoning:r.reasoning});
       });
     });

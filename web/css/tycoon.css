@@ -300,6 +300,29 @@
   box-shadow: 0 3px 0 #b45309;
   color: #451a03;
 }
+
+/* ⑦ 银河幻梦回廊：极光星紫鎏金玻璃风（深靛星幕 + 幻紫金边 + 极光流辉） */
+#tycoonLayer[data-dist="cosmos"] .ty-pill,
+#tycoonLayer[data-dist="cosmos"] .ty-hud-speech,
+#tycoonLayer[data-dist="cosmos"] .ty-dist-chip,
+#tycoonLayer[data-dist="cosmos"] .ty-fev-pill,
+#tycoonLayer[data-dist="cosmos"] .ty-dock,
+#tycoonLayer[data-dist="cosmos"] .ty-close-fab {
+  background: rgba(24, 16, 56, 0.88);
+  border: 1.5px solid #c084fc;
+  color: #f5f3ff;
+  box-shadow: 0 3px 0 rgba(88, 28, 135, 0.65), 0 6px 18px rgba(15, 10, 42, 0.36);
+}
+#tycoonLayer[data-dist="cosmos"] .ty-dock-btn { color: #e9d5ff; }
+#tycoonLayer[data-dist="cosmos"] .ty-pill.gold .ty-pill-val { color: #fde047; }
+#tycoonLayer[data-dist="cosmos"] .ty-pill.dia .ty-pill-val { color: #7dd3fc; }
+#tycoonLayer[data-dist="cosmos"] .ty-dist-chip.on,
+#tycoonLayer[data-dist="cosmos"] .ty-dock-btn.primary {
+  background: linear-gradient(135deg, #9333ea, #c084fc 55%, #fde047);
+  border-color: #f5d0fe;
+  box-shadow: 0 3px 0 #581c87;
+  color: #ffffff;
+}
 .ty-fev-pill {
   pointer-events: auto;
   background: rgba(255, 255, 255, 0.90);
@@ -1035,8 +1058,8 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  opacity: 0;
-  animation: tyBurstItemIn 0.42s cubic-bezier(0.2, 1.5, 0.35, 1) forwards;
+  /* Keep the base state visible if animations are disabled, hide only during the entrance delay. */
+  animation: tyBurstItemIn 0.42s cubic-bezier(0.2, 1.5, 0.35, 1) both;
 }
 .ty-burst-item.k-gold { background: linear-gradient(180deg, #fffef5, #fef3c7); border-color: #fbbf24; box-shadow: 0 4px 0 #d97706; }
 .ty-burst-item.k-dia { background: linear-gradient(180deg, #f5fcff, #e0f2fe); border-color: #38bdf8; box-shadow: 0 4px 0 #0284c7; }
@@ -1403,8 +1426,8 @@
   align-items: center;
   text-align: center;
   padding: 10px 8px;
-  opacity: 0;
-  animation: tyGachaFlip 0.46s cubic-bezier(0.2, 1.32, 0.35, 1) forwards;
+  /* Keep the base state visible if animations are disabled, hide only during the entrance delay. */
+  animation: tyGachaFlip 0.46s cubic-bezier(0.2, 1.32, 0.35, 1) both;
 }
 .ty-gcard img { width: 66px; height: 66px; object-fit: contain; }
 .ty-gcard.r-SR { border-color: #38bdf8; background: linear-gradient(180deg, #fff, #f0f9ff); box-shadow: 0 4px 0 #7dd3fc, 0 0 14px rgba(56, 189, 248, 0.25); }
@@ -1817,6 +1840,7 @@
 .ty-landmark-akiba { background-image: url('../assets/tycoon/wonder_akiba.png'); }
 .ty-landmark-harajuku { background-image: url('../assets/tycoon/wonder_harajuku.png'); }
 .ty-landmark-skyline { background-image: url('../assets/tycoon/wonder_skyline.png'); }
+.ty-landmark-cosmos { background-image: url('../assets/tycoon/wonder_cosmos.png'); }
 .ty-landmark-shrine { background-image: url('../assets/tycoon/shop_shrine.png'); }
 .ty-landmark-alchemy { background-image: url('../assets/tycoon/shop_alchemy.png'); }
 .ty-landmark-pavilion { background-image: url('../assets/tycoon/shop_pavilion.png'); }
@@ -1834,8 +1858,27 @@
   background: linear-gradient(#151833, #514052 58%, #111934);
 }
 #tycoonLayer[data-dist="lantern"] .ty-fev-pill span { color: #ffcbce; }
+#tycoonLayer[data-dist="cosmos"],
+#tycoonLayer[data-dist="cosmos"] .ty-world-viewport {
+  background: #150f38;
+}
+#tycoonLayer[data-dist="cosmos"] .ty-fev-pill span { color: #e9d5ff; }
 .ty-hud-top { gap: 5px; }
 .ty-dist-chip, .ty-fev-pill { box-sizing: border-box; }
+/* With seven streets, keep every tab in reach at 320px. Put the meter under the tabs. */
+@media (max-width: 379px), (max-height: 560px) and (min-width: 560px) {
+  .ty-dist-bar.has-cosmos { gap: 2px; }
+  .ty-dist-bar.has-cosmos + .ty-fev-pill {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    flex-direction: row;
+    width: auto;
+    min-height: 18px;
+    padding: 2px 5px;
+    pointer-events: none;
+  }
+}
 .ty-side-rail { touch-action: pan-y; }
 .ty-side-rail > .ty-rail-btn { flex-shrink: 0; }
 

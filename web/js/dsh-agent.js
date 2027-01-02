@@ -1696,6 +1696,7 @@
   }
   function stopProgressPoll(ctrl) {
     clearNamedTimer(ctrl, 'progPoll');
+    ctrl._pollInFlight = null;
     if (ctrl && ctrl._progIv) { clearInterval(ctrl._progIv); ctrl._progIv = null; }
   }
   function startProgressPoll(ctrl) {
@@ -1703,25 +1704,28 @@
     function tick() {
       if (ctrl._destroyed || !ctrl.state.connecting) { stopProgressPoll(ctrl); return; }
       if (ctrl._pollInFlight) return;
-      ctrl._pollInFlight = true;
+      var ticket = ctrl._pollInFlight = {};
       var ws = workStateSync();
       var pr2 = hasBridge() ? request('dsh_state', {}).catch(function () { return null; }) : Promise.resolve(null);
       Promise.all([Promise.resolve(ws), pr2]).then(function (arr) {
-        ctrl._pollInFlight = false;
-        if (ctrl._destroyed) return;
+        // A final state read can arrive after connect succeeded or a new run began.
+        if (ctrl._pollInFlight !== ticket || ctrl._destroyed || !ctrl.state.connecting) return;
+        ctrl._pollInFlight = null;
         var s2 = arr[1];
         if (s2 && typeof s2 === 'object') {
           for (var k in s2) if (Object.prototype.hasOwnProperty.call(s2, k) && s2[k] !== undefined) ctrl.state.conn[k] = s2[k];
         }
         if (s2 && s2.progress != null) {
           var pg = Number(s2.progress);
-          if (pg != null && isFinite(pg)) ctrl.state.guidePct = pg <= 1 ? Math.round(pg * 100) : Math.round(pg);
+          // Android reports whole percentages. Only legacy fractional
+          // progress strictly between zero and one needs conversion.
+          if (isFinite(pg)) ctrl.state.guidePct = Math.max(0, Math.min(100, Math.round(pg > 0 && pg < 1 ? pg * 100 : pg)));
         } else if (s2 && typeof s2 === 'object') {
           ctrl.state.guidePct = null;
         }
         if (ctrl.state.view === 'guide') renderGuide(ctrl);
         if (!ctrl.state.connecting) stopProgressPoll(ctrl);
-      }, function () { ctrl._pollInFlight = false; });
+      }, function () { if (ctrl._pollInFlight === ticket) ctrl._pollInFlight = null; });
     }
     tick();
     ctrl._progIv = setInterval(tick, 1500);
@@ -1729,6 +1733,8 @@
   }
   function initDetect(ctrl) {
     var st = ctrl.state;
+    if (st.connecting) return Promise.resolve();
+    var ticket = ctrl._engineRequest = {};
     if (!hasBridge()) {
       st.guideMode = 'no-bridge';
       st.connecting = false;
@@ -1738,12 +1744,13 @@
       return Promise.resolve();
     }
     return request('dsh_state', {}).then(function (s) {
+      if (ctrl._destroyed || ctrl._engineRequest !== ticket) return;
       if (s && typeof s === 'object') {
         for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k) && s[k] !== undefined) st.conn[k] = s[k];
         if (s.clientId) moduleClientId = String(s.clientId);
       }
     }, function () { return null; }).then(function () {
-      if (ctrl._destroyed) return;
+      if (ctrl._destroyed || ctrl._engineRequest !== ticket) return;
       var ws = workStateSync();
       st.guideMode = detectGuideMode(ws);
       var connected = !!(st.conn && st.conn.ready && st.conn.connected !== false);
@@ -1760,12 +1767,13 @@
         }
       }
       renderViews(ctrl);
-      if (ctrl.opts && ctrl.opts.autoConnect === true && !connected && st.guideMode === 'init' && !st.connecting) connectEngine(ctrl);
+      if (ctrl.opts && ctrl.opts.autoConnect === true && st.wantConnected !== false && !connected && st.guideMode === 'init' && !st.connecting) connectEngine(ctrl);
     });
   }
   function connectEngine(ctrl) {
     var st = ctrl.state;
     if (st.connecting) return Promise.resolve(null);
+    var ticket = ctrl._engineRequest = {};
     st.connecting = true;
     st.wantConnected = true;
     wantConnectedGlobal = true;
@@ -1779,7 +1787,7 @@
       startProgressPoll(ctrl);
     }
     return request('dsh_connect', {}).then(function (res) {
-      if (ctrl._destroyed) return null;
+      if (ctrl._destroyed || ctrl._engineRequest !== ticket || !st.wantConnected) return null;
       st.connecting = false;
       stopProgressPoll(ctrl);
       st.guidePct = null;
@@ -1802,7 +1810,7 @@
       }
       return res;
     }, function (err) {
-      if (ctrl._destroyed) return null;
+      if (ctrl._destroyed || ctrl._engineRequest !== ticket || !st.wantConnected) return null;
       st.connecting = false;
       stopProgressPoll(ctrl);
       st.guidePct = null;
@@ -1825,6 +1833,7 @@
   }
   function manualDisconnect(ctrl) {
     var st = ctrl.state;
+    ctrl._engineRequest = null;
     st.wantConnected = false;
     wantConnectedGlobal = false;
     clearReconnectAll();
@@ -1850,19 +1859,24 @@
   function clearReconnectAll() {
     if (reconn.timer) { clearTimeout(reconn.timer); reconn.timer = null; }
     reconn.busy = false;
+    reconn.owner = null;
   }
   function scheduleReconnect(ctrl) {
     var st = ctrl.state;
     if (ctrl._destroyed || st.wantConnected === false || wantConnectedGlobal === false) return;
-    if (reconn.timer || reconn.busy) return;
+    if (st.connecting || reconn.timer || reconn.busy) return;
+    reconn.owner = ctrl;
     var delay = Math.min(30000, Math.pow(2, Math.min(5, reconn.attempt)) * 1000);
     if (reconn.attempt === 0 && delay > 1200) delay = 1000;
     reconn.timer = setTimeout(function () {
       reconn.timer = null;
       if (ctrl._destroyed || st.wantConnected === false) return;
-      reconn.busy = true;
+      // A foreground connect, disconnect or teardown supersedes this callback.
+      var ticket = reconn.busy = {};
       request('dsh_connect', {}).then(function (res) {
+        if (reconn.busy !== ticket) return;
         reconn.busy = false;
+        reconn.owner = null;
         reconn.attempt = 0;
         if (ctrl._destroyed) return;
         res = res || {};
@@ -1879,7 +1893,9 @@
         }
         if (st.view === 'home') loadSessions(ctrl);
       }, function (err) {
+        if (reconn.busy !== ticket) return;
         reconn.busy = false;
+        reconn.owner = null;
         reconn.attempt = (reconn.attempt || 0) + 1;
         if (ctrl._destroyed) return;
         st.lastConnError = errMsg(err);
@@ -4250,15 +4266,8 @@
         reconn.attempt = 0;
         st.wantConnected = true;
         wantConnectedGlobal = true;
-        if (st.view === 'chat') {
-          connectEngine(ctrl).then(function () {
-            if (st.curId && st.view === 'chat') {
-              sendFollow(ctrl, st.curId);
-            }
-          }, function () {});
-        } else {
-          connectEngine(ctrl).catch(function () {});
-        }
+        // connectEngine already follows the session on success.
+        connectEngine(ctrl).catch(function () {});
         return true;
       case 'disconnect':
         manualDisconnect(ctrl);
@@ -4604,7 +4613,7 @@
     var opts = ctrl.opts || {};
 
     stopProgressPoll(ctrl);
-    if (reconn.timer) {
+    if (reconn.owner === ctrl) {
       try { clearReconnectAll(); } catch (eRc) {}
     }
 

@@ -33,6 +33,7 @@ public final class WebGameActivity extends Activity {
     private static final int INK = 0xff101526;
     private static final int GOLD = 0xffffdf99;
     private WebGame game;
+    private OfflineContent local;
     private NeonTidePlayer tide;
     private WebView web;
     private GeckoGamePlayer engine;
@@ -58,6 +59,13 @@ public final class WebGameActivity extends Activity {
         super.onCreate(state);
         if (getIntent().getBooleanExtra(NeonTidePlayer.EXTRA, false)) {
             tide = new NeonTidePlayer(this);
+            return;
+        }
+        String localId = getIntent().getStringExtra(OfflineContent.EXTRA);
+        if (localId != null) {
+            if (!OfflineContent.supports(localId)) { finish(); return; }
+            local = new OfflineContent(this, localId);
+            web = local.view;
             return;
         }
         game = new WebGame(getIntent().getStringExtra("id"));
@@ -236,6 +244,7 @@ public final class WebGameActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (local != null) { local.back(); return; }
         if (tide != null) { tide.back(); return; }
         if (fullScreen) setFullScreen(false);
         else finish();
@@ -244,6 +253,7 @@ public final class WebGameActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         PhoneContentSurface.focus(this, hasWindowFocus());
+        if (local != null) local.bars();
         if (tide != null) tide.resume();
         if (web != null) web.onResume();
         if (engine != null && !failure.isShown()) engine.setActive(true);

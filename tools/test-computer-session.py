@@ -81,8 +81,10 @@ def check(browser):
     assert pending['job'] == 'two' and not pending['unread']
     assert page.input_value(field) == '另一段会话的草稿'
     assert page.evaluate('Chat.threadId()') == other
-    assert '1 条' in page.inner_text('#chResults span')
-    page.tap('#chResults [data-result]')
+    assert not page.locator('#tabs [data-tab=chat].hasupd, #chResults').count()
+    page.tap('.ch-menu')
+    page.tap('.ch-side [data-activity=unread]')
+    page.tap('[data-chside=open][data-chsv="' + origin + '"]')
     assert page.evaluate('Chat.threadId()') == origin
     assert page.inner_text('.ch-hit .wk-computer pre') == '第一项结果'
     assert not page.locator('#tabs [data-tab=chat].hasupd').count()
@@ -124,7 +126,10 @@ def check(browser):
     reply(page, poll, job='two', done=True, state='迟到的旧结果', text='过期')
     assert page.evaluate('notices') == ['two', 'two'], '带 job 的轮询不应再次广播查询结果'
     assert page.evaluate('historyPC().map(m => m.text)') == ['第一项结果', '第二项结果']
-    page.tap('#chResults [data-result]')
+    assert not page.locator('#tabs [data-tab=chat].hasupd, #chResults').count()
+    page.tap('.ch-menu')
+    page.tap('.ch-side [data-activity=unread]')
+    page.tap('[data-chside=open][data-chsv="' + origin + '"]')
     assert page.inner_text('.ch-hit .wk-computer pre') == '第二项结果'
     assert not page.evaluate('historyPC().some(m => m.unread || !m.done)')
     page.evaluate("Core.emit('computerConnected')")

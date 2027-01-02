@@ -71,14 +71,14 @@ public final class ScreenShooter {
 
     // Read only the two known native display fields. This path never produces an image payload.
     static String digits(AccessibilityService service, VisionWindow window, PhoneContracts.Box formula,
-                         PhoneContracts.Box result) {
+                         PhoneContracts.Box result, PhoneContracts.Action.Live valid) {
         if (Build.VERSION.SDK_INT < 30) return null;
         ExecutorService executor = Executors.newSingleThreadExecutor();
         Bitmap bitmap = null;
         try {
-            Raw raw = request(service, window.id, executor, SystemClock.uptimeMillis()+2600L, 0);
+            Raw raw = request(service, window.id, executor, SystemClock.uptimeMillis()+2600L, 0, valid);
             bitmap = raw.bitmap;
-            if (bitmap == null || looksBlack(bitmap)) return null;
+            if (bitmap == null || !valid.allowed() || looksBlack(bitmap)) return null;
             if (bitmap.getWidth() != window.screen.width() || bitmap.getHeight() != window.screen.height()) {
                 if (Build.VERSION.SDK_INT < 34 || bitmap.getWidth() != window.window.width()
                         || bitmap.getHeight() != window.window.height()) return null;
@@ -87,7 +87,7 @@ public final class ScreenShooter {
             }
             String expression = NumberReadout.read(bitmap, formula);
             String value = NumberReadout.read(bitmap, result);
-            if (expression == null || value == null || expression.length()>48 || value.length()>48) return null;
+            if (!valid.allowed() || expression == null || value == null || expression.length()>48 || value.length()>48) return null;
             return "算式[" + expression + "] 结果[" + value + "]";
         } finally {
             if (bitmap != null) bitmap.recycle();
@@ -125,7 +125,7 @@ public final class ScreenShooter {
             long deadline = SystemClock.uptimeMillis() + (budgetMs > 0 ? budgetMs : 8000L);
             ExecutorService executor = Executors.newSingleThreadExecutor();
             try {
-                raw = request(service, window.id, executor, deadline, 0);
+                raw = request(service, window.id, executor, deadline, 0, null);
             } finally {
                 executor.shutdownNow();
             }
@@ -193,7 +193,11 @@ public final class ScreenShooter {
                 java.util.Arrays.fill(sample,0);
                 if (pooled!=bitmap) pooled.recycle();
             }
-            if (local) return shot;
+            if (local) {
+                shot.width=bitmap.getWidth();
+                shot.height=bitmap.getHeight();
+                return shot;
+            }
             if (!liveContent) annotate(bitmap, window.masks, marks);
             int w = bitmap.getWidth();
             int h = bitmap.getHeight();
@@ -217,7 +221,8 @@ public final class ScreenShooter {
     }
 
     // PhoneCore holds the overlay hidden until the post-capture window check is complete.
-    private static Raw request(final AccessibilityService service, final int windowId, Executor executor, long deadline, int attempt) {
+    private static Raw request(final AccessibilityService service, final int windowId, Executor executor, long deadline, int attempt,
+                               PhoneContracts.Action.Live valid) {
         final CountDownLatch latch = new CountDownLatch(1);
         final Raw raw = new Raw();
         AccessibilityService.TakeScreenshotCallback callback =
@@ -240,6 +245,7 @@ public final class ScreenShooter {
                     }
                 };
 
+        if (valid!=null && !valid.allowed()) return raw;
         boolean byWindow = Build.VERSION.SDK_INT >= 34 && windowId >= 0;
         try {
             if (byWindow) {
@@ -257,7 +263,7 @@ public final class ScreenShooter {
             if (raw.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
                     && SystemClock.uptimeMillis() + RETRY_SLEEP_MS + 400L < deadline) {
                 SystemClock.sleep(RETRY_SLEEP_MS);
-                return request(service, windowId, executor, deadline, attempt + 1);
+                return request(service, windowId, executor, deadline, attempt + 1, valid);
             }
         }
         return raw;

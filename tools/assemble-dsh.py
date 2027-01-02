@@ -74,6 +74,15 @@ def assemble(a):
                   'env':manifest['launch']['env'],'sha256':digest,'bytes':root.stat().st_size}
             apk.writestr(RUNTIME+'lingda.json',json.dumps(data))
             apk.write(root,RUNTIME+'linux.ldx.gz')
+            # Keep the signed distribution and its converted rootfs independently verifiable.
+            resolver=Path(__file__).with_name('dsh-resolver')
+            for name,sha in [('package.json','ea9d9d93223bd91cb1c69b4fddf034c6217ae4368d6c09395e12f51b0f7bbfaf'),
+                             ('index.js','bdd541846f3905441d6d8078ea0bfdbcfa0457df1ca12a99e9788a58eb1211fb')]:
+                content=(resolver/name).read_bytes().replace(b'\r\n',b'\n')
+                if hashlib.sha256(content).hexdigest()!=sha:
+                    raise ValueError('Unexpected plugin resolution dependency')
+                apk.writestr(RUNTIME+'resolver/'+name,content,zipfile.ZIP_DEFLATED)
+            apk.writestr(RUNTIME+'licenses/dsh-resolver-MIT.txt',(resolver/'LICENSE').read_bytes())
             for name in LIBS:
                 loc='lib/arm64-v8a/'+name
                 apk.writestr(loc,z.read(loc))

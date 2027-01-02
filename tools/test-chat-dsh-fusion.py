@@ -385,7 +385,7 @@ def run():
           var cs = ta ? getComputedStyle(ta) : null;
           return { ph: ta ? (ta.getAttribute('placeholder') || '') : '', padR: cs ? cs.paddingRight : '', state: comp ? comp.getAttribute('data-state') : '' };
         }""")
-        assert ph["ph"] == "交给本机 DSH 一个任务…", f"DSH 占位文案应为短句: {ph}"
+        assert ph["ph"] == "描述要完成的任务…", f"DSH 占位文案应为短句: {ph}"
         assert ph["state"] == "idle" and abs(float(ph["padR"].replace("px", "")) - 52.0) <= 0.6, f"idle 输入框右侧内边距应为 52px 给麦克风让位: {ph}"
         page.screenshot(path=str(out_dir / "fusion-dsh-placeholder.png"))
         print("1b OK DSH 占位短句与 52px 右侧让位通过:", ph)
@@ -1422,16 +1422,16 @@ def run():
 
         hdr19a = hdr19()
         assert hdr19a["catalogReq"] >= 1 and hdr19a["sid"], f"应已发起 catalog 请求且有 dshSessionId: {hdr19a}"
-        assert hdr19a["text"] == "本机 DSH · 默认模型", f"干净页 catalog 未返回前顶栏应为「本机 DSH · 默认模型」: {hdr19a}"
+        assert hdr19a["text"] == "默认模型", f"干净页 catalog 未返回前顶栏应为「默认模型」: {hdr19a}"
         assert hdr19a["modelLabel"] == "默认模型" and hdr19a["dshModel"] is None, f"干净页不应有残留 dshModel: {hdr19a}"
         assert hdr19a["cfgModel"] != "DeepSeek V4.1 Flash", f"前提：灵搭 cfg.model 不应等于 DSH 模型名: {hdr19a['cfgModel']!r}"
         sid2 = hdr19a["sid"]
         # 仅释放 catalog（不推送任何 snapshot）：顶栏应经 loadCatalog.then → syncHeader 同步为 catalog default 模型（原始 id）
         page2.evaluate("(cat) => { window.__p2.catalogResolvers.splice(0).forEach(function (r) { r(cat); }); }", CATALOG_P2)
-        page2.wait_for_function("(function(){ var sm = document.querySelector('.ch:not([hidden]) .ch-top .ch-ttl small'); return !!sm && String(sm.textContent || '') === '本机 DSH · deepseek-v4.1-flash-1214'; })()")
+        page2.wait_for_function("(function(){ var sm = document.querySelector('.ch:not([hidden]) .ch-top .ch-ttl small'); return !!sm && String(sm.textContent || '') === 'deepseek-v4.1-flash-1214'; })()")
         hdr19b = hdr19()
-        assert hdr19b["text"] == "本机 DSH · deepseek-v4.1-flash-1214" and hdr19b["modelLabel"] == "deepseek-v4.1-flash-1214", f"catalog 到达后顶栏应同步为默认模型: {hdr19b}"
-        assert hdr19b["text"] == "本机 DSH · " + hdr19b["modelLabel"]
+        assert hdr19b["text"] == "deepseek-v4.1-flash-1214" and hdr19b["modelLabel"] == "deepseek-v4.1-flash-1214", f"catalog 到达后顶栏应同步为默认模型: {hdr19b}"
+        assert hdr19b["text"] == hdr19b["modelLabel"]
         # 推送带 modelSelection.lastUsed 的 snapshot：rt.modelSel 更新 → rebuild → syncHeader 显示友好模型名
         page2.evaluate("""(a) => {
           var snap = { type: 'snapshot', cursor: 3, records: [
@@ -1441,10 +1441,10 @@ def run():
           ], projections: { values: { title: '干净会话', running: false, modelSelection: { lastUsed: { provider: 'p1', model: 'm-x' } } } } };
           window.__dshNativeEvent([{ kind: 'follow', sessionId: a, data: snap }]);
         }""", sid2)
-        page2.wait_for_function("(function(){ var sm = document.querySelector('.ch:not([hidden]) .ch-top .ch-ttl small'); return !!sm && String(sm.textContent || '') === '本机 DSH · DeepSeek V4.1 Flash'; })()")
+        page2.wait_for_function("(function(){ var sm = document.querySelector('.ch:not([hidden]) .ch-top .ch-ttl small'); return !!sm && String(sm.textContent || '') === 'DeepSeek V4.1 Flash'; })()")
         hdr19c = hdr19()
         assert hdr19c["modelLabel"] == "DeepSeek V4.1 Flash", f"snapshot lastUsed 后 modelLabel 应为模型友好名: {hdr19c}"
-        assert hdr19c["text"] == "本机 DSH · DeepSeek V4.1 Flash" and hdr19c["text"] == "本机 DSH · " + hdr19c["modelLabel"], f"顶栏应随 snapshot 同步: {hdr19c}"
+        assert hdr19c["text"] == "DeepSeek V4.1 Flash" and hdr19c["text"] == hdr19c["modelLabel"], f"顶栏应随 snapshot 同步: {hdr19c}"
         assert "默认模型" not in hdr19c["text"] and hdr19c["cfgModel"] != "DeepSeek V4.1 Flash"
         # 发送后尚未有流式正文：pending 打字气泡的 meta 应显示 DSH 当前模型名（而非灵搭 cfg.model / 占位「模型」）
         n2 = page2.evaluate("window.__dshPrompts.length")
@@ -1476,7 +1476,7 @@ def run():
         page2.wait_for_timeout(220)
         pend19b = page2.evaluate("""() => { var s = Chat._internal.dshHost.cur(); var sm = document.querySelector('.ch:not([hidden]) .ch-top .ch-ttl small'); var b = document.querySelector('.ch:not([hidden]) .ch-body'); var us = b.querySelectorAll('.ch-msg.ch-u'); return { typing: b.querySelectorAll('.ch-typing').length, waiting: ChatDshFusion.isWaiting(s), hdr: sm ? String(sm.textContent || '') : '', u: Array.prototype.slice.call(us).map(function (el) { return String(el.innerText || '').trim(); }) }; }""")
         assert pend19b["typing"] == 0 and pend19b["waiting"] is False, f"完成回复后打字气泡应消失: {pend19b}"
-        assert pend19b["hdr"] == "本机 DSH · DeepSeek V4.1 Flash", f"完成回复后顶栏应保持 DSH 当前模型名: {pend19b['hdr']!r}"
+        assert pend19b["hdr"] == "DeepSeek V4.1 Flash", f"完成回复后顶栏应保持 DSH 当前模型名: {pend19b['hdr']!r}"
         assert sum(1 for t in pend19b["u"] if "干净页面待回复任务P1" in t) == 1, f"P1 用户气泡应恰 1 条: {pend19b['u']}"
         page2.wait_for_timeout(120)
         assert not errors2, "page2 pageerrors: " + chr(10).join(errors2[:5])
@@ -1836,10 +1836,10 @@ def run():
         }""")
         assert okA["engine"] == "dsh" and okA["provider"] == "llm-local" and okA["model"] == "k3", f"应先成功切到模型 A(k3): {okA}"
         assert okA["selected"] and okA["checkedOnB"] and okA["checkedCount"] == 1 and okA["selectedCount"] == 1, f"模型 A 应显示为唯一选中并带 ✓: {okA}"
-        assert okA["header"] == "本机 DSH · Kimi K3", f"顶栏应显示 Kimi K3: {okA['header']!r}"
+        assert okA["header"] == "Kimi K3", f"顶栏应显示 Kimi K3: {okA['header']!r}"
         assert json.loads(okA["lastModel"]) == {"provider": "llm-local", "model": "k3"}, f"lastModel 应记录模型 A: {okA['lastModel']!r}"
         assert okA["calls"] and okA["calls"][-1]["provider"] == "llm-local" and okA["calls"][-1]["model"] == "k3" and okA["calls"][-1]["sessionId"] == okA["sid"], f"应已通知引擎切到 A: {okA['calls']}"
-        print("23c OK 切到模型 A：引擎收到 session/selectModel llm-local/k3，目录唯一选中 ✓，顶栏 本机 DSH · Kimi K3")
+        print("23c OK 切到模型 A：引擎收到 session/selectModel llm-local/k3，目录唯一选中 ✓，顶栏 Kimi K3")
 
         # ---- 23d. 选失败模型 B（MiniMax M4）→ 回滚到 A，不写脏 lastModel / 顶栏 / ✓ ----
         page4.evaluate("window.__mockFailSelectModel = true; window.__mockSelectCalls.length = 0; window.__toasts.length = 0;")
@@ -1865,14 +1865,14 @@ def run():
         assert rb["provider"] == "llm-local" and rb["model"] == "k3", f"选失败模型 B 后应回滚到模型 A(k3): {rb}"
         assert rb["lastModel"] and ("minimax-m4" not in rb["lastModel"]) and json.loads(rb["lastModel"]) == {"provider": "llm-local", "model": "k3"}, f"localStorage lastModel 应回滚到 A、不含 B: {rb['lastModel']!r}"
         assert rb["rtSel"] == {"provider": "llm-local", "model": "k3"}, f"rt.modelSel 应回滚到 A: {rb['rtSel']}"
-        assert "MiniMax M4" not in rb["header"] and rb["header"] == "本机 DSH · Kimi K3", f"顶栏不应显示未生效的 B: {rb['header']!r}"
+        assert "MiniMax M4" not in rb["header"] and rb["header"] == "Kimi K3", f"顶栏不应显示未生效的 B: {rb['header']!r}"
         assert "MiniMax M4" not in rb["ttl"], f"顶栏整体不应出现未生效的 B: {rb['ttl']!r}"
         assert any(t.startswith("切换 DSH 模型未完成") and "model not found: llm-local/minimax-m4" in t for t in rb["toasts"]), f"应 toast 切换失败原因: {rb['toasts']}"
         assert not any(t.startswith("DSH 模型已切换为") for t in rb["toasts"]), f"失败时不应 toast 切换成功: {rb['toasts']}"
         assert rb["calls"] and rb["calls"][-1]["model"] == "minimax-m4", f"确实向引擎发起了 B 的选择请求（由 mock 拒绝）: {rb['calls']}"
         assert rb["bSelected"] is False, "失败的 B 不应显示选中/✓"
         assert rb["unhandled"] == [], f"选择失败不应产生未处理 rejection: {rb['unhandled']}"
-        print("23d OK 选失败模型 B 回滚：dshModel 仍为 k3，lastModel 不含 minimax-m4，顶栏仍 本机 DSH · Kimi K3，无 unhandledrejection")
+        print("23d OK 选失败模型 B 回滚：dshModel 仍为 k3，lastModel 不含 minimax-m4，顶栏仍 Kimi K3，无 unhandledrejection")
 
         # ---- 23e. 恢复默认模型：真正通知引擎切到 catalog 默认（minimax-m4），顶栏与 modelLabel 一致 ----
         page4.evaluate("window.__mockSelectCalls.length = 0; window.__toasts.length = 0;")
@@ -1898,15 +1898,15 @@ def run():
         assert all(c["model"] != "k3" for c in df["calls"]), f"恢复默认不应再向引擎下发旧模型 A: {df['calls']}"
         assert df["lastModel"] == "", f"恢复默认后 lastModel 应清空: {df['lastModel']!r}"
         assert df["rtSel"] == {"provider": "llm-local", "model": "minimax-m4"}, f"rt.modelSel 应记录 catalog 默认: {df['rtSel']}"
-        assert df["headerSmall"] == "本机 DSH · " + df["label"], f"顶栏应与 modelLabel 一致: {df['headerSmall']!r} vs {df['label']!r}"
-        assert df["headerSmall"] == "本机 DSH · MiniMax M4", f"顶栏应显示默认模型 MiniMax M4: {df['headerSmall']!r}"
+        assert df["headerSmall"] == df["label"], f"顶栏应与 modelLabel 一致: {df['headerSmall']!r} vs {df['label']!r}"
+        assert df["headerSmall"] == "MiniMax M4", f"顶栏应显示默认模型 MiniMax M4: {df['headerSmall']!r}"
         assert any("已恢复本机 DSH 默认模型" in t for t in df["toasts"]), f"应 toast 已恢复默认: {df['toasts']}"
         assert df["unhandled"] == [], f"恢复默认不应产生未处理 rejection: {df['unhandled']}"
         check_model_history(page4)
         check_runtime_replay(page4)
         assert not errors4, "page4 pageerrors(23): " + chr(10).join(errors4[:5])
         page4.close()
-        print("23e OK 恢复默认：s.dshModel=null，引擎收到 session/selectModel llm-local/minimax-m4，lastModel 清空，顶栏 本机 DSH · MiniMax M4 与 modelLabel 一致")
+        print("23e OK 恢复默认：s.dshModel=null，引擎收到 session/selectModel llm-local/minimax-m4，lastModel 清空，顶栏 MiniMax M4 与 modelLabel 一致")
 
         # ================= 24. 已选个人 API 的普通对话只保留一个云端模型区，切换不改变模式 =================
         page5 = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

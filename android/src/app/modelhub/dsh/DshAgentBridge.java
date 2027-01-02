@@ -45,6 +45,9 @@ public class DshAgentBridge {
     }
 
     public interface HostAccess {
+        default JSONObject panels(String sid,JSONObject args,boolean act)throws Exception{
+            throw new BridgeException("当前主机不支持插件面板");
+        }
         Object rpc(String method, JSONObject args) throws Exception;
         ConnectionInfo ensureConnection() throws Exception;
         void openWebUi() throws Exception;
@@ -225,6 +228,10 @@ public class DshAgentBridge {
             case "dsh_disconnect": return doDisconnect();
             case "dsh_open_web": return doOpenWeb();
             case "dsh_rpc": return doRpc(args);
+            case "dsh_panel_read": return doPanel(args,false);
+            case "dsh_panel_act": return doPanel(args,true);
+            case "dsh_team_read": return doTeam(args,false);
+            case "dsh_team_write": return doTeam(args,true);
             case "dsh_history": return doHistory(args);
             case "dsh_waterfall_result": return doWaterfallResult(args);
             case "dsh_follow": return doFollow(args);
@@ -588,10 +595,46 @@ public class DshAgentBridge {
     // Unary RPC and waterfalls
     // ------------------------------------------------------------------
 
+    private final AtomicBoolean changingTeam=new AtomicBoolean();
+    private JSONObject doPanel(JSONObject args,boolean act)throws Exception{
+        String sid=args.getString("sessionId");
+        SocketCtx sc=requireLiveSocket();
+        FollowEntry entry=follows.get(sid);
+        if(sc!=current||sc.retired||entry==null||entry.generation!=sc.generation)
+            throw new BridgeException("当前工作会话未连接，请重试");
+        if((act||args.has("pkg"))&&args.optInt("generation",-1)!=sc.generation)
+            throw new BridgeException("主机连接已变更，请先刷新");
+        if(act&&!changingTeam.compareAndSet(false,true))throw new BridgeException("请等待上次操作完成");
+        try{
+            JSONObject result=host.panels(sid,args,act);
+            if(sc!=current||sc.retired||entry!=follows.get(sid))throw new BridgeException("会话已变更，请重新核对");
+            return result.put("generation",sc.generation);
+        }finally{if(act)changingTeam.set(false);}
+    }
+
+    private JSONObject doTeam(JSONObject args,boolean change)throws Exception{
+        final String sid=args.getString("sessionId");
+        final SocketCtx sc=requireLiveSocket();
+        if(change && !changingTeam.compareAndSet(false,true))throw new BridgeException("正在核对团队操作，请稍候");
+        try{
+            if(change && args.optInt("generation",-1)!=sc.generation)throw new BridgeException("主机连接已变更，请先刷新");
+            DshTeams.Rpc scope=(method,params)->{
+                FollowEntry entry=follows.get(sid);
+                if(sc!=current||sc.retired||entry==null||entry.generation!=sc.generation)
+                    throw new BridgeException("当前对话未连接，请重试");
+                return host.rpc(method,params);
+            };
+            JSONObject response=new DshTeams(scope,sid,sc.generation).handle(args,change);
+            if(sc!=current||sc.retired)throw new BridgeException("主机连接已变更，请重新核对");
+            return response;
+        }finally{if(change)changingTeam.set(false);}
+    }
+
     private static boolean isBlacklistedRpc(String method) {
         return "credentials/set".equals(method)
                 || "credentials/unset".equals(method)
                 || DshMuxProtocol.EVENTS_RESULT_METHOD.equals(method)
+                || "agentTeams/setEnabled".equals(method) || method.startsWith("subagents/")
                 || method.startsWith("pluginManager/");
     }
 
@@ -601,6 +644,8 @@ public class DshAgentBridge {
             throw new BridgeException("不允许的操作");
         JSONObject inner = args.optJSONObject("args");
         if (inner == null) inner = new JSONObject();
+        if("commands/execute".equals(method) && inner.optString("line","").trim().matches("(?is)^/atp(?:\\s.*)?$"))
+            throw new BridgeException("请从团队页面查看协作规程");
         Object value = host.rpc(method, inner);
         return value == JSONObject.NULL ? null : value;
     }

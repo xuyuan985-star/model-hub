@@ -2,10 +2,36 @@ package app.modelhub.phone.a11y;
 
 import android.graphics.Bitmap;
 import app.modelhub.PhoneContracts.Box;
+import app.modelhub.PhoneContracts.Action;
+import app.modelhub.PhoneContracts.ScreenSnapshot;
 
 /** Local, single-line vivo calculator readout. Only pass an authorized formula or result box. */
 final class NumberReadout {
     private NumberReadout() {}
+
+    // Store only the identity of the authorized foreground, never a screen.
+    // A single mismatch is terminal, including a switch away and back.
+    static final class Grant {
+        private final String pkg;
+        private final int window,width,height;
+        private final long epoch;
+        private final Action.Live owner;
+        private volatile boolean revoked;
+        Grant(ScreenSnapshot approved,Action.Live owner) {
+            pkg=approved.packageName;window=approved.visionWindowId;
+            width=approved.screenWidth;height=approved.screenHeight;
+            epoch=approved.visionWindowEpoch;this.owner=owner;
+        }
+        boolean permits(ScreenSnapshot s,long foreground) {
+            if (!revoked && s!=null && window>=0 && width>0 && height>0 && pkg!=null &&
+                    s.visionWindowId==window && s.visionWindowEpoch==epoch && epoch==foreground &&
+                    width==s.screenWidth && height==s.screenHeight && pkg.equals(s.packageName) &&
+                    !s.secure && !s.keyboardShown && !s.unreadable && !s.hidden &&
+                    s.captureComplete && s.contentToken==0 && owner.allowed()) return !revoked;
+            revoked=true;
+            return false;
+        }
+    }
 
     // Coarse binary occupancy of 12 x 16 cells, in the calculator's own numeric typeface.
     // No character model, external font, network, cache or screen image is needed.

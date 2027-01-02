@@ -22,7 +22,20 @@ final class VisionWindow {
         return from(c, covered, complete, 0L);
     }
 
+    // The predicates below depend solely on these five strings. A running
+    // gesture can reuse a negative match for identical labels, never a past
+    // tree, a past box, an unchecked node or an old accessibility permission.
+    static final class MaskIndex {
+        final long token;
+        final java.util.Set<List<String>> clear=new java.util.HashSet<>();
+        MaskIndex(long token) { this.token=token; }
+    }
+
     static VisionWindow from(Capture c, List<Box> covered, boolean complete, long token) {
+        return from(c,covered,complete,token,null);
+    }
+
+    static VisionWindow from(Capture c, List<Box> covered, boolean complete, long token,MaskIndex index) {
         if (!complete || c.windows.size() != 1 || c.hiddenWindowTitle || c.unreadableWindowTitle ||
                 c.systemInFront || c.ownAppInFront != (token > 0) || c.keyboardShown || c.truncated || c.partial ||
                 c.screen == null || c.screen.isEmpty() || c.packageName == null || c.packageName.isEmpty() ||
@@ -39,7 +52,7 @@ final class VisionWindow {
             v.masks.add(box);
         }
         v.overlayEnd=v.masks.size();
-        return v.scan(app.root) ? v : null;
+        return v.scan(app.root,token>0 && index!=null && token==index.token ? index : null) ? v : null;
     }
 
     private VisionWindow(Capture c, UiWindow app, Box visible, long token) {
@@ -59,11 +72,26 @@ final class VisionWindow {
         masks.add(new Box(Math.min(visible.right, width - margin), 0, width, height));
     }
 
-    private boolean scan(UiNode node) {
-        if (node.password || node.editable || SensitiveWords.secretHit(node.text, node.desc, node.viewId) != null ||
+    private static boolean shouldMask(UiNode node,MaskIndex index) {
+        if (node.password || node.editable) return true;
+        List<String> key=null;
+        if (index!=null) {
+            key=java.util.Arrays.asList(node.text,node.desc,node.viewId,node.hint,node.stateDesc);
+            if (index.clear.contains(key)) return false;
+        }
+        if (SensitiveWords.secretHit(node.text, node.desc, node.viewId) != null ||
                 SensitiveWords.secretHit(node.hint, node.stateDesc, null) != null ||
                 privateText(node.text) || privateText(node.desc) || privateText(node.stateDesc) ||
-                sensitiveAction(node.text, node.viewId) || sensitiveAction(node.desc, null)) {
+                sensitiveAction(node.text, node.viewId) || sensitiveAction(node.desc, null)) return true;
+        if (key!=null && index.clear.size()<192) {
+            for (String field:key) if (field!=null && field.length()>160) return false;
+            index.clear.add(key);
+        }
+        return false;
+    }
+
+    private boolean scan(UiNode node,MaskIndex index) {
+        if (shouldMask(node,index)) {
             if (node.bounds == null || node.bounds.isEmpty()) return false;
             masks.add(node.bounds);
         }
@@ -79,7 +107,7 @@ final class VisionWindow {
             page.add(node.checked ? "1" : "0");
             if (contentToken > 0) page.add(node.enabled ? "1" : "0");
         }
-        for (UiNode child : node.children) if (!scan(child)) return false;
+        for (UiNode child : node.children) if (!scan(child,index)) return false;
         return true;
     }
 
